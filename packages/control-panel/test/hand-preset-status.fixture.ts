@@ -27,8 +27,8 @@ export async function handPresetStatusFixture(workspace: string, uiDir?: string)
   };
   try {
     await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
-    const request = async (route: string, body?: unknown) => {
-      const response = await fetch(new URL(route, app.url), body ? { method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const request = async (route: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') => {
+      const response = await fetch(new URL(route, app.url), { method, ...(body === undefined ? {} : { headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
       if (!response.ok) throw new Error(`${route}: ${response.status} ${await response.text()}`);
       return response.json();
     };
@@ -36,11 +36,12 @@ export async function handPresetStatusFixture(workspace: string, uiDir?: string)
     const { revision } = await request('/api/hands/presets');
     const { selected: presetId } = await request('/api/hands/presets', { name: presetName, revision });
     let next = 0;
-    const begin = (projectId = 'example', launchPreset = presetId) => {
+    const begin = (projectId = 'example', launchPreset = presetId, postprocessing?: unknown) => {
       const live = new LiveHands(handProfile({}), 'a'.repeat(64));
       const projectName = projectId === 'example' ? 'Example App' : 'Other App';
       panel.activeHandSource = source;
-      panel.setLiveHands(live, undefined, { projectId, projectName, presetId: launchPreset, presetName });
+      panel.activeHandPresetId = launchPreset;
+      panel.setLiveHands(live, postprocessing, { projectId, projectName, presetId: launchPreset, presetName });
       panel.runner.set({ projectId, projectName, handPresetId: launchPreset, phase: 'running', status: null, startedMs: Date.now() + next++, capture: { epoch: live.envelope.runId, enabledKinds: [], changedAtMs: 0 } });
       return live.envelope.runId;
     };

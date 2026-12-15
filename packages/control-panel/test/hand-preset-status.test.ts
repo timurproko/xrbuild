@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { handPresetBadge, handPresetReadiness } from '../ui/hand-preset-status.js';
 import { handPresetStatusFixture } from './hand-preset-status.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -101,5 +104,64 @@ test('Apps and managed Hands follow the native provider across live transitions'
     fixture.report('running');
     await wait(`${skeleton}?.textContent === 'Running'`);
     await navigate(fixture.app.url, badgeIs('Running', 'ok'));
+  });
+});
+
+test('changing live mesh updates the owning app’s pill without changing saved package support', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'mesh-status' });
+  const plugin = path.join(workspace, 'plugins/surface');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'worker.mjs'), 'throw Error("fixture worker must not be started")');
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Surface', type: 'plugin', version: '1.0.0', handMesh: {
+    version: 2, id: 'surface', label: 'Surface', program: 'worker.mjs', args: [], capabilities: [], settingsVersion: 1,
+    settings: [{ key: 'compute', label: 'Processor', type: 'select', default: 'cpu', options: [{ value: 'cpu', label: 'CPU' }, { value: 'other', label: 'Other' }] }],
+    packagePolicy: { version: 1, execution: { setting: 'compute', values: ['cpu'] } },
+  } }));
+  const fixture = await handPresetStatusFixture(workspace);
+  onTeardown(t, fixture.close);
+  const route = '/api/hands/postprocessing';
+  const get = (id: string) => fixture.request(`${route}?presetId=${encodeURIComponent(id)}`);
+  const selected = { owner: mesh.owner, id: mesh.id };
+  const configure = async (presetId: string, enabled: boolean) => {
+    const { revision, registryRevision } = await get(presetId);
+    return fixture.request(route, { presetId, revision, registryRevision, selected, enabled, values: { compute: 'other' } }, 'PUT');
+  };
+  const savedChoice = (await configure(fixture.presetId, true)).choice;
+  const epoch = fixture.begin('example', fixture.presetId, savedChoice);
+  let enabled = true;
+  (fixture.app.panel as any).meshRun = {
+    configure: (active: unknown) => { enabled = !!active; }, stop: async () => {},
+    state: () => ({ phase: enabled ? 'Preparing' : 'Ready', progress: enabled ? 0.4 : null, owner: enabled ? mesh.owner : null, id: enabled ? mesh.id : null }),
+  };
+  fixture.report('running');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const pill = `document.querySelector('[data-hands-preset-status]')`;
+    const wait = async (label: string, project = 'example') => {
+      for (let i = 0; i < 120; i++) {
+        if (await evaluate(`${pill}?.dataset.handsProject === '${project}' && ${pill}.textContent === '${label}'`)) return;
+        await sleep(50);
+      }
+      assert.fail(`Missing ${label} for ${project}`);
+    };
+    await navigate(fixture.app.url, `!!document.querySelector('#projects [data-id="example"]')`);
+    await evaluate(`document.querySelector('#projects [data-id="example"]').click(); window.meshStatusDocument = true`);
+    await wait('Preparing 40%');
+    const initialSupport = (await get(fixture.presetId)).packageSupport;
+    assert.equal(initialSupport.reason, CPU_PACKAGE_REASON);
+
+    const off = await configure(`run:${epoch}`, false);
+    assert.equal(off.delivery.owner, null);
+    await wait('Running');
+    assert.equal(await evaluate(`${pill}.classList.contains('ok')`), true);
+    const snapshot = await get(fixture.presetId);
+    assert.deepEqual(snapshot.choice, savedChoice);
+    assert.deepEqual(snapshot.packageSupport, initialSupport);
+    assert.equal(snapshot.liveMesh.choice.enabled, false);
+    assert.equal(snapshot.liveMesh.runEpoch, epoch);
+    await configure(`run:${epoch}`, true);
+    await wait('Preparing 40%');
+    await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
+    await wait('Ready', 'other');
+    assert.equal(await evaluate('window.meshStatusDocument'), true);
   });
 });

@@ -3708,9 +3708,14 @@ ${target.identity.slug}`;
         const setups = await meshSetupOwners(this.repo, this.workspace);
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
+        // Apps reads the saved launch preset, but its badge needs the running app's volatile choice and delivery together.
+        const managed = this.currentRunHands(), app = this.runner.state(), runEpoch = app.capture?.epoch;
+        const liveMesh = managed && preset.id === app.handPresetId && preset.id === managed.context.presetId &&
+          managed.context.projectId === app.projectId && managed.live.envelope.runId === runEpoch
+          ? { runEpoch, choice: managed.read().postprocessing, running: !!this.meshRun, delivery: this.meshRun?.state() ?? null } : null;
         sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
           presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
-          running: !!run, active, delivery });
+          running: !!run, active, delivery, liveMesh });
         return true;
       }
       case 'POST hands/postprocessing/setup-plan': {

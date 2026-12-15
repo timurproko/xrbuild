@@ -2030,7 +2030,19 @@ document.addEventListener('click', (event) => {
 const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
 const handPresetStatus = new Map();
-const currentHandPresetBadge = (id, projectId) => handPresetBadge(handPresetStatus.get(id)?.value, state.run, projectId, id);
+function currentHandPresetBadge(id, projectId) {
+  const value = handPresetStatus.get(id)?.value, run = state.run, live = value?.live;
+  const matches = live && run?.phase === 'running' && run.projectId === projectId && run.handPresetId === id && run.capture?.epoch === live.runEpoch;
+  return handPresetBadge(matches ? live.readiness : value?.readiness, run, projectId, id);
+}
+function readHandPresetStatus(snapshot) {
+  const live = snapshot.liveMesh;
+  return {
+    readiness: handPresetReadiness(live ? { ...snapshot, running: false, delivery: null } : snapshot),
+    live: live && { runEpoch: live.runEpoch, readiness: handPresetReadiness({ ...snapshot, ...live, problem: null }) },
+    packageSupport: snapshot.packageSupport ?? null,
+  };
+}
 const presetStatusHtml = (id, projectId) => {
   const status = currentHandPresetBadge(id, projectId);
   return `<span class="state ${status?.tone ?? 'neutral'}" data-hands-preset-status="${esc(id)}" data-hands-project="${esc(projectId)}" ${status?.label ? `data-tooltip="${esc(status.tip)}"` : 'hidden'}>${esc(status?.label ?? '')}</span>`;
@@ -2054,7 +2066,7 @@ function refreshHandPresetStatus(id) {
   if (!id || entry?.pending || entry && Date.now() - entry.at < 1500) return;
   const request = { ...entry, pending: true };
   handPresetStatus.set(id, request);
-  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => ({ ...handPresetReadiness(snapshot), packageSupport: snapshot.packageSupport ?? null }), () => ({ ...entry?.value, packageSupport: null })).then(value => {
+  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(readHandPresetStatus, () => ({ ...entry?.value, packageSupport: null })).then(value => {
     if (handPresetStatus.get(id) !== request) return;
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
     syncHandPresetBadges(id);
