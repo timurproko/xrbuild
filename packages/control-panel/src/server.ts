@@ -611,6 +611,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
+    // Only the separate preparation server serves this probe. A running panel has no preparation to report.
+    if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
+    // The shared header polls this in-memory snapshot, without log or plugin access.
+    if (is('GET', 'run', 'state')) return sendJson(res, 200, panel.runner.state());
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
     // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);

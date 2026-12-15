@@ -61,6 +61,8 @@ export interface RunState {
   projectName?: string;
   /** The launch-time app choice, including None; never discarded by the Run route. */
   debugPreset?: string;
+  /** Launch preset for a native hand provider; absent for previews and runs without native Hands. */
+  handPresetId?: string;
   mode: RunMode | null;
   /** 2D intent: Orthographic managed camera and, when switchView is true, a mono physical display view. */
   flat: boolean;
@@ -116,6 +118,7 @@ export interface RunRequest {
   mouseEnabled?: boolean;
   handPolicy?: 'off' | 'native' | 'webxr';
   handProfileRunId?: string;
+  handPresetId?: string;
   /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
   rawSources?: RawSource[];
   /** Optional core-approved document routes; never supplied by a page or extension. */
@@ -442,6 +445,7 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
+    if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined };
     if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
     if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
@@ -558,7 +562,7 @@ export class HostRunner extends EventEmitter {
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
     this.log = [];
-    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();

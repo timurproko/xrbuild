@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
+import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { createLogger, createServer } from 'vite';
 import { copyDifference, devCoreLinks } from '../src/core-copies.ts';
 import { liveCoreConfig } from '../src/dev-core.vite.mjs';
 import { EventHub } from '../src/http.ts';
@@ -41,7 +44,7 @@ test('dev links follow declared libraries into the runtime, bypass older copies 
   assert.ok(options.resolve.dedupe.includes('react') && options.resolve.dedupe.includes('three'));
   const plugin = options.plugins[0];
   assert.equal(plugin.apply, 'serve');
-  const config = { server: { fs: { allow: [dir] } }, configFileDependencies: [] };
+  const config = { server: { fs: { allow: [dir] }, watch: null }, configFileDependencies: [] };
   plugin.configResolved(config);
   assert.deepEqual(config.server.fs.allow, [dir, slash(lib) + '/src', slash(runtime) + '/src']);
   assert.ok(config.configFileDependencies.includes(slash(runtime) + '/package.json'));
@@ -66,6 +69,110 @@ test('dev links follow declared libraries into the runtime, bypass older copies 
   for (const script of ['custom', 'chain', 'config']) assert.deepEqual(await devCoreLinks(root, dir, script), []);
   await write(dir, 'package.json', { scripts, dependencies: { ...dependencies, '@app/runtime': '1.0.0' } });
   assert.deepEqual(await devCoreLinks(root, dir, 'dev'), [links[0]], 'a registry pin is not a managed copy');
+});
+
+test('managed Vite watcher skips app scratch only and logs an emitted file-lock error', () => {
+  const root = path.resolve('.artifacts', 'dev-watch-fixture');
+  const app = path.join(root, 'app');
+  const plugin = liveCoreConfig(app, []).plugins[0];
+  const config = {
+    server: { fs: { allow: [] }, watch: { ignored: ['**/local-ignore/**'] as (string | ((file: string) => boolean))[] } },
+    configFileDependencies: [],
+  };
+  plugin.configResolved(config);
+  const [userIgnore, ignoreScratch] = config.server.watch.ignored;
+  assert.equal(userIgnore, '**/local-ignore/**');
+  assert.ok(typeof ignoreScratch === 'function', 'scratch matcher is added to the watcher');
+  const watcher = new EventEmitter(), warnings: string[] = [];
+  plugin.configureServer({ watcher, config: Object.assign(config, { logger: { warn: (line: string) => warnings.push(line) } }) });
+  for (const relative of ['.artifacts', '.artifacts/profile/Default/Network/Cookies', 'nested/.artifacts/file',
+    '.cache/data', 'node_modules/.cache/data']) {
+    assert.equal(ignoreScratch(path.join(app, relative)), true, relative);
+  }
+  for (const file of [app, path.join(app, 'src', 'main.ts'), path.join(app, 'src', '.artifacts-notes'),
+    path.join(root, 'linked', 'src', 'main.ts'), path.join(root, 'other-app', '.artifacts', 'file')]) {
+    assert.equal(ignoreScratch(file), false, file);
+  }
+  const disabled = { ...config, server: { ...config.server, watch: null } };
+  plugin.configResolved(disabled);
+  assert.equal(disabled.server.watch, null, 'the app can explicitly turn watching off');
+
+  watcher.emit('error', Object.assign(new Error('EBUSY: src/locked.txt'), { code: 'EBUSY' }));
+  assert.deepEqual(warnings, ['[panel] dev watcher: EBUSY: src/locked.txt']);
+});
+
+test('Vite logs EBUSY before configureServer without swallowing unrelated errors', { timeout: 20_000 }, async t => {
+  const normalEmit = EventEmitter.prototype.emit;
+  const dir = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-watch' }));
+  const locked = path.join(dir, 'nested', 'locked.txt');
+  await write(dir, 'nested/locked.txt', 'locked fixture');
+  await write(dir, 'package.json', { name: 'watch-fixture' });
+  await fs.writeFile(path.join(dir, 'index.html'), '<p>dev server ready</p>');
+  const warning = Promise.withResolvers<string>();
+  const logger = createLogger('silent');
+  logger.warn = message => { if (message.includes('EBUSY')) warning.resolve(message); };
+  const fsWatch = syncFs.watch;
+  let injected = false;
+  t.mock.method(syncFs, 'watch', (file, ...args) => {
+    if (!injected && typeof file === 'string' && path.resolve(file) === locked) {
+      injected = true;
+      throw Object.assign(new Error(`EBUSY: ${file}`), { code: 'EBUSY', path: file });
+    }
+    return Reflect.apply(fsWatch, syncFs, [file, ...args]);
+  });
+  const config = liveCoreConfig(dir, []);
+  const server = await createServer({
+    ...config, root: dir, configFile: false, customLogger: logger,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: 0, watch: { usePolling: false } },
+    plugins: [...config.plugins, { name: 'slow-environment', async applyToEnvironment() {
+      assert.throws(() => new EventEmitter().emit('error', new Error('unrelated')), /unrelated/);
+      // Do not let Vite reach configureServer until its initial scan reports the actual watcher error.
+      const message = await Promise.race([warning.promise, new Promise<never>((_, reject) => {
+        AbortSignal.timeout(6000).addEventListener('abort', () => reject(new Error('expected EBUSY from the initial watch')), { once: true });
+      })]);
+      assert.match(message, /dev watcher: EBUSY: .*locked\.txt/);
+      return true;
+    } }],
+  });
+  onTeardown(t, () => server.close());
+  assert.equal(EventEmitter.prototype.emit, normalEmit);
+  await server.listen();
+  const address = server.httpServer?.address();
+  assert.ok(address && typeof address === 'object');
+  const response = await fetch(`http://127.0.0.1:${address.port}/`, { signal: AbortSignal.timeout(6000) });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /dev server ready/);
+});
+
+test('Vite watcher ready includes the real initial file inventory', { timeout: 20_000 }, async t => {
+  const normalEmit = EventEmitter.prototype.emit;
+  const dir = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-ready' }));
+  const src = path.join(dir, 'src');
+  await fs.mkdir(src);
+  const files = Array.from({ length: 120 }, (_, i) => `source-${i}.js`).sort();
+  await Promise.all(files.map(file => fs.writeFile(path.join(src, file), '')));
+  await write(dir, '.artifacts/profile/Cookies', 'ignored');
+  const config = liveCoreConfig(dir, []);
+  let inventory: Promise<string[] | undefined> | undefined;
+  await createServer({
+    // Isolate the source scan from Vite's extra .env and public watch targets.
+    ...config, root: dir, configFile: false, envDir: false, publicDir: false, logLevel: 'silent',
+    optimizeDeps: { noDiscovery: true, include: [] },
+    plugins: [...config.plugins, { name: 'watch-ready', configureServer(server) {
+      onTeardown(t, () => server.close());
+      inventory = once(server.watcher, 'ready', { signal: AbortSignal.timeout(6000) }).then(() => {
+        const watched = Object.entries(server.watcher.getWatched());
+        const samePath = (a: string, b: string) => path.relative(a, b) === '';
+        assert.ok(!watched.some(([file]) => samePath(file, path.join(dir, '.artifacts'))));
+        const source = watched.find(([file]) => samePath(file, src));
+        assert.ok(source, `expected ${src} in ${watched.map(([file]) => file).join(', ')}`);
+        return source[1];
+      });
+    } }],
+  });
+  assert.deepEqual(await inventory, files);
+  assert.equal(EventEmitter.prototype.emit, normalEmit);
 });
 
 test('two dev servers resolve independently and Vite sees new source bytes without a snapshot or prebundle', async t => {

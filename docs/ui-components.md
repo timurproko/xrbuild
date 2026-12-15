@@ -30,7 +30,7 @@ variant; the Fields and controls gallery includes enabled and disabled examples.
 ## Sidebar cards and add actions
 
 Shared workspace sidebars fit their content, capped by available viewport height with internal
-scrolling for longer lists. Hands and Debug use the same content-fit behavior and shared 340px default width for their right panels, including when first opened on a narrow viewport. Sidebars clamp to the shared 270px compact minimum; saved widths remain independent. Sidebar add actions use the card's normal 16px bottom inset without an extra trailing margin.
+scrolling for longer lists. Hands and Debug use the same content-fit behavior and shared 340px default width for their right panels, including when first opened on a narrow viewport. Sidebars clamp to the shared 270px compact minimum; saved widths remain independent. The left-side lists in Apps, Plugins, Settings and Design use the Apps card inset on every edge, including below an add action; tool sidebars retain their 16px bottom inset. See the [design system](../packages/control-panel/ui/DESIGN-SYSTEM.md#components) for the shared sidebar list parts and spacing tokens.
 
 Hands tabs prefer text, then switch together to Setup (gear), Transform (3D axes), Display (eye), Mesh (hand) and Log (console) icons. Only if the icons also cannot fit do tabs enter the more menu; the selected tab stays visible and all tabs retain accessible names.
 Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states. Their hover uses the same surface, neutral border and foreground text as regular sidebar items; keyboard focus keeps the shared focus ring.

@@ -431,6 +431,8 @@ export class Panel {
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
   discoveryMaxAgeMs = 1000;
+  discoveryTimeoutMs = 10_000;
+  discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
   restartPending = false;
   restartWorkPending: () => boolean = () => false;
@@ -622,7 +624,7 @@ export class Panel {
     });
     this.runner.on('status', (s) => {
       if (this.activeHandSource && s?.handState) this.handRuntimeStates.set(handProviderKey(this.activeHandSource), s.handState);
-      hub.send('status', s);
+      hub.send('status', { ...s, runEpoch: this.runner.state().capture?.epoch });
     });
     this.runner.on('log', (text) => {
       hub.send('run-log', text);
@@ -971,12 +973,28 @@ export class Panel {
   }
 
   async synchronizePluginServices(force = false): Promise<void> {
+    // A timed-out scan still owns its slot until it settles; later callers get the same refusal, not stale services.
+    if (this.servicesSync) return this.servicesSync;
     if (this.captureOwner || this.handSessions.busy) return;
     if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < this.discoveryMaxAgeMs) return;
-    if (this.servicesSync) return this.servicesSync;
-    this.servicesSync = (async () => {
+    const started = performance.now(), slowMs = 2000, timings: string[] = [];
+    let stage = 'catalog', stageStarted = started;
+    const markStage = (next: string) => {
+      if (next === stage) return;
+      const now = performance.now();
+      timings.push(`${stage}=${Math.round(now - stageStarted)} ms`);
+      stage = next; stageStarted = now;
+    };
+    const warn = (result: string) => {
+      const now = performance.now();
+      log(`[plugins] Warning: discovery ${result} after ${Math.round(now - started)} ms (${[...timings, `${stage}=${Math.round(now - stageStarted)} ms`].join(', ')})`);
+    };
+    const slow = setTimeout(() => warn(`still running in ${stage}`), slowMs);
+    slow.unref();
+    const work = Promise.resolve().then(async () => {
       try {
-        const snapshot = await pluginDiscoverySnapshot(this.repo, this.workspace);
+        const snapshot = await this.discoverPluginServices(this.repo, this.workspace, markStage);
+        markStage('revision check');
         if (this.changingPlugins) return;
         this.servicesCheckedMs = Date.now();
         if (this.servicesRevision === null && !snapshot.problem) {
@@ -987,6 +1005,7 @@ export class Panel {
         this.servicesPending = true;
         this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
         const restartRequired = this.codeChanged(snapshot);
+        markStage('extension invalidation and tool discovery');
         await this.onPluginSourcesChanged(restartRequired);
         if (snapshot.problem || restartRequired) {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
@@ -995,6 +1014,7 @@ export class Panel {
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
         if (this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
+        markStage('service refresh');
         await this.withPluginMutation(() => this.refreshPluginServices());
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
       } catch (error) {
@@ -1002,7 +1022,15 @@ export class Panel {
         this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
         this.publicationStatuses.clear(); clearProviderCache();
       }
-    })().finally(() => { this.servicesSync = null; });
+    }).finally(() => {
+      clearTimeout(slow);
+      this.servicesSync = null;
+      if (performance.now() - started > slowMs) warn('settled');
+    });
+    this.servicesSync = within(work, this.discoveryTimeoutMs, 'Plugin discovery').catch(() => {
+      warn(`deadline exceeded in ${stage}`);
+      throw new HttpError(503, 'Plugin discovery is still running. Retry shortly or restart the panel.');
+    });
     return this.servicesSync;
   }
 
@@ -3087,7 +3115,7 @@ ${target.identity.slug}`;
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
@@ -3708,9 +3736,14 @@ ${target.identity.slug}`;
         const setups = await meshSetupOwners(this.repo, this.workspace);
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
+        // Apps reads the saved launch preset, but its badge needs the running app's volatile choice and delivery together.
+        const managed = this.currentRunHands(), app = this.runner.state(), runEpoch = app.capture?.epoch;
+        const liveMesh = managed && preset.id === app.handPresetId && preset.id === managed.context.presetId &&
+          managed.context.projectId === app.projectId && managed.live.envelope.runId === runEpoch
+          ? { runEpoch, choice: managed.read().postprocessing, running: !!this.meshRun, delivery: this.meshRun?.state() ?? null } : null;
         sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
           presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
-          running: !!run, active, delivery });
+          running: !!run, active, delivery, liveMesh });
         return true;
       }
       case 'POST hands/postprocessing/setup-plan': {
@@ -3804,10 +3837,14 @@ ${target.identity.slug}`;
         const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
         const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
         const selected = selectedHandProvider(state, registry, 'native');
+        const runningHands = isRunHandsId(preset.id) ? this.requireRunHands(preset.id) : null;
+        const run = this.runner.state();
+        const handState = runningHands && run.projectId === runningHands.context.projectId && run.handPresetId === runningHands.context.presetId
+          ? run.status?.handState ?? null : null;
         sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: isRunHandsId(preset.id) ? 'runtime' : 'next-launch',
-          runtime: isRunHandsId(preset.id), runningApp: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context : null,
-          drawing: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).drawing : null,
+          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: runningHands ? 'runtime' : 'next-launch',
+          runtime: !!runningHands, runningApp: runningHands?.context ?? null, handState,
+          drawing: runningHands?.drawing ?? null,
           profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
         return true;
       }
@@ -4050,10 +4087,6 @@ ${target.identity.slug}`;
         return true;
       case 'GET run':
         sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
-        return true;
-      case 'GET run/state':
-        // The shared header on every page polls this: the run state alone, without the log.
-        sendJson(res, 200, this.runner.state());
         return true;
       case 'POST run/pause': {
         const body = await readJson<{ paused?: unknown }>(req);

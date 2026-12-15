@@ -742,8 +742,10 @@ and component library imports to this checkout. Saving an imported source file t
 The run log names the copies bypassed, including older or edited versions. No copy or `.app-core-copies.json` is
 changed. While the server runs, those differences alone don't light up Rebuild; other apps, unfinished installs and
 stale output still count. Stop ends the link. Turn Dev server off to use the built app. Rebuild still updates the
-copies for non-dev runs, packages and publishing. Custom servers, compound scripts and scripts already passing their
-own `--config` keep their normal startup.
+copies for non-dev runs, packages and publishing. The managed Vite watcher skips `.artifacts`, `.cache` and
+`node_modules` directories anywhere inside the app. If a watched file is locked and the watcher reports an error,
+the dev log shows the error without stopping the server. Custom servers, compound scripts and scripts already
+passing their own `--config` keep their normal startup.
 
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.
@@ -756,6 +758,13 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it passes `APP_HOST_DATA_DIR`); a packaged
 app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
+
+The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
+After closure, a live ping alone cannot trigger a reload; recovery waits for the discovery-gated `/api/panel` to answer.
+When checking a stalled panel, try `/api/ping` and `/api/run/state` first: neither waits for plugin discovery.
+Plugin-dependent requests share a 10-second discovery deadline and return a retryable error if it expires;
+no second discovery starts while the original one is still running. Discovery lasting over two seconds writes stage
+timings to `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
 
 ## Hard-won facts (keep)
 

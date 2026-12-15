@@ -15,10 +15,10 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
 .design-dialog-preview dialog::backdrop { background: transparent; }
 #case-error { padding: var(--xrb-workspace-inline); }
 @media (max-width: 700px) {
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) .xrb-workspace-sidebar-content { flex-direction: row; gap: var(--xrb-workspace-gap); }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) .design-scenarios { display: flex; align-items: center; flex: none; margin: 0; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) .design-scenarios .xrb-choice-list { display: flex; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) .design-scenarios button, .design-scenarios h2 { flex: none; white-space: nowrap; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list { flex-direction: row; gap: var(--xrb-space-section); }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-section { margin: 0; flex-direction: row; align-items: center; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-items { flex-direction: row; }
+  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-item { width: auto; white-space: nowrap; }
 }
 /* Publisher account case: one card on the page background, like a Settings or Publish tab section. */
 .design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }

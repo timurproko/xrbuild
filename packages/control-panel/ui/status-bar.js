@@ -216,6 +216,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   paintMore();
   let timer = 0, source = null;
   const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
+  const readSession = (route, timeoutMs) => Promise.all([
+    read(route, AbortSignal.timeout(timeoutMs)), read('/api/preparing', AbortSignal.timeout(timeoutMs)),
+  ]);
   // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
   let following = false, lostChecked = 0, checking = false, recoverTimer = 0, recovering = false;
   const reload = () => { const view = doc.defaultView; view.location.replace(view.location.href); };
@@ -241,13 +244,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     closed = false; doc.xrbSessionClosed = false;
     hideSessionClosed(doc); syncVisible(); paintMore();
   };
-  // While closed: the panel's first answer reloads the page, as a finished restart does; a preparation that answers
-  // first is followed and loads the fresh panel by itself.
+  // Ping proves the process is alive, not that it can serve the page. Wait for the discovery-gated panel response
+  // before replacing this document. Preparation still takes priority and loads the fresh panel itself.
   const recover = async () => {
     if (!closed || recovering || !source) return;
     recovering = true;
     try {
-      const [panel, state] = await Promise.all([read('/api/panel', AbortSignal.timeout(SESSION_RECOVER_MS)), read('/api/preparing', AbortSignal.timeout(SESSION_RECOVER_MS))]);
+      const [panel, state] = await readSession('/api/panel', SESSION_RECOVER_MS);
       if (!closed) return;
       if (state?.preparing === true) { reopenSession(); void follow(state); return; }
       if (panel) { clearInterval(recoverTimer); recoverTimer = 0; reload(); }
@@ -262,10 +265,10 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt) await new Promise(resolve => setTimeout(resolve, SESSION_CONFIRM_MS));
         if (busy() || closed) return;
-        const [panel, state] = await Promise.all([read('/api/panel', AbortSignal.timeout(5000)), read('/api/preparing', AbortSignal.timeout(5000))]);
+        const [ping, state] = await readSession('/api/ping', 5000);
         if (busy() || closed) return;
         if (state?.preparing === true) { void follow(state); return; }
-        if (panel) return;
+        if (ping?.app === 'xrb-control-panel') return;
       }
       closeSession();
     } finally { checking = false; }
