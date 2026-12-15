@@ -48,7 +48,7 @@ test('shared sidebar defaults, compact minimum, icon-first Hands tabs and balanc
     await navigate(app.url,`document.getElementById('new-project')&&!document.querySelector('[data-page-pending]')`);
     await evaluate(`{const s=document.querySelector('#dashboard > .xrb-sidebar-splitter');for(let i=0;i<12;i++)s.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));}`);
     assert.equal(await evaluate(`Math.round(document.getElementById('projects').getBoundingClientRect().width)`),270);
-    assert.deepEqual(await evaluate(`{const n=document.getElementById('projects'),b=document.getElementById('new-project'),s=getComputedStyle(n);[Math.round(n.getBoundingClientRect().bottom-b.getBoundingClientRect().bottom-parseFloat(s.borderBottomWidth)),parseFloat(getComputedStyle(b).marginBottom)]}`),[16,0],'the space under New project is 16px whichever container provides it');
+    assert.deepEqual(await evaluate(`{const n=document.getElementById('projects'),b=document.getElementById('new-project'),s=getComputedStyle(n);[Math.round(n.getBoundingClientRect().bottom-b.getBoundingClientRect().bottom-parseFloat(s.borderBottomWidth))-parseFloat(s.getPropertyValue('--card-inline')),parseFloat(getComputedStyle(b).marginBottom)]}`),[0,0],'the space under New project is the shared inline inset, with no trailing margin');
     // Opening in stacked mode must not become an oversized default when widened later.
     await send('Emulation.setDeviceMetricsOverride',{width:480,height:1000,deviceScaleFactor:1,mobile:false});
     await navigate(app.url+'hands/',`document.querySelector('[data-field="sizeFactor"]')&&!document.querySelector('[data-page-pending]')`);

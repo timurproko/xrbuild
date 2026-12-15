@@ -299,7 +299,7 @@ test('Design system offers dependency cases on the normal page background with s
     assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('xrb-product-menu')`),true);
     assert.equal(await evaluate(`!!document.querySelector('.design-toolbar label,.design-toolbar .xrb-help')`),false,'no visible Cases label or simulation subtitle');
     assert.equal(await evaluate(`document.querySelector('#case').getAttribute('aria-label')`),'Design case');
-    assert.equal(await evaluate(`(()=>{const row=document.querySelector('#states [data-state="missing"]'),s=getComputedStyle(row);return s.borderTopColor==='rgba(0, 0, 0, 0)'&&s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.boxShadow==='none'&&row.getBoundingClientRect().height<34;})()`),true,'sidebar choices are compact plain rows');
+    assert.equal(await evaluate(`(()=>{const row=document.querySelector('#states [data-state="missing"]'),s=getComputedStyle(row);return row.matches('.xrb-sidebar-list .xrb-sidebar-list-item[aria-pressed="false"]')&&s.borderTopWidth==='1px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),true,'sidebar choices use the shared item cards');
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);

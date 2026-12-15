@@ -154,6 +154,38 @@ body.xrb-console-open .xrb-status-bar::before { display: none; }
 /* Header icons sit the same distance from the card edge as the content card's Folder/JSON icons; the search glyph lines up with the tab text. */
 .xrb-workspace-sidebar > .nav-tabs > .xrb-icon-button { margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-workspace-sidebar > .nav-tabs > .xrb-search-icon { margin-inline-start: -6px; }
+
+/* Sidebar lists share the Apps geometry. Headers stay outside the scrollport; a headerless list starts at the same inset. */
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list) { --xrb-sidebar-list-gap: 8px; --xrb-sidebar-list-label-inset: 12px; }
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list):not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: var(--card-inline); }
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list) > :is(.xrb-workspace-sidebar-heading, .nav-tabs) { margin-bottom: var(--card-inline); }
+.xrb-workspace-sidebar > .xrb-sidebar-list { gap: var(--xrb-sidebar-list-gap); padding-bottom: var(--card-inline); }
+.xrb-sidebar-list > *, .xrb-sidebar-list-items > * { flex: none; }
+.xrb-sidebar-list > * + .xrb-sidebar-list-section { margin-top: calc(var(--xrb-space-section) - var(--xrb-sidebar-list-gap)); }
+.xrb-sidebar-list-section { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
+.xrb-sidebar-list-section > .xrb-sidebar-list-label {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0;
+  padding: 0 0 var(--xrb-sidebar-list-gap); user-select: none;
+  background: linear-gradient(to bottom, var(--surface) calc(100% - var(--xrb-sidebar-list-gap)), transparent);
+}
+.xrb-sidebar-list-label-text { flex: 1; min-width: 0; margin-inline: var(--xrb-sidebar-list-label-inset); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrb-sidebar-list-items { display: flex; flex-direction: column; gap: var(--xrb-sidebar-list-gap); min-width: 0; }
+.xrb-sidebar-list .xrb-sidebar-list-empty { margin: 0; }
+button.xrb-sidebar-list-item {
+  position: relative; width: 100%; text-align: left; padding: var(--xrb-sidebar-list-gap) var(--xrb-sidebar-list-label-inset);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+}
+button.xrb-sidebar-list-item--details {
+  display: grid; grid-template-columns: 4px 40px minmax(0, 1fr) auto; align-items: center;
+  gap: var(--xrb-sidebar-list-label-inset); padding-inline-start: 0;
+}
+.xrb-sidebar-list-item--details > .text { min-width: 0; }
+.xrb-sidebar-list-item--details .name { font-weight: 600; font-size: .95rem; display: flex; gap: 6px; align-items: center; }
+.xrb-sidebar-list-item--details .meta { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.xrb-sidebar-list-item:hover:not(:disabled) { border-color: var(--field-hover-line); }
+button.xrb-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none;
+}
 .xrb-card-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--xrb-card-gap); }
 .xrb-card-stack > .xrb-card, .xrb-card-stack > .card { margin-bottom: 0; }
 /* A card's gap separates it from the next one; the last card in its container adds no space after it, so a page ends
@@ -680,6 +712,9 @@ button.xrb-add-action { flex: none; width: 100%; margin: 8px 0 16px; background:
 button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { background: var(--surface-2); color: var(--fg); border-color: var(--muted); border-style: solid; }
 .xrb-stack > button.xrb-add-action { margin: 0; }
 .xrb-workspace-sidebar-content > button.xrb-add-action:last-child { margin-bottom: 0; }
+.xrb-sidebar-list > button.xrb-add-action { margin: 0; }
+.xrb-sidebar-list > :not(.xrb-sidebar-list-empty) + button.xrb-add-action { margin-top: calc(var(--xrb-card-gap) - var(--xrb-sidebar-list-gap)); }
+.xrb-sidebar-list > .xrb-sidebar-list-empty + button.xrb-add-action { margin-top: calc(var(--xrb-space-stack) - var(--xrb-sidebar-list-gap)); }
 .empty-note.app-error { color: var(--err); background: var(--err-soft); border-color: var(--err); }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .tile { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
