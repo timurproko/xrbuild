@@ -28,6 +28,15 @@ test('validates bounded declarations and typed override maps without coercion', 
   }
 });
 
+test('step alignment is exact across the supported decimal ranges', () => {
+  const tiny = { ...declaration[2], step: 1e-9, default: 0.95 };
+  assert.deepEqual(appSettingDeclarationErrors([tiny]), []);
+  assert.deepEqual(appSettingValueErrors([tiny], { volume: 0.95 }), []);
+  const wide = { ...declaration[2], min: -1e16, step: 1, default: 0 };
+  assert.equal(appSettingDeclarationErrors([{ ...wide, default: 0.5 }])[0].field, 'appSettings.0.default');
+  assert.equal(appSettingValueErrors([wide], { volume: 0.5 })[0].field, 'appSettingValues.volume');
+});
+
 test('stamp round trip is neutral and idempotent; managed launch wins per setting', () => {
   const html = '<head><script type="module" src="app.js"></script></head>';
   const snapshot = { palette: 'cool', music: false, volume: 0.7 };

@@ -19,10 +19,19 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object'
   && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 
+/** Use the decimal representation of each JSON number, not floating-point division or subtraction. */
+function decimal(v: number): { digits: bigint; exponent: number } {
+  const [mantissa, power = '0'] = v.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: BigInt(whole + fraction), exponent: Number(power) - fraction.length };
+}
+
 function numberSetting(v: unknown, min: number, max: number, step: number): v is number {
   if (!finite(v) || v < min || v > max) return false;
-  const steps = (v - min) / step;
-  return finite(steps) && Math.abs(steps - Math.round(steps)) <= 1e-8;
+  const [value, lower, increment] = [v, min, step].map(decimal);
+  const exponent = Math.min(value.exponent, lower.exponent, increment.exponent);
+  const scaled = (part: ReturnType<typeof decimal>) => part.digits * 10n ** BigInt(part.exponent - exponent);
+  return (scaled(value) - scaled(lower)) % scaled(increment) === 0n;
 }
 
 export function appSettingDeclarationErrors(value: unknown): SettingError[] {
@@ -99,10 +108,24 @@ export function decodeAppSettings(data: string | null): unknown {
   try { const values: unknown = JSON.parse(data); return encodeSettings(values) ? values : undefined; } catch { return undefined; }
 }
 
+// Leading HTML may omit either structural tag. Skip only the prologue/comments and the opening html tag,
+// never scan inside text or attributes for a head. Preserve the doctype, including in an implicit head.
+function settingsStampOffset(html: string): number {
+  const prologue = /^(?:\s|<!--[\s\S]*?-->|<!doctype(?=[\s>])(?:"[^"]*"|'[^']*'|[^'">])*>)*/i;
+  const htmlTag = /^<html(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
+  const headTag = /^<head(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
+  const trivia = (offset: number) => html.slice(offset).match(prologue)?.[0].length ?? 0;
+  let offset = trivia(0);
+  offset += html.slice(offset).match(htmlTag)?.[0].length ?? 0;
+  offset += trivia(offset);
+  return offset + (html.slice(offset).match(headTag)?.[0].length ?? 0);
+}
+
 export function appSettingsDocument(html: string, values: AppSettingValues | undefined): string {
   const clean = html.replace(/<!--app-settings--><script>[\s\S]*?<\/script><!--\/app-settings-->/g, '');
   const data = encodeSettings(values);
   if (!data) return clean;
   const block = `<!--app-settings--><script>globalThis.__APP_SETTINGS__=${data.replace(/</g, '\\u003c')};</script><!--/app-settings-->`;
-  return /<head(?:\s[^>]*)?>/i.test(clean) ? clean.replace(/<head(?:\s[^>]*)?>/i, head => head + block) : block + clean;
+  const offset = settingsStampOffset(clean);
+  return clean.slice(0, offset) + block + clean.slice(offset);
 }
