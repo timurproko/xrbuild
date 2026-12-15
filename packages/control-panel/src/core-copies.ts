@@ -13,7 +13,7 @@ import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 import { discoverAll, type Project } from './projects.ts';
 
-/** Where a workspace app records which core content each copy came from (file hashes as written). */
+/** Where a workspace app records which core content each copy came from. */
 export const CORE_COPIES_RECORD = '.app-core-copies.json';
 const run = promisify(execFile);
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -104,7 +104,10 @@ export async function appCoreCopies(core: string, p: Project): Promise<CoreCopy[
     const root = await containedPath(core, source), expected = new Map<string, Buffer>();
     if (folder === 'runtime') {
       const tree = await buildInventory(root, true, ['test']);
-      for (const file of tree.files.filter(isRuntimeFile)) expected.set(file, appRuntimeBytes(file, await fs.readFile(await containedPath(root, file))));
+      for (const file of tree.files.filter(isRuntimeFile)) {
+        const bytes = appRuntimeBytes(file, await fs.readFile(await containedPath(root, file)));
+        expected.set(file, runtimeText(file) ? normalized(bytes) : bytes);
+      }
       copies.push({ name, folder, source, history: [source, 'packages/sdk'], expected, includes: isRuntimeFile,
         declaration: (json) => JSON.parse(appRuntimeBytes('package.json', Buffer.from(JSON.stringify(json))).toString('utf8')) });
     } else {
@@ -143,6 +146,19 @@ function sorted(value: unknown): unknown {
 }
 const parse = (bytes: Buffer): unknown => { try { return JSON.parse(bytes.toString('utf8')); } catch { return undefined; } };
 const normalized = (bytes: Buffer) => Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+// Only text owned by the runtime copy is EOL-insensitive. Other files (including future binary assets) stay byte-exact.
+const runtimeText = (file: string) => file === 'package.json' || file === 'README.md' || /\.[cm]?[jt]sx?$/.test(file);
+const copyBytes = (copy: CoreCopy, file: string, bytes: Buffer) => copy.folder === 'runtime' && runtimeText(file) ? normalized(bytes) : bytes;
+const matchesExpected = (copy: CoreCopy, file: string, bytes: Buffer, expected: Buffer) => copyBytes(copy, file, bytes).equals(expected);
+const matchesRecord = (copy: CoreCopy, file: string, bytes: Buffer, recorded: string | undefined) => {
+  if (recorded === sha256(bytes)) return true;
+  if (copy.folder !== 'runtime' || !runtimeText(file)) return false;
+  // Older runtimes were hashed as written, so a record may describe either checkout style.
+  const lf = normalized(bytes);
+  return recorded === sha256(lf) || recorded === sha256(Buffer.from(lf.toString('latin1').replace(/\n/g, '\r\n'), 'latin1'));
+};
+const copyIsCurrent = (copy: CoreCopy, files: Map<string, Buffer>, links: string[]) => !links.length && files.size === copy.expected.size
+  && [...copy.expected].every(([file, expected]) => files.has(file) && matchesExpected(copy, file, files.get(file)!, expected));
 
 const git = async (core: string, args: string[], maxBuffer = 64 * 1024 * 1024) => (await run('git', ['-C', core, ...args], { maxBuffer, windowsHide: true })).stdout;
 
@@ -249,7 +265,8 @@ export async function completeCoreCopiesInstall(core: string, owner: string, p: 
 
 /**
  * Whether each copy is current, an unedited older core copy (safe to refresh) or holds edits. With a record for the copy,
- * only the record decides: unedited means exactly the recorded files and contents. Without one (a copy made before
+ * only the record decides: unedited means the recorded files and contents, regardless of runtime text line endings.
+ * Without one (a copy made before
  * records), the copy must equal one whole version of it from this core's history (matchHistory).
  */
 export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[]): Promise<CopyStatus[]> {
@@ -258,11 +275,10 @@ export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[
     const root = path.join(p.dir, ...copy.folder.split('/'));
     if (!await fs.lstat(root).then((stat) => stat.isDirectory(), () => false)) { out.push({ copy, state: 'missing', edited: [] }); continue; }
     const { files, links } = await copyFiles(root);
-    const current = !links.length && files.size === copy.expected.size && [...copy.expected].every(([file, bytes]) => files.get(file)?.equals(bytes));
-    if (current) { out.push({ copy, state: 'current', edited: [] }); continue; }
+    if (copyIsCurrent(copy, files, links)) { out.push({ copy, state: 'current', edited: [] }); continue; }
     const recorded = record.copies[copy.folder]?.files;
     if (recorded) {
-      const edited = [...links, ...[...files].filter(([file, bytes]) => recorded[file] !== sha256(bytes)).map(([file]) => file),
+      const edited = [...links, ...[...files].filter(([file, bytes]) => !matchesRecord(copy, file, bytes, recorded[file])).map(([file]) => file),
         ...Object.keys(recorded).filter((file) => !files.has(file)).map((file) => `${file} (deleted)`)];
       out.push({ copy, state: edited.length ? 'edited' : 'stale', edited }); continue;
     }
@@ -284,8 +300,7 @@ export async function coreCopiesOutOfDate(core: string, p: Project): Promise<str
     const root = path.join(p.dir, ...copy.folder.split('/'));
     if (!await fs.lstat(root).then((stat) => stat.isDirectory(), () => false)) continue;
     const { files, links } = await copyFiles(root);
-    const current = !links.length && files.size === copy.expected.size && [...copy.expected].every(([file, bytes]) => files.get(file)?.equals(bytes));
-    if (!current) reasons.push(copyDifference(copy.folder));
+    if (!copyIsCurrent(copy, files, links)) reasons.push(copyDifference(copy.folder));
   }
   if ((await readRecord(p)).pendingInstall) reasons.push('an earlier install did not finish');
   return reasons;
@@ -312,6 +327,11 @@ async function backupFolder(root: string): Promise<string> {
 export async function refreshCoreCopies(core: string, owner: string, p: Project, log: (line: string) => void): Promise<RefreshResult> {
   const copies = await appCoreCopies(core, p), status = await coreCopyStatus(core, p, copies);
   const record = await readRecord(p), refreshed: string[] = [], backups: string[] = [];
+  let saved = JSON.stringify(record);
+  const save = async () => {
+    const next = JSON.stringify(record);
+    if (next !== saved) { await writeRecord(core, owner, p, record); saved = next; }
+  };
   // An earlier refresh whose install did not finish: install again, unfrozen if that one needed it.
   let dependenciesChanged = record.pendingInstall?.unfrozen ?? false;
   if (record.pendingInstall) log('An earlier Rebuild refreshed the core copies but its install did not finish; installing again.');
@@ -324,11 +344,20 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
       dependenciesChanged ||= dependencyGroups(before) !== dependencyGroups(item.copy.expected.get('package.json'));
     }
     record.pendingInstall = { unfrozen: dependenciesChanged || record.pendingInstall?.unfrozen === true };
-    await writeRecord(core, owner, p, record);
+    await save();
   }
   for (const item of status) {
     const { copy } = item;
-    if (item.state === 'current') { log(`${copy.folder}/ is current with this core.`); record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) }; continue; }
+    const currentRecord = () => ({ source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) });
+    if (item.state === 'current') {
+      log(`${copy.folder}/ is current with this core.`);
+      const recorded = record.copies[copy.folder];
+      if (recorded?.source !== copy.source || Object.keys(recorded.files).length !== copy.expected.size
+        || ![...copy.expected].every(([file, bytes]) => matchesRecord(copy, file, bytes, recorded.files[file]))) {
+        record.copies[copy.folder] = currentRecord();
+      }
+      continue;
+    }
     if (item.state === 'missing') { log(`${copy.folder}/ is missing; Rebuild does not create it (declared as ${copy.name}).`); continue; }
     const root = path.join(p.dir, ...copy.folder.split('/')), stamp = randomUUID().slice(0, 8);
     const edited = item.state === 'edited';
@@ -356,15 +385,15 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     else await fs.rm(old, { recursive: true, force: true });
     const added = [...copy.expected.keys()].filter((file) => !before.files.has(file)).length;
     const removed = [...before.files.keys()].filter((file) => !copy.expected.has(file)).length;
-    const changed = [...copy.expected].filter(([file, bytes]) => before.files.has(file) && !before.files.get(file)!.equals(bytes)).length;
+    const changed = [...copy.expected].filter(([file, bytes]) => before.files.has(file) && !matchesExpected(copy, file, before.files.get(file)!, bytes)).length;
     log(`Refreshed ${copy.folder}/ from this core's ${copy.source} (${changed} changed, ${added} added, ${removed} removed).`);
     if (edited) log(`Backup of ${copy.folder}/ with the app's own changes: ${backups.at(-1)}/ (Rebuild, Duplicate and packages leave it out; copy back what you need, then delete it).`);
-    record.copies[copy.folder] = { source: copy.source, files: Object.fromEntries([...copy.expected].map(([file, bytes]) => [file, sha256(bytes)])) };
+    record.copies[copy.folder] = currentRecord();
     refreshed.push(copy.folder);
     // Each published copy is recorded at once, so a later failure leaves an accurate record (and the pending install).
-    await writeRecord(core, owner, p, record);
+    await save();
   }
   if (refreshed.length || record.pendingInstall) record.pendingInstall = { unfrozen: dependenciesChanged };
-  if (status.length) await writeRecord(core, owner, p, record);
+  if (status.length) await save();
   return { refreshed, dependenciesChanged, backups };
 }
