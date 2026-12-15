@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createServer } from '../src/server.ts';
+import { createServer, type PanelServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -15,16 +15,21 @@ const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
 };
 
 // A panel on its own port that the test can stop and start again on the same address.
-async function stoppablePanel(t: any, name: string) {
+async function stoppablePanel(t: TestContext, name: string) {
   const root = await temporaryDirectory(t, { prefix: name });
   const port = await freePort(), config = { repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port };
-  const listen = async () => { const panel = createServer(config); await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); return panel; };
-  let panel: any = await listen();
+  const listen = async (configure?: (server: PanelServer) => void) => {
+    const panel = createServer(config);
+    configure?.(panel);
+    await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+    return panel;
+  };
+  let panel: PanelServer | null = await listen();
   onTeardown(t, async () => { await panel?.close(); });
   return {
-    url: panel.url as string, origin: new URL(panel.url).origin,
-    async stop() { await panel.close(); panel = null; },
-    async start() { panel = await listen(); },
+    url: panel.url, origin: new URL(panel.url).origin,
+    async stop() { await panel?.close(); panel = null; },
+    async start(configure?: (server: PanelServer) => void) { panel = await listen(configure); },
   };
 }
 
@@ -58,6 +63,39 @@ test('button-less address-only Session closed preserves native Escape and automa
     await panel.start();
     await until(evaluate, `!window.__marker && document.readyState==='complete' && !!document.xrbStatusBar`);
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false, 'the fresh page opens without the dialog');
+  });
+});
+
+test('Session closed keeps Apps open while the replacement answers ping but discovery is stalled', options, async t => {
+  const panel = await stoppablePanel(t, 'session-resume');
+  const finish = Promise.withResolvers<void>();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
+    await evaluate(`window.__marker=true;window.__recoveryStatuses=[];const actualFetch=fetch;window.fetch=async (url,init)=>{
+      const recovery=document.xrbStatusBar.sessionClosed&&new URL(url,location.href).pathname==='/api/panel';
+      const response=await actualFetch(url,init);
+      if(recovery)__recoveryStatuses.push(response.status);
+      return response;
+    };`);
+    await panel.stop();
+    await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
+    try {
+      await panel.start(({ panel: replacement }) => {
+        replacement.discoveryTimeoutMs = 1000;
+        replacement.discoverPluginServices = async () => {
+          await finish.promise;
+          return { revision: 'replacement', code: new Map(), roots: [], problem: null };
+        };
+      });
+      const health = await fetch(new URL('/api/ping', panel.url), { signal: AbortSignal.timeout(2000) });
+      assert.equal(health.status, 200);
+      assert.equal((await health.json()).app, 'xrb-control-panel');
+      // Let discovery actually expire; a premature reload would replace the page with a JSON 503.
+      await until(evaluate, `window.__marker && window.__recoveryStatuses.includes(503)`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), true);
+    } finally { finish.resolve(); }
+    await until(evaluate, `!window.__marker && document.readyState==='complete' && !!document.xrbStatusBar && !!document.xrbConsole`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
   });
 });
 

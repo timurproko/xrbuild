@@ -65,7 +65,7 @@ The panel SHALL serve health and read-only run state without waiting for plugin 
 
 ### Requirement: An open page shows that its panel stopped
 
-When the panel stops and no restart/preparation is underway, the page SHALL show Session closed (muted icon, origin URL, no buttons/spinner) as a native button-less modal. The status bar SHALL stay the default bar, More alone with its actions unavailable. The page SHALL reload when the panel answers again; extension polling SHALL pause without error toasts. Confirmation and recovery SHALL use bounded health and preparation probes, not maintenance status.
+When the panel stops and no restart/preparation is underway, the page SHALL show Session closed (muted icon, origin URL, no buttons/spinner) as a native button-less modal. The status bar SHALL stay the default bar, More alone with its actions unavailable. The page SHALL reload when the panel answers again; extension polling SHALL pause without error toasts. Confirmation SHALL use bounded health and preparation probes. Recovery SHALL wait for a bounded panel readiness response before reloading.
 
 #### Scenario: Panel process ends while a page is open
 - **WHEN** a page is open and its panel's server stops, and no preparation answers on that address
@@ -78,6 +78,10 @@ When the panel stops and no restart/preparation is underway, the page SHALL show
 #### Scenario: Panel comes back
 - **WHEN** the panel answers again on the same address after Session closed was shown
 - **THEN** the page reloads from it by itself without requiring a Reload button
+
+#### Scenario: Replacement is live but discovery is delayed
+- **WHEN** a replacement panel answers the health probe but cannot serve the Apps page until plugin discovery settles
+- **THEN** the browser keeps the existing page and continues polling until it can reload into Apps
 
 #### Scenario: Brief interruption
 - **WHEN** one status read fails but the panel answers the confirming read
