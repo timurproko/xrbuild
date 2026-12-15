@@ -9,7 +9,9 @@ import { createServer } from 'vite';
 const sampleRoot = fileURLToPath(new URL('../', import.meta.url));
 if (!process.env.XRB_PLUGIN_API || !process.env.XRB_CORE) throw new Error('Tests require XRB_PLUGIN_API and XRB_CORE');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
-const { liveCoreConfig } = await import(pathToFileURL(path.join(process.env.XRB_CORE, 'packages/control-panel/src/dev-core.vite.mjs')).href);
+// The core's published dev-core entry, resolved like every embedded test resolves core code.
+const coreModules = createRequire(path.join(process.env.XRB_CORE, 'packages/plugin-api/index.ts'));
+const { liveCoreConfig } = await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/dev-core')).href);
 
 test('a linked core file gets the app\'s CommonJS dependencies pre-bundled as ES modules', async (t) => {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-core-link' }));
