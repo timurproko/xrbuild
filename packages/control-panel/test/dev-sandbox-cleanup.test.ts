@@ -6,6 +6,8 @@ import {
   backupRetentionDecision, cleanupDevSandboxes, wipeDevSandboxes, expireDevSnapshotBackups, inspectDevSandboxGroup, listDevSandboxes, planDevSandboxCleanup, sandboxCleanupOutcomes, type DevSandboxGroup,
 } from '../src/dev-sandbox-cleanup.ts';
 import { prepareDevSnapshot } from '../src/dev-workspace.ts';
+import { acquireDevSnapshotLease } from '../src/dev-snapshot-lock.ts';
+import { CURRENT_SUFFIX, OWNER_SUFFIX, readSnapshotSelection, recordSnapshotMember } from '../src/dev-snapshot-layout.ts';
 import { developmentIdentityRoot, developmentLineage, readDevelopmentIdentityIndex, type PrivateRestriction } from '../src/dev-identity-store.ts';
 import { readCleanupLedger } from '../src/cleanup-pending.ts';
 import { REPO } from '../src/env.ts';
@@ -116,6 +118,19 @@ test('cleanup and launch contend on one lease and a live owner keeps its group',
   assert.ok(await exists(`${orphan}.lock`), 'another owner\'s lease is never removed');
 });
 
+test('managed orphan collection uses a generation receipt but protects a read-only source', async t => {
+  const f = await fixture(t), source = path.join(f.base, 'source'), runtimes = path.join(f.base, 'runtimes'), owner = path.join(f.base, 'gone');
+  await fs.mkdir(source); await fs.mkdir(runtimes); await fs.mkdir(owner);
+  const root = path.join(f.managed, 'orphan-0000000a');
+  const snapshot = await prepareDevSnapshot({ core: f.base, source, root, sourceUserRoot: runtimes, worktree: owner });
+  await fs.rmdir(owner);
+  const options = { root: f.managed, identityHome: f.home, store: { restrict } };
+  assert.equal((await cleanupDevSandboxes({ ...options, protect: [snapshot.workspace] }))[0].reason, 'source-in-use');
+  assert.ok(await exists(snapshot.workspace));
+  assert.equal((await cleanupDevSandboxes(options))[0].result, 'removed');
+  for (const file of [snapshot.root, snapshot.root + OWNER_SUFFIX, root + CURRENT_SUFFIX, root + '.lock']) assert.equal(await exists(file), false, file);
+});
+
 test('one backup expires at next successful distinct start', async t => {
   const f = await fixture(t), source = path.join(f.base, 'source'), core = path.join(f.base, 'core'), runtimes = path.join(f.base, 'runtimes');
   await fs.mkdir(path.join(source, 'plugins'), { recursive: true }); await fs.mkdir(core); await fs.mkdir(runtimes);
@@ -123,30 +138,94 @@ test('one backup expires at next successful distinct start', async t => {
   await fs.mkdir(path.dirname(custom), { recursive: true });
   // A legacy unrecorded backup of a custom destination: any later successful start expires it.
   const options = { core, source, root: custom, sourceUserRoot: runtimes, worktree: core };
-  await prepareDevSnapshot({ ...options, invocation: 'first' });
-  const receipt = JSON.parse(await fs.readFile(path.join(custom, 'snapshot.json'), 'utf8'));
-  assert.equal(receipt.worktree, await fs.realpath(core)); assert.ok(receipt.generation);
+  const first = await prepareDevSnapshot({ ...options, invocation: 'first' });
+  const receipt = JSON.parse(await fs.readFile(path.join(first.root, 'snapshot.json'), 'utf8'));
+  assert.equal(receipt.worktree, await fs.realpath(core)); assert.equal(receipt.group, path.basename(custom));
   const second = await prepareDevSnapshot({ ...options, refresh: true, invocation: 'second', identityHome: f.home });
-  assert.ok(second.backup);
+  assert.equal(second.backup, first.root);
   const third = await prepareDevSnapshot({ ...options, refresh: true, invocation: 'third', identityHome: f.home });
   const group = await inspectDevSandboxGroup(custom);
-  assert.deepEqual(group!.backups.map(b => path.join(path.dirname(custom), b.name)), [third.backup], 'repeated refresh keeps at most one backup');
-  assert.equal(group!.primary!.backup!.invocation, 'third');
-  // The creating invocation keeps its backup; a failed or not-yet-ready start keeps it too.
-  assert.deepEqual(await expireDevSnapshotBackups({ root: custom, invocation: 'third', identityHome: f.home, store: { restrict } }), []);
+  assert.deepEqual(new Set(group!.backups.map(b => path.join(path.dirname(custom), b.name))), new Set([first.root, second.root]), 'physical cleanup waits until readiness');
+  assert.deepEqual(group!.selection?.backup, { name: path.basename(second.root), invocation: 'third' }, 'only the prior current is the designated recovery copy');
+  // The creating invocation keeps its backup and removes older leftovers; a failed or not-yet-ready start keeps it too.
+  assert.deepEqual((await expireDevSnapshotBackups({ root: custom, invocation: 'third', identityHome: f.home, store: { restrict } })).map(r => [r.name, r.result]), [[path.basename(first.root), 'removed']]);
+  assert.ok(await exists(second.root));
   assert.deepEqual(backupRetentionDecision({ backups: ['b'], invocation: 'fourth', ready: false }).expire, []);
   const expired = await expireDevSnapshotBackups({ root: custom, invocation: 'fourth', identityHome: f.home, store: { restrict } });
   assert.deepEqual(expired.map(r => r.result), ['removed']);
   assert.equal(await exists(third.backup!), false);
-  assert.equal(JSON.parse(await fs.readFile(path.join(custom, 'snapshot.json'), 'utf8')).backup, undefined, 'bookkeeping follows removal');
+  assert.equal(readSnapshotSelection(custom)?.backup, undefined, 'bookkeeping follows removal');
   // Old multiple backups normalize at the next ready start; an unrelated sibling is untouched.
   await fs.mkdir(`${custom}.backup-1-0000aaaa`); await fs.mkdir(`${custom}.backup-2-0000bbbb`);
   await fs.writeFile(path.join(path.dirname(custom), 'my sandbox-other'), 'unrelated');
   const normalized = await expireDevSnapshotBackups({ root: custom, invocation: 'fifth', identityHome: f.home, store: { restrict } });
   assert.equal(normalized.length, 2);
-  assert.deepEqual((await fs.readdir(path.dirname(custom))).sort(), ['my sandbox', 'my sandbox-other']);
+  assert.deepEqual((await fs.readdir(path.dirname(custom))).sort(), ['my sandbox-other', path.basename(custom + CURRENT_SUFFIX), path.basename(third.root), path.basename(third.root + OWNER_SUFFIX)].sort());
   // A different owning checkout is refused, never adopted.
   await assert.rejects(prepareDevSnapshot({ ...options, worktree: f.base }), /owned by another checkout/);
+});
+
+test('locked old generations never block refresh; cleanup reports and retries partial removal', async t => {
+  const f = await fixture(t), source = path.join(f.base, 'source'), runtimes = path.join(f.base, 'runtimes');
+  await fs.mkdir(source); await fs.mkdir(runtimes);
+  const root = path.join(f.managed, 'held-0000000a'), options = { core: f.base, source, root, sourceUserRoot: runtimes, worktree: f.base };
+  const first = await prepareDevSnapshot({ ...options, invocation: 'first' });
+  const rmdir = fs.rmdir.bind(fs), locked = first.root;
+  let held = true, failures = 0;
+  t.mock.method(fs, 'rmdir', async (file: string) => {
+    if (held && (file === locked || file === path.toNamespacedPath(locked))) {
+      failures++;
+      throw Object.assign(Error('simulated held directory'), { code: 'EPERM' });
+    }
+    return rmdir(file);
+  });
+  const second = await prepareDevSnapshot({ ...options, refresh: true, invocation: 'second' });
+  const third = await prepareDevSnapshot({ ...options, refresh: true, invocation: 'third' });
+  assert.equal(failures, 0, 'refresh does not try to remove older copies on the startup path');
+  const oldLegacy = await f.sandbox('held-0000000a.backup-1-0000aaaa', f.owner(f.present));
+  const lines: string[] = [], lease = await acquireDevSnapshotLease(root);
+  try {
+    const run = (invocation: string) => expireDevSnapshotBackups({ root, invocation, identityHome: f.home, store: { restrict }, log: line => lines.push(line) });
+    const expired = await run('third');
+    assert.deepEqual(Object.fromEntries(expired.map(r => [r.name, r.result])), { [path.basename(locked)]: 'failed', [path.basename(oldLegacy)]: 'removed' });
+    assert.ok(lines.some(line => line.includes(locked) && line.includes('simulated held directory')));
+    assert.ok(failures > 0);
+    assert.ok(await exists(locked)); assert.ok(await exists(locked + OWNER_SUFFIX));
+    assert.equal(await exists(path.join(locked, 'snapshot.json')), false, 'the sidecar preserves recognition through partial removal');
+    assert.ok(await exists(second.root), 'the active recovery copy remains');
+    assert.equal(readSnapshotSelection(root)?.current, path.basename(third.root));
+    held = false;
+    assert.deepEqual(new Set((await run('fourth')).map(r => r.name)), new Set([path.basename(locked), path.basename(second.root)]));
+    assert.equal(await exists(locked), false); assert.equal(await exists(locked + OWNER_SUFFIX), false);
+    assert.equal(readSnapshotSelection(root)?.backup, undefined);
+  } finally { await lease.release(); }
+});
+
+test('explicit wipe leases mixed layouts and leaves unowned generation lookalikes untouched', async t => {
+  const f = await fixture(t), name = 'mixed-00000001';
+  const legacy = await f.sandbox(name, f.owner(f.present));
+  const old = await f.sandbox(`${name}.backup-1-0000aaaa`, f.owner(f.present));
+  const source = path.join(f.base, 'source'), runtimes = path.join(f.base, 'runtimes');
+  await fs.mkdir(source); await fs.mkdir(runtimes);
+  const options = { core: f.base, source, root: legacy, sourceUserRoot: runtimes, worktree: f.base };
+  const receiptFile = path.join(legacy, 'snapshot.json');
+  await fs.writeFile(receiptFile, JSON.stringify(f.owner(f.present, { source, sourceUserRoot: runtimes })));
+  const generation = await prepareDevSnapshot({ ...options, refresh: true });
+  const interrupted = await f.sandbox(`${name}.g-00000000-0000-4000-8000-000000000001`, null);
+  await recordSnapshotMember(legacy, path.basename(interrupted), f.present);
+  const unrelated = await f.sandbox(`${name}.g-00000000-0000-4000-8000-000000000002`, null);
+  const lease = await acquireDevSnapshotLease(legacy);
+  const wipe = () => wipeDevSandboxes({ root: f.managed, identityHome: f.home, store: { restrict } });
+  try {
+    const report = await wipe();
+    assert.equal(report.refused, true);
+    assert.ok(await exists(old)); assert.ok(await exists(generation.root));
+  } finally { await lease.release(); }
+  const report = await wipe();
+  assert.equal(report.groups[0].result, 'removed');
+  assert.ok(report.unrelated.includes(path.basename(unrelated)));
+  for (const file of [legacy, old, generation.root, generation.root + OWNER_SUFFIX, legacy + CURRENT_SUFFIX, interrupted, interrupted + OWNER_SUFFIX]) assert.equal(await exists(file), false, file);
+  assert.ok(await exists(unrelated));
 });
 
 test('clean command lists sizes then refuses or skips locked groups', async t => {
@@ -275,7 +354,7 @@ test('an obsolete lone lease is wiped and a damaged sandbox is named, never gues
   // Startup collection keeps all of them; the damaged sandbox gets one named line, lone leases none.
   await cleanupDevSandboxes({ root: f.managed, identityHome: f.home, probe, log: line => logs.push(line) });
   const named = logs.filter(line => line.includes('damaged-0000000d'));
-  assert.equal(named.length, 1); assert.match(named[0], /no valid snapshot\.json \(malformed-receipt\).*kept/);
+  assert.equal(named.length, 1); assert.match(named[0], /could not be verified \(malformed-receipt\).*kept/);
   assert.ok(await exists(path.join(f.managed, 'stale-0000000a.lock')), 'automatic collection never removes a lone lease');
   // The explicit wipe removes the stale lone lease, keeps the live one (with --skip-locked) and names the rest.
   const out: string[] = [];

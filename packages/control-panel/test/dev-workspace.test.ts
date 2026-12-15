@@ -213,6 +213,8 @@ test('refresh succeeds even when the previous generation cannot be renamed', asy
   const f = await fixture(t), first = await prepareDevSnapshot(f.options);
   await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'recoverable edit');
   await f.write('plugins/tracker/revision.txt', 'new revision');
+  const runtime = path.join(f.sourceUserRoot, 'plugins', 'tracker', 'v1');
+  await fs.mkdir(runtime, { recursive: true }); await fs.writeFile(path.join(runtime, 'data.bin'), 'prepared runtime');
   const rename = fs.rename.bind(fs);
   t.mock.method(fs, 'rename', async (from: string, to: string) => {
     if (from === first.root || to === first.root) throw Object.assign(new Error('held generation'), { code: 'EPERM' });
@@ -228,6 +230,7 @@ test('refresh succeeds even when the previous generation cannot be renamed', asy
   assert.deepEqual(readSnapshotSelection(f.root), { version: 1, current: path.basename(refreshed.root), backup: { name: path.basename(first.root), invocation: 'refresh' } });
   assert.equal(await fs.readFile(path.join(refreshed.backup!, 'workspace/xrb-plugins.json'), 'utf8'), 'recoverable edit');
   assert.equal(await fs.readFile(path.join(refreshed.workspace, 'plugins/tracker/revision.txt'), 'utf8'), 'new revision');
+  assert.equal(await fs.readFile(path.join(refreshed.home, '.xrbuild/plugins/tracker/v1/data.bin'), 'utf8'), 'prepared runtime');
   assert.match(await fs.readFile(path.join(refreshed.workspace, 'xrb-plugins.json'), 'utf8'), /quality/);
 });
 

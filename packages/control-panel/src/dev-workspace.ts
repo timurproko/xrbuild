@@ -228,7 +228,7 @@ async function reboundReceipt(generation: string, source: string, workspace: str
  * incomplete generation fails the same way in both. Caches and downloads are not prepared output and stay behind.
  * A generation whose receipt changed is replaced; an unchanged one is kept.
  */
-async function mirrorPreparedRuntimes(o: { from: string; to: string; source: string; workspace: string; log: (line: string) => void; copied: () => void }): Promise<void> {
+async function mirrorPreparedRuntimes(o: { from: string; to: string; source: string; workspace: string; log: (line: string) => void; copied: () => void; fresh?: boolean }): Promise<void> {
   const plugins = path.join(o.from, 'plugins');
   for (const runtime of await fs.readdir(plugins, { withFileTypes: true }).catch(absent) ?? []) {
     if (!runtime.isDirectory()) continue;
@@ -240,6 +240,12 @@ async function mirrorPreparedRuntimes(o: { from: string; to: string; source: str
       const present = await fs.lstat(to).catch(absent);
       if (present && (wanted === null || wanted === await readSnapshotMetadata(path.join(to, MESH_RUNTIME_RECEIPT), o.to).catch(absent))) continue;
       o.log(`[dev-panel] Copying prepared runtime ${runtime.name}/${name}…`);
+      if (o.fresh) {
+        // This generation is not yet selected. Copy directly; the outer transaction handles any failed preparation.
+        await copyTree(from, to, o.from, false, new Set(), undefined, o.copied);
+        if (wanted !== null) await fs.writeFile(path.join(to, MESH_RUNTIME_RECEIPT), wanted);
+        continue;
+      }
       const temp = `${to}.importing-${randomUUID()}`;
       try {
         await copyTree(from, temp, o.from, false, new Set(), undefined, o.copied);
@@ -512,7 +518,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     await copyEmbeddedWorkingProjects({ source, core, physical: final.workspace, workspace: final.workspace, sourceUserRoot, home: final.home, log, copied });
     await adoptSourcePluginBuilds({ source, core, staged: final.workspace, final: final.workspace, log });
     options.phase?.(2);
-    await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(final.home, '.xrbuild'), source, workspace: final.workspace, log, copied });
+    await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(final.home, '.xrbuild'), source, workspace: final.workspace, log, copied, fresh: true });
     await rebaseSavedPaths(final.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(final.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');

@@ -10,5 +10,5 @@
 
 ## 2. Generation retention and cleanup
 
-- [ ] 2.1 Recognize managed generations, the selection receipt and exact legacy siblings in cleanup and pending retries; keep ownership, no-follow, lease and identity-preservation guards. Cover mixed layouts and explicit wipe, including live-lease and unrelated-entry protection, in `dev-sandbox-cleanup.test.ts`.
-- [ ] 2.2 Expire obsolete copies after readiness without gating launch; retain only the designated recovery generation on its creating invocation. Simulate an older directory refusing deletion, assert independent cleanup and useful reporting, and retry after release. Cover failed starts, restart and legacy signing preservation; document the retention and cleanup behavior in `docs/development.md` and the cleanup help as applicable.
+- [x] 2.1 Recognize managed generations, the selection receipt and exact legacy siblings in cleanup and pending retries; keep ownership, no-follow, lease and identity-preservation guards. Cover mixed layouts and explicit wipe, including live-lease and unrelated-entry protection, in `dev-sandbox-cleanup.test.ts`.
+- [x] 2.2 Expire obsolete copies after readiness without gating launch; retain only the designated recovery generation on its creating invocation. Simulate an older directory refusing deletion, assert independent cleanup and useful reporting, and retry after release. Cover failed starts, restart and legacy signing preservation; document the retention and cleanup behavior in `docs/development.md` and the cleanup help as applicable.

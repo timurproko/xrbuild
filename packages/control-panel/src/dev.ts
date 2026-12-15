@@ -2,9 +2,10 @@
 export * from './dev-workspace.ts';
 export {
   listDevSandboxes, inspectDevSandboxGroup, assertManagedSandboxRoot, MANAGED_ROOT_NAME, readSandboxReceipt, recordedOwnerState, groupOwner, planDevSandboxCleanup, backupRetentionDecision, cleanupDevSandboxes, expireDevSnapshotBackups,
-  pruneBackupsForRefresh, wipeDevSandboxes, sandboxCleanupOutcomes, backupCleanupOutcomes, DEV_SANDBOX_OWNER,
+  wipeDevSandboxes, sandboxCleanupOutcomes, backupCleanupOutcomes, DEV_SANDBOX_OWNER,
   type DevSandboxGroup, type DevSandboxInventory, type SandboxDecision, type SandboxPlanFacts, type GroupResult, type MemberResult, type WipeReport, type WipeOptions, type CollectOptions,
 } from './dev-sandbox-cleanup.ts';
+export { OWNER_SUFFIX as DEV_SNAPSHOT_OWNER_SUFFIX } from './dev-snapshot-layout.ts';
 export { acquireDevSnapshotLease, readDevSnapshotLock, type DevSnapshotLease, type DevSnapshotLock, type DevSnapshotPhase, type DevProcessProbe } from './dev-snapshot-lock.ts';
 export { probe, launch, createServer } from './server.ts';
 export { REPO, WORKSPACE, workspaceDir, workspaceSelection, workspaceChoice, projectsDir, log } from './env.ts';

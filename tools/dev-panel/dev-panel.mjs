@@ -34,7 +34,7 @@ export async function waitForDevelopmentReady({ port, pid, workspace, signal, in
  * collect orphaned managed groups one at a time, and record every outcome in the pending-cleanup ledger. Never
  * rejects: a failure is logged and recorded, and never changes the running panel. Abort and await it on shutdown.
  */
-export function scheduleDevelopmentCleanup({ root, managedRoot, invocation, identityHome, ledger = identityHome && cleanupLedgerFile(identityHome), signal, log = console.log }) {
+export function scheduleDevelopmentCleanup({ root, managedRoot, invocation, identityHome, protect, ledger = identityHome && cleanupLedgerFile(identityHome), signal, log = console.log }) {
   return (async () => {
     await new Promise(resolve => setImmediate(resolve)); // never inside the readiness path itself
     const outcomes = [];
@@ -44,7 +44,7 @@ export function scheduleDevelopmentCleanup({ root, managedRoot, invocation, iden
       catch (error) { if (!signal?.aborted) log(`[dev-panel] WARNING: development ${name} failed: ${error.message}. The panel keeps running; it is retried at the next start.`); }
     };
     await step('backup expiry', async () => backupCleanupOutcomes(root, await expireDevSnapshotBackups({ root, invocation, identityHome, signal, log })));
-    await step('sandbox cleanup', async () => sandboxCleanupOutcomes(managedRoot, await cleanupDevSandboxes({ root: managedRoot, current: root, identityHome, signal, log })));
+    await step('sandbox cleanup', async () => sandboxCleanupOutcomes(managedRoot, await cleanupDevSandboxes({ root: managedRoot, current: root, protect, identityHome, signal, log })));
     if (outcomes.length && ledger) {
       try { await recordCleanupOutcomes(ledger, outcomes); }
       catch (error) { log(`[dev-panel] WARNING: could not record cleanup results (${error.message}); they are rediscovered at the next start.`); }
@@ -65,7 +65,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
       'The group’s .current.json selects a .g-<id> sibling (or a legacy plain copy); the panel uses that folder’s workspace.\n' +
       'Source: --from, else XRB_DEV_SOURCE, else the linked main checkout\'s private workspace (or this checkout\'s own private workspace).\n' +
       'Reuse keeps local settings; --refresh prepares a new generation from source before switching the receipt. The previous copy stays in place as one recovery backup until the next successful start.\n' +
-      'Sandboxes of removed checkouts and expired backups are removed automatically after the panel is ready; development signing identities are kept in the home\'s keys/dev store. Wipe: pnpm panel:dev:clean.\n' +
+      'After readiness, sandbox cleanup reports and retries locked leftovers without blocking launch. Development signing stays in the home\'s keys/dev store. Wipe: pnpm panel:dev:clean.\n' +
       'Copies installed runtimes from ~/.xrbuild, then prepares missing application/native runtime in the isolated copy. Never pulls or writes back to the source.');
     return;
   }
@@ -80,7 +80,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
   const options = { core, source, root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)), identityHome, worktree: core, invocation,
     sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
     refresh: flags.has('--refresh'), log: console.log };
-  const { root } = await devSnapshotPaths(options);
+  const paths = await devSnapshotPaths(options), { root } = paths;
   const containingCheckout = await containingGitCheckout(root);
   if (containingCheckout) console.warn(`[dev-panel] Warning: ${root} is inside the Git checkout ${containingCheckout}. Plugins that keep runtime files out of Git (MANO) will not run there; omit --workspace to use ${defaultDevSnapshotRoot(core)}.`);
   // Until the panel itself can answer, its address shows what the preparation is doing.
@@ -138,7 +138,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
         if (child.pid) await lease.setPhase('running', child.pid);
         // Cleanup is scheduled once per invocation, only after this exact child answers; restarts do not repeat it.
         if (child.pid && !cleanup) void waitForDevelopmentReady({ port, pid: child.pid, workspace: snapshot.workspace, signal: childGone.signal }).then(ready => {
-          if (ready && !cleanup && !maintenance.signal.aborted) cleanup = scheduleDevelopmentCleanup({ root, managedRoot: path.dirname(defaultDevSnapshotRoot(core)), invocation, identityHome, signal: maintenance.signal });
+          if (ready && !cleanup && !maintenance.signal.aborted) cleanup = scheduleDevelopmentCleanup({ root, managedRoot: path.dirname(defaultDevSnapshotRoot(core)), invocation, identityHome, protect: [paths.source, paths.sourceUserRoot, paths.core], signal: maintenance.signal });
         });
         code = await exited;
       } finally {

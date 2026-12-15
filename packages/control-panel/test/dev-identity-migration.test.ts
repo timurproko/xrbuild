@@ -156,10 +156,10 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
   await fs.mkdir(path.join(source, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.real'), { recursive: true });
   await fs.writeFile(path.join(source, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.real', 'android.keystore'), 'real-source-key');
   const options = { core, source, root, sourceUserRoot, identityHome: f.home };
-  const first = await prepareDevSnapshot(options);
-  // An isolation-era sandbox holding a development identity (as created before the store existed).
-  await fs.mkdir(path.join(first.workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.dev'), { recursive: true });
-  const privateDir = path.join(first.workspace, 'config', 'plugins', 'platform-headset', 'signing', 'com.example.dev');
+  // A plain isolation-era snapshot holds a legacy identity created before the separate store existed.
+  const privateDir = path.join(root, SIGNING, 'com.example.dev');
+  await fs.mkdir(privateDir, { recursive: true });
+  await fs.writeFile(path.join(root, 'snapshot.json'), JSON.stringify({ ...isolated, source, sourceUserRoot, created: new Date().toISOString() }));
   await privateRestriction(privateDir, { create: true });
   for (const [name, text] of Object.entries(pair('dev-key'))) {
     const file = path.join(privateDir, name); await fs.writeFile(file, text); await privateRestriction(file, { create: true });
@@ -169,7 +169,7 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
     assert.ok(!String(args[0]).replaceAll('\\', '/').includes('com.example.real'), 'real source signing is never opened');
     return original(...args);
   });
-  const heldReceipt = path.join(first.root, MIGRATION_RECEIPT), rename = fs.rename.bind(fs);
+  const heldReceipt = path.join(root, MIGRATION_RECEIPT), rename = fs.rename.bind(fs);
   await fs.writeFile(heldReceipt, 'original migration metadata');
   t.mock.method(fs, 'rename', async (from: string, to: string) => {
     if (to === heldReceipt) throw Object.assign(new Error('held legacy migration receipt'), { code: 'EPERM' });
@@ -177,7 +177,7 @@ test('refresh and wipe preserve identity without preserving a backup', async t =
   });
   const refreshed = await prepareDevSnapshot({ ...options, refresh: true });
   t.mock.restoreAll();
-  assert.equal(refreshed.backup, first.root);
+  assert.equal(refreshed.backup, root);
   assert.equal(await fs.readFile(heldReceipt, 'utf8'), 'original migration metadata');
   await assert.rejects(fs.access(path.join(refreshed.workspace, 'config', 'plugins', 'platform-headset', 'signing')), 'the replacement holds no key copy');
   // Delete every sandbox and backup: the identity survives in the store and a recreated lineage reuses it.

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  cleanupDevSandboxes, cleanupLedgerFile, DEV_SANDBOX_OWNER, formatPendingCleanup, originalXrbuildHome, pendingCleanupSummary, readCleanupLedger, retryPendingCleanup, sandboxCleanupOutcomes,
+  cleanupDevSandboxes, cleanupLedgerFile, DEV_SANDBOX_OWNER, DEV_SNAPSHOT_OWNER_SUFFIX, formatPendingCleanup, originalXrbuildHome, pendingCleanupSummary, readCleanupLedger, retryPendingCleanup, sandboxCleanupOutcomes,
   WORKSPACE_OUTPUT_OWNER, workspaceOutputRetry, JOB_STAGING_OWNER, jobStagingRetry, LOCAL_RELEASE_OWNER, localReleaseRetry,
 } from '@xr-build/control-panel/dev';
 
@@ -28,7 +28,8 @@ export const cleanupExecutors = { [WORKSPACE_OUTPUT_OWNER]: workspaceOutputRetry
 export function devSandboxRetry(identityHome) {
   return async record => {
     if (record.identity.startsWith('backup:')) {
-      const present = await fs.lstat(record.path).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+      const exists = file => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+      const present = await exists(record.path) || await exists(record.path + DEV_SNAPSHOT_OWNER_SUFFIX);
       return present ? { result: 'kept', reason: 'awaiting-successful-start', bytes: record.bytes } : { result: 'removed', reason: 'verified-absent', bytes: 0 };
     }
     const [result] = await cleanupDevSandboxes({ root: record.boundary, identityHome, only: path.basename(record.path) });
