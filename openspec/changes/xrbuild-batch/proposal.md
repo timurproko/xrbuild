@@ -17,7 +17,7 @@ Deliver small control-panel improvements together on one cumulative branch and d
 ### Modified Capabilities
 
 - `control-panel`: Live Hands preset status, consistent sidebars, dev watcher resilience and panel availability during plugin discovery.
-- `ci-build-gate`: Browser-enabled coverage of the shared sidebar list on all pull requests.
+- `ci-build-gate`: Browser-enabled coverage of the shared sidebar list and live Hands preset status on all pull requests.
 
 ## Impact
 

@@ -19,3 +19,7 @@
 ## 5. Panel session and discovery resilience
 
 - [x] 5.1 Use bounded health confirmation and serve read-only run state before discovery. Bound discovery waits without bypassing the gate, log slow stages, and exercise delayed discovery and actual session closure in focused tests.
+
+## 6. Browser-enabled Hands status CI
+
+- [x] 6.1 Add the Hands preset status regression to the existing browser-enabled public build step and guard its enrollment in the CI policy test.
