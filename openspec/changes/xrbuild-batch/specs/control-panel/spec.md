@@ -52,7 +52,48 @@ The panel's managed Vite watcher SHALL ignore app-local `.artifacts`, `.cache` a
 - **WHEN** a managed app dev server performs its first scan and an app plugin listens for watcher readiness
 - **THEN** the initial readiness event reports the scanned sources, not an empty placeholder scan
 
+### Requirement: Plugin discovery does not block panel health
+
+The panel SHALL serve health and read-only run state without waiting for plugin discovery. Requests that require discovery SHALL wait only until the shared deadline, then receive a service-unavailable error until the in-flight work settles. Discovery slower than two seconds SHALL log the current stage and stage timings.
+
+#### Scenario: Discovery stalls with status requests in flight
+
+- **WHEN** plugin discovery has not settled by its deadline
+- **THEN** health and read-only run state still answer, while dependent requests fail without using stale services or starting another discovery
+
 ## MODIFIED Requirements
+
+### Requirement: An open page shows that its panel stopped
+
+When the panel stops and no restart/preparation is underway, the page SHALL show Session closed (muted icon, origin URL, no buttons/spinner) as a native button-less modal. The status bar SHALL stay the default bar, More alone with its actions unavailable. The page SHALL reload when the panel answers again; extension polling SHALL pause without error toasts. Confirmation and recovery SHALL use bounded health and preparation probes, not maintenance status.
+
+#### Scenario: Panel process ends while a page is open
+- **WHEN** a page is open and its panel's server stops, and no preparation answers on that address
+- **THEN** within a few seconds the dimmed page shows Session closed with only its origin URL and no buttons, and the status bar shows only More, with no Restart, Rebuild, Update or Session closed item
+
+#### Scenario: Closed dialog dismissed
+- **WHEN** the person dismisses the button-less Session closed dialog with native Escape
+- **THEN** the page stays readable, no custom focus trap runs, and the status bar still shows only More
+
+#### Scenario: Panel comes back
+- **WHEN** the panel answers again on the same address after Session closed was shown
+- **THEN** the page reloads from it by itself without requiring a Reload button
+
+#### Scenario: Brief interruption
+- **WHEN** one status read fails but the panel answers the confirming read
+- **THEN** no Session closed dialog shows
+
+#### Scenario: Restart with no panel
+- **WHEN** the person clicks Restart and neither the panel nor a preparation answers
+- **THEN** the page shows Session closed instead of Restart failed with a network error
+
+#### Scenario: Extension polling during closure
+- **WHEN** a plugin request encounters a transient unavailable panel and the core marks the session closed or restarting
+- **THEN** it shows no failed-fetch toast, pauses reads while closed, and resumes through existing recovery/reload without suppressing genuine plugin-operation errors
+
+#### Scenario: Maintenance status cannot complete while the panel is live
+- **WHEN** maintenance status or the live stream fails while discovery is delayed and the panel answers the health probe
+- **THEN** the page does not show Session closed
 
 ### Requirement: The project list has one even gap
 

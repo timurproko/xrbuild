@@ -431,6 +431,8 @@ export class Panel {
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
   discoveryMaxAgeMs = 1000;
+  discoveryTimeoutMs = 10_000;
+  discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
   restartPending = false;
   restartWorkPending: () => boolean = () => false;
@@ -971,12 +973,28 @@ export class Panel {
   }
 
   async synchronizePluginServices(force = false): Promise<void> {
+    // A timed-out scan still owns its slot until it settles; later callers get the same refusal, not stale services.
+    if (this.servicesSync) return this.servicesSync;
     if (this.captureOwner || this.handSessions.busy) return;
     if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < this.discoveryMaxAgeMs) return;
-    if (this.servicesSync) return this.servicesSync;
-    this.servicesSync = (async () => {
+    const started = performance.now(), slowMs = 2000, timings: string[] = [];
+    let stage = 'catalog', stageStarted = started;
+    const markStage = (next: string) => {
+      if (next === stage) return;
+      const now = performance.now();
+      timings.push(`${stage}=${Math.round(now - stageStarted)} ms`);
+      stage = next; stageStarted = now;
+    };
+    const warn = (result: string) => {
+      const now = performance.now();
+      log(`[plugins] Warning: discovery ${result} after ${Math.round(now - started)} ms (${[...timings, `${stage}=${Math.round(now - stageStarted)} ms`].join(', ')})`);
+    };
+    const slow = setTimeout(() => warn(`still running in ${stage}`), slowMs);
+    slow.unref();
+    const work = Promise.resolve().then(async () => {
       try {
-        const snapshot = await pluginDiscoverySnapshot(this.repo, this.workspace);
+        const snapshot = await this.discoverPluginServices(this.repo, this.workspace, markStage);
+        markStage('revision check');
         if (this.changingPlugins) return;
         this.servicesCheckedMs = Date.now();
         if (this.servicesRevision === null && !snapshot.problem) {
@@ -987,6 +1005,7 @@ export class Panel {
         this.servicesPending = true;
         this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
         const restartRequired = this.codeChanged(snapshot);
+        markStage('extension invalidation and tool discovery');
         await this.onPluginSourcesChanged(restartRequired);
         if (snapshot.problem || restartRequired) {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
@@ -995,6 +1014,7 @@ export class Panel {
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
         if (this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
+        markStage('service refresh');
         await this.withPluginMutation(() => this.refreshPluginServices());
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
       } catch (error) {
@@ -1002,7 +1022,15 @@ export class Panel {
         this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
         this.publicationStatuses.clear(); clearProviderCache();
       }
-    })().finally(() => { this.servicesSync = null; });
+    }).finally(() => {
+      clearTimeout(slow);
+      this.servicesSync = null;
+      if (performance.now() - started > slowMs) warn('settled');
+    });
+    this.servicesSync = within(work, this.discoveryTimeoutMs, 'Plugin discovery').catch(() => {
+      warn(`deadline exceeded in ${stage}`);
+      throw new HttpError(503, 'Plugin discovery is still running. Retry shortly or restart the panel.');
+    });
     return this.servicesSync;
   }
 
@@ -4059,10 +4087,6 @@ ${target.identity.slug}`;
         return true;
       case 'GET run':
         sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
-        return true;
-      case 'GET run/state':
-        // The shared header on every page polls this: the run state alone, without the log.
-        sendJson(res, 200, this.runner.state());
         return true;
       case 'POST run/pause': {
         const body = await readJson<{ paused?: unknown }>(req);

@@ -61,17 +61,19 @@ test('button-less address-only Session closed preserves native Escape and automa
   });
 });
 
-test('one failed status read that the confirming read answers shows no Session closed', options, async t => {
+test('failed maintenance reads do not show Session closed while the bounded ping answers', options, async t => {
   const panel = await stoppablePanel(t, 'session-hiccup');
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
-    await evaluate(`window.__panelReads=0;const actualFetch=fetch;window.fetch=(url,init)=>{
+    await evaluate(`window.__sessionProbes=[];const actualFetch=fetch;window.fetch=(url,init)=>{
       const route=new URL(url,location.href).pathname;
-      if(route==='/api/panel'&&++__panelReads<=2)return Promise.reject(new TypeError('Failed to fetch'));
+      if(route==='/api/panel')return Promise.resolve(Response.json({error:'Plugin discovery is still running'}, {status:503}));
+      if(route==='/api/ping'||route==='/api/preparing')__sessionProbes.push([route, init?.signal instanceof AbortSignal]);
       return actualFetch(url,init);
     };void document.xrbStatusBar.refresh();`);
-    await until(evaluate, `__panelReads>=3`);
-    await sleep(500);
+    await until(evaluate, `__sessionProbes.length>=2`);
+    assert.deepEqual(await evaluate('__sessionProbes.slice(0,2)'), [['/api/ping', true], ['/api/preparing', true]]);
+    await sleep(1800);
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
     assert.equal(await evaluate(`document.xrbStatusBar.sessionClosed`), false);
   });

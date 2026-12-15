@@ -755,6 +755,12 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it passes `APP_HOST_DATA_DIR`); a packaged
 app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
 
+The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
+When checking a stalled panel, try `/api/ping` and `/api/run/state` first: neither waits for plugin discovery.
+Plugin-dependent requests share a 10-second discovery deadline and return a retryable error if it expires;
+no second discovery starts while the original one is still running. Discovery lasting over two seconds writes stage
+timings to `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
+
 ## Hard-won facts (keep)
 
 - Pages on https://app.local are a "public" origin to Chromium: its Local Network Access checks silently drop the

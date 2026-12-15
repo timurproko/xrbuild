@@ -15,6 +15,7 @@ Reuse the managed run's provider signal and existing status styles. Share sideba
 - Integrate each finished source change independently and preserve commit authorship. Fold its spec delta into this change rather than importing a second active OpenSpec change.
 - Preserve Vite's original scan and readiness event. During setup, bind the error listener on first error only for the watcher carrying this run's unique ignore predicate; remove that temporary binding hook when the watcher is handed over. Log through Vite without a process-level exception handler.
 - Add the sidebar regression to the existing browser-enabled public build step rather than starting another job or enabling browsers in the general shards.
+- Confirm lost sessions using bounded health and preparation probes, not maintenance status. Serve the existing run-state snapshot before plugin synchronization. Share one discovery deadline and keep the in-flight scan as the gate after expiry so callers fail fast rather than using stale services or starting overlapping work.
 
 ## Risks / Trade-offs
 

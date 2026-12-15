@@ -24,8 +24,10 @@ async function installedDependencies(dir: string, pkg: any): Promise<string> {
 }
 
 export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null }
-export async function pluginDiscoverySnapshot(core: string, workspace: string): Promise<DiscoverySnapshot> {
+export async function pluginDiscoverySnapshot(core: string, workspace: string, stage: (name: string) => void = () => {}): Promise<DiscoverySnapshot> {
+  stage('catalog');
   const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
+  stage('declarations');
   hash.update(await pluginPrefsRevision(workspace)); hash.update(JSON.stringify(catalog.problems));
   let needsRuntime = false;
   for (const plugin of catalog.plugins) {
@@ -42,11 +44,13 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string): 
     if (catalog.selected.some(item => item.key === plugin.key) && pluginEnabled(plugin, catalog.prefs)
       && (plugin.origin === 'bundled' && plugin.meta.panelTools?.length || Object.values(plugin.meta.references ?? {}).some(reference => reference.plugin.startsWith('bundled:')))) needsRuntime = true;
   }
+  stage('runtime lookup');
   let runtime: string | null = null, problem: string | null = null;
   if (needsRuntime) {
     try { runtime = (await embeddedServiceRuntime(core, workspace)).root; hash.update(runtime ?? 'packaged'); }
     catch (error) { problem = (error as Error).message; hash.update(`unavailable:${problem}`); }
   }
+  stage('source scan');
   const roots: string[] = [];
   const omit = new Set(['.git', '.xrbuild', '.artifacts', 'node_modules', 'bin', 'build', 'builds', 'third_party', 'logs', 'recordings']);
   for (const plugin of catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs))) {
@@ -75,6 +79,7 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string): 
     };
     await visit(root);
   }
+  stage('configuration');
   // Services are created from the user's plugin configuration: an edit outside Settings must refresh them too
   // (this is configuration, not code, so it never requires a restart).
   for (const plugin of catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs) && plugin.meta.config?.length)) {

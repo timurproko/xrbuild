@@ -15,3 +15,7 @@
 ## 4. Browser-enabled sidebar CI
 
 - [x] 4.1 Add the cross-page sidebar regression to the public build job's browser-enabled step and guard that enrollment with the CI policy test.
+
+## 5. Panel session and discovery resilience
+
+- [x] 5.1 Use bounded health confirmation and serve read-only run state before discovery. Bound discovery waits without bypassing the gate, log slow stages, and exercise delayed discovery and actual session closure in focused tests.
