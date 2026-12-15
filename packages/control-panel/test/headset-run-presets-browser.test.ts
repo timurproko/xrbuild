@@ -96,7 +96,8 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='run'`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>e.dataset.tab)`), ['run', 'left', 'right', 'ui kit']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
+      [['run', 'Run'], ['left', 'Left'], ['right', 'Right'], ['library:bundled:ui-kit', 'UI Kit']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build has no loose headset controls');
     await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="run"]').click();})()`);

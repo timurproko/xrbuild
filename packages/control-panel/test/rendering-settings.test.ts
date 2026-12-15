@@ -39,7 +39,9 @@ test('every run and package carries the app\'s rendering choice', () => {
   // Browser preview and native built runs: launch parameters; native dev runs: the runner adds them to the dev URL.
   assert.match(panel, /for \(const \[key, value\] of renderingLaunchParameters\(m\.rendering\)\) url\.searchParams\.set\(key, value\);/);
   assert.match(panel, /renderingLaunchParameters\(m\.rendering\)\.map\(\(\[key, value\]\) => `&\$\{key\}=\$\{encodeURIComponent\(value\)\}`\)/);
-  assert.match(panel, /cursor, cursorScale, \.\.\.\(m\.rendering \? \{ rendering: m\.rendering \} : \{\}\),/);
+  const nativeRequest = /await this\.runner\.start\(\{([\s\S]*?)\n\s*\}\);/.exec(panel.slice(panel.indexOf('private async runNative(')))?.[1];
+  assert.ok(nativeRequest);
+  assert.match(nativeRequest, /\.\.\.\(m\.rendering \? \{ rendering: m\.rendering \} : \{\}\)/);
   assert.match(runner, /for \(const \[key, value\] of renderingLaunchParameters\(req\.rendering\)\) devUrl\.searchParams\.set\(key, value\);/);
   // Packages and publications stamp the page; the panel's built preview page is stamped too.
   assert.equal(panel.match(/\.\.\.\(m\.rendering \? \{ rendering: m\.rendering \} : \{\}\)/g)?.length, 3);
