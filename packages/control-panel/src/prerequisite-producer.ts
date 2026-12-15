@@ -189,7 +189,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed after dev-sandbox-cleanup: only host-artifacts.ts changed. resolvedHostPaths takes a reader lease on the
 // resolved host runtime and treats an automatic retention maintenance lock as no rebuild. Native sources, CMake recipe,
 // flags, receipts, metadata and the audited setup resources are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd5b54ef6dff893316c6a200b3e46aab16a3da7cfe220c9d1a5ec60cc05562e97';
+// Reviewed after app-development-fixes item 28: app_icon.h/.cpp load the window's big and small icons before the window
+// exists (loadWindowIcons), presenter.h/.cpp register them on the window class (RegisterClassExW hIcon/hIconSm, then
+// WM_SETICON) and main.cpp loads them before createWindow instead of applying one after. Only the window icon changes;
+// prerequisite capability, gates, recorded input, CMake recipe, flags, receipts, metadata and resources are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'cf5888501ba536ff99c78b10d0d4695d3df511aa4739576d0aa61b53a88ea510';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

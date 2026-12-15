@@ -189,7 +189,8 @@ The control panel rebuilds `app-host.exe` and the workspace plugins itself when 
 than their builds ("Rebuild host"). **Rebuild** prepares only what is missing or outdated, with the same checks Run
 uses, and its log names each step it skipped (`Host and plugins are current: skipped.`); with nothing changed it ends
 in seconds. **Rebuild all**, the last entry of the app menu, prepares application components and compiles the host and
-plugins from zero; a host build whose output equals the published runtime keeps that runtime. Component installs share
+plugins from zero; a host build whose output equals the published runtime keeps that runtime. Both then rebuild every
+workspace app whose core copies or build output are out of date, skipping current apps. Component installs share
 one package store per lock file and install offline once it is complete. By hand:
 
 ```text

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { appAssets } from '@app/runtime/vite';
 
 // The app icon (icon.png, set in the panel's icon menu) ships as dist/icon.png for the web manifest; one copy.
 // Without one (the panel's default icon) there is nothing to ship.
@@ -10,7 +11,8 @@ const appIcon = { name: 'app-icon', generateBundle() { if (fs.existsSync('icon.p
 // Settings chosen in the panel's Settings tab reach the running app through the same compiled metadata as Launcher.
 const { componentLibraries, componentSettings } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
 export default defineConfig({
-  plugins: [react(), appIcon],
+  // appAssets(): the app's assets/ folder, served by the dev server and shipped as dist/assets/ (assetUrl in the app).
+  plugins: [react(), appIcon, appAssets()],
   define: { 'import.meta.env.VITE_APP_COMPONENTS': JSON.stringify({ componentLibraries, componentSettings }) },
   base: './', resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
   build: {

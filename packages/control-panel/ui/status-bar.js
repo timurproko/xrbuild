@@ -6,8 +6,8 @@
 // Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
 // The bar always starts with More (three vertical dots), a permanent menu of advanced actions such as Rebuild all; the needed
 // steps follow it. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
-// When the panel stops answering and nothing is restarting or preparing it, the session is closed: the bar shows the
-// Session closed dialog (session-closed.js) instead of offering maintenance that needs the stopped server.
+// When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
+// Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
 import { mountConsole, whenPageReady } from './console.js';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { iconSvg, openFloating } from './design-system.js';
@@ -21,7 +21,7 @@ export const STATUS_ITEMS = Object.freeze([
 ]);
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, even when nothing changed', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
 ]);
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
@@ -46,12 +46,13 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, rest
 }
 
 /** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). Reasons are short phrases, like the tooltips. */
-export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated);
+export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated || !!host.appsNeedRebuild?.length);
 export function rebuildReason(host) {
   if (!host) return '';
   if (host.componentsNeedRebuild) return host.rebuildReasons?.length ? `Components changed: ${host.rebuildReasons.join(', ')}` : 'Components changed';
   if (!host.exists) return 'Host not built';
   if (host.outdated) return 'Host sources changed';
+  if (host.appsNeedRebuild?.length) return `Apps out of date: ${host.appsNeedRebuild.join(', ')}`;
   return '';
 }
 export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';
@@ -148,14 +149,6 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     items.set(item.id, { button, item, needed: false, reason: '', blocked: '', forced: null });
     bar.append(button);
   }
-  // While the panel is stopped this one muted item stands in for More and maintenance, and opens Session closed again.
-  const closedItem = doc.createElement('button');
-  closedItem.type = 'button'; closedItem.className = 'xrb-status-item'; closedItem.dataset.statusClosed = ''; closedItem.hidden = true;
-  closedItem.dataset.tooltip = 'The panel stopped';
-  { const dot = doc.createElement('span'); dot.className = 'xrb-status-item-dot'; dot.setAttribute('aria-hidden', 'true');
-    const label = doc.createElement('span'); label.textContent = 'Session closed'; closedItem.append(dot, label); }
-  closedItem.addEventListener('click', () => { if (closed && source) showSessionClosed(doc, source, { reload }); });
-  bar.append(closedItem);
   doc.body.append(bar);
   doc.body.classList.add('xrb-has-status-bar');
   const paint = (entry) => {
@@ -171,14 +164,18 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   let updateFailed = false;
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
   let closed = false;
+  /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
+  let rebuilding = false;
+  /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
+  let settling = false;
   /** Shows only the next step (visibleMaintenance). */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
     // A closed session offers no maintenance: the stopped server could not run it.
-    const visible = closed ? [] : visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
+    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild; the refresh when its job
+    // ends shows it again only if the need remains.
+    const visible = closed ? [] : visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged }).filter(id => !((rebuilding || settling) && id === 'rebuild'));
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
-    more.hidden = closed; closedItem.hidden = !closed;
-    if (closed) closeMore();
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
@@ -197,6 +194,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
+    const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
+    const ended = rebuilding && !now;
+    rebuilding = now;
+    // The read that settles it starts here, after the end is seen (a job-end refresh may have begun just before).
+    if (ended) { settling = true; queueMicrotask(() => void refresh()); }
     for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
     syncVisible(); paintMore();
   };
@@ -204,7 +206,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const paintMore = () => {
     for (const { button, entry } of moreButtons.values()) {
       const step = items.get(entry.blockedBy);
-      const blocked = step ? (step.forced ? (step.forced.disabled ? step.forced.reason || 'Not available now' : '') : step.blocked) : '';
+      const blocked = closed ? 'The panel stopped' : step ? (step.forced ? (step.forced.disabled ? step.forced.reason || 'Not available now' : '') : step.blocked) : '';
       button.setAttribute('aria-disabled', String(!!blocked));
       button.dataset.tooltip = blocked || entry.hint;
     }
@@ -228,7 +230,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (!source) return;
     if (!closed) {
       closed = true; doc.xrbSessionClosed = true;
-      syncVisible();
+      syncVisible(); paintMore();
       recoverTimer = setInterval(() => void recover(), SESSION_RECOVER_MS);
     }
     showSessionClosed(doc, source, { reload });
@@ -237,7 +239,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const reopenSession = () => {
     clearInterval(recoverTimer); recoverTimer = 0;
     closed = false; doc.xrbSessionClosed = false;
-    hideSessionClosed(doc); syncVisible();
+    hideSessionClosed(doc); syncVisible(); paintMore();
   };
   // While closed: the panel's first answer reloads the page, as a finished restart does; a preparation that answers
   // first is followed and loads the fresh panel by itself.
@@ -269,17 +271,24 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     } finally { checking = false; }
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
-  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
+  // A page that is leaving (a reload or a navigation) drops its own stream: that is not the panel going away.
+  let leaving = false;
+  doc.defaultView?.addEventListener('pagehide', () => { leaving = true; });
+  doc.defaultView?.addEventListener('pageshow', () => { leaving = false; });
+  const onLost = () => { if (leaving) return; const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
   const watchStream = event => event.detail?.addEventListener?.('error', onLost);
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
+    const wasSettling = settling;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
+    // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
+    if (wasSettling) { settling = false; syncVisible(); }
   };
   let drawer = null, stopExtensions = null;
   const configure = ({ actions: next = {}, origin: nextOrigin = null, console: options = {} } = {}) => {
@@ -288,8 +297,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (nextOrigin && !drawer) {
       drawer = mountConsole(doc, { ...options, bar, origin: nextOrigin });
       stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
-      // A finished Rebuild or Update changes what is needed: read the status routes again at once.
-      drawer.onJob((job, previous) => { if (['host-rebuild', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
+      // A finished Rebuild, app Rebuild (a web build) or Update changes what is needed: read the status routes again at once.
+      drawer.onJob((job, previous) => { if (['host-rebuild', 'web-build', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);

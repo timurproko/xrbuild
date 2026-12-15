@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
-import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, GlassCard } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -33,6 +33,7 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
   const [enabled, setEnabled] = useState(true);
+  const [cardOpen, setCardOpen] = useState(false);
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
   };
@@ -104,6 +105,10 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
+    <Button ref={remember('cardButton')} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[0.105, 0.018, 0]} enabled={enabled}
+      onClick={() => setCardOpen(true)} />
+    <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
+      actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
   </>;
 }
 

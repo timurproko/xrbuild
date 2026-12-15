@@ -20,6 +20,100 @@ A headset build declares what its immersive session takes as input in the page (
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
+## Rendering
+
+Each app chooses its own rendering quality in the panel (Settings > Render, stored as `rendering` in `app.json`); the
+runtime applies it to browser, desktop and 3D display runs, to each eye separately. Unset fields keep the defaults, so an
+app that never chose keeps rendering exactly as before.
+
+- **Anti-aliasing** (`antialias`): `auto` (default: the browser's multisampling in a 2D view, none side by side),
+  `off`, `msaa-2` / `msaa-4` / `msaa-8` (each eye drawn into a WebGL2 multisampled render target; the GPU's
+  `MAX_SAMPLES` caps the count), `fxaa` or `smaa` (post-processing filters, cheaper and a little softer). For every
+  choice but `auto`, `rendererOptions()` turns the browser's multisampling off and the runtime draws each eye through
+  three.js's post-processing (render, tone mapping and output colour space, then the filter), loaded only then.
+- **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
+  supersamples; below 1 saves GPU. When set it wins over the app's own `resolutionScale` option.
+- **Live changes:** a run started from the panel follows Render changes made while it runs (it reads
+  `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
+  passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` does the same from app
+  code and `runtime.onRenderingChange(listener)` reports each change. The browser's own multisampling is fixed when the
+  WebGL context is created, so Auto chosen during a run whose context has none multisamples each eye 4x until the next run,
+  and Off chosen during a run whose context has it draws each eye through an unsampled target. A setting left unset in
+  the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
+  were built with.
+
+The settings arrive as launch parameters from a panel run (`app-aa`, `app-render-scale`) or in a built page
+(`__APP_RENDERING__`, stamped by packages and publications); `RuntimeOptions.rendering` gives an app's own defaults,
+which those win over. `runtime.rendering` reports what the run uses, read-only:
+
+```ts
+const { antialias, samples, filter, renderScale } = app.runtime.rendering;
+// An app with its own post-processing: multisample its targets with `samples`, apply `filter` itself, and opt out of
+// the runtime's passes with createApp(renderer, { runtime: { rendering: { passes: false } } }).
+```
+
+Create the renderer with `new THREE.WebGLRenderer(rendererOptions())` (`mountApp` does) so `auto` and `off` take effect.
+Three.js transmission and the app's own render targets do not inherit the choice: give them `samples` yourself. A
+headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
+`runtime/` copy must include this runtime version for the settings to apply.
+
+## App assets
+
+An app keeps its own files (models, textures, HDRIs, sounds, fonts) in its root `assets/` folder, in any subfolders.
+`appAssets()` from `@app/runtime/vite` (in the template's and the UI Kit showcase's `vite.config.js`) serves the folder
+in the dev server and ships it as `dist/assets/` beside the hashed chunks; `assetUrl('models/robot.glb')` from
+`@app/runtime` gives the URL against the page, so the same call works in the dev server, the browser build, app-host
+and the desktop and headset packages. Markdown notes and hidden files stay out of the build; `..` is refused. A file
+whose path matches a generated chunk stops the build.
+
+An app whose Vite config predates `appAssets()` still ships the folder: after its build the panel copies each missing
+file into `dist/assets/` and logs a line asking for the plugin, which the dev server needs. Files in `public/` keep
+working as before (Vite copies them to the build's root); move models and textures to `assets/`. Duplicate and Copy
+keep the folder. Packages accept the usual model, image, HDR, audio, video and font types and name any other file.
+
+## Hands over the scene
+
+Tracked hands draw after scene geometry and UI overlays in each eye. The hand group and
+its nested skin share a transparent layer just below the scene mouse cursor. In a headset with a separate controller or ray pass, the hands
+wait until that pass finishes too. A fresh depth buffer keeps panels from cutting a finger while the hand mesh
+still hides its own far side, including with the Render settings' passes. The clear turns depth writes on first:
+WebGL skips a depth clear while they are masked off, which an app's last transparent object (`depthWrite: false`) leaves.
+
+An app that wants the scene to occlude its hands (a hand reaching behind an object is hidden by it) passes
+`handsOverScene: false` to the runtime, or sets `runtime.handsObject.overScene = false` at any time.
+
+## Scene mouse cursor
+
+The drawn arrow, system pointer and rings render last in each eye, above UI and tracked hands. The hotspot follows
+control and component surfaces, including raised Boards and cards, and rests on the screen plane over empty space.
+For a custom panel without an input target, set `mesh.userData.cursorSurface = true` on its face. This affects
+cursor depth only, not clicks or drags.
+
+## Mouse buttons
+
+Mouse input is the same in every run: a plain browser, the desktop window and a 3D display. The runtime keeps the
+browser's context menu off the app page, so a right click is app input, never a menu (disposal restores it).
+Interaction targets (UI controls, grabs) are pressed, dragged and released by the **left** button only; the right and
+middle buttons never press or release them.
+
+`runtime.onMouseButton(listener)` reports each press and release of a real mouse's buttons over the app, by name, and
+returns an unsubscribe function:
+
+```ts
+const off = app.runtime.onMouseButton(({ type, button, buttons, u, v, ray }) => {
+  if (button === 'right' && type === 'down') openRadialMenu(ray);  // type: 'down' | 'up'
+});
+```
+
+`button` is `left`, `middle`, `right`, `back` or `forward`; `buttons` lists every button still held after the change;
+`u`, `v` are the canvas position (0..1 from the top left) and `ray` the world pick ray the targets use; `event` is the
+pointer event. Buttons are read from each event's `buttons` mask, so a second button pressed or released while
+another is held (a chord, which browsers send as a pointer move) is reported too. `runtime.mouseButtonsHeld` gives the
+buttons held now. A button released off the app surface is still reported (the runtime listens on the document while
+a button is held), so no button stays stuck. A left press that arrives as a chord (another button held) presses UI
+targets like a plain left press. Events need Mouse input enabled for the app and the mouse bound (`createApp` binds
+it); only a real mouse reports buttons: hand-derived pointers, touch and pen keep their interaction route but report none. Recorded mouse replay delivers its buttons through the same events.
+
 ## Controllers in a headset session
 
 In a WebXR session the runtime reads each tracked controller (a `tracked-pointer` input source without a hand): its

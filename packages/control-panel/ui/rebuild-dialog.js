@@ -182,19 +182,23 @@ export function rebuildPresentation(job, error = '') {
   const panelRestart = !setup && (job?.result?.restart || job?.result?.restartRequired);
   const run = job?.kind === 'run' || job?.kind === 'preview-run';
   const phase = [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
+  // Rebuild's apps step: an app that failed does not fail the Rebuild, but the dialog names it and stays open.
+  const appsFailed = !running && !failed && job?.kind === 'host-rebuild' ? job?.result?.apps?.failed?.map(item => item.name) ?? [] : [];
+  const appsRebuilt = job?.kind === 'host-rebuild' ? job?.result?.apps?.rebuilt?.length ?? 0 : 0;
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
-    title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
+    title: appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
       : failed ? failureSummary(job?.error, 'See build output below.')
+      : appsFailed.length ? `The host is ready; ${appsFailed.join(', ')} could not be rebuilt. See the output below.`
       // A Rebuild that swapped plugin services in place (plugin-services-hot-reload) says so instead of restarting.
-      : !panelRestart && job?.result?.pluginsReloaded?.length ? 'The host and workspace plugins are ready. Plugin code loaded without a restart.' : 'The host and workspace plugins are ready.'),
+      : !panelRestart && job?.result?.pluginsReloaded?.length ? `The host and workspace plugins are ready${appsRebuilt ? `, and ${appsRebuilt === 1 ? 'one app was' : `${appsRebuilt} apps were`} rebuilt` : ''}. Plugin code loaded without a restart.` : `The host and workspace plugins are ready${appsRebuilt ? `, and ${appsRebuilt === 1 ? 'one app was' : `${appsRebuilt} apps were`} rebuilt` : ''}.`),
     output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
     progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
     running,
-    succeeded: !running && !failed && !restart && !panelRestart,
+    succeeded: !running && !failed && !restart && !panelRestart && !appsFailed.length,
   };
 }
 

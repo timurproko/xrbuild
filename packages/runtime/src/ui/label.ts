@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
+import { useKitFont, watchKitText } from './kit-font.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
 
 export interface LabelOptions extends ThemeOptions {
@@ -14,27 +15,53 @@ export interface LabelOptions extends ThemeOptions {
   tone?: 'onCap' | 'muted';
   weight?: number;
   align?: 'left' | 'center' | 'right';
+  /** extra space between letters, in ems (0.12 for small uppercase labels); default 0 */
+  tracking?: number;
+  /** draw the text in capitals (the given text is kept as is) */
+  uppercase?: boolean;
+  /** distance between lines, in ems (default 1.3) */
+  lineHeight?: number;
 }
 
 const FONT_PX = 64;  // canvas pixels per font size (about 2x the panel's pixel density)
+
+/** Breaks `text` into lines no wider than `width` metres at `size` (font size in metres); '\n' always breaks. */
+export function wrapText(text: string, width: number, size: number, family = 'system-ui, sans-serif', weight = 400): string[] {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.font = `${weight} ${FONT_PX}px ${family}`;
+  const fits = (line: string) => ctx.measureText(line).width * (size / FONT_PX) <= width;
+  const out: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && !fits(next)) { out.push(line); line = word; } else line = next;
+    }
+    out.push(line);
+  }
+  return out;
+}
 
 export class Label extends THREE.Object3D {
   private readonly canvas = document.createElement('canvas');
   private readonly texture = new THREE.CanvasTexture(this.canvas);
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly o: Required<Omit<LabelOptions, 'theme' | 'tone'>>;
+  /** the text as given (before `uppercase`) */
+  get value(): string { return this.text; }
   private theme = defaultTheme;
   get themeId(): string { return this.theme.id; }
   private text = '';
   private color: string;
   private explicitColor?: string;
   private readonly resources = new VisualResources();
+  private readonly unwatch: () => void;
 
   private readonly options: LabelOptions;
   constructor(text: string, options: LabelOptions = {}) {
     super();
     this.options = options;
-    this.o = { size: 0.011, weight: 600, align: 'center', ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
+    this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, lineHeight: 1.3, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
     this.color = this.o.color;
     this.explicitColor = options.color;
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -49,6 +76,8 @@ export class Label extends THREE.Object3D {
     }, discard() {} }) });
     this.mesh.raycast = () => {};  // text never takes the mouse from the control under it
     this.add(this.mesh);
+    // Drawn again once the font's real face has loaded (kit-font.ts): a first draw may use a fallback face.
+    this.unwatch = watchKitText(this);
     this.set(text);
     this.resources.capture(this);
     if (options.theme) this.setTheme(options.theme);
@@ -56,7 +85,10 @@ export class Label extends THREE.Object3D {
 
   setTheme(theme: UiKitThemeSelection): void { if (resolveUiKitTheme(theme) !== this.theme) this.resources.setTheme(theme); }
 
-  dispose(): void { this.resources.dispose(); this.removeFromParent(); }
+  dispose(): void { this.unwatch(); this.resources.dispose(); this.removeFromParent(); }
+
+  /** Draws the text again with the same content (its font's face arrived). */
+  redrawText(): void { this.draw(this.text, this.color, true); }
 
   set(text: string, color?: string): void {
     if (color !== undefined) this.explicitColor = color;
@@ -69,10 +101,13 @@ export class Label extends THREE.Object3D {
     this.color = color;
     const ctx = this.canvas.getContext('2d')!;
     const font = `${this.o.weight} ${FONT_PX}px ${this.theme.typography.family}`;
+    useKitFont(this.theme.typography.family);
     ctx.font = font;
-    const lines = text.split('\n');
-    const lineH = FONT_PX * 1.3;
-    const width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width)) + 8;
+    const lines = (this.o.uppercase ? text.toUpperCase() : text).split('\n');
+    const lineH = FONT_PX * this.o.lineHeight, track = this.o.tracking * FONT_PX;
+    // Tracked text is set letter by letter (canvas letterSpacing is not available everywhere).
+    const measure = (line: string) => track ? [...line].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + track * Math.max(0, [...line].length - 1) : ctx.measureText(line).width;
+    const width = Math.max(1, ...lines.map(measure)) + 8;
     this.canvas.width = Math.ceil(width);
     this.canvas.height = Math.ceil(lineH * lines.length);
     ctx.font = font;  // resizing the canvas resets the context
@@ -80,7 +115,13 @@ export class Label extends THREE.Object3D {
     ctx.textBaseline = 'middle';
     ctx.textAlign = this.o.align;
     const x = this.o.align === 'left' ? 4 : this.o.align === 'right' ? this.canvas.width - 4 : this.canvas.width / 2;
-    lines.forEach((l, i) => ctx.fillText(l, x, lineH * (i + 0.5)));
+    lines.forEach((l, i) => {
+      const y = lineH * (i + 0.5);
+      if (!track) { ctx.fillText(l, x, y); return; }
+      ctx.textAlign = 'left';
+      let at = this.o.align === 'left' ? x : this.o.align === 'right' ? x - measure(l) : x - measure(l) / 2;
+      for (const ch of l) { ctx.fillText(ch, at, y); at += ctx.measureText(ch).width + track; }
+    });
     this.texture.dispose();  // new size: let three.js reallocate
     this.texture.needsUpdate = true;
     const m = this.o.size / FONT_PX;  // metres per canvas pixel

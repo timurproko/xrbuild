@@ -86,8 +86,8 @@ Debug module being installed (a fact the declaration reads). Existing record-sha
 Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
 excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
 previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
-Chips name only what is selected: visible true switches emit their label and false ones their declared `offLabel`
-(2D reads 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
+Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
+declared `offLabel` (Camera reads 2D or 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
 default mode.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
@@ -210,6 +210,13 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   explicitly retarget that shortcut. `tools/add-dev-to-start.vbs` adds a separate "XR Build Dev" shortcut that
   invokes the stable checkout's `start-repo.vbs`. Install Start-menu shortcuts from a stable checkout, not a
   disposable task worktree; use the task worktree's repository launcher directly for task-specific development.
+
+## App assets
+
+Apps keep models, textures, HDRIs, sounds and fonts in their root `assets/` folder and load them with
+`assetUrl(path)` from `@app/runtime`. `appAssets()` (`packages/runtime/src/vite/app-assets.mjs`, exported as
+`@app/runtime/vite`) serves the folder in the dev server and emits it as `dist/assets/`; the panel's build step copies
+what an older Vite config left out (`packages/control-panel/src/app-assets.ts`). See the runtime README's App assets.
 
 ## Build and run (Windows, VS 2022 Build Tools)
 
@@ -583,6 +590,13 @@ host and plugins even when they are current. A host build whose portable fingerp
 while that runtime still matches its receipt, keeps the runtime (`Host output is unchanged: keeping runtime r-…`)
 instead of copying and verifying it again; any other output publishes a new verified runtime. A comment-only source
 change still changes `app-host.exe` (its PDB records source checksums), so it publishes a new runtime.
+After the host steps, Rebuild and Rebuild all bring the workspace apps up to date: each live workspace app with a build
+script whose core copies differ from this core, whose install after a refresh did not finish, or whose browser output
+has no matching build receipt gets the app's own Rebuild (core copies with backups, install, browser output). Current
+apps are skipped with a line, each app's lines start with its name, one app's failure does not stop the others, and
+the log ends with `Apps: N rebuilt, N current, N failed`. `GET /api/host` lists `appsNeedRebuild` (read in the
+background at most once a minute) and the status bar's Rebuild shows as needed with them. Focused check:
+`node --test packages/control-panel/test/rebuild-all-apps.test.ts`.
 
 Embedded installs (application components, embedded project builds and working copies) share one pnpm store per lock
 file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` hashes the lock file's bytes and the
@@ -708,6 +722,25 @@ complete old or new file, never a temporarily empty manifest or partial module. 
 file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
 packaging and custom projects' own `runtime/` copies are never mirrored.
 
+Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
+"file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
+every copy that differs to this core's version (the job log lists changed, added and removed files), records the written
+file hashes in the app's `.app-core-copies.json`, then installs and builds. A copy is unedited when it matches that record
+or content the core's git history held. A copy with the app's own changes is still replaced, but first moved to a
+timestamped backup beside it (`runtime.backup-YYYYMMDD-HHMMSS/`, `libraries/<name>.backup-…/`, without its
+`node_modules`); the job log names the changed files and the backup. Copy back what you need, then delete the backup:
+installs, Copy, Duplicate, source exports and packages leave these folders out. There is no separate replace command.
+The new copy is written beside the old one and swapped in by rename, never through hard links.
+
+**Live workspace dependencies.** Restart the panel once after updating it, leave **Dev server** on and Run the app.
+In browser and native runs the panel starts the app's Vite with its existing config and links declared runtime, UI Kit
+and component library imports to this checkout. Saving an imported source file triggers a hot update or page reload.
+The run log names the copies bypassed, including older or edited versions. No copy or `.app-core-copies.json` is
+changed. While the server runs, those differences alone don't light up Rebuild; other apps, unfinished installs and
+stale output still count. Stop ends the link. Turn Dev server off to use the built app. Rebuild still updates the
+copies for non-dev runs, packages and publishing. Custom servers, compound scripts and scripts already passing their
+own `--config` keep their normal startup.
+
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.
 Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`,
@@ -770,3 +803,5 @@ app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
   display with a switchable session it also keeps the session and toggles physical mono/stereo over `kSetView`,
   confirmed with `kView`. `--camera-projection=orthographic` selects the initial camera and `--view=2d` starts a
   switchable display session in 2D.
+  The panel's switch keeps the run's chosen camera: the session's reported mono/stereo state never changes it, and a
+  change during the run is temporary (not saved).

@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '@app/runtime';
+import { CURSOR_SCALE, closeButtonLaunchParameters, isAntialiasMode, isCursorScale, isCursorStyle, isRenderScale, renderingLaunchParameters, resolveCursorStyle, resolveRendering } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -36,6 +36,9 @@ import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discov
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
+import { copyMissingAppAssets } from './app-assets.ts';
+import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
+import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
@@ -192,7 +195,7 @@ function publicationTargetOf(m: Manifest): boolean {
  * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
  * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
  */
-function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
+export function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
   const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
   if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
   if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
@@ -236,7 +239,7 @@ async function packageGraphFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   const walk = async (dir: string, rel = ''): Promise<void> => {
     for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
-      if (PACKAGE_GRAPH_IGNORED.has(entry.name) || entry.isSymbolicLink()) continue;
+      if (PACKAGE_GRAPH_IGNORED.has(entry.name) || isCoreCopyBackup(entry.name) || entry.isSymbolicLink()) continue;
       const next = path.join(rel, entry.name);
       if (entry.isDirectory()) await walk(path.join(dir, entry.name), next);
       else if (entry.name === 'package.json' || (!rel && entry.name === 'pnpm-workspace.yaml')) files.push(next);
@@ -291,7 +294,13 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
-export interface RuntimeSettings { componentSettings?: Record<string, Record<string, string>> }
+export interface RuntimeSettings {
+  componentSettings?: Record<string, Record<string, string>>;
+  /** Render settings chosen during this run: both fields, replacing the saved ones for this run only. */
+  rendering?: { antialias: string; renderScale: number };
+  /** The cursor chosen during this run, replacing the saved one for this run only. */
+  cursor?: AppCursor;
+}
 
 /** One log line for a run or publication that goes without Hand input on this platform. */
 const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without hand input.`;
@@ -583,6 +592,8 @@ export class Panel {
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
+      // Rebuild, an app's Rebuild (a web build) and Update change which apps are out of date: the next status read is fresh.
+      if (['host-rebuild', 'web-build', 'update'].includes(job.kind)) this.appStatus.stale = true;
       // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
       if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
@@ -1408,7 +1419,7 @@ export class Panel {
     try {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
       if (version !== undefined) {
@@ -1505,16 +1516,25 @@ export class Panel {
     }))).changed;
   }
 
+  /** The app's assets/ folder ships in its build: copies what a Vite config without `appAssets()` left out (app-assets.ts). */
+  private async shipAppAssets(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
+    if (p.workingRoot) return;  // core projects build with appAssets()
+    const output = this.entryOf(p, m);
+    const copied = await copyMissingAppAssets(p.dir, output, (file) => assertWritablePath(this.repo, this.writableRoot(p), file));
+    if (copied.length) ctx.line(`Copied ${copied.length} file${copied.length === 1 ? '' : 's'} from assets/ into the build. Add appAssets() from '@app/runtime/vite' to vite.config.js so the dev server serves them too.`);
+  }
+
   /** `refresh` (Rebuild): install even when no package.json changed, so replaced local file: dependencies are copied again. */
-  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false): Promise<void> {
+  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false, unfrozen = false): Promise<void> {
     const script = m.scripts?.build;
     if (!script) throw new Error(`${p.id} has no build script`);
     if (p.workingRoot) await prepareEmbeddedDependencies(this.repo, this.projects, p, ctx);
-    else await this.ensureInstalled(ctx, refresh);
+    else await this.ensureInstalled(ctx, refresh, unfrozen);
     // Corepack ships with Node and provides the workspace's pinned pnpm version without requiring
     // a global pnpm command. It runs through cmd.exe; script names are plain names (manifest rules).
     if (p.workingRoot) await runEmbeddedProjectScript(this.repo, this.projects, p, ctx, script);
     else await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm run ${script}`], { cwd: p.dir, env: { ...process.env, ...this.appEnv() } });
+    await this.shipAppAssets(p, m, ctx);
     if (await this.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
   }
 
@@ -1532,12 +1552,12 @@ export class Panel {
     if (!current || current.manifestMtimeMs !== p.manifestMtimeMs || JSON.stringify(current.manifest) !== JSON.stringify(p.manifest)) throw new HttpError(409, 'Project settings changed before Build');
   }
 
-  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
+  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext, unfrozen = false): Promise<void> {
     await this.checkEffectiveManifest(p);
     const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.clearDevDependencyCache(p, ctx);
-    await this.executeBrowserBuild(p, m, ctx, true);
+    await this.executeBrowserBuild(p, m, ctx, true, unfrozen);
     if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
     const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
@@ -1615,7 +1635,118 @@ export class Panel {
     const m = this.editableManifest(p);
     if (m.kind !== 'app') throw new HttpError(409, `${p.id} is not an app`);
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
-    return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => this.rebuildBrowserOutput(p, m, ctx));
+    return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
+      const copies = await this.refreshAppCoreCopies(p, ctx);
+      await this.rebuildBrowserOutput(p, m, ctx, copies.dependenciesChanged);
+      // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
+      if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
+    });
+  }
+
+  /** Workspace apps Rebuild looks after: live (not archived), valid, not bundled or embedded working copies. */
+  private async workspaceApps(): Promise<Project[]> {
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+    return catalog.projects.map(record => record.project)
+      .filter(p => p.origin !== 'bundled' && !p.workingRoot && p.section !== null && p.manifest?.kind === 'app' && !p.errors.length);
+  }
+
+  /**
+   * Why a workspace app needs Rebuild; empty when it is current: core copies that differ from this core (or an install
+   * an interrupted Rebuild left), or browser output without a matching build receipt (never built, settings or output changed).
+   */
+  private async appRebuildReasons(p: Project): Promise<string[]> {
+    const reasons = await coreCopiesOutOfDate(this.repo, p);
+    try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!)); }
+    catch (error) { reasons.push((error as Error).message.startsWith('run Build successfully') ? 'not built yet' : 'its build is not current'); }
+    return reasons;
+  }
+
+  /**
+   * The apps step of Rebuild and Rebuild all, after the host steps: every workspace app that needs it gets the app's own
+   * Rebuild (core copies, install, browser output), one after another. A current app is skipped with a line; a failing app
+   * does not stop the others and is listed in the summary and in the result.
+   */
+  private async rebuildStaleApps(ctx: JobContext): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] }> {
+    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[] };
+    const apps = await this.workspaceApps();
+    if (!apps.length) return out;
+    ctx.line(`Rebuild: apps (${apps.length} in the workspace)`);
+    for (const p of apps) {
+      throwIfJobCancelled(ctx);
+      const m = p.manifest!, name = m.name || p.id;
+      const line = (text: string) => ctx.line(`${name}: ${text}`);
+      try {
+        // A static app (no build script) has nothing to rebuild, as the app's own Rebuild refuses it.
+        if (!m.scripts?.build) { line('no build script; skipped.'); out.current.push(name); continue; }
+        const reasons = await this.appRebuildReasons(p);
+        if (!reasons.length) { line('current; skipped.'); out.current.push(name); continue; }
+        line(`rebuilding (${reasons.join('; ')}).`);
+        const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
+        const copies = await this.refreshAppCoreCopies(p, appCtx);
+        await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, copies.dependenciesChanged);
+        await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
+        line('rebuilt.');
+        out.rebuilt.push(name);
+      } catch (error) {
+        if (ctx.signal?.aborted) throw error;
+        const message = (error as Error).message;
+        line(`Rebuild failed: ${message}`);
+        out.failed.push({ name, error: message });
+      }
+    }
+    const failed = out.failed.length ? `; failed: ${out.failed.map(item => `${item.name} (${item.error})`).join(', ')}` : '';
+    ctx.line(`Apps: ${out.rebuilt.length} rebuilt, ${out.current.length} current, ${out.failed.length} failed${failed}.`);
+    return out;
+  }
+
+  /**
+   * Workspace apps that need Rebuild, for the status bar's indicator: read in the background, at most once a minute.
+   * A finished Rebuild, app Rebuild or Update marks the list stale (`stale`); the next status read then waits for a fresh
+   * list, so the indicator clears as soon as the job ends instead of a minute later.
+   */
+  private appStatus = {
+    apps: [] as { id: string; name: string; reasons: string[] }[],
+    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false,
+  };
+  private async appsNeedingRebuild(): Promise<string[]> {
+    const status = this.appStatus;
+    // Filter the cached reasons only for display. Stop restores them immediately; explicit Rebuild still sees them all.
+    const names = () => status.apps.filter(app => {
+      const covered = this.runner.liveCoreFolders(app.id).map(copyDifference);
+      return app.reasons.some(reason => !covered.includes(reason));
+    }).map(app => app.name);
+    // A read already under way began before the job ended: let it finish, then read again. Several callers can wait on it;
+    // the first to wake starts the fresh read and the others then wait for that one, never answering with the old list.
+    while (status.reading && status.stale) await status.reading.catch(() => {});
+    // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
+    if (status.reading && status.fresh) { await status.reading; return names(); }
+    if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
+      const wait = status.stale || status.at === 0;
+      status.stale = false; status.fresh = wait;
+      status.reading = (async () => {
+        const apps: typeof status.apps = [];
+        for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
+          const reasons = await this.appRebuildReasons(p).catch(() => []);
+          if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
+        }
+        status.apps = apps;
+      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; status.fresh = false; });
+      // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
+      if (wait) await status.reading;
+    }
+    return names();
+  }
+
+  /**
+   * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild brings every copy
+   * that differs to this core's version; a copy with the app's own changes is kept as a timestamped backup beside it.
+   */
+  private async refreshAppCoreCopies(p: Project, ctx: JobContext) {
+    if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false, backups: [] };
+    assertEditableProject(this.repo, this.projects, p);
+    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line));
+    if (result.dependenciesChanged) ctx.line('The refreshed copies declare different dependencies; the package lock is updated by this install.');
+    return result;
   }
 
   /**
@@ -1636,19 +1767,20 @@ export class Panel {
    * Installs the package root when its package graph changed. `refresh` installs anyway: pnpm then copies local
    * file: dependencies again, whose replaced or added files the package.json fingerprint cannot see.
    */
-  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
+  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
     if (!refresh && await packageGraphReady(root)) return;
     if (!await fs.access(path.join(root, 'package.json')).then(() => true, () => false)) return;
     const hasLock = await fs.access(path.join(root, 'pnpm-lock.yaml')).then(() => true, () => false);
-    const lockMode = this.bootstrapPackageLock ? '--no-frozen-lockfile' : '--frozen-lockfile';
+    // A refreshed core copy that declares different dependencies needs its lock entries updated.
+    const lockMode = this.bootstrapPackageLock || unfrozen ? '--no-frozen-lockfile' : '--frozen-lockfile';
     ctx.line(`${this.bootstrapPackageLock && !hasLock ? 'initializing package lock and installing packages' : 'installing packages'} (corepack pnpm install in ${root})`);
     await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm install ${lockMode}`], { cwd: root });
     await writePackageGraphStamp(root);
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
-  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
-    await this.ensurePackageRoot(this.projects, ctx, refresh);
+  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
+    await this.ensurePackageRoot(this.projects, ctx, refresh, unfrozen);
   }
 
   /** Sets up a managed workspace tool without accepting a command from tool metadata. */
@@ -2484,7 +2616,7 @@ ${target.identity.slug}`;
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
@@ -2549,16 +2681,16 @@ ${target.identity.slug}`;
     } finally { this.settingsWrites.delete(p.id); }
   }
 
-  /** The cursor style and scale a running app reads live (GET /api/app-cursor): what is saved for the app now. */
+  /** The cursor style and scale a running app reads live (GET /api/app-cursor): this run's temporary choice, else the saved one. */
   async appCursor(p: Project): Promise<AppCursor> {
-    const cursor = await this.appCursorOf(p);
+    const cursor = this.runtimeSettings(p.id)?.cursor ?? await this.appCursorOf(p);
     return { cursor: resolveCursorStyle(cursor.cursor), cursorScale: isCursorScale(cursor.cursorScale) ? cursor.cursorScale : CURSOR_SCALE.default };
   }
 
   /**
-   * Saves an app's cursor style and scale, also while that app runs: the run reads them live, so they are the one
-   * choice that changes during a run and is still saved. Only these two fields change; every other setting keeps its
-   * idle-only lock. A bundled app keeps them with its personal run settings, any other app in its manifest.
+   * Saves an app's cursor style and scale: a save, whenever it arrives. A change while the app runs is temporary and goes
+   * through `setRunSettings` instead, so it never lands here. Only these two fields change. A bundled app keeps them
+   * with its personal run settings, any other app in its manifest.
    */
   async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
     if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
@@ -2595,6 +2727,54 @@ ${target.identity.slug}`;
       }
       this.hub.send('projects-changed', { projectId: p.id });
       return { cursor, cursorScale };
+    } finally { this.settingsWrites.delete(p.id); }
+  }
+
+  /**
+   * The Render settings a running app reads live (GET /api/app-rendering): this run's temporary choice, else what is
+   * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
+   */
+  appRendering(p: Project): { antialias?: string; renderScale?: number } {
+    // A temporary choice works like a saved one: Auto and 100% are unset, so the app's own defaults apply to them.
+    const temporary = this.runtimeSettings(p.id)?.rendering;
+    if (temporary) return { ...(temporary.antialias !== 'auto' ? { antialias: temporary.antialias } : {}), ...(temporary.renderScale !== 1 ? { renderScale: temporary.renderScale } : {}) };
+    const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
+    return { ...(isAntialiasMode(saved?.antialias) ? { antialias: saved.antialias } : {}), ...(isRenderScale(saved?.renderScale) ? { renderScale: saved.renderScale } : {}) };
+  }
+
+  /**
+   * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
+   * through `setRunSettings` instead. Only `rendering` changes, stored only where it differs from Auto and 100%. Bundled
+   * apps keep theirs locked.
+   */
+  async saveAppRendering(p: Project, body: { antialias?: unknown; renderScale?: unknown }): Promise<{ antialias: string; renderScale: number }> {
+    if (!isAntialiasMode(body.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
+    if (!isRenderScale(body.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
+    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = this.jobs.active().find(j => j.projectId === p.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    const antialias = body.antialias, renderScale = body.renderScale;
+    this.settingsWrites.add(p.id);
+    try {
+      const write = async () => {
+        const fresh = await readProject(p.dir, p.id, p.section);
+        if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+        const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
+        const manifest: Manifest = { ...fresh.manifest };
+        if (Object.keys(rendering).length) manifest.rendering = rendering; else delete manifest.rendering;
+        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+          if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
+          throw e;
+        });
+        if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
+      };
+      if (this.runner.projectId === p.id) await write();
+      else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
+      this.hub.send('projects-changed', { projectId: p.id });
+      return { antialias, renderScale };
     } finally { this.settingsWrites.delete(p.id); }
   }
 
@@ -2668,6 +2848,40 @@ ${target.identity.slug}`;
     if (!held || !this.runner.busy || run.projectId !== held.projectId || run.startedMs !== held.startedMs) { this.runtime = null; return null; }
     return held.projectId === projectId ? held.values : null;
   }
+  /**
+   * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
+   * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
+   * edit still on the way at Stop never becomes permanent. Each kind takes only its changed fields, merged over what the
+   * run already uses (its earlier temporary choice, else the saved one), so one field never undoes another.
+   */
+  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown }): Promise<RuntimeSettings> {
+    const state = this.runner.state();
+    if (!this.runner.busy || state.projectId !== p.id || state.startedMs === null || run !== state.startedMs)
+      throw new HttpError(409, 'That run has ended; the change was not applied');
+    const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
+    if (body.rendering !== undefined) {
+      const r = body.rendering as { antialias?: unknown; renderScale?: unknown } | null;
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rendering must be an object');
+      if (r.antialias !== undefined && !isAntialiasMode(r.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
+      if (r.renderScale !== undefined && !isRenderScale(r.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
+      const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
+      const base = current.rendering ?? { antialias: isAntialiasMode(saved?.antialias) ? saved.antialias : 'auto', renderScale: isRenderScale(saved?.renderScale) ? saved.renderScale : 1 };
+      next.rendering = { ...base, ...(r.antialias !== undefined ? { antialias: r.antialias as string } : {}), ...(r.renderScale !== undefined ? { renderScale: r.renderScale as number } : {}) };
+    }
+    if (body.cursor !== undefined) {
+      const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'cursor must be an object');
+      if (c.cursor !== undefined && !isCursorStyle(c.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
+      if (c.cursorScale !== undefined && !isCursorScale(c.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+      const base = current.cursor ?? await this.appCursorOf(p);
+      next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
+    }
+    if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
+    // The run may have ended while the saved values were read.
+    const after = this.runner.state();
+    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
+    return this.setRuntimeSettings(p.id, next);
+  }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
     const run = this.runner.state();
     if (!this.runner.busy || run.projectId !== projectId || run.startedMs === null) throw new HttpError(409, 'The app is not running; settings save normally');
@@ -2731,6 +2945,7 @@ ${target.identity.slug}`;
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
         if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
+        for (const [key, value] of renderingLaunchParameters(m.rendering)) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
@@ -2871,8 +3086,8 @@ ${target.identity.slug}`;
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
@@ -3666,7 +3881,7 @@ ${target.identity.slug}`;
       case 'GET host': {
         // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
         const pending = await this.preparations.pending({ action: 'notice' });
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), workspace: this.workspace });
+        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: await this.appsNeedingRebuild(), workspace: this.workspace });
         return true;
       }
       case 'GET panel':
@@ -3759,8 +3974,11 @@ ${target.identity.slug}`;
         if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
         // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
         sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
-          ctx.line('Rebuild complete.');
-          return resolvedHostFreshness(this.repo, this.workspace);
+          // After the host steps, the workspace apps that need it (core copies or build output out of date).
+          const apps = await this.rebuildStaleApps(ctx);
+          this.appStatus.stale = true;
+          ctx.line(apps.failed.length ? 'Rebuild complete; some apps need attention.' : 'Rebuild complete.');
+          return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
         return true;
       case 'GET update/available':

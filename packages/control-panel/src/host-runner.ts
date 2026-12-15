@@ -13,6 +13,8 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { devCoreLinks } from './core-copies.ts';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
@@ -25,7 +27,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
-import type { CursorStyle } from '@app/runtime';
+import { closeButtonLaunchParameters, renderingLaunchParameters, type CursorStyle } from '@app/runtime';
 
 export type RunMode = 'built' | 'dev';
 
@@ -125,6 +127,10 @@ export interface RunRequest {
   cursor?: CursorStyle;
   /** the app's cursor scale; unset: the runtime default */
   cursorScale?: number;
+  /** the app's rendering settings (Settings > Rendering); unset fields: the runtime defaults */
+  rendering?: import('@app/runtime').RenderingChoice;
+  /** The app's close X choice (Debug > Close button), passed as `app-close-button`; absent: the app's own option. */
+  closeButton?: boolean;
   /** dev mode: panel address exposed to apps that need the active workspace catalog */
   panelUrl?: string;
   /** dev mode: the dev script name in the project's package.json */
@@ -388,6 +394,7 @@ export class HostRunner extends EventEmitter {
   private previewStopping = false;
   private dev: ChildProcess | null = null;
   private runtimeMirror: RuntimeMirror | null = null;
+  private linkedFolders: string[] = [];
   private log: string[] = [];
   private s: RunState = { projectId: null, mode: null, flat: false, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'idle', pid: null, startedMs: null, channelUrl: null, devUrl: null, status: null, last: null, warning: null, foreign: [] };
 
@@ -450,13 +457,28 @@ export class HostRunner extends EventEmitter {
     this.emit('log', text);
   }
 
+  liveCoreFolders(projectId: string): readonly string[] {
+    return this.projectId === projectId && this.s.devUrl && this.dev?.exitCode === null ? this.linkedFolders : [];
+  }
+
   private async startDev(req: PreviewRequest): Promise<string> {
     if (!req.devScript) throw new Error('this project has no dev script');
     const port = await freePort();
     const devUrl = `http://127.0.0.1:${port}/`;
+    const env = devProcessEnvironment(req.devEnv, req.devEnvIsolated);
+    const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
+    const links = core ? await devCoreLinks(core, req.projectDir, req.devScript) : [];
+    this.linkedFolders = links.map(link => link.folder);
+    if (links.length) {
+      env.XRB_DEV_LINKS = JSON.stringify(links);
+      env.XRB_DEV_CONFIG = fileURLToPath(new URL('./dev-core.vite.mjs', import.meta.url));
+      for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
+    }
+    const config = links.length ? ' --config "%XRB_DEV_CONFIG%"' : '';
     this.addLog(`[panel] starting the dev server: corepack pnpm run ${req.devScript} on ${devUrl}`);
-    this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort`], {
-      cwd: req.projectDir, env: devProcessEnvironment(req.devEnv, req.devEnvIsolated), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    // cmd /s removes the outer quotes. Preserve the inner quotes around the config path, including spaces.
+    this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `"corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort${config}"`], {
+      cwd: req.projectDir, env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     const devOut = new LineSplitter((l) => this.addLog(`[dev] ${l}`));
     this.dev.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
@@ -553,6 +575,8 @@ export class HostRunner extends EventEmitter {
         if (req.mouseEnabled !== undefined) devUrl.searchParams.set('app-mouse', req.mouseEnabled ? '1' : '0');
         if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
         if (req.cursorScale !== undefined) devUrl.searchParams.set('app-cursor-scale', String(req.cursorScale));
+        for (const [key, value] of renderingLaunchParameters(req.rendering)) devUrl.searchParams.set(key, value);
+        for (const [key, value] of closeButtonLaunchParameters(req.closeButton)) devUrl.searchParams.set(key, value);
         if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
         if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
         args.push(`--url=${compatibleLaunchUrl(devUrl).href}`);
@@ -651,10 +675,10 @@ export class HostRunner extends EventEmitter {
     else if (m.kind === 'status') {
       this.s = { ...this.s, status: m.status };
       this.emit('status', m.status);
-      // With a session the host owns the view: the panel shows what it reports (a page may switch too).
+      // A session makes the view switchable. The run's 2D / Perspective camera value stays what the run started with or
+      // was switched to: the display's own stereo state (a 3D display may start mono) never changes that choice.
       const switchable = m.status.session === true;
-      const flat = switchable ? m.status.stereo !== true : this.s.flat;
-      if (switchable !== this.s.switchable || flat !== this.s.flat) this.set({ switchable, flat });
+      if (switchable !== this.s.switchable) this.set({ switchable });
     } else this.addLog(m.text);
   }
 

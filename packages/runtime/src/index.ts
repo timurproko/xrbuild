@@ -11,12 +11,20 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { isAntialiasMode, isRenderScale, RENDER_SCALE, resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+import { createEyePasses, needsPasses } from './render-passes.ts';
+import { watchAppRendering } from './app-rendering-client.ts';
+export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
+import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
+export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';
 import { launchParameters, launchParameterNames } from './launch-parameters.ts';
 import { relayPreviewNotice } from './preview-notice.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
+export { assetUrl, APP_ASSETS_FOLDER } from './assets.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
@@ -37,7 +45,8 @@ import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
-import { loadReturnOverlay } from './return-overlay.ts';
+import { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
+import { closeButtonAvailable, closeButtonWanted } from './close-button.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
@@ -78,6 +87,7 @@ export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest,
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
 export { connectComponentSettings } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
+export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { componentSceneProps, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 export { appLaunchContext, appLaunchContextFromLocation, appLaunchUrl, appResumeProjectionFromLocation, appResumeUrl, type AppLaunchContext, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
@@ -95,8 +105,18 @@ export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type Cont
 export interface RuntimeOptions {
   /** how panel metres map into the scene; default: panel in front of your camera */
   mapping?: PanelMapping;
-  /** per-eye render resolution multiplier (1 = panel pixels) */
+  /** per-eye render resolution multiplier (1 = panel pixels); the app's Rendering > Render scale wins when set */
   resolutionScale?: number;
+  /**
+   * The app's own rendering defaults; the app's Rendering settings (launch parameters or a built page's stamp) win.
+   * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
+   */
+  rendering?: RenderingChoice & { passes?: boolean };
+  /**
+   * `handsOverScene: false` lets the scene's depth occlude the hands (a hand reaching behind an object is hidden by it).
+   * Default true: hands are drawn over everything, so fingers are never cut by app geometry. Also `handsObject.overScene`.
+   */
+  handsOverScene?: boolean;
   /** turn hands into pointer events on the canvas (pinch = click/drag); default true */
   pointer?: boolean;
   /** Enable mouse interaction and the managed app's round cursor; default true, subject to launch input selection. */
@@ -123,12 +143,33 @@ export interface RuntimeOptions {
   icon?: { autoReady?: boolean; readyMs?: number; create?: IconFactory };
   /** WebXR headset session (no host): session kind, Enter button, virtual panel size and placement */
   xr?: XrOptions;
+  /**
+   * Show a close X in the top-right corner that closes the app (a fullscreen desktop run or station build: the host
+   * process ends, so a station agent starts it again). Default off; the app's Debug > Close button and a built page's
+   * setting win. Not shown in a browser, which cannot close its own tab.
+   */
+  closeButton?: boolean;
 }
 
-/** Recommended WebGLRenderer options: no MSAA in side-by-side mode (the biggest GPU cost on a 3D display). */
-export function rendererOptions(): THREE.WebGLRendererParameters {
+/**
+ * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
+ * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
+ */
+export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
+  const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
+  const page = (globalThis as { __APP_RENDERING__?: Partial<RenderingChoice> }).__APP_RENDERING__;
+  return resolveRendering({ antialias: launch.get('app-aa'), renderScale: launch.get('app-render-scale') ?? undefined }, page, fallback);
+}
+
+/**
+ * Recommended WebGLRenderer options. The app's Anti-aliasing: `auto` uses the browser's multisampling in a 2D view and
+ * none side by side (the biggest GPU cost on a 3D display); every other choice turns it off, because the runtime then
+ * multisamples or filters each eye itself.
+ */
+export function rendererOptions(rendering?: RenderingChoice): THREE.WebGLRendererParameters {
   const host = getHostInfo();
-  return { antialias: !host?.stereo, powerPreference: 'high-performance' };
+  const { antialias } = pageRendering(rendering);
+  return { antialias: antialias === 'auto' ? !host?.stereo : false, powerPreference: 'high-performance' };
 }
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
@@ -200,10 +241,28 @@ export class Runtime {
   private rendererTopic: RendererTopic | null = null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
+  /** The optional close X (Debug > Close button, the app's setting or RuntimeOptions.closeButton). */
+  private closeControl: ReturnControl | null = null;
   private debugOverlay: DebugOverlay | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
+  /**
+   * The app's rendering settings for this run (Settings > Rendering): anti-aliasing, the samples and filter it means,
+   * and the render scale. Apps with their own post-processing follow these (create their targets with `samples`,
+   * apply `filter`) and pass `rendering: { passes: false }`. A run from the panel follows Render changes live: listen
+   * with `onRenderingChange`.
+   */
+  get rendering(): RenderingSettings { return this._rendering; }
+  private _rendering: RenderingSettings;
+  private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
+  private drawPasses = false;
+  private passesGeneration = 0;
+  private stopLiveRendering: (() => void) | null = null;
+  private readonly mouseButtonListeners = new Set<MouseButtonListener>();
+  private readonly mouseButtons = new MouseButtonTracker();
+  private lastMouseRay: THREE.Ray | null = null;
+  private readonly restoreContextMenu: () => void;
   private resumeCover: HTMLElement | null;
   private disposed = false;
   private offIconControls: (() => void) | undefined;
@@ -245,6 +304,7 @@ export class Runtime {
   /** realistic controller models; only in a headset build that asks for them (`controllerModels: 'realistic'`) */
   readonly controllerModelsObject: ControllerModels | null;
   private readonly controllerOverlay = new THREE.Scene();
+  private readonly xrInputOverlay = new THREE.Scene();
   private readonly handIngress: HandFrameIngress;
   /**
    * What the headset session takes as input: WebXR hands (asked for as the optional `hand-tracking` feature) and
@@ -277,6 +337,8 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
+    // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
+    this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
     this.host = getHostInfo();
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
@@ -362,7 +424,21 @@ export class Runtime {
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
-    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: options.resolutionScale });
+    // The app's Rendering settings: an explicit render scale wins over the app's own resolutionScale option.
+    const rendering = pageRendering(options.rendering), launchScale = launch.get('app-render-scale');
+    const explicitScale = launchScale !== null || (globalThis as { __APP_RENDERING__?: { renderScale?: unknown } }).__APP_RENDERING__?.renderScale !== undefined || options.rendering?.renderScale !== undefined;
+    this._rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
+    this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
+    this.drawPasses = options.rendering?.passes !== false && !this.icon;
+    this.handsObject.overScene = options.handsOverScene !== false;
+    this.rebuildPasses();
+    // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
+    if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
+      initial: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale },
+      // The app's own settings, for fields the panel leaves unset: its rendering option, then its resolutionScale.
+      defaults: { antialias: isAntialiasMode(options.rendering?.antialias) ? options.rendering!.antialias! : 'auto',
+        renderScale: isRenderScale(options.rendering?.renderScale) ? options.rendering!.renderScale! : options.resolutionScale ?? RENDER_SCALE.default },
+      apply: (choice) => { if (!this.disposed) this.setRendering(choice); } });
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -433,6 +509,14 @@ export class Runtime {
       if (this.disposed) control?.dispose();
       else this.returnControl = control;
     });
+    // The optional close X takes the same corner unless a launcher return X is there; it shows only where closing works.
+    if (!this.icon && !returnTargetFromLaunch() && closeButtonWanted(options.closeButton) && closeButtonAvailable(this.host)) {
+      const host = this.host!;
+      void import('./return-control.ts').then(({ ReturnControl }) => {
+        const control = new ReturnControl(null, this.interaction, { onActivate: () => host.requestClose?.() });
+        if (this.disposed) control.dispose(); else this.closeControl = control;
+      }).catch(error => console.warn('[close] Close button unavailable', error));
+    }
   }
 
   private configureHandProfile(): void {
@@ -817,6 +901,35 @@ export class Runtime {
    * Drives the interaction targets with the mouse too (plain browser or a 3D display): hover on
    * mouse-over, press / take on button down, drag while held, release on button up. Returns an unbind function.
    */
+  /**
+   * Mouse buttons as app input: each press and release of a real mouse's left, middle or right (and back/forward)
+   * button over the app, with where it happened. Interaction targets answer the left button only, so a right or middle
+   * click reaches the app without pressing UI. Needs Mouse input enabled and the mouse bound (App binds it). Returns an
+   * unsubscribe function.
+   */
+  onMouseButton(listener: MouseButtonListener): () => void {
+    this.mouseButtonListeners.add(listener);
+    return () => { this.mouseButtonListeners.delete(listener); };
+  }
+
+  /** Mouse buttons held now, by name. */
+  get mouseButtonsHeld(): MouseButtonName[] { return this.mouseButtons.held; }
+
+  /** A real mouse's pointer event while Mouse input is on: not a hand-derived pointer, touch or pen. */
+  private realMouse(event: PointerEvent): boolean {
+    return this.mouseEnabled && !pointerProvenance(event) && (!event.pointerType || event.pointerType === 'mouse');
+  }
+
+  private mouseButtonChanges(buttons: number, ray: THREE.Ray, event: PointerEvent, rect: DOMRect): void {
+    const changes = this.mouseButtons.update(buttons);
+    if (!changes.length) return;
+    const u = rect.width ? (event.clientX - rect.left) / rect.width : 0, v = rect.height ? (event.clientY - rect.top) / rect.height : 0;
+    const held = this.mouseButtons.held;
+    for (const change of changes) for (const listener of [...this.mouseButtonListeners]) {
+      try { listener({ ...change, buttons: held, u, v, ray: ray.clone(), event }); } catch (error) { console.error(error); }
+    }
+  }
+
   bindMouse(): () => void {
     if (!this.mouseEnabled && !this.pointer) return () => {};
     if (this.unbindMouse) return this.unbindMouse;
@@ -844,12 +957,27 @@ export class Runtime {
       accept: (event) => this.mouseEnabled || !!pointerProvenance(event),
       interact: this.mouseEnabled,
       observe: (type, ray, event, blocked) => {
-        this.componentPointer.dispatch(type, ray, event, blocked, this.renderer.domElement.getBoundingClientRect());
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.componentPointer.dispatch(type, ray, event, blocked, rect);
+        if (type !== 'click' && type !== 'pointerleave' && this.realMouse(event)) { this.lastMouseRay = ray; this.mouseButtonChanges(type === 'pointercancel' ? 0 : event.buttons, ray, event, rect); }
       },
     });
+    // A button released (or the pointer cancelled) off the canvas never reaches it: hear that on the document while an
+    // app button is held, so onMouseButton reports the release and mouseButtonsHeld never stays stuck.
+    const canvas = this.renderer.domElement, doc = canvas.ownerDocument as EventTarget | null | undefined;
+    const outside = (event: Event) => {
+      const e = event as PointerEvent, target = e.target as Node | null;
+      if (!this.mouseButtons.held.length || !this.realMouse(e) || target === canvas || (target && canvas.contains?.(target))) return;
+      this.mouseButtonChanges(e.type === 'pointercancel' ? 0 : e.buttons ?? 0, this.lastMouseRay ?? new THREE.Ray(), e, canvas.getBoundingClientRect());
+    };
+    doc?.addEventListener?.('pointerup', outside, true);
+    doc?.addEventListener?.('pointercancel', outside, true);
     const release = () => {
       if (this.unbindMouse !== release) return;
       unbind();
+      doc?.removeEventListener?.('pointerup', outside, true);
+      doc?.removeEventListener?.('pointercancel', outside, true);
+      this.mouseButtons.update(0);
       this.unbindMouse = null;
       this.nativeRecordedInput?.refreshSupport(); // the replay surface is gone: refuse rather than deliver nowhere
     };
@@ -891,6 +1019,7 @@ export class Runtime {
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
+    this.closeControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
     this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     if (componentFrame) {
       this.view.syncHeadCamera(camera);
@@ -917,6 +1046,7 @@ export class Runtime {
     // Models follow the grip and hide while a hand is tracked.
     this.controllerModelsObject?.update(xr ? this.xrControllerStates : [], this.view.panel.toWorld, this.currentHands.length > 0);
     this.returnControl?.update(now);
+    this.closeControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
     if (this.mouseEnabled && this.cursorObject.parent) {
@@ -965,6 +1095,41 @@ export class Runtime {
       cover.style.opacity = '0';
       setTimeout(() => cover.remove(), 200);
     }));
+  }
+
+  /**
+   * Changes the anti-aliasing and render scale while the app runs (the panel's Render settings during a run): the
+   * canvas is resized at the new scale and each eye's passes are rebuilt. The renderer's own multisampling is fixed when
+   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead,
+   * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts).
+   */
+  setRendering(choice: RenderingChoice): void {
+    const resolved = resolveRendering(choice, this._rendering);
+    const builtIn = this.renderer.getContextAttributes?.()?.antialias ?? false;
+    const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
+    const previous = this._rendering;
+    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale) return;
+    this._rendering = next;
+    if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
+    if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();
+    for (const listener of this.renderingListeners) listener(next);
+  }
+
+  /** Calls `listener` with the new settings whenever they change during the run; returns the unsubscribe function. */
+  onRenderingChange(listener: (settings: RenderingSettings) => void): () => void {
+    this.renderingListeners.add(listener);
+    return () => { this.renderingListeners.delete(listener); };
+  }
+
+  /** Replaces each eye's passes for the current settings; a slower earlier build never wins over a later one. */
+  private rebuildPasses(): void {
+    const generation = ++this.passesGeneration;
+    const contextMultisamples = this.renderer.getContextAttributes?.()?.antialias ?? false;
+    if (!this.drawPasses || !needsPasses(this._rendering, contextMultisamples)) { this.view.passes?.dispose(); this.view.passes = null; return; }
+    createEyePasses(this.renderer, this._rendering, contextMultisamples).then((passes) => {
+      if (this.disposed || generation !== this.passesGeneration) { passes?.dispose(); return; }
+      this.view.passes?.dispose(); this.view.passes = passes;
+    }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));
   }
 
   /** The page's current performance, as reported to the host. */
@@ -1047,25 +1212,61 @@ export class Runtime {
       scene.background = null;
       this.renderer.setClearAlpha(0);
     }
-    const previousClipping = this.renderer.clippingPlanes;
-    this.renderer.clippingPlanes = panelCropPlanes(panel, this.display);
+    const previousClipping = this.renderer.clippingPlanes, autoClear = this.renderer.autoClear;
+    const crop = panelCropPlanes(panel, this.display);
+    const rays = this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay;
+    const controllers = rays || this.controllerModelsObject?.showing;
+    // A separate controller pass would cover even the last transparent group.
+    const deferred: THREE.Object3D[] = [];
+    if (controllers) {
+      const hands = this.handsObject, cursor = this.cursorObject;
+      if (hands.overScene && hands.visible && hands.parent) deferred.push(hands);
+      if (cursor.visible && cursor.parent) deferred.push(cursor);
+    }
     try {
+      this.renderer.clippingPlanes = crop;
+      for (const object of deferred) object.visible = false;
       this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
       this.rendererTopic?.pass();
+      if (controllers) {
+        this.renderer.autoClear = false;
+        this.renderer.clippingPlanes = previousClipping;
+        this.renderer.render(this.controllerOverlay, this.xrCamera);
+        if (deferred.length) {
+          for (const object of deferred) object.visible = true;
+          this.renderer.clippingPlanes = crop;
+          this.drawXrInputOverlay(scene, deferred);
+        }
+      }
     } finally {
+      for (const object of deferred) object.visible = true;
+      this.renderer.autoClear = autoClear;
       this.renderer.clippingPlanes = previousClipping;
+      if (passthrough) {
+        scene.background = background;
+        this.renderer.setClearAlpha(clearAlpha);
+      }
     }
-    // Controller rays and models: a second pass over the same depth, uncropped.
-    const rays = this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay;
-    if (rays || this.controllerModelsObject?.showing) {
-      const autoClear = this.renderer.autoClear;
-      this.renderer.autoClear = false;
-      try { this.renderer.render(this.controllerOverlay, this.xrCamera); } finally { this.renderer.autoClear = autoClear; }
-    }
-    if (passthrough) {
-      scene.background = background;
-      this.renderer.setClearAlpha(clearAlpha);
+  }
+
+  /** Reuse the app's lighting and world matrices without reparenting hands, cursor or lights. */
+  private drawXrInputOverlay(scene: THREE.Scene, deferred: THREE.Object3D[]): void {
+    const layer = this.xrInputOverlay;
+    layer.matrixWorldAutoUpdate = false;
+    layer.fog = scene.fog;
+    layer.environment = scene.environment;
+    layer.environmentIntensity = scene.environmentIntensity;
+    layer.environmentRotation.copy(scene.environmentRotation);
+    try {
+      scene.traverseVisible(object => {
+        if (deferred.includes(object) || (object as THREE.Light).isLight) layer.children.push(object);
+      });
+      // A detached object or one under a hidden ancestor must stay hidden.
+      if (deferred.some(object => layer.children.includes(object))) this.renderer.render(layer, this.xrCamera);
+    } finally {
+      layer.children.length = 0;
+      layer.environment = layer.fog = null;
     }
   }
 
@@ -1161,8 +1362,12 @@ export class Runtime {
     this.xrHandRayStates = []; this.handRays.reset();
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
+    this.view.passes?.dispose(); this.view.passes = null;
+    this.mouseButtonListeners.clear();
+    this.restoreContextMenu();
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
+    this.stopLiveRendering?.(); this.stopLiveRendering = null; this.renderingListeners.clear();
     this.restoreCursor();
     this.disposeShell();
     disposeObject(this.cursorObject);
@@ -1170,6 +1375,7 @@ export class Runtime {
     this.controllersObject.dispose();
     this.controllerModelsObject?.dispose();
     this.returnControl?.dispose();
+    this.closeControl?.dispose();
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();

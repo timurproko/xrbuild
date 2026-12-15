@@ -41,7 +41,7 @@ export function Controls() {
 }
 ```
 
-The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon and GlassEdge. Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis` and Dialog `open` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
+The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon, GlassEdge and GlassCard. Existing control options become props; Switch uses `initialOn`, Segmented uses `initialIndex`, Label uses `text`, and Trackball requires `radius`. Construction options (including initial slider value) remain stable for a mounted instance: use a React key to deliberately construct a replacement. Theme selection is mutable and never requires a key. Transforms, visibility, enabled state, callbacks, text/icon content, Trackball `axis`, Dialog `open` and GlassCard `text` update in place. `ref` exposes the existing object; `configure` is a construction-only callback. `compact` hides a control's title/status. `titleOffset` (metres below the centre; imperatively `setTitleOffset`) moves the title and status so controls of different sizes in a row share one title line. Dialog `interactive={false}` draws a visual-only sheet with no blocker/Close registrations; `closeButtonVisible={false}` hides and disables Close.
 
 Adapters attach existing SDK targets, never duplicate their mesh events. They update once per SDK frame with delta capped at 0.1 seconds, including stereo; Dialog alone updates its internal Close button. Callback changes retain object identity/capture. Unmount removes subscriptions/capture and disposes construction-owned geometry, materials and textures, not consumer-added children or the SDK renderer. Theme visuals remain separate from input behavior; no settings registry or persistence is included.
 
@@ -86,6 +86,13 @@ carry a bright silhouette edge and a soft contact shadow; it reads best over a s
 | Switch, Sliders, Segmented | One recessed dark channel style (a thin plate): white knobs concentric with the channel ends, a light slider fill that hides behind the knob at zero; tabs show only the selected key as a soft highlight |
 | Board, Dialog | Frosted window and sheet with a lit edge |
 | Disabled | Dims, loses its edge light and most of its colour |
+
+Frost: the glass panels (Board, Dialog, GlassCard) blur what is behind them strongly enough that text on them reads on
+a busy, bright scene. `frost: 'light' | 'regular' | 'strong'` on each of them, or `setDefaultFrost(level)` for every
+panel that does not choose (call it before building the UI), sets how much: light lets shapes read, regular (default)
+leaves soft colour and shapes, strong mostly colour, with a touch more tint behind text (`PANEL_FROST` holds the values).
+The glass uses ior 1.5, because three.js blurs transmitted light by roughness x clamp(2 ior - 2, 0, 1), so this is the
+first ior at which the full roughness blurs. Themes without glass panels ignore it.
 
 The Glass slider channel is as tall as the switch (27 mm); its rounded ends run up to 7.5 mm past the slider's original
 track at each end, the one place a built-in style leaves the reference footprint.
@@ -133,6 +140,7 @@ Provider/prop updates retain the control, targets, held press/pinch/grab, curren
 | `Dial` | pinch at the knob and circle | `grab` `{ mode }`, `change` `{ value, source }`, `release` |
 | `Trackball` | reach into the sphere and move; mouse arcball | `grab` / `release` `{ mode: 'hand' }`, `rotate` `{ axis, total }` |
 | `Dialog` | frosted-glass sheet lifted toward the viewer (`lift`, default 7 cm) with a heading, text and a Close button; `open()` / `close()` | `open` / `close` `{ source }` |
+| `GlassCard` | a frosted content block (title, body wrapped to the card, up to three pill actions, the last one primary at the right); `setText(text)` | `action` `{ index, text, source }` |
 | `Label` | - | - |
 
 `new Segmented('', ['Full', 'X', 'Y', 'Z'], 0, { latchSelected: false })` gives the showcase momentary caps:
@@ -143,11 +151,46 @@ Separately, `new Segmented('', ['Full', 'X', 'Y', 'Z'], 0, { reselectIndex: 0 })
 activating the selected X/Y/Z goes back to Full. Full/Full is a no-op. Default controls retain radio behavior;
 programmatic `select(index)` remains idempotent, and each effective user change emits once with its hand/mouse source.
 
+### Glass card
+
+`GlassCard` is a block for an app's own content, drawn on the Board's own surface (the theme's `board`
+role, the Board's radius and depth) with the kit's type: a bold title, a regular body with a 1.42 leading and up to
+three of the kit's pill buttons along its bottom. `new GlassCard({ title, text, actions: ['Back', 'Continue'] })` grows
+to its text unless given a `height`. Its surface takes input, so nothing behind it reacts through it. Labels take
+`tracking` (extra letter space in ems), `uppercase` and `lineHeight` (in ems) for the same styles elsewhere.
+
+Text always uses the theme's family (Segoe UI by default). A canvas draws with the face the page has loaded at that
+moment, and Chromium, so also the desktop host, loads a Windows system font only when something first uses it. So the
+first draw could fall back to another face, often a narrow one, and keep it. The kit therefore asks the page for its
+family at the weights it uses (an invisible element). Once the real face arrives, it draws every live Label again and
+wraps GlassCard text again (`kit-font.ts`).
+
 `robotHead(size)` builds the Trackball's robot model alone, facing +Z, without interaction or sound (e.g. for an app's 3D icon).
 
 `control.setEnabled(false)` greys it out (colours toward a grey, nothing turns see-through), drops any press or grab in progress (the core releases its
 targets) and ignores input until enabled again. `control.mouseOver` tells whether the mouse points at it; `control.pointedAt`
 also counts a controller's or a hand's ray.
+
+## Design rules
+
+Every visible change to a kit component or an app screen is judged by how it looks; passing tests is not enough.
+
+- **Process.** Before changing anything visible, screenshot the current state and the reference. After the change,
+  screenshot it in its real context (the app's own background, side-by-side stereo at 1920 x 1080 per eye) and
+  compare. Ship only what is clearly better; never ship a visual change unseen, and never replace something liked
+  with something that looks worse.
+- **Consistency.** Reuse the kit's tokens (colours, radii, materials, type scale, spacing, shadows). A new component
+  looks like a sibling of Board, Button and Dialog; apps use kit components as they are, without local restyling.
+- **Typography.** One family, the kit's. Hierarchy by size and weight, never condensed faces. At most two levels in a
+  bar (eyebrow and line) and three in a card (title, body, action). Eyebrow: small, uppercase, letter-spaced, accent.
+  Main line: clearly larger, high contrast. Body: regular, line height 1.35 to 1.5, at least WCAG AA contrast.
+- **Layout.** Bars are slim pills, height about a fifth to a sixth of the width; cards follow the Board's proportions.
+  Content fills the container with balanced padding on an 8 mm grid; status text sits inside the layout. Everything
+  stays fully in view with a margin from the edge, and does not cover another control.
+- **Material.** Frosted, tinted glass or the Board's surface with a thin crisp edge and a soft shadow; no opaque
+  grey slabs, no thick bevels. Progress is a clearly visible accent fill, not a hairline.
+- **Icons.** Precise line icons (Lucide) with one stroke width, sized to the text they accompany; no blobs or glow.
+- **Motion.** 150 to 300 ms eases; no bouncing, no layout-changing scale; text changes crossfade.
 
 ## How input works
 

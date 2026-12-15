@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { platformSlotsFor } from '../ui/platform-order.js';
-import { ARCHIVE, discoverProjects, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
+import { ARCHIVE, discoverProjects, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';
 
@@ -216,6 +216,10 @@ async function applyLayoutUnlocked(ws: string, l: Layout, live: Project[], recyc
   for (const p of live.filter(project => project.origin !== 'bundled')) {
     const target = path.join(ws, PROJECTS, wanted.get(p.id) ?? UNSORTED, path.basename(p.dir));
     if (existsSync(target) && canonicalFuturePath(target) !== canonicalFuturePath(p.dir)) throw new MoveRefused(`destination already exists: ${target}`);
+    // A live delivery folder keeps its path: neither a move to another section nor a rename of its section.
+    const renamed = l.sections.some(section => section.from && section.from.trim() !== section.name && section.from.trim().toLowerCase() === p.section?.toLowerCase());
+    const refusal = renamed || canonicalFuturePath(target) !== canonicalFuturePath(p.dir) ? await liveFolderRefusal(p) : null;
+    if (refusal) throw new MoveRefused(refusal);
   }
   // A rename moves the whole folder (projects and any other files in it), unless the new name's folder exists.
   let renamed = false;

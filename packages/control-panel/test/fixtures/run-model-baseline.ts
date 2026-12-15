@@ -16,7 +16,7 @@ export const BASELINE_FIELDS = {
     ],
     switches: [
       { id: 'fullscreen', label: 'Fullscreen', tip: 'Run borderless on the selected display.', forcedOnExternalDisplay: { checked: true, disabled: true, tip: '3D displays always run fullscreen.' } },
-      { id: 'flat', label: '2D', tip: 'Use an Orthographic camera in 2D; Perspective in 3D.' },
+      { id: 'flat', label: 'Perspective', tip: 'Camera projection is perspective when on and orthographic (flat) when off.' },
     ],
     platformRow: [{ id: 'dev', label: 'Dev server', inDialog: false, inPreset: false, inSummary: false }],
   },
@@ -27,7 +27,7 @@ export const BASELINE_FIELDS = {
     ],
     switches: [
       { id: 'fullscreen', label: 'Fullscreen', tip: 'Open the browser preview in fullscreen on the selected display.' },
-      { id: 'flat', label: '2D', tip: 'Use an Orthographic camera in the local preview; published WebXR stays Perspective.' },
+      { id: 'flat', label: 'Perspective', tip: 'Camera projection is perspective when on and orthographic (flat) when off.' },
     ],
     platformRow: [{ id: 'dev', label: 'Dev server', inDialog: false, inPreset: false, inSummary: false }],
   },

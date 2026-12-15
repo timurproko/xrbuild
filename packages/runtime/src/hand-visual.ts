@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { HAND_APPEARANCE_DEFAULTS, type HandAppearance } from './hand-profile.ts';
 import type { Hand } from './hands.ts';
-import type { PanelFrame } from './stereo.ts';
+import { clearOverlayDepth, type PanelFrame } from './stereo.ts';
 import { HANDS_RENDER_ORDER, HandMeshVisual } from './hand-mesh-visual.ts';
 import type { MeshDrawSurface } from './hand-mesh-protocol.ts';
 
@@ -63,9 +63,8 @@ export function skeletonRoughness(shininess: number): [number, number] {
   return [1 - s * 5 / 9, 1 - s];
 }
 
-export { HANDS_RENDER_ORDER };
+export { HANDS_RENDER_ORDER, clearOverlayDepth as clearDepthForHands };
 
-/** Draws nothing; clears the depth buffer as the hands' pass begins. */
 function handsDepthClear(): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
@@ -74,7 +73,7 @@ function handsDepthClear(): THREE.Mesh {
   mesh.frustumCulled = false;
   mesh.renderOrder = HANDS_RENDER_ORDER;
   mesh.raycast = () => {};
-  mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+  mesh.onBeforeRender = clearOverlayDepth;
   return mesh;
 }
 
@@ -92,6 +91,13 @@ export class HandVisual extends THREE.Group {
   private showBones = true;
   private showIndicator = true;
   private meshVisual: HandMeshVisual | null = null;
+  private readonly depthClear = handsDepthClear();
+  /**
+   * true (default): hands are drawn over the scene, never cut by app geometry. false: the scene's depth occludes them
+   * (a hand behind a table is hidden by it). The hand's own parts keep their order either way.
+   */
+  get overScene(): boolean { return this.depthClear.visible; }
+  set overScene(value: boolean) { this.depthClear.visible = value; }
   /** View-only display switches (a viewer's Display menu); the saved appearance still decides joints/bones/indicator. */
   private displaySkeleton = true;
   private displayMesh = true;
@@ -115,7 +121,13 @@ export class HandVisual extends THREE.Group {
   }
   updateMeshes(surfaces: MeshDrawSurface[], panel: PanelFrame): void {
     if (!this.meshVisual && !surfaces.length) return;
-    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshStyle()); this.add(this.meshVisual); }
+    if (!this.meshVisual) {
+      this.meshVisual = new HandMeshVisual();
+      this.meshVisual.renderOrder = this.renderOrder; // A nested Group starts its own sort key.
+      this.meshVisual.visible = this.displayMesh;
+      this.meshVisual.setViewStyle(this.meshStyle());
+      this.add(this.meshVisual);
+    }
     this.meshVisual.update(surfaces, panel, this.style);
     // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
     if (!this.displayMesh) this.meshVisual.visible = false;
@@ -125,6 +137,9 @@ export class HandVisual extends THREE.Group {
   constructor(style: Partial<HandVisualStyle> = {}) {
     super();
     this.name = 'app-hands';
+    // Three sorts transparent draws by group first, then mesh. Reserve the last finite group
+    // above all UI overlays; the existing mesh orders put the depth clear before every part.
+    this.renderOrder = Number.MAX_VALUE;
     this.style = { ...DEFAULT_HAND_STYLE, ...style };
     this.baseStyle = { ...this.style, jointColor: new THREE.Color(this.style.jointColor), boneColor: new THREE.Color(this.style.boneColor) };
     const mat = (color: THREE.ColorRepresentation, roughness: number) =>
@@ -144,7 +159,7 @@ export class HandVisual extends THREE.Group {
       this.pinchSpheres.push(p);
     }
     // The depth clear is last among the children; its render order, not its place, makes it run first.
-    this.add(this.joints, this.bones, ...this.pinchSpheres, handsDepthClear());
+    this.add(this.joints, this.bones, ...this.pinchSpheres, this.depthClear);
   }
 
   /** Drawing only: never changes input, gestures, panel mapping or interaction radii. */

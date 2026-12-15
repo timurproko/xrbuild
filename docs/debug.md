@@ -124,6 +124,15 @@ switching to 2D leaves one sheet. Both eye mounts share a single topic connectio
 are rejected without replacing the previous value. Canonical values look like `Ctrl+KeyD` or `F12`. The Debug
 page displays readable labels such as **Ctrl+D**, while storing canonical key codes. Shortcut defaults apply on the next app start or package build. The Apps Debug switch controls availability, not visibility: the shortcut shows or hides an available overlay. Managed runs keep the shortcut registered so availability can change without enabling Keyboard input.
 
+## Close button
+
+**Debug > Close button** (per app, off by default) shows an X in the app's top-right corner that closes the app: in a
+fullscreen desktop run or a station build the host process ends, so a station agent starts it again. The choice is saved
+in the app's project file (`closeButton`, true or false once switched, so off also overrides an app whose code turns it
+on), and its packages ship with it: an embedded package in its page, a package that opens the published app in the address
+it opens. A bundled app keeps it as a personal choice. A
+browser run and a windowed desktop run do not show it (see the SDK README, Close button).
+
 ## Packages
 
 Build package freezes the app's selected preset, its overlay options and the current shortcut into `app.json`.

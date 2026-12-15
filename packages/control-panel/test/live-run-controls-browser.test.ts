@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { discoverProjectCatalog } from '../src/extension-catalog.ts';
+
+// Every frame, what each live control shows; a change must go old -> new once, never back to old in between.
+const SAMPLER = `window.__samples = []; (function tick() {
+  const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
+  window.__samples.push({ t: Math.round(performance.now()), flat: flat ? flat.checked : null, scale: scale ? scale.value : null, aa: aa ? aa.value : null });
+  window.__sampling = requestAnimationFrame(tick); })();`;
+const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
+
+test('items 27 and 31: live run controls change at once, never flick back, survive a reload and are temporary for the run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const workspace = await temporaryDirectory(t, { prefix: 'live-controls' });
+  const project = path.join(workspace, 'projects/Apps/viewer');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Viewer', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Viewer</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  onTeardown(t, () => server.close());
+  server.panel.packagers = { found: [], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  const projectId = ((await fetch(new URL('/api/projects', server.url)).then(r => r.json())).projects as { id: string; manifest?: { name: string } }[]).find(p => p.manifest?.name === 'Viewer')!.id;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+    // The running host answers a view switch only after a while, as a real one does.
+    (server.panel.runner as unknown as { setView: (flat: boolean) => Promise<void> }).setView = () => new Promise(r => setTimeout(r, 400));
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const realFetch = window.fetch.bind(window); window.fetch = (input, init) => { const u = new URL(String(input instanceof Request ? input.url : input), location.href);
+      // The app's live setting writes take a while too, so a project reload can land before them.
+      if (/\/(app-rendering|app-cursor|runtime-settings)$/.test(u.pathname) && init?.method === 'PUT') return new Promise(r => setTimeout(r, window.__putDelay ?? 400)).then(() => realFetch(input, init));
+      return realFetch(input, init); };` });
+    await navigate(server.url, `!!document.querySelector('nav .proj')`);
+    await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
+    const run = { ...server.panel.runner.state(), projectId, phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
+    (server.panel.runner as any).s = run; server.hub.send('run', run);
+    await until(`!!document.querySelector('input[data-run-param="flat"]') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live controls render');
+    // The page knows the app runs (its next-start settings lock) before the test changes anything.
+    await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
+    // A steady stream of status from the running app, as a real run sends.
+    const ticker = setInterval(() => server.hub.send('status', { pageFps: 60, hostFps: 60 }), 50);
+    try {
+      await evaluate(SAMPLER);
+      await evaluate(`document.querySelector('input[data-run-param="flat"]').click()`);
+      // Meanwhile the run reports itself again and again, still with the old view (the host has not switched yet).
+      for (let i = 0; i < 6; i++) { await sleep(100); server.hub.send('run', { ...run }); }
+      await sleep(50);
+      server.hub.send('run', { ...run, flat: true });
+      await sleep(400);
+      // Render scale and anti-aliasing change through their dropdowns' value fields.
+      // While each write is under way, other project news reloads the list (still the saved, older values).
+      const reloads = async () => { for (let i = 0; i < 4; i++) { await sleep(80); server.hub.send('project', {}); server.hub.send('run', { ...run, flat: true }); } };
+      await evaluate(`(() => { const i = document.querySelector('[name="rendering.renderScale"]'); i.value = '1.5'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await reloads();
+      await sleep(400);
+      await evaluate(`(() => { const i = document.querySelector('[name="rendering.antialias"]'); i.value = 'fxaa'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await reloads();
+      await sleep(900);
+      const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; scale: string; aa: string }[];
+      assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
+      assert.deepEqual(transitions(samples.map(s => s.scale)), ['1', '1.5'], 'Render scale changes once');
+      assert.deepEqual(transitions(samples.map(s => s.aa)), ['auto', 'fxaa'], 'Anti-aliasing changes once');
+    } finally { clearInterval(ticker); }
+    // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
+    const pick = async () => { await navigate(server.url, `!!document.querySelector('nav .proj')`); await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`); };
+    await pick();
+    await until(`document.querySelector('[name="rendering.renderScale"]')?.value === '1.5' && document.querySelector('[name="rendering.antialias"]')?.value === 'fxaa'`, 'a reloaded page shows the run\'s temporary Render settings');
+    await evaluate(`(() => { const i = document.querySelector('[name="rendering.renderScale"]'); i.value = '2'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const viewer = async () => (await discoverProjectCatalog(repo, workspace, (server.panel as any).projects)).projects.find(({ project }: any) => project.id === projectId)!.project;
+    for (let i = 0; i < 40 && server.panel.appRendering(await viewer()).renderScale !== 2; i++) await sleep(50);
+    assert.deepEqual(server.panel.appRendering(await viewer()), { antialias: 'fxaa', renderScale: 2 }, 'Render scale after a reload does not undo FXAA');
+    // Review 15, 1: Stop while a change is still on the way. It reaches the panel after the run ended and is never saved.
+    await evaluate(`window.__putDelay = 700; (() => { const i = document.querySelector('[name="rendering.antialias"]'); i.value = 'smaa'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(100);
+    // Item 31: what changed during the run was temporary. The run ends: every control is back at its pre-run value, and
+    // nothing was saved (a reload shows the same, and the app's settings file is untouched).
+    const idle = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null };
+    (server.panel.runner as any).s = idle; server.hub.send('run', idle);
+    const preRun = `(() => { const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
+      return !!flat && flat.checked === true && scale?.value === '1' && aa?.value === 'auto'; })()`;
+    await until(preRun, 'the controls return to their pre-run values when the run ends');
+    await sleep(900);
+    await pick();
+    await until(preRun, 'nothing from the run was saved');
+    assert.equal(JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8')).rendering, undefined, 'the Render settings were not saved');
+  });
+});

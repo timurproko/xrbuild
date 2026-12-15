@@ -28,6 +28,8 @@ export interface ProjectRunValues {
   cursor?: string;
   /** The app's cursor scale, kept here the same way. */
   cursorScale?: number;
+  /** The optional close X (Debug > Close button), kept here the same way. */
+  closeButton?: boolean;
   providerSettings?: Record<string, ProviderRunOverride>;
 }
 export type ProjectRunOverrides = Partial<ProjectRunValues>;
@@ -68,7 +70,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
     if (key === 'cursorScale') valid = isStoredCursorScale(field);
     if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
     if (key === 'monitor') valid = Number.isInteger(field) && Number(field) >= 0 && Number(field) <= 255;
-    if (['fullscreen', 'flat', 'cameraView'].includes(key)) valid = typeof field === 'boolean';
+    if (['fullscreen', 'flat', 'cameraView', 'closeButton'].includes(key)) valid = typeof field === 'boolean';
     if (key === 'debugPreset') valid = typeof field === 'string' && DEBUG_PRESET.test(field);
     if (key === 'providerSettings') valid = object(field) && Object.keys(field).length <= 16 && Object.entries(field).every(([provider, record]) =>
       PROVIDER.test(provider) && object(record) && Object.keys(record).every(key => ['owner', 'schema', 'values'].includes(key))
@@ -187,5 +189,6 @@ export function withRunSettings(p: Project, settings: ProjectRunSettings): Proje
     ...(settings.values.controllerMapping ?? m.controllerMapping ? { controllerMapping: settings.values.controllerMapping ?? m.controllerMapping } : {}),
     ...(settings.values.cursor ?? m.cursor ? { cursor: settings.values.cursor ?? m.cursor } : {}),
     ...(settings.values.cursorScale ?? m.cursorScale ? { cursorScale: settings.values.cursorScale ?? m.cursorScale } : {}),
+    ...(typeof (settings.values.closeButton ?? m.closeButton) === 'boolean' ? { closeButton: settings.values.closeButton ?? m.closeButton } : {}),
     plugins: { ...plugins, desktop: { ...plugins.desktop, fullscreen: settings.values.fullscreen, monitor: settings.values.monitor } } } };
 }

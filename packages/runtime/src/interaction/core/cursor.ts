@@ -7,8 +7,8 @@
 //          `system` shows it where the operating system's pointer is not part of the 3D picture.
 // Every one of them is sized by the cursor scale.
 import * as THREE from 'three';
-import type { PanelFrame } from '../../stereo.ts';
-import type { Interactor } from './interactor.ts';
+import { clearOverlayDepth, type PanelFrame } from '../../stereo.ts';
+import { nearestSurface, type Interactor } from './interactor.ts';
 import { resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from '../../cursor-style.ts';
 import { ARROW_PIXEL_HEIGHT, ARROW_TEXTURE_METRES, ARROW_TEXTURE_SIZE, ARROW_TIP, POINTER_TIP, RING_DOT_RATIO, RING_INNER_RATIO, RING_OPACITY, drawArrow, drawPointer } from './cursor-drawing.ts';
 export { ARROW_TEXTURE_SIZE, drawArrow, drawPointer } from './cursor-drawing.ts';
@@ -108,7 +108,15 @@ export class MouseCursor extends THREE.Group {
     // Without a DOM (tests, workers) the quads are plain; the page always has the drawn textures.
     this.arrow = drawnQuad(drawArrow, ARROW_TIP, '#000000');
     this.pointer = drawnQuad(drawPointer, POINTER_TIP, '#ffffff');
-    for (const m of [this.ring, this.dot, this.arrow, this.pointer]) { m.renderOrder = 1000; m.raycast = () => {}; }
+    // Three sorts transparent groups before meshes. Hands occupy the last finite group;
+    // the cursor follows them even if the app added it to the scene first.
+    this.renderOrder = Infinity;
+    for (const m of [this.ring, this.arrow, this.pointer, this.dot]) {
+      m.raycast = () => {};
+      // Only the ring can draw alongside another mesh (its dot). Clear once per eye.
+      if (m !== this.dot) m.onBeforeRender = clearOverlayDepth;
+    }
+    this.dot.renderOrder = 1;
     this.add(this.ring, this.dot, this.arrow, this.pointer);
     this.applyStyle();
     this.visible = false;
@@ -181,14 +189,21 @@ export class MouseCursor extends THREE.Group {
   /**
    * Where every style sits, so its stereo depth is the surface under it: the point a held target drags; else the
    * front-most visible surface under the ray of a control (cap face, switch thumb or track, dial knob, slider handle,
-   * tray) or of a React component; else the face of the target under the mouse (its poke margin beyond the outline);
-   * else, over empty space, the glass.
+   * tray), a raised panel or a React component. Use the target hit outside a control's mesh and glass in empty space.
    */
   private depthPoint(p: NonNullable<Interactor['pointer']>, interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, surface?: (ray: THREE.Ray) => THREE.Vector3 | null): THREE.Vector3 | null {
     let on = p.world;
     if (!on) {
-      const a = interactor.surfaceUnder(p.ray), b = surface?.(p.ray) ?? null;
-      on = (a && b ? (a.distanceTo(p.ray.origin) <= b.distanceTo(p.ray.origin) ? a : b) : a ?? b) ?? (p.target ? p.hit : null);
+      on = interactor.surfaceUnder(p.ray) ?? (p.target ? p.hit : null);
+      // Only raycast designated UI surfaces, never arbitrary scene models or the tracked hands.
+      let root: THREE.Object3D = this;
+      while (root.parent) root = root.parent;
+      const panes: THREE.Object3D[] = [];
+      root.traverseVisible(object => { if (object.userData.cursorSurface === true) panes.push(object); });
+      const origin = p.ray.origin;
+      for (const hit of [surface?.(p.ray), nearestSurface(p.ray, panes)]) {
+        if (hit && (!on || hit.distanceToSquared(origin) < on.distanceToSquared(origin))) on = hit;
+      }
     }
     if (!on) return glassPoint(p.ray, panel);
     return ARROW_HOVER_OFFSET ? on.clone().add(eye.clone().sub(on).normalize().multiplyScalar(ARROW_HOVER_OFFSET * panel.scale)) : on.clone();

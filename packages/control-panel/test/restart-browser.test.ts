@@ -108,3 +108,38 @@ test('an open page whose server goes into preparation shows the progress by itse
     await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
   });
 });
+
+test('Restart is one continuous transition: the Restarting dialog stays up through the reload until the page is ready, with no Loading screen', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'restart-handoff' });
+  const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort() });
+  panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    // The reloaded page (it finds the restart's handoff mark) holds its projects until the test releases them, and records
+    // whether the Loading card or an uncovered page is ever shown.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{if(!sessionStorage.getItem('panel.restartHandoff'))return;window.__afterRestart=true;window.__loadingShown=false;window.__uncovered=false;
+      const original=fetch,pending=[];window.releaseProjects=()=>pending.splice(0).forEach(go=>go());
+      window.fetch=(url,init)=>new URL(url,location.href).pathname==='/api/projects'&&!window.__released?new Promise(go=>pending.push(go)).then(()=>original(url,init)):original(url,init);
+      const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;
+        const shell=document.querySelector('[data-page-content]');if(shell&&document.body.hasAttribute('data-page-shell-pending')&&!document.querySelector('dialog[open]')&&getComputedStyle(shell).visibility!=='hidden')window.__uncovered=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
+    await navigate(panel.url, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
+    await evaluate(`window.__oldPage=true;window.__dialogAtUnload=null;addEventListener('pagehide',()=>{window.opener;sessionStorage.setItem('dialogAtUnload',String(!!document.querySelector('[data-xrb-restart-dialog][open]')));});
+      const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+        if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
+        if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2}));
+        return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+    await until(evaluate, `window.__afterRestart===true && !!document.body`);
+    assert.equal(await evaluate(`sessionStorage.getItem('dialogAtUnload')`), 'true', 'the old page keeps Restarting up until it is replaced');
+    // Well past the Loading delay (400 ms) the reloaded page still shows Restarting, never the Loading card.
+    await until(evaluate, `!!document.querySelector('dialog[data-xrb-restart-handoff][open]')`);
+    await sleep(900);
+    assert.equal(await evaluate(`document.querySelector('dialog[data-xrb-restart-handoff][open] h3')?.textContent`), 'Restarting');
+    assert.equal(await evaluate(`document.querySelector('[data-page-loading]')?.hidden ?? true`), true);
+    await evaluate(`window.__released=true;releaseProjects()`);
+    await until(evaluate, `!document.querySelector('dialog[data-xrb-restart-handoff]') && !document.body.hasAttribute('data-page-shell-pending')`);
+    assert.equal(await evaluate(`window.__loadingShown`), false, 'no Loading screen between Restarting and the ready page');
+    assert.equal(await evaluate(`window.__uncovered`), false, 'the loading page is never shown uncovered');
+    assert.equal(await evaluate(`sessionStorage.getItem('panel.restartHandoff')`), null, 'the handoff is used once');
+  });
+});

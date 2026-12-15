@@ -144,3 +144,50 @@ test('Accent builds around any accent colour, one cached definition per colour',
   assert.deepEqual(targets(button), before);
   button.dispose();
 });
+
+test('glass panels blur the background but keep its colour, tinted by an authored Board colour', () => {
+  const fragment = (material: THREE.Material) => {
+    const shader = { uniforms: {}, fragmentShader: '#include <common>\n#include <color_fragment>\n#include <opaque_fragment>' } as never as THREE.WebGLProgramParametersWithUniforms;
+    material.onBeforeCompile.call(material, shader, null as never);
+    return shader.fragmentShader;
+  };
+  const board = new Kit.Board({ width: 0.3, height: 0.2, color: '#3a7bd5', theme: 'glass' });
+  const mesh = board.children.find((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+  assert.equal(mesh.material.transmission, Kit.PANEL_FROST.regular.transmission, 'frosted: the background shows through, blurred');
+  assert.equal(mesh.material.color.getHexString(), '3a7bd5', 'the authored tint');
+  // The rim's colour mix keeps all of the background's colour (1.0), where it used to keep 30 % (grey glass).
+  assert.match(fragment(mesh.material), /outgoingLight, 1\.0000 \* rimLevel\)/);
+  const dialog = new Kit.Dialog({ title: 'Glass', text: 'hi', theme: 'glass' });
+  const panes: THREE.MeshPhysicalMaterial[] = [];
+  dialog.traverse((o) => { const m = (o as THREE.Mesh).material; if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0 && m.roughness === Kit.PANEL_FROST.regular.roughness) panes.push(m); });
+  assert.ok(panes.length);
+  for (const pane of panes) assert.match(fragment(pane), /outgoingLight, 1\.0000 \* rimLevel\)/);
+  board.dispose(); dialog.dispose();
+});
+
+test('glass panels frost: ior 1.5 so roughness fully blurs, three levels per component or as the kit default', () => {
+  const pane = (object: THREE.Object3D) => { let found: THREE.MeshPhysicalMaterial | undefined; object.traverse((o) => { const m = (o as THREE.Mesh).material; if (!found && m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0 && m.thickness === 0.002) found = m; }); return found!; };
+  // three.js blurs transmitted light by roughness x clamp(2 ior - 2, 0, 1): at 1.2 only 40% of the roughness blurred.
+  const board = new Kit.Board({ width: 0.3, height: 0.2, theme: 'glass' });
+  assert.equal(pane(board).ior, 1.5);
+  assert.equal(pane(board).roughness, Kit.PANEL_FROST.regular.roughness, 'regular by default');
+  assert.ok(Kit.PANEL_FROST.light.roughness < Kit.PANEL_FROST.regular.roughness && Kit.PANEL_FROST.regular.roughness < Kit.PANEL_FROST.strong.roughness);
+  assert.ok(Kit.PANEL_FROST.strong.transmission < Kit.PANEL_FROST.light.transmission, 'stronger frost lets more tint read behind text');
+  const strong = new Kit.Board({ width: 0.3, height: 0.2, theme: 'glass', frost: 'strong' });
+  const card = new Kit.GlassCard({ title: 'T', text: 'x', theme: 'glass', frost: 'light' });
+  const dialog = new Kit.Dialog({ title: 'D', text: 'x', theme: 'glass', frost: 'strong' });
+  assert.equal(pane(strong).roughness, Kit.PANEL_FROST.strong.roughness);
+  assert.equal(pane(card).roughness, Kit.PANEL_FROST.light.roughness);
+  assert.equal(pane(dialog).roughness, Kit.PANEL_FROST.strong.roughness);
+  // A component's own frost survives a theme change; the kit default applies to panels without one.
+  strong.setTheme('default'); strong.setTheme('glass');
+  assert.equal(pane(strong).roughness, Kit.PANEL_FROST.strong.roughness);
+  Kit.setDefaultFrost('light');
+  try {
+    const lighter = new Kit.Board({ width: 0.3, height: 0.2, theme: 'glass' });
+    assert.equal(pane(lighter).roughness, Kit.PANEL_FROST.light.roughness);
+    lighter.dispose();
+  } finally { Kit.setDefaultFrost('regular'); }
+  assert.throws(() => Kit.setDefaultFrost('heavy' as never), /frost must be one of light, regular, strong/);
+  board.dispose(); strong.dispose(); card.dispose(); dialog.dispose();
+});

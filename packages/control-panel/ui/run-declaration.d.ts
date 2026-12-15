@@ -55,6 +55,12 @@ export interface RunSwitchParameterV1 extends RunParameterBaseV1 {
   live?: boolean;
   /** The summary chip while the switch is off, for a switch whose off position is itself a choice (2D off is 3D). */
   offLabel?: string;
+  /** The summary chip while the switch is on, when it differs from the field label (Camera on is 2D). */
+  onLabel?: string;
+  /** Draw `offLabel` and `onLabel` beside the switch; `on-left` mirrors it so the on position sits on the left. */
+  sides?: 'on-left' | 'on-right';
+  /** The switch is on while the value is false, so its label can name what on means (Perspective for `flat`). */
+  inverted?: true;
   forced?: { when: RunConditionV1; value: boolean; reason: string };
 }
 export interface RunDropdownParameterV1 extends RunParameterBaseV1 {

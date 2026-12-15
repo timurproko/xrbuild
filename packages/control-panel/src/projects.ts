@@ -8,7 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale } from '@app/runtime';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
 import { appActionsErrors, isControllerSchemaId, type AppControllerAction } from '@app/runtime';
@@ -59,6 +59,10 @@ export interface Manifest extends ComponentMetadata {
   cursor?: string;
   /** The app's cursor size factor (Settings > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */
   cursorScale?: number;
+  /** The optional close X in the app's top-right corner (fullscreen desktop runs and station builds); off when absent. */
+  closeButton?: boolean;
+  /** The app's rendering quality (Settings > Rendering): anti-aliasing and render scale; unset fields: the runtime defaults. */
+  rendering?: RenderingChoice;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
   platform?: string;
@@ -155,6 +159,8 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (o.controllerActions !== undefined) for (const e of appActionsErrors(o.controllerActions)) err(e.path, `${e.path}: ${e.message}`);
   if (o.cursor !== undefined && !isCursorStyle(o.cursor)) err('cursor', `cursor must be one of ${CURSOR_STYLES.join(', ')}`);
   if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+  if (o.closeButton !== undefined && typeof o.closeButton !== 'boolean') err('closeButton', 'closeButton must be true or false');
+  for (const e of renderingChoiceErrors(o.rendering)) err(e.field, e.message);
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');
@@ -364,6 +370,19 @@ export function sectionNameProblem(name: string): string | null {
 }
 
 /**
+ * Why a project's folder must stay where it is: it is an active delivery live folder (`.delivery-live` names this
+ * folder and has not expired), which work in progress addresses by its path. Null when it may move.
+ */
+export async function liveFolderRefusal(p: Project, now = Date.now()): Promise<string | null> {
+  let marker: { folder?: unknown; expiresAt?: unknown };
+  try { marker = JSON.parse(await fs.readFile(path.join(p.dir, '.delivery-live'), 'utf8')); } catch { return null; }
+  const expires = typeof marker?.expiresAt === 'string' ? Date.parse(marker.expiresAt) : NaN;
+  if (!(expires > now) || typeof marker.folder !== 'string' || path.resolve(marker.folder).toLowerCase() !== path.resolve(p.dir).toLowerCase()) return null;
+  const until = new Date(expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${path.basename(p.dir)} cannot be moved: its folder is a live delivery folder until ${until}, and moving it would break the work in progress there. Turn live delivery off for it, or wait until it ends.`;
+}
+
+/**
  * Moves a project folder (a plain rename: node_modules links move along unchanged, nothing is copied or deleted).
  * `to` is a section folder name, or ARCHIVE. Refuses when the target exists.
  */
@@ -372,8 +391,15 @@ export async function moveProject(ws: string, p: Project, to: string): Promise<s
   const dest = path.join(ws, PROJECTS, to, path.basename(p.dir));
   if (path.resolve(dest) === path.resolve(p.dir)) return dest;
   if (await exists(dest)) throw new MoveRefused(`${path.relative(ws, dest)} already exists`);
+  const live = await liveFolderRefusal(p);
+  if (live) throw new MoveRefused(live);
   await fs.mkdir(path.dirname(dest), { recursive: true });
-  await fs.rename(p.dir, dest);
+  try { await fs.rename(p.dir, dest); }
+  catch (error) {
+    // Windows refuses to rename a folder another program holds open; the folder is left where it was.
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    throw new MoveRefused(`${path.basename(p.dir)} cannot be moved: another program is using its folder (a dev server, terminal or editor). Close it and try again.`);
+  }
   await removeIfEmpty(path.dirname(p.dir));
   return dest;
 }

@@ -53,9 +53,12 @@ test('hands are the top layer: every part sorts after the scene and a depth clea
   assert.ok(clear, 'a depth clear object');
   assert.equal(clear.renderOrder, HANDS_RENDER_ORDER);
   assert.equal((clear.material as THREE.Material).transparent, true, 'sorted with the hand parts in the last pass');
-  let cleared = 0;
-  clear.onBeforeRender({ clearDepth: () => cleared++ } as never, null as never, null as never, null as never, null as never, null as never);
-  assert.equal(cleared, 1);
+  // An app's last transparent object with depthWrite false leaves depth writes masked off, and WebGL then skips a depth
+  // clear (three.js's clearDepth() does not unmask): fingers were cut by the scene. Writes are enabled before the clear.
+  let depthMask = false; const cleared: boolean[] = [];
+  const renderer = { state: { buffers: { depth: { setMask: (on: boolean) => { depthMask = on; } } } }, clearDepth: () => cleared.push(depthMask) };
+  clear.onBeforeRender(renderer as never, null as never, null as never, null as never, null as never, null as never);
+  assert.deepEqual(cleared, [true], 'cleared once, with depth writes enabled');
   visual.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || mesh === clear) return;
@@ -68,4 +71,13 @@ test('every appearance field a preset can carry is accepted by the native host (
   const native = await import('node:fs/promises').then(fs => fs.readFile(new URL('../../../native/host/src/hand_profile.h', import.meta.url), 'utf8'));
   const validator = native.slice(native.indexOf('inline bool validProfile'), native.indexOf('inline bool validEnvelope'));
   for (const key of Object.keys(HAND_APPEARANCE_DEFAULTS)) assert.match(validator, new RegExp(`"${key}"`), `native host accepts appearance.${key}`);
+});
+
+test('an app can let the scene occlude its hands; by default they are drawn over it', () => {
+  const visual = new HandVisual(), clear = visual.getObjectByName('app-hands-depth-clear') as THREE.Mesh;
+  assert.equal(visual.overScene, true, 'default: over the scene');
+  visual.overScene = false;
+  assert.equal(clear.visible, false, 'no depth clear: the scene depth stays and occludes the hands');
+  visual.overScene = true;
+  assert.equal(clear.visible, true);
 });

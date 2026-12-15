@@ -62,7 +62,7 @@ test('the return control reuses the destination runtime instead of creating anot
   ]);
   assert.doesNotMatch(control, /createXrb|WebGLRenderer|HostChannel/);
   assert.doesNotMatch(control, /createElement\(['"]button/, 'the canvas keeps pointer events so the standard cursor remains visible');
-  assert.match(control, /CAP_RADIUS = 0\.0125[\s\S]*roundedDisc\(CAP_RADIUS[\s\S]*#d6dbe3[\s\S]*state\.mouseOver/, 'the close control is a half-size UI-kit round button with hover feedback');
+  assert.match(control, /CAP_RADIUS = 0\.0125[\s\S]*roundedDisc\(CAP_RADIUS[\s\S]*#e6eaf0[\s\S]*state\.mouseOver/, 'the close control is a half-size UI-kit round button with hover feedback');
   assert.match(control, /playFeedback\('press'\)[\s\S]*playFeedback\('release'\)/, 'the close control has standard press and release sounds');
   assert.match(control, /appResumeUrl[\s\S]*coverForNavigation\(\)/, 'navigation waits for the dark fade');
   assert.match(runtime, /loadReturnOverlay\(this\.interaction\)/);

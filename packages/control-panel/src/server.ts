@@ -36,8 +36,10 @@ import {
   type Manifest,
   type Project,
   readProject,
+  liveId,
 } from './projects.ts';
-import { Panel } from './panel.ts';
+import { packagerFor } from './packagers.ts';
+import { Panel, packageIdentityOf } from './panel.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
@@ -46,7 +48,7 @@ import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-
 import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
-import { copyBundledProject, projectFile, projectPath } from './embedded-projects.ts';
+import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
@@ -58,6 +60,7 @@ import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
+import { renderingDocument } from '@app/runtime';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -536,6 +539,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
+        html = renderingDocument(html, usable(p).rendering);
         res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);
@@ -686,6 +690,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, cursor);
     }
+    // The Render settings a running app reads live, behind the same run scope as its cursor.
+    if (is('GET', 'app-rendering')) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      const rendering = panel.appRendering(await findProject(url.searchParams.get('project')!));
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      res.setHeader('cache-control', 'no-store');
+      return sendJson(res, 200, rendering);
+    }
     if (is('GET', 'projects')) {
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
@@ -776,6 +788,34 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         hub.send('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
+      if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
+        const body = await readJson<{ folder?: string; name?: string }>(req);
+        panel.assertProjectIdle(p);
+        const catalog = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project);
+        const taken = catalog.map(project => liveId(project.id));
+        const fieldsOf = (platform: string) => packagerFor(panel.packagers, platform)?.packager.identityFields ?? null;
+        // Package IDs of every app, archived ones included, so a re-derived ID never reuses another app's identity: the stored
+        // ID and the one a build would use, which a packager derives from the title when none is stored (or always, if it
+        // follows the title).
+        const takenIds = (platform: string) => {
+          const fields = fieldsOf(platform), ids = new Set<string>();
+          for (const { manifest } of catalog) {
+            if (!manifest) continue;
+            const stored = manifest.plugins?.[platform]?.id;
+            if (typeof stored === 'string') ids.add(stored.toLowerCase());
+            const effective = fields ? packageIdentityOf(manifest, platform, fields).id : undefined;
+            if (typeof effective === 'string') ids.add(effective.toLowerCase());
+          }
+          return ids;
+        };
+        const copied = await withEmbeddedProjectLock(core, projects, p, async () => {
+          if (p.workingRoot) p = await panel.prepareProject(p);
+          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
+        });
+        log(`[projects] duplicated ${id} as ${copied}`);
+        hub.send('projects-changed', {});
+        return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
+      }
       if (p.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
       if (p.origin === 'bundled' && (method === 'PUT' && rest[0] === 'icon' || method === 'DELETE' && rest[0] === 'icon'
         || method === 'POST' && ['open-folder', 'open-manifest'].includes(rest[0]))) {
@@ -785,10 +825,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         writeManifestRevision = embeddedManifestRevision(p);
       }
       if (p.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, p);
-      // The app's cursor style and scale: saved, and also while the app runs, which reads them live.
+      // The app's cursor style and scale: saved when idle; while the app runs, temporary for that run (read live).
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-cursor') {
         if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
+        return sendJson(res, 200, saved);
+      }
+      // The app's Render settings: saved when idle; while the app runs, temporary for that run (read live).
+      if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
+        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
+        const saved = await panel.saveAppRendering(p, await readJson<{ antialias?: unknown; renderScale?: unknown }>(req));
         return sendJson(res, 200, saved);
       }
       let writable = projectWritableRoot(projects, p);
@@ -802,14 +848,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
       if (rest[0] === 'runtime-settings' && rest.length === 1 && (method === 'GET' || method === 'PUT')) {
         if (method === 'PUT') {
+          // A temporary change for the run named by `run` (its start time): library settings, Render or cursor. Never saved.
           const body = await readJson<Record<string, unknown>>(req);
-          if (Object.keys(body).some(kind => kind !== 'componentSettings')) throw new HttpError(400, 'Only library settings change at runtime');
-          const values = body.componentSettings;
-          if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings missing');
+          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor'].includes(kind))) throw new HttpError(400, 'Only library, Render and cursor settings change at runtime');
           if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-          const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
-          if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
-          panel.setRuntimeSettings(p.id, { componentSettings: values as Record<string, Record<string, string>> });
+          const values = body.componentSettings;
+          if (values !== undefined) {
+            if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings must be an object');
+            const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
+            if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
+          }
+          if (values === undefined && body.rendering === undefined && body.cursor === undefined) throw new HttpError(400, 'No setting to change');
+          await panel.setRunSettings(p, body.run, body);
         }
         return sendJson(res, 200, panel.runtimeSettings(p.id) ?? {});
       }
@@ -917,7 +967,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations++;
-    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

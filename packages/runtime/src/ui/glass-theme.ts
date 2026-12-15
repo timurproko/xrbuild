@@ -1,6 +1,7 @@
 // Glass: every control is frosted glass in the visionOS manner. Bodies are see-through, pillowy and lit along their
 // silhouette; panels refract and blur what is behind them; the few solid parts (switch thumb, slider fill, marks) are
 // white. Shapes only change inside each role's authored bounds; targets, layout and interaction stay untouched.
+import { frostOf, type Frost } from './frost.ts';
 import * as THREE from 'three';
 import { slab, puck } from './accent-theme.ts';
 import { highlight, led, rim, shadowPlate, softShadow } from './theme-shaders.ts';
@@ -13,6 +14,16 @@ const COLORS = {
   cap: '#eef0f4', capDark: '#2a2a2a', track: '#6b727e', accent: '#ffffff',
   text: '#f4f7fb', muted: '#d3d9e2', done: '#5bd18b', onCap: '#ffffff', selected: '#ffffff',
 } as const;
+
+/** Panel glass tints (neutral unless the app authors a colour) and how much of the background's colour survives: all. */
+export const PANEL_TINT = Object.freeze({ board: '#8d939d', pane: '#b9bec7' });
+/** Panel glass per frost level: roughness (blur, with ior 1.5) and transmission (below 1 lets the tint read). */
+export const PANEL_FROST: Readonly<Record<Frost, { roughness: number; transmission: number }>> = Object.freeze({
+  light: Object.freeze({ roughness: 0.38, transmission: 0.99 }),
+  regular: Object.freeze({ roughness: 0.5, transmission: 0.97 }),
+  strong: Object.freeze({ roughness: 0.66, transmission: 0.94 }),
+});
+export const PANEL_SATURATION = 1;
 
 /** How much each glass part lifts what shows through it: raised glass is a little lighter than the space behind. */
 const LIFT: Partial<Record<VisualRole, number>> = {
@@ -101,11 +112,16 @@ function material(role: VisualRole, authored: THREE.Material): THREE.Material {
   }
   if (shadows.has(role)) { authored.transparent = true; authored.depthWrite = false; return softShadow(authored, 0.28); }
   if (role === 'board' || role === 'dialogPane') {
-    // Frosted, refracting glass: the scene behind shows through, blurred and slightly brightened.
-    authored.color.set(role === 'board' ? '#8d939d' : '#b9bec7');
-    authored.transmission = 1; authored.thickness = 0.002; authored.ior = 1.2; authored.roughness = 0.75; authored.metalness = 0;
+    // Frosted, refracting glass: the scene behind shows through, blurred and slightly brightened, in its own colours:
+    // panels blur but never desaturate, so a tint (an authored Board colour, kept over this neutral default) tints
+    // the background's hues instead of greying them. Shared by the Board, the Dialog and the GlassCard.
+    // The frost (frost.ts): three.js blurs transmitted light by roughness x clamp(2 ior - 2, 0, 1), so the panels use
+    // ior 1.5 (full blur for their roughness; the old 1.2 cut it to 40%). Less transmission adds a touch of tint behind text.
+    const frost = PANEL_FROST[frostOf(authored)];
+    authored.color.set(role === 'board' ? PANEL_TINT.board : PANEL_TINT.pane);
+    authored.transmission = frost.transmission; authored.thickness = 0.002; authored.ior = 1.5; authored.roughness = frost.roughness; authored.metalness = 0;
     authored.clearcoat = 0; authored.specularIntensity = 0.2;
-    return rim(authored, { strength: 1.4, power: 4, lift: 0.015, saturation: 0.3 });
+    return rim(authored, { strength: 1.4, power: 4, lift: 0.015, saturation: PANEL_SATURATION });
   }
   // Tabs: the tray is one raised glass bar; a key has no body of its own, only a soft highlight when selected or hovered.
   if (role === 'segmentCap') { authored.transparent = true; authored.depthWrite = false; authored.transmission = 0; return highlight(authored, 0.26); }

@@ -6,6 +6,7 @@ import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
 import {isPanelUnavailable} from './panel-availability.js';
 import { waitForRestart } from './restart-wait.js';
+import { markRestartHandoff } from './page-loading.js';
 import { renderPreparationTitle, preparationMessage } from './preparation-progress.js';
 export { isReplacementPanel } from './restart-wait.js';
 export {rebuildHostInPlace,updateInPlace};
@@ -111,7 +112,11 @@ async function finishRestart(dialog,safe,previous,{preparing=null,minimumUntil=0
   const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>showPreparation(dialog,state)});
   if(outcome.state!=='ready'){restartFailed(dialog,outcome.message);return;}
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));
-  dialog.close();try{replaceActiveDocument();}catch(error){dialog.showModal();restartFailed(dialog,error instanceof Error?error.message:String(error));}
+  // One continuous transition: warm the page from the new server, then reload with the dialog still up; the reloaded page
+  // shows the same Restarting dialog until it is fully ready (page-loading.js), never a separate Loading screen.
+  await fetch(location.href,{cache:'reload',signal:AbortSignal.timeout(5000)}).catch(()=>{});
+  markRestartHandoff();
+  try{replaceActiveDocument();}catch(error){restartFailed(dialog,error instanceof Error?error.message:String(error));}
   return 'restarted';
 }
 /** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and the dialog closes.

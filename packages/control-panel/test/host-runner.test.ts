@@ -153,7 +153,7 @@ test('Desktop dev URL carries selected-panel and logical project context without
   assert.equal(url.searchParams.get('app-cursor'), 'system');
 });
 
-test('2D/3D: the view follows the host status, and a switch goes to the host channel', async t => {
+test('2D/3D: a session makes the view switchable, and a switch goes to the host channel', async t => {
   const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
   const status = (session: boolean, stereo: boolean) =>
@@ -173,15 +173,35 @@ test('2D/3D: the view follows the host status, and a switch goes to the host cha
   await runner.start({ projectId: 'apps/a', mode: 'built', switchView: true, hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
   while (statuses.length < 1) await new Promise((r) => setTimeout(r, 10));
   assert.equal(runner.state().switchable, true, 'a session: the view can be switched');
-  assert.equal(runner.state().flat, false, '3D as reported');
+  assert.equal(runner.state().flat, false, 'the 3D it was started with');
   await runner.setView(true);
   assert.deepEqual(projections, [true], 'asks the managed camera for Orthographic');
   assert.deepEqual(sent, [['ws://127.0.0.1:1/?token=t', false]], 'asks the host for stereo off');
   assert.equal(runner.state().flat, true, 'shown at once');
   while (statuses.length < 2) await new Promise((r) => setTimeout(r, 10));
-  assert.equal(runner.state().flat, true, 'the host confirmed 2D');
+  assert.equal(runner.state().flat, true, 'still 2D after the host reports mono');
   await exited;
   await assert.rejects(runner.setView(false), /no app is running/);
+});
+
+test('item 31: a 3D display that starts mono never turns the run\'s Perspective switch off', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
+  await fs.writeFile(path.join(entry, 'index.html'), 'x');
+  const status = (stereo: boolean) => JSON.stringify({ uptimeS: 1, session: true, stereo, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 1920, eyeH: 1080, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 });
+  const host = await fakeHost(t, `
+    console.log('@channel ws://127.0.0.1:1/?token=t');
+    console.log('@status ${status(false)}');
+    setTimeout(() => console.log('@status ${status(true)}'), 100);
+    setTimeout(() => console.log('@status ${status(false)}'), 200);
+    setTimeout(() => process.exit(0), 400);
+  `);
+  const runner = new HostRunner(async () => [], async () => {}, async () => {}, undefined, async () => {});
+  const flats: boolean[] = [];
+  runner.on('status', () => flats.push(runner.state().flat));
+  const exited = new Promise((r) => runner.once('exit', r));
+  await runner.start({ projectId: 'apps/a', mode: 'built', flat: false, switchView: true, hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
+  await exited;
+  assert.deepEqual(flats, [false, false, false], 'Perspective (3D) as started, whatever stereo state the display reports');
 });
 
 test('a host without a session cannot switch', async t => {

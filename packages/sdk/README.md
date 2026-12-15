@@ -270,6 +270,23 @@ scene.add(runtime.cursorObject);   // on a 3D display the OS pointer is not in t
   `device-missing`, `failed`; hosts before the plugin architecture said `not-calibrated` and `camera-missing`).
 - `runtime.handCapabilities`: what the provider tracks natively, from its newest frame.
 
+## Close button
+
+An app can show a close X in the top-right corner of its view: the launcher return X's look and feedback (hover, press,
+the dialog-close sound), drawn in the scene so it shows in both eyes in 3D and answers the mouse, hand pokes and rays.
+Pressing it fades the view to the cover, then asks the host to close: the host process ends cleanly, so a station agent
+starts the app again. It is off by default and turns on in three ways, the first that is set winning:
+
+1. the app's **Debug > Close button** switch in the panel, passed to a run as `app-close-button=1|0`;
+2. the same setting saved in the app (`"closeButton": true` or `false` in its project file), which a package stamps into
+   its page (`__APP_SHELL__`), or, when the package opens the published app (Embed off), adds to that address as
+   `app-close-button`, so a station build ships with the X on;
+3. the app's own `runtime: { closeButton: true }`.
+
+It shows only where closing works: a fullscreen app in the native host (a desktop run or a station build). A browser page
+cannot close its own tab and a windowed desktop run keeps its window's close button, so neither shows the X. A launcher
+destination keeps its return X in that corner instead.
+
 ## Station parameters
 
 Under a station platform (a platform plugin), the app gets the parameters the station
@@ -291,6 +308,7 @@ runtime.onPlatform((p) => applySettings(p.params));   // the station can configu
 | `hands` | | smoothing, prediction, grace, pinch and grab thresholds |
 | `displayLatencyMs` | `8` | render-to-panel delay used for prediction |
 | `xr` | | WebXR headset: `mode`, `button`, `passthroughBackground`, `panel` (see below) |
+| `closeButton` | `false` | the optional close X (see Close button) |
 
 ## WebXR headsets
 

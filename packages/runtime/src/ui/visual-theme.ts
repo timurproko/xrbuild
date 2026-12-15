@@ -133,6 +133,8 @@ interface VisualAnimation { opacity?: boolean; uniforms?: readonly string[] }
 const materialRoles = new WeakMap<THREE.Material, VisualRole>();
 
 export function styleMesh<T extends THREE.Mesh>(mesh: T, role: VisualRole, input: GeometryInput, overrides: THREE.MaterialParameters = {}, animated: VisualAnimation = {}): T {
+  // A panel can give the stereo cursor a surface without being an input target.
+  if (role === 'board' || role === 'dialogPane') mesh.userData.cursorSurface = true;
   let spec = input;
   const shared = mesh.material as THREE.Material, previousRole = materialRoles.get(shared);
   // A stable handle may be shared within a role, never between independent recipes.

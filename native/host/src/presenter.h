@@ -30,6 +30,10 @@ class Presenter {
   // wrong place for each eye; the page draws its own cursor instead.
   bool hideCursor = false;
   bool hidden = false;  // never shown (offscreen renders such as --render-icon)
+  // The app's icons, set before createWindow: the window is created with them (class and WM_SETICON), so its taskbar
+  // button never shows a blank placeholder before a later icon arrives.
+  HICON iconBig = nullptr;
+  HICON iconSmall = nullptr;
   // For displays with XrbDisplayInfo::mono_left_half: with stereo off their runtime shows the
   // LEFT half of the presented frame stretched over the panel, as it would show the left eye. The mono
   // page is therefore drawn into the left half of the window (right half black), stretched back to full width.

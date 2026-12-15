@@ -52,7 +52,7 @@ test('settings changed while the app runs apply to that run only, are never save
   t.mock.method(panel.runner, 'state', () => ({ projectId: active ? 'launcher' : null, startedMs: active ? startedMs : null, phase: active ? 'running' : 'idle' }));
   panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher' };
   const endpoint = '/api/component-settings?project=launcher&route=/preview/launcher/&token=token&session=session';
-  const runtime = (theme: string, extra: object = {}) => f.request('PUT', '/api/projects/launcher/runtime-settings', { componentSettings: { 'bundled:ui-kit': { theme } }, ...extra });
+  const runtime = (theme: string, extra: object = {}) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: startedMs, componentSettings: { 'bundled:ui-kit': { theme } }, ...extra });
   assert.equal((await runtime('default')).status, 409, 'idle edits save normally instead');
   active = true;
   assert.equal((await runtime('purple')).status, 400, 'values are validated like saved ones');
@@ -63,6 +63,7 @@ test('settings changed while the app runs apply to that run only, are never save
   assert.equal((await f.get()).manifest.componentSettings?.['bundled:ui-kit']?.theme ?? 'accent', 'accent', 'nothing is saved');
   startedMs = 2000;
   assert.equal((await f.request('GET', endpoint)).json['bundled:ui-kit'].theme, 'accent', 'a new run starts from saved values');
+  assert.equal((await runtime('default', { run: 1000 })).status, 409, 'an edit made in the ended run is refused');
   await runtime('default'); active = false;
   assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json, {}, 'stopping drops the temporary values');
 });

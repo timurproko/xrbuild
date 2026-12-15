@@ -1,8 +1,31 @@
 export const PAGE_LOADING_DELAY_MS = 400;
+/** A Restart hands its overlay to the page it reloads: set just before the reload, read once by that page. */
+export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
+const RESTART_HANDOFF_MS = 120000;
+export function markRestartHandoff(view = globalThis) { try { view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now())); } catch { /* no storage: the page shows Loading */ } }
+function takeRestartHandoff(view) {
+  try { const at = Number(view.sessionStorage.getItem(RESTART_HANDOFF_KEY)); view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); return at > 0 && Date.now() - at < RESTART_HANDOFF_MS; }
+  catch { return false; }
+}
+/** The Restarting dialog as the restart shows it (navigation.js), so the reloaded page continues the same picture. */
+function restartingOverlay(doc) {
+  const dialog = doc.createElement('dialog');
+  dialog.className = 'xrb-dialog xrb-progress-dialog'; dialog.dataset.xrbRestartHandoff = '';
+  dialog.setAttribute('aria-labelledby', 'xrb-restart-handoff-title');
+  dialog.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="xrb-restart-handoff-title">Restarting</h3><p class="muted" role="status">The page will reload when it is ready.</p></div></div>';
+  dialog.addEventListener('cancel', event => event.preventDefault());
+  doc.body.append(dialog);
+  try { dialog.showModal(); } catch { dialog.setAttribute('open', ''); }
+  return dialog;
+}
 
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
-export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null } = {}) {
+export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
+  // After a Restart: the Restarting dialog stays up over the page while it loads, and drops only when the page is ready,
+  // so Restart is one continuous transition with no Loading card in between.
+  let handoff = (restartHandoff ?? takeRestartHandoff(view)) ? restartingOverlay(doc) : null;
+  const dropHandoff = () => { if (doc.documentElement?.dataset) delete doc.documentElement.dataset.restartHandoff; if (!handoff) return; handoff.close?.(); handoff.remove(); handoff = null; };
   let disposed = false, active = 1, cycle = 1, timer = null, initialFinished = false;
   let loadListener = null;
   const documentReady = doc.readyState === 'complete' ? Promise.resolve() : new Promise(resolve => { loadListener = resolve; view.addEventListener('load', loadListener, { once: true }); });
@@ -14,11 +37,11 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     indicator.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
     doc.body.append(indicator);
   }
-  const reveal = () => { doc.body?.removeAttribute('data-page-shell-pending'); for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; } };
+  const reveal = () => { dropHandoff(); doc.body?.removeAttribute('data-page-shell-pending'); for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; } };
   const start = elapsed => {
     view.clearTimeout(timer); indicator.hidden = true; doc.body?.setAttribute('data-page-shell-pending','');
     for (const target of targets) { target.setAttribute('data-page-pending',''); target.setAttribute('aria-busy','true'); target.inert = true; }
-    timer = view.setTimeout(() => { if (!disposed) indicator.hidden = false; }, Math.max(0, delayMs - elapsed));
+    timer = view.setTimeout(() => { if (!disposed && !handoff) indicator.hidden = false; }, Math.max(0, delayMs - elapsed));
   };
   const pendingImages=()=>Array.from(doc.images??[]).filter(image=>!image.complete&&image.isConnected!==false&&(image.currentSrc||image.getAttribute('src'))&&image.loading!=='lazy');
   const imageReady=image=>new Promise(resolve=>{

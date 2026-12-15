@@ -138,6 +138,10 @@ export interface PackagerBuildOptions {
   handProfile?: import('@app/runtime/core').HandProfile;
   /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
+  /** The app's rendering settings (Settings > Rendering), stamped into its page as `__APP_RENDERING__`; absent: runtime defaults. */
+  rendering?: import('@app/runtime').RenderingChoice;
+  /** The app's close X (Debug > Close button), stamped into its page as `__APP_SHELL__`; absent: the app's own option. */
+  closeButton?: boolean;
   /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */
   controllerMapping?: import('./controller-mapping-document.ts').StampedControllerMapping;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */

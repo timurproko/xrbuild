@@ -315,6 +315,12 @@ dialog.ask .log { max-height: 200px; }
 /* Settings: the All row sits above the Core / Custom sections with the same gap as between sections. */
 #settings-nav .proj + .sec { margin-top: 16px; }
 #projects .proj, #plugin-nav .proj, #settings-nav .proj { flex: none; }
+/* The project list keeps one gap on every side, the card's inline inset, in Active and Archive alike: from the tab line to
+   the first item (section label or card) and from the last item (card or New project) to the card's bottom edge. */
+#projects > .xrb-tabs { margin-bottom: var(--card-inline); }
+#projects > .nav-list { padding-bottom: var(--card-inline); }
+#projects > .nav-list > :last-child, #projects > .nav-list > .sec:last-child .proj:last-child, #projects > .nav-list > .sec:last-child .sec-items > :last-child { margin-bottom: 0; }
+#projects > .nav-list > button.xrb-add-action { margin-bottom: 0; }
 /* Disabled plugins remain selectable so they can be re-enabled, but their tiles look inactive. */
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
 #settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: .5; filter: grayscale(1); }
@@ -328,17 +334,19 @@ dialog.ask .log { max-height: 200px; }
 .sec + .sec { margin-top: 16px; }
 .sec-head { display: flex; align-items: center; gap: 6px; cursor: default; user-select: none; }
 .sec-head .sec-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* x: an 18px box centred on the heading text, its right edge on the cards' right edge */
-/* Inline rename / new section: the heading's own type in a full-width field with the focus ring. */
-.sec-input { font: 600 .74rem/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; }
-.sec-input::placeholder { color: var(--muted); opacity: .5; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.sec-head:has(.sec-input) { padding: 4px 1px 6px !important; }
+/* Inset only the label. The shared editor aligns its text to it and keeps its own action spacing. */
+#projects .sec-head { padding-inline: 0; }
+#projects .sec-name { margin-inline: 12px; }
+/* Keep the heading's line box. Let the input's padding and border extend into the gaps without moving the cards. */
+#projects .sec-head .xrb-name-editor { height: 1lh; }
+#projects .sec-head input { height: auto; text-transform: inherit; padding-block: 4px; }
+/* Leave room above the first or sticky heading so the scrollport doesn't clip the field. */
+#projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: 5px; }
 .sec.drop-into { background: var(--accent-soft); }
 .sec.drop-into .empty-note { border-color: var(--accent); color: var(--accent); }
 .proj.dragging { opacity: .4; }
 .proj.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 .proj.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
-.add-section-edit { flex: none; margin: 8px 0 16px; }
 
 /* ---- project colours (right-click menu; xrb-panel.json) */
 :root { --c-blue: #2c58cf; --c-green: #23724a; --c-amber: #b07a0c; --c-red: #b0261d; --c-purple: #7a45c9; --c-teal: #12808a; --c-grey: #7d8796; }
@@ -347,10 +355,6 @@ dialog.ask .log { max-height: 200px; }
   :root:not([data-theme="light"]) { --c-blue: #86a4ff; --c-green: #71c995; --c-amber: #e3aa3f; --c-red: #ff8f85; --c-purple: #b99bff; --c-teal: #5fd3c4; --c-grey: #97a2b3; }
 }
 #projects .nav-list > h2 { margin: 16px 0 0; padding: 0 2px 8px; }
-
-/* Projects | Archive tabs use the shared compact design-system tab component. */
-.add-section-edit .sec-input { height: 35px; }
-.sec-input:focus-visible { outline: none; }
 
 /* ---- icon studio: feature layout and loading state */
 .studio-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px; text-align: center; font-size: .88rem; color: var(--muted); }
@@ -496,3 +500,6 @@ dialog.ask .log { max-height: 200px; }
 .controller-settings-group .xrb-controller-half,
 .controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
 .controller-settings-group .xrb-controller-map.is-lineless .xrb-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
+/* A dialog action under way: a small spinner before its progress label (ask busyLabel). */
+#ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: 8px; }
+#ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: xrb-spin .7s linear infinite; }

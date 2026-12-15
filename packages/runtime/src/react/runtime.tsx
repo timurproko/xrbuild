@@ -93,7 +93,7 @@ export interface AppMount {
 /** New: mount React content THROUGH the SDK, never through a Canvas runtime. */
 export function mountApp(container: HTMLElement, children: React.ReactNode, options: MountAppOptions = {}): AppMount {
   const owned = !options.app;
-  const renderer = options.app?.renderer ?? new THREE.WebGLRenderer(rendererOptions());
+  const renderer = options.app?.renderer ?? new THREE.WebGLRenderer(rendererOptions(options.runtime?.rendering));
   const app = options.app ?? createApp(renderer, { ...options, autoStart: false });
   if (app.isDisposed || app.isRunning || attached.has(app)) throw new Error('Component mounting requires an unattached, stopped SDK runtime');
   attached.add(app);

@@ -16,6 +16,7 @@ import { frozenHostConfig } from './host-package-config.ts';
 import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
+import { CLOSE_BUTTON_PARAMETER, renderingDocument, shellDocument } from '@app/runtime';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
@@ -103,6 +104,14 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
     pluginPayloads: input.pluginPayloads && structuredClone(input.pluginPayloads),
     mesh: input.mesh && { ...input.mesh, catalog: structuredClone(input.mesh.catalog), choice: structuredClone(input.mesh.choice) } };
   options.signal?.throwIfAborted();
+  // Embed off: the package opens the published page, whose stamp holds the settings of its last publication. The package's
+  // own Close button choice travels in that address instead (a launch parameter wins over the page), so a choice changed
+  // since publishing is neither lost nor kept against the user's wish. The frozen configuration's address follows it.
+  if (options.embed === false && typeof options.closeButton === 'boolean' && typeof options.launchUrl === 'string') {
+    const original = options.launchUrl, addressed = closeButtonAddress(original, options.closeButton);
+    options.launchUrl = addressed;
+    if (options.config?.url === original) options.config = { ...options.config, url: addressed };
+  }
   const hosted = !!options.runtimeDir;
   const use = packagerHandUse(options);
   if (use.hand && options.handSelection && (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(options.handSelection.presetId) || !/^[a-f0-9]{64}$/.test(options.handSelection.revision))) throw new Error('Invalid portable hand preset identity or revision');
@@ -217,6 +226,8 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   }).replace(/<meta\b[^>]*>/gi, tag => tag.replace(/(\bname=["'])xrb-app-card(["'])/gi, '$1app-card$2').replace(/\bdata-xrb-description\b/gi, 'data-app-description'));
   if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true, options.headsetInputs);
   if (options.controllerMapping) document = controllerMappingDocument(document, options.controllerMapping);
+  if (options.rendering) document = renderingDocument(document, options.rendering);
+  if (typeof options.closeButton === 'boolean') document = shellDocument(document, { closeButton: options.closeButton });
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.
@@ -276,6 +287,11 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const files = Object.freeze(inventory);
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), ...(options.content === 'published' ? { content: 'published' as const } : { embed: options.embed !== false }), launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, ...(options.headsetInputs ? { headsetInputs: { ...options.headsetInputs } } : {}), ...(options.rendering ? { rendering: { ...options.rendering } } : {}), ...(typeof options.closeButton === 'boolean' ? { closeButton: options.closeButton } : {}), ...(options.controllerMapping ? { controllerMapping: structuredClone(options.controllerMapping) } : {}), projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), ...(options.content === 'published' ? { content: 'published' as const } : { embed: options.embed !== false }), launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
+}
+
+/** A published address with the package's Close button choice as its launch parameter; an unparsable address stays as it is. */
+export function closeButtonAddress(address: string, enabled: boolean): string {
+  try { const url = new URL(address); url.searchParams.set(CLOSE_BUTTON_PARAMETER, enabled ? '1' : '0'); return url.href; } catch { return address; }
 }

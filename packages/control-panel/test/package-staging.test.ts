@@ -99,3 +99,17 @@ test('adapter output aliases, linked destinations and private/machine identities
   await assert.rejects(stagePackagerInputs({ ...f.options, out: linked }, folder), /unlinked/);
   assert.deepEqual(await fs.readdir(external), []);
 });
+
+test('a Desktop package with Embed off carries its Close button choice in the published address it opens', async t => {
+  const f = await fixture(t), launchUrl = 'https://example.test/apps/sample/?lang=en';
+  for (const closeButton of [true, false]) {
+    const staged = await stagePackagerInputs({ ...f.options, embed: false, launchUrl, closeButton } as any, path.join(f.root, `online-${closeButton}`));
+    const expected = `https://example.test/apps/sample/?lang=en&app-close-button=${closeButton ? 1 : 0}`;
+    assert.equal(staged.launchUrl, expected, 'the package opens the address with the choice');
+    assert.equal((staged as any).config.url, expected, 'the frozen configuration holds the same address');
+    const out = path.join(f.root, `desktop-online-${closeButton}`); await stageDesktopPackage(staged, out);
+    await assert.rejects(fs.access(path.join(out, 'app')), 'Embed off ships no local page, so its stamp could not carry the choice');
+  }
+  const unset = await stagePackagerInputs({ ...f.options, embed: false, launchUrl } as any, path.join(f.root, 'online-unset'));
+  assert.equal(unset.launchUrl, launchUrl, 'never switched: the published page decides');
+});

@@ -30,8 +30,9 @@ export interface ComponentProps<T> extends Kit.ThemeOptions {
   onRotate?: Handler;
   onOpen?: Handler;
   onClose?: Handler;
+  onAction?: Handler;
 }
-const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close'] as const;
+const events = ['click', 'release', 'change', 'grab', 'rotate', 'open', 'close', 'action'] as const;
 const eventProp = (name: typeof events[number]) => `on${name[0].toUpperCase()}${name.slice(1)}` as keyof ComponentProps<Owned>;
 
 /** Adapter ownership is independent of default mesh construction and of the SDK input state machine. */
@@ -125,3 +126,9 @@ export function GlassEdge(props: GlassEdgeProps) { return <Adapter {...props} cr
 export type BoardOptions = Kit.BoardOptions;
 export type BoardProps = ComponentProps<Kit.Board> & BoardOptions;
 export function Board(props: BoardProps) { return <Adapter {...props} create={() => new Kit.Board(props)} />; }
+
+/** A frosted content block: title, wrapped body and action buttons (onAction gets { index, text }). Fixed at construction but its text. */
+export type GlassCardProps = ComponentProps<Kit.GlassCard> & Kit.GlassCardOptions;
+export function GlassCard(props: GlassCardProps) {
+  return <Adapter {...props} create={() => new Kit.GlassCard(props)} apply={object => object.setText(props.text)} />;
+}

@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import path from 'node:path';
+import { mock, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
+import { appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
+import { isCoreCopyBackup } from '../src/core-copy-backup.ts';
+import { duplicateSkip } from '../src/embedded-projects.ts';
+import { sourcePayloadPath } from '../src/source-payload.ts';
+import type { Project } from '../src/projects.ts';
+
+// The real core (this checkout, with its git history) supplies the runtime and the component library.
+const core = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+const older = 'd14bfc93';  // before this change's runtime edits: its runtime/src/index.ts differs from the current one
+const gitShow = (file: string) => execFileSync('git', ['-C', core, 'show', `${older}:${file}`]);
+const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+
+/** Replaces the app's runtime/ with the runtime copy an older core wrote (CRLF, as a Windows checkout gives it). */
+async function olderRuntime(dir: string): Promise<void> {
+  const root = path.join(dir, 'runtime');
+  await fs.rm(root, { recursive: true, force: true });
+  const files = execFileSync('git', ['-C', core, 'ls-tree', '-r', '--name-only', older, '--', 'packages/runtime']).toString().split('\n').filter(Boolean)
+    .map((file) => file.slice('packages/runtime/'.length)).filter(isRuntimeFile);
+  for (const file of files) {
+    const to = path.join(root, ...file.split('/'));
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    const bytes = appRuntimeBytes(file, gitShow(`packages/runtime/${file}`));
+    await fs.writeFile(to, file.endsWith('.ts') ? bytes.toString('utf8').replace(/\n/g, '\r\n') : bytes);
+  }
+}
+
+async function app(dependencies: Record<string, string>) {
+  const root = await fs.realpath(await temporaryDirectory(undefined, { prefix: 'core-copies' }));
+  const dir = path.join(root, 'projects', 'core', 'demo');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'demo', dependencies }, null, 2));
+  const p = { dir, id: 'core/demo', origin: 'workspace' } as unknown as Project;
+  const copies = await appCoreCopies(core, p);
+  // Start every declared copy as this core writes it.
+  for (const copy of copies) for (const [file, bytes] of copy.expected) {
+    const to = path.join(dir, ...copy.folder.split('/'), ...file.split('/'));
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.writeFile(to, bytes);
+  }
+  return { root, dir, p, copies, dispose: () => fs.rm(root, { recursive: true, force: true }) };
+}
+
+test('Rebuild refreshes an unedited older runtime copy, writes new files and records what it wrote', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    assert.deepEqual(f.copies.map((copy) => copy.folder), ['runtime']);
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['current']);
+    // The whole copy an older core wrote: older files, without the files added since.
+    await olderRuntime(f.dir);
+    // A hard link from the copy into node_modules (as a package manager may leave it) must not be written through.
+    const outside = path.join(f.dir, 'node_modules-linked.ts');
+    await fs.writeFile(outside, gitShow('packages/runtime/src/stereo.ts'));
+    await fs.rm(path.join(f.dir, 'runtime', 'src', 'stereo.ts'));
+    await fs.link(outside, path.join(f.dir, 'runtime', 'src', 'stereo.ts'));
+    const status = await coreCopyStatus(core, f.p, f.copies);
+    assert.deepEqual(status.map((item) => [item.state, item.edited]), [['stale', []]]);
+    const lines: string[] = [];
+    const result = await refreshCoreCopies(core, f.root, f.p, (line) => lines.push(line));
+    assert.deepEqual(result.refreshed, ['runtime']);
+    assert.match(lines.join('\n'), /Refreshed runtime\/ from this core's packages\/runtime \(\d+ changed, [1-9]\d* added, \d+ removed\)\./);
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['current']);
+    assert.deepEqual(await fs.readFile(outside), gitShow('packages/runtime/src/stereo.ts'), 'the hard-linked file outside the copy is untouched');
+    const record = JSON.parse(await fs.readFile(path.join(f.dir, CORE_COPIES_RECORD), 'utf8'));
+    assert.equal(record.copies.runtime.source, 'packages/runtime');
+    assert.equal(Object.keys(record.copies.runtime.files).length, f.copies[0].expected.size);
+    assert.deepEqual(record.pendingInstall, { unfrozen: result.dependenciesChanged }, 'the install after the refresh is pending until it succeeds');
+    assert.deepEqual((await fs.readdir(f.dir)).filter((name) => /\.(refresh|old)-/.test(name) || name.endsWith('.tmp')), [], 'no leftovers');
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild replaces a copy with the app\'s own changes, keeping the old copy as a timestamped backup named in the log', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    const index = path.join(f.dir, 'runtime', 'src', 'index.ts');
+    await fs.appendFile(index, '\n// my local fix\n');
+    await fs.writeFile(path.join(f.dir, 'runtime', 'src', 'mine.ts'), 'export const mine = 1;\n');
+    // (Listed against the closest committed version: uncommitted core edits in a checkout would show up too.)
+    const [status] = await coreCopyStatus(core, f.p, f.copies);
+    assert.equal(status.state, 'edited');
+    for (const file of ['src/index.ts', 'src/mine.ts']) assert.ok(status.edited.includes(file), file);
+    const before = await fs.readFile(index);
+    await fs.mkdir(path.join(f.dir, 'runtime', 'node_modules', 'dep'), { recursive: true });
+    const lines: string[] = [];
+    const result = await refreshCoreCopies(core, f.root, f.p, (line) => lines.push(line));
+    assert.deepEqual(result.refreshed, ['runtime']);
+    assert.equal(result.backups.length, 1);
+    const [backup] = result.backups;
+    assert.match(backup, /^runtime\.backup-\d{8}-\d{6}$/);
+    assert.ok(isCoreCopyBackup(backup));
+    const log = lines.join('\n');
+    assert.match(log, /runtime\/ has changes of its own \(.*src\/index\.ts.*src\/mine\.ts.*\); replacing it with this core's version and keeping the old copy as runtime\.backup-\d{8}-\d{6}\/\./);
+    assert.match(log, new RegExp(`Backup of runtime/ with the app's own changes: ${backup.replace('.', '\\.')}/`));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['current']);
+    assert.deepEqual(await fs.readFile(path.join(f.dir, backup, 'src', 'index.ts')), before, 'the edited file is kept in the backup');
+    assert.equal(await fs.readFile(path.join(f.dir, backup, 'src', 'mine.ts'), 'utf8'), 'export const mine = 1;\n');
+    assert.equal(await fs.access(path.join(f.dir, backup, 'node_modules')).then(() => true, () => false), false, 'installed dependencies are not kept');
+    // A second edit in the same second gets its own backup.
+    await fs.appendFile(index, '\n// again\n');
+    const again = await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.equal(again.backups.length, 1);
+    assert.notEqual(again.backups[0], backup);
+    assert.ok(isCoreCopyBackup(again.backups[0]));
+  } finally { await f.dispose(); }
+});
+
+test('a copy written by a newer core than this one is recognised from the app\'s record, not taken for edits', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    const index = path.join(f.dir, 'runtime', 'src', 'index.ts');
+    await fs.appendFile(index, '\n// from a newer core\n');
+    const record = JSON.parse(await fs.readFile(path.join(f.dir, CORE_COPIES_RECORD), 'utf8'));
+    const { createHash } = await import('node:crypto');
+    record.copies.runtime.files['src/index.ts'] = createHash('sha256').update(await fs.readFile(index)).digest('hex');
+    await fs.writeFile(path.join(f.dir, CORE_COPIES_RECORD), JSON.stringify(record));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['stale']);
+  } finally { await f.dispose(); }
+});
+
+test('component library copies are refreshed the same way; their package.json is compared as copies rewrite it', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', '@app/ui-components': 'file:./libraries/app-ui-components' });
+  try {
+    assert.deepEqual(f.copies.map((copy) => copy.folder), ['runtime', 'libraries/app-ui-components']);
+    const library = f.copies[1];
+    assert.equal(JSON.parse(library.expected.get('package.json')!.toString()).dependencies['@app/runtime'], 'file:../../runtime');
+    // An older core's declaration, rewritten as a copy holds it, in another key order: unedited.
+    const declaration = path.join(f.dir, 'libraries', 'app-ui-components', 'package.json');
+    const old = library.declaration(JSON.parse(gitShow('embedded/projects/core/ui-kit/package.json').toString()));
+    await fs.writeFile(declaration, JSON.stringify(Object.fromEntries(Object.entries(old).reverse()), null, 2));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => [item.state, item.edited]), [['current', []], ['stale', []]]);
+    // A dependency the app added to the library copy is the app's own change.
+    await fs.writeFile(declaration, JSON.stringify({ ...old, dependencies: { ...(old.dependencies as object), extra: '1.0.0' } }, null, 2));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => [item.state, item.edited]), [['current', []], ['edited', ['package.json']]]);
+  } finally { await f.dispose(); }
+});
+
+test('an app without core copies has none; other file: dependencies are the app\'s own', async () => {
+  const f = await app({ three: '0.170.0', mine: 'file:./vendor/mine' });
+  try { assert.deepEqual(f.copies, []); assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] }); }
+  finally { await f.dispose(); }
+});
+
+test('Rebuild of a workspace app refreshes its copies first; there is no separate replace command', () => {
+  const panel = read('../src/panel.ts'), app = read('../ui/app.js'), html = read('../ui/index.html');
+  assert.match(panel, /const copies = await this\.refreshAppCoreCopies\(p, ctx\);\r?\n\s*await this\.rebuildBrowserOutput\(p, m, ctx, copies\.dependenciesChanged\);\r?\n.*\r?\n\s*if \(!p\.workingRoot && p\.origin !== 'bundled'\) await completeCoreCopiesInstall\(/);
+  assert.match(panel, /if \(p\.workingRoot \|\| p\.origin === 'bundled'\) return \{ refreshed: \[\], dependenciesChanged: false, backups: \[\] \};/);
+  for (const text of [panel, app, html]) assert.doesNotMatch(text, /replace-core-copies|Replace with core runtime|replaceCoreCopies/);
+  assert.match(panel, /this\.bootstrapPackageLock \|\| unfrozen \? '--no-frozen-lockfile' : '--frozen-lockfile'/);
+});
+
+test('core-copy backups are left out of installs, Copy, Duplicate and packages', () => {
+  for (const name of ['runtime.backup-20261214-153000', 'app-ui-components.backup-20261214-153000-2']) assert.ok(isCoreCopyBackup(name), name);
+  for (const name of ['runtime', 'runtime.backup', 'backup-20261214-153000', 'runtime.backup-2026-12-14']) assert.ok(!isCoreCopyBackup(name), name);
+  const skip = duplicateSkip({ name: 'demo', kind: 'app', scripts: { build: 'vite build' } } as never);
+  assert.ok(skip('', 'runtime.backup-20261214-153000'));
+  assert.ok(skip('libraries', 'app-ui-components.backup-20261214-153000'));
+  assert.ok(!skip('', 'runtime'));
+  assert.ok(!sourcePayloadPath('runtime.backup-20261214-153000/src/index.ts'));
+  assert.ok(!sourcePayloadPath('libraries/app-ui-components.backup-20261214-153000/package.json'));
+  assert.ok(sourcePayloadPath('runtime/src/index.ts'));
+  const panel = read('../src/panel.ts'), projects = read('../src/embedded-projects.ts'), inputs = read('../src/embedded-inputs.ts');
+  assert.match(panel, /PACKAGE_GRAPH_IGNORED\.has\(entry\.name\) \|\| isCoreCopyBackup\(entry\.name\)/);
+  assert.match(projects, /OMIT\.has\(lower\) \|\| isCoreCopyBackup\(name\)/);
+  assert.match(inputs, /OMIT\.has\(name\.toLowerCase\(\)\) \|\| isCoreCopyBackup\(name\)/);
+});
+
+test('with a record only the record decides: an older core version of a file is still an edit', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    // The file is content the core's history held, but not what the record says was written.
+    await fs.writeFile(path.join(f.dir, 'runtime', 'src', 'index.ts'), gitShow('packages/runtime/src/index.ts'));
+    await fs.rm(path.join(f.dir, 'runtime', 'src', 'stereo.ts'));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => [item.state, item.edited]), [['edited', ['src/index.ts', 'src/stereo.ts (deleted)']]]);
+    const lines: string[] = [];
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, (line) => lines.push(line))).backups.length, 1);
+    assert.match(lines.join('\n'), /runtime\/ has changes of its own \(src\/index\.ts, src\/stereo\.ts \(deleted\)\)/);
+  } finally { await f.dispose(); }
+});
+
+test('without a record the copy must be one whole older version: a deleted or moved file is an edit', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await olderRuntime(f.dir);
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['stale']);
+    const stereo = path.join(f.dir, 'runtime', 'src', 'stereo.ts'), bytes = await fs.readFile(stereo);
+    await fs.rm(stereo);
+    let [status] = await coreCopyStatus(core, f.p, f.copies);
+    assert.equal(status.state, 'edited');
+    assert.ok(status.edited.includes('src/stereo.ts (deleted)'), status.edited.join(', '));
+    // The same content at another path is not that version either.
+    await fs.writeFile(path.join(f.dir, 'runtime', 'src', 'moved-stereo.ts'), bytes);
+    [status] = await coreCopyStatus(core, f.p, f.copies);
+    assert.equal(status.state, 'edited');
+    assert.ok(status.edited.includes('src/moved-stereo.ts'), status.edited.join(', '));
+  } finally { await f.dispose(); }
+});
+
+test('an install interrupted after a refresh is repeated, unfrozen when it was, until a Rebuild completes', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await olderRuntime(f.dir);
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    // Simulate a refresh whose declared dependencies changed and whose install then failed.
+    const file = path.join(f.dir, CORE_COPIES_RECORD), record = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...record, pendingInstall: { unfrozen: true } }));
+    const lines: string[] = [];
+    const again = await refreshCoreCopies(core, f.root, f.p, (line) => lines.push(line));
+    assert.deepEqual(again, { refreshed: [], dependenciesChanged: true, backups: [] }, 'nothing to refresh, but the install runs unfrozen');
+    assert.match(lines.join('\n'), /install did not finish; installing again/);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).pendingInstall, { unfrozen: true }, 'still pending until the Rebuild succeeds');
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).pendingInstall, undefined);
+    assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] });
+  } finally { await f.dispose(); }
+});
+
+test('a record in the first format ({ runtime: { source, files } }) still decides: an edit is backed up, never lost', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    const file = path.join(f.dir, CORE_COPIES_RECORD), { copies } = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ runtime: copies.runtime }));
+    // A deliberate rollback to an older core's runtime: content the core's history held, but not what was recorded.
+    await olderRuntime(f.dir);
+    const [status] = await coreCopyStatus(core, f.p, f.copies);
+    assert.equal(status.state, 'edited');
+    const result = await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.equal(result.backups.length, 1);
+    assert.ok(await fs.access(path.join(f.dir, result.backups[0], 'src', 'index.ts')).then(() => true, () => false), 'the rolled-back copy is kept');
+    assert.ok(JSON.parse(await fs.readFile(file, 'utf8')).copies.runtime, 'rewritten in the current format');
+  } finally { await f.dispose(); }
+});
+
+test('a refresh that fails on a later copy keeps the pending, unfrozen install for the next Rebuild', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', '@app/ui-components': 'file:./libraries/app-ui-components' });
+  const { createHash } = await import('node:crypto');
+  const file = path.join(f.dir, CORE_COPIES_RECORD);
+  try {
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    // Both copies become unedited older versions (recorded), the runtime one with other dependencies.
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const runtimePackage = path.join(f.dir, 'runtime', 'package.json'), libraryIndex = path.join(f.dir, 'libraries', 'app-ui-components', 'src', 'index.ts');
+    const pkg = JSON.parse(await fs.readFile(runtimePackage, 'utf8'));
+    await fs.writeFile(runtimePackage, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' } }, null, 2));
+    await fs.appendFile(libraryIndex, '\n// older\n');
+    record.copies.runtime.files['package.json'] = createHash('sha256').update(await fs.readFile(runtimePackage)).digest('hex');
+    record.copies['libraries/app-ui-components'].files['src/index.ts'] = createHash('sha256').update(await fs.readFile(libraryIndex)).digest('hex');
+    await fs.writeFile(file, JSON.stringify(record));
+    assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['stale', 'stale']);
+    // The library copy is in use: its swap fails after the runtime copy was published.
+    const rename = fs.rename;
+    const failing = mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (path.basename(String(from)) === 'app-ui-components') throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return rename(from, to);
+    });
+    try { await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /in use \(EBUSY\)/); }
+    finally { failing.mock.restore(); }
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).pendingInstall, { unfrozen: true }, 'the install is pending, unfrozen');
+    const retry = await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.deepEqual(retry.refreshed, ['libraries/app-ui-components']);
+    assert.equal(retry.dependenciesChanged, true, 'the runtime\'s dependency change still unfreezes the install');
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild all asks whether an app\'s copies are out of date: a differing copy or an unfinished install, not a missing one', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), [], 'a copy as this core writes it is current');
+    await fs.appendFile(path.join(f.dir, 'runtime', 'src', 'index.ts'), '\n// the app\'s own line\n');
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), ['runtime/ differs from this core'], 'an edited copy is out of date too: Rebuild backs it up');
+    await refreshCoreCopies(core, f.root, f.p, () => {});
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), ['an earlier install did not finish'], 'until the install after the refresh succeeds');
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), []);
+    await fs.rm(path.join(f.dir, 'runtime'), { recursive: true, force: true });
+    assert.deepEqual(await coreCopiesOutOfDate(core, f.p), [], 'Rebuild does not create a missing copy, so it is not a reason');
+  } finally { await f.dispose(); }
+});
