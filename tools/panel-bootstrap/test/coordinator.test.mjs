@@ -61,6 +61,23 @@ test('repository shortcut observes first publication and reopens only its select
   assert.equal((await probe()).state,'selection-unavailable');
   assert.equal(quits,0);
 });
+test('development shortcut matches Windows extended-length and ordinary path spellings',{skip:process.platform!=='win32'},async t=>{
+  const f=fixture(t), home=path.join(f.root,'dev-home');
+  const group=defaultDevSnapshotRoot(f.root,home);
+  t.mock.method(os,'homedir',()=>path.toNamespacedPath(home));
+  let workspace=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects:workspace})));
+  await new Promise(r=>listener.listen(0,'127.0.0.1',r));
+  f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
+  const target=selectedTarget(f.root,['--workspace=.xrbuild','--shortcut-launch=repository'],{XRB_DEV_SOURCE:path.join(f.root,'source'),XRB_PANEL_PORT:String(listener.address().port)});
+  assert.notEqual(target.workspace,workspace);
+  const probe=()=>probePanel(target,f.root,1500,async()=>holder);
+  assert.equal((await probe()).state,'matching');
+  const generation=group+'.g-00000000-0000-4000-8000-000000000001';
+  workspace=path.join(generation,'workspace');fs.mkdirSync(workspace,{recursive:true});
+  fs.writeFileSync(group+CURRENT_SUFFIX,JSON.stringify({version:1,current:path.basename(generation)}));
+  assert.equal((await probe()).state,'matching');
+});
 test('A to B to A revalidates ready sessions through IPC and still releases the idle coordinator',async t=>{
   const f=fixture(t);f.install();let occupant=null,starts=0,quits=0;
   const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));

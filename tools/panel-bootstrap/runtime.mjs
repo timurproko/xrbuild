@@ -194,7 +194,7 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
               let workspace;
               try { workspace = selectedDevWorkspace(defaultDevSnapshotRoot(root)); }
               catch (error) { return finish({state:'selection-unavailable', reason:error.message}); }
-              matchesPaths = !!workspace && [p.workspace, p.projects].every(v => sameName(path.resolve(v), workspace));
+              matchesPaths = !!workspace && [p.workspace, p.projects].every(v => canonical(v) === canonical(workspace));
             } else matchesPaths = canonical(p.workspace) === canonical(target.workspace) && canonical(p.projects) === canonical(target.projects);
           }
           finish({state:matchesPaths ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects});
