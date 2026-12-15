@@ -6,7 +6,7 @@
 
 ## 2. Shared sidebar list
 
-- [ ] 2.1 Integrate the finished shared list, documentation and Design Main example, preserving authorship; rerun its focused tests for spacing and interactions across Apps, Plugins, Settings and Design.
+- [x] 2.1 Integrate the finished shared list, documentation and Design Main example, preserving authorship; rerun its focused tests for spacing and interactions across Apps, Plugins, Settings and Design.
 
 ## 3. Resilient app dev watcher
 

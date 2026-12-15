@@ -213,6 +213,12 @@ test('Design Main collects shared primitives with interactive local-only example
     assert.equal(await within(`return doc.querySelector('#example-number').value`),'3');
     await within(`doc.querySelector('#example-tab-two').click()`);
     assert.equal(await within(`return doc.querySelector('#example-panel').textContent`),'Details panel');
+    assert.deepEqual(await within(`const list=doc.querySelector('#sidebar-list-demo > .xrb-sidebar-list');return [...list.querySelectorAll('.xrb-sidebar-list-label')].map(e=>e.textContent);`),['Examples','New items']);
+    assert.equal(await within(`return doc.querySelector('#sidebar-list-demo .xrb-sidebar-list-empty').textContent`),'No new items yet.');
+    await within(`doc.querySelector('[data-example-item="Viewer"]').click()`);
+    assert.deepEqual(await within(`return [...doc.querySelectorAll('#sidebar-list-demo [aria-pressed="true"]')].map(e=>e.textContent)`),['Viewer']);
+    await within(`doc.querySelector('#sidebar-list-demo .xrb-add-action').click()`);
+    assert.deepEqual(await within(`const active=doc.activeElement;return [active.textContent,active.getAttribute('aria-pressed'),!!doc.querySelector('#sidebar-list-demo .xrb-sidebar-list-empty')];`),['Example 1','true',false]);
     await within(`doc.querySelector('#example-tooltip').scrollIntoView()`);await sleep(100);
     // Focus hints follow keyboard navigation.
     await within(`doc.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));doc.querySelector('#example-tooltip').focus({preventScroll:true})`);
