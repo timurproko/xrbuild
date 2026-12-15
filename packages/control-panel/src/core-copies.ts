@@ -153,7 +153,7 @@ const matchesExpected = (copy: CoreCopy, file: string, bytes: Buffer, expected: 
 const matchesRecord = (copy: CoreCopy, file: string, bytes: Buffer, recorded: string | undefined) => {
   if (recorded === sha256(bytes)) return true;
   if (copy.folder !== 'runtime' || !runtimeText(file)) return false;
-  // Older runtimes were hashed as written, so a record may describe either checkout style.
+  // Older runtimes were hashed as written. Try uniform LF and uniform CRLF when the raw hash differs.
   const lf = normalized(bytes);
   return recorded === sha256(lf) || recorded === sha256(Buffer.from(lf.toString('latin1').replace(/\n/g, '\r\n'), 'latin1'));
 };
@@ -352,7 +352,8 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     if (item.state === 'current') {
       log(`${copy.folder}/ is current with this core.`);
       const recorded = record.copies[copy.folder];
-      if (recorded?.source !== copy.source || Object.keys(recorded.files).length !== copy.expected.size
+      if (recorded?.source !== copy.source || !recorded.files || typeof recorded.files !== 'object' || Array.isArray(recorded.files)
+        || Object.keys(recorded.files).length !== copy.expected.size
         || ![...copy.expected].every(([file, bytes]) => matchesRecord(copy, file, bytes, recorded.files[file]))) {
         record.copies[copy.folder] = currentRecord();
       }

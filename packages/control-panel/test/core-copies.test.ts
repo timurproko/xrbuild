@@ -101,6 +101,20 @@ test('runtime sync is a Git no-op after CRLF checkout and refreshes real changes
   });
 });
 
+test('a current runtime regenerates a partial receipt without refreshing the copy', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    const receipt = path.join(f.dir, CORE_COPIES_RECORD);
+    for (const files of [null, undefined, [], 'invalid']) {
+      await fs.writeFile(receipt, JSON.stringify({ copies: { runtime: { source: 'packages/runtime', files } } }));
+      assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] });
+      const record = JSON.parse(await fs.readFile(receipt, 'utf8'));
+      assert.deepEqual(record.copies.runtime.files, Object.fromEntries([...f.copies[0].expected]
+        .map(([file, bytes]) => [file, createHash('sha256').update(bytes).digest('hex')])));
+    }
+  } finally { await f.dispose(); }
+});
+
 test('Rebuild refreshes an unedited older runtime copy, writes new files and records what it wrote', async () => {
   const f = await app({ '@app/runtime': 'file:./runtime' });
   try {
