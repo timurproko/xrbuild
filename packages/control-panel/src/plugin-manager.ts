@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { manifestFile as findManifest, validateManifest, type ProjectKind } from './projects.ts';
+import { manifestFile as findManifest, replaceFile, validateManifest, type ProjectKind } from './projects.ts';
 import { handProviderDeclarations, type HandProviderDeclaration } from './hand-provider-contract.ts';
 import { handMeshDeclaration, type HandMeshDeclaration } from './hand-mesh-contract.ts';
 import { handCorrectionDeclaration, type HandCorrectionDeclaration } from './hand-correction-contract.ts';
@@ -127,9 +127,12 @@ export async function updatePluginPrefs(workspace: string, change: (prefs: Plugi
     if (before !== await pluginPrefsRevision(workspace)) throw new Error('Plugin preferences changed; reload before saving');
     const handle = await fs.open(temp, 'wx', 0o600);
     try { await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
-    assertWritablePath(core, workspace, file);
-    if (before !== await pluginPrefsRevision(workspace)) throw new Error('Plugin preferences changed; reload before saving');
-    await fs.rename(temp, file);
+    await replaceFile(temp, file, async (from, to) => {
+      // A Windows sharing violation can delay the commit. Recheck before each attempt so an outside edit wins.
+      assertWritablePath(core, workspace, file);
+      if (before !== await pluginPrefsRevision(workspace)) throw new Error('Plugin preferences changed; reload before saving');
+      await fs.rename(from, to);
+    });
     await afterWrite?.();
   } finally {
     await fs.unlink(temp).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });

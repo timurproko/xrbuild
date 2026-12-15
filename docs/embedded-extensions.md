@@ -80,7 +80,7 @@ settings and service-action preparation also reserve their state, so a source ca
 Publisher statuses/release views, provider discovery and package setup views are invalidated; late old-source statuses cannot
 repopulate the new cache. A failed new factory stays unavailable rather than reusing the prior source's implementation.
 
-Preferences use an exclusive `xrb-plugins.json.lock` and atomic replacement. Unknown saved fields survive; malformed,
+Preferences use an exclusive `xrb-plugins.json.lock` and atomic replacement. On Windows, a briefly blocked rename retries under that same lock and rechecks the saved revision before each attempt. Unknown saved fields survive; malformed,
 oversized (over 64 KiB), linked or concurrently changed state is preserved and rejected. Leftover locks require verifying
 the writer stopped before manual recovery. Out-of-band preferences/catalog/declaration and installed-runtime changes
 are detected automatically; idle refresh publishes publisher/packager discoveries as one pair. Busy work keeps its pinned

@@ -46,7 +46,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // service-artifacts.ts: a recorded runtime that was deleted is reported as needing a build; built output is unchanged.
 // embedded-inputs.ts (app-development-fixes item 11): source copies skip Rebuild's core-copy backup folders. A bundled app
 // never holds such a backup and every other input is copied as before, so built output cannot differ.
-const RECORDED = { recipe: 1, files: '2cf2866daa76850e325a44ff8606a45ae665372552a3354078ad1419f616af25' };
+// plugin-manager.ts retries only the final preference-file rename on Windows. The saved bytes, build inputs and commands
+// are unchanged, so existing build receipts remain valid.
+const RECORDED = { recipe: 1, files: '6f2d2b04bbb84396e755ad75498a12ffcad052941049ab73a7617c8313906810' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

@@ -151,7 +151,8 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
   assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
-  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : choice === \(displayCorrection \? 'raw' : 'skeleton'\) \? displayTracking : null;/, 'tracking stays on the provider row, the filter row is drawing-only, the mesh keeps its own state');
+  assert.match(js, /const tracking = snapshot\?\.runtime \? \(snapshot\.handState === 'running' \? \{ text: 'Running', tone: 'ok' \} : null\) : displayTracking;/, 'managed Hands uses native provider status; standalone Hands keeps its acquisition status');
+  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : choice === \(displayCorrection \? 'raw' : 'skeleton'\) \? tracking : null;/, 'tracking stays on the provider row, the filter row is drawing-only, the mesh keeps its own state');
   assert.match(js, /\{ const slot = document\.createElement\('span'\); slot\.className = 'hands-display-slot';[^\n]*state\.toggleAttribute\('data-empty', !badge\); slot\.append\(state\)/);
   assert.match(post, /const shown = !layer\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
