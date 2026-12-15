@@ -31,8 +31,15 @@ app that never chose keeps rendering exactly as before.
   `MAX_SAMPLES` caps the count), `fxaa` or `smaa` (post-processing filters, cheaper and a little softer). For every
   choice but `auto`, `rendererOptions()` turns the browser's multisampling off and the runtime draws each eye through
   three.js's post-processing (render, tone mapping and output colour space, then the filter), loaded only then.
+- **Quality** (`quality`): `low`, `medium` or `high`. The preset exposes a recommended square shadow map size
+  (1024, 2048 or 4096), PCF radius (1, 2 or 3 shadow texels) and bloom allowance (off for Low) in
+  `runtime.rendering.qualityProfile`. Apply the recommendations to your lighting or post-processing code if wanted.
+  The runtime does not mutate app lights or add bloom. Unset means no preset.
+- **Ambient Occlusion** (`ambientOcclusion`): `off`, `half` or `full`. Low defaults to Off, Medium to Half and High
+  to Full. Existing apps without a choice or preset stay Off. An explicit Off overrides the preset.
 - **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
-  supersamples; below 1 saves GPU. When set it wins over the app's own `resolutionScale` option.
+  supersamples; below 1 saves GPU. Explicit scale (including 100%) overrides the chosen preset. Otherwise the preset
+  defaults to 75%, 100% or 125%, or the app's `resolutionScale` applies if no preset is selected.
 - **Live changes:** a run started from the panel follows Render changes made while it runs (it reads
   `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
   passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` does the same from app
@@ -42,12 +49,13 @@ app that never chose keeps rendering exactly as before.
   the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
   were built with.
 
-The settings arrive as launch parameters from a panel run (`app-aa`, `app-render-scale`) or in a built page
-(`__APP_RENDERING__`, stamped by packages and publications); `RuntimeOptions.rendering` gives an app's own defaults,
-which those win over. `runtime.rendering` reports what the run uses, read-only:
+Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`),
+then baked page settings (`__APP_RENDERING__`), then `RuntimeOptions.rendering`. Preset defaults fill remaining fields.
+Live overrides end with the run; rebuild or re-publish to update existing delivered content. `runtime.rendering`
+reports the choices and resolved profile, read-only:
 
 ```ts
-const { antialias, samples, filter, renderScale } = app.runtime.rendering;
+const { antialias, samples, filter, renderScale, qualityProfile, ambientOcclusion } = app.runtime.rendering;
 // An app with its own post-processing: multisample its targets with `samples`, apply `filter` itself, and opt out of
 // the runtime's passes with createApp(renderer, { runtime: { rendering: { passes: false } } }).
 ```

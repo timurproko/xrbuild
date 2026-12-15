@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createApp, rendererOptions, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering } from '../src/index.ts';
+import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off' } as const;
+
 test('rendering settings resolve each field from the first valid source, defaulting to the long-standing behaviour', () => {
-  assert.deepEqual(resolveRendering(), { antialias: 'auto', samples: 0, filter: 'none', renderScale: 1 });
-  assert.deepEqual(resolveRendering({ antialias: 'msaa-8', renderScale: '1.5' }), { antialias: 'msaa-8', samples: 8, filter: 'none', renderScale: 1.5 });
-  assert.deepEqual(resolveRendering({ antialias: 'bogus', renderScale: 3 }, { antialias: 'smaa', renderScale: 0.75 }), { antialias: 'smaa', samples: 0, filter: 'smaa', renderScale: 0.75 });
+  assert.deepEqual(resolveRendering(), { ...noPreset, antialias: 'auto', samples: 0, filter: 'none', renderScale: 1 });
+  assert.deepEqual(resolveRendering({ antialias: 'msaa-8', renderScale: '1.5' }), { ...noPreset, antialias: 'msaa-8', samples: 8, filter: 'none', renderScale: 1.5 });
+  assert.deepEqual(resolveRendering({ antialias: 'bogus', renderScale: 3 }, { antialias: 'smaa', renderScale: 0.75 }), { ...noPreset, antialias: 'smaa', samples: 0, filter: 'smaa', renderScale: 0.75 });
   assert.equal(resolveRendering({ antialias: 'fxaa' }).filter, 'fxaa');
   assert.equal(needsPasses(resolveRendering({ antialias: 'auto' })), false);
   assert.equal(needsPasses(resolveRendering({ antialias: 'off' })), false);
@@ -32,6 +34,24 @@ test('a stored rendering choice is validated, carried as launch parameters and s
   assert.match(page, /<head><!--app-rendering--><script>globalThis.__APP_RENDERING__=\{"antialias":"smaa","renderScale":1.5\};<\/script><!--\/app-rendering--><title>/);
   assert.equal(renderingDocument(page, { antialias: 'off' }).match(/app-rendering-->/g)?.length, 2, 'a restamp replaces the block');
   assert.equal(renderingDocument(page, undefined), '<html><head><title>x</title></head></html>', 'no choice: no block');
+});
+
+test('Quality supplies defaults, while explicit Off and 100% survive every settings boundary', () => {
+  const high = resolveRendering({ quality: 'high' });
+  assert.deepEqual(high.qualityProfile, { shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1.25, ambientOcclusion: 'full' });
+  assert.equal(high.renderScale, 1.25);
+  assert.equal(high.ambientOcclusion, 'full');
+  assert.equal(resolveRendering({ quality: 'low' }).qualityProfile?.bloomAllowed, false);
+  assert.equal(resolveRendering({ quality: 'invalid' }, { quality: 'medium' }).ambientOcclusion, 'half');
+  const explicit = patchRendering({ quality: 'high' }, { ambientOcclusion: 'off', renderScale: 1 });
+  assert.deepEqual(explicit, { quality: 'high', ambientOcclusion: 'off', renderScale: 1 });
+  const url = new URLSearchParams(renderingLaunchParameters(explicit));
+  assert.equal(url.get('app-quality'), 'high'); assert.equal(url.get('app-ao'), 'off');
+  assert.deepEqual(renderingFromLaunch(key => url.get(key)), explicit);
+  assert.match(renderingDocument('<!doctype html><head>', explicit), /"renderScale":1,"quality":"high","ambientOcclusion":"off"/);
+  assert.deepEqual(patchRendering(explicit, { ambientOcclusion: null, renderScale: null }), { quality: 'high' });
+  assert.deepEqual(renderingChoiceErrors({ quality: 'cinema', ambientOcclusion: 'quarter' }).map(e => e.field), ['rendering.quality', 'rendering.ambientOcclusion']);
+  assert.equal(renderingChoiceErrors({ quality: null }).length, 1, 'null resets only in a panel patch');
 });
 
 test('the renderer asks for the browser multisampling only for auto in a 2D view', () => {
@@ -68,7 +88,7 @@ test('the runtime reports the run settings and applies the render scale; an expl
   } as unknown as THREE.WebGLRenderer);
   try {
     const app = createApp(renderer(), { runtime: { pointer: false, rendering: { antialias: 'fxaa', renderScale: 1.5, passes: false } }, autoStart: false });
-    assert.deepEqual({ ...app.runtime.rendering }, { antialias: 'fxaa', samples: 0, filter: 'fxaa', renderScale: 1.5 });
+    assert.deepEqual({ ...app.runtime.rendering }, { ...noPreset, antialias: 'fxaa', samples: 0, filter: 'fxaa', renderScale: 1.5 });
     assert.equal(ratios.at(-1), 1.5);
     assert.throws(() => { (app.runtime.rendering as { renderScale: number }).renderScale = 2; }, 'the settings are read-only');
     app.dispose();
@@ -79,6 +99,17 @@ test('the runtime reports the run settings and applies the render scale; an expl
     const stamped = createApp(renderer(), { runtime: { pointer: false, resolutionScale: 0.8 }, autoStart: false });
     assert.equal(stamped.runtime.rendering.renderScale, 2);
     stamped.dispose();
+    g.__APP_RENDERING__ = { quality: 'high', ambientOcclusion: 'off' };
+    assert.equal(pageRendering().quality, 'high');
+    const preset = createApp(renderer(), { runtime: { pointer: false, resolutionScale: 0.8, rendering: { passes: false } }, autoStart: false });
+    const updates: Array<[number, string]> = [];
+    preset.runtime.onRenderingChange(s => updates.push([s.renderScale, s.ambientOcclusion]));
+    assert.equal(preset.runtime.rendering.renderScale, 1.25);
+    preset.runtime.setRendering({ quality: 'medium', ambientOcclusion: undefined });
+    preset.runtime.setRendering({ renderScale: 1, ambientOcclusion: 'off' });
+    preset.runtime.setRendering({ quality: 'low' });
+    assert.deepEqual(updates, [[1, 'half'], [1, 'off'], [1, 'off']]);
+    preset.dispose();
   } finally {
     delete g.__APP_RENDERING__;
     if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;

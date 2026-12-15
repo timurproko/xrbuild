@@ -1,4 +1,5 @@
 /** App-owned settings; independent of rendering and component library settings. */
+import { documentHeadOffset } from './document-head.ts';
 interface BaseSetting { id: string; label: string }
 export type AppSetting = BaseSetting & (
   | { type: 'enum'; default: string; choices: readonly { id: string; label: string }[] }
@@ -110,22 +111,11 @@ export function decodeAppSettings(data: string | null): unknown {
 
 // Leading HTML may omit either structural tag. Skip only the prologue/comments and the opening html tag,
 // never scan inside text or attributes for a head. Preserve the doctype, including in an implicit head.
-function settingsStampOffset(html: string): number {
-  const prologue = /^(?:\s|<!--[\s\S]*?-->|<!doctype(?=[\s>])(?:"[^"]*"|'[^']*'|[^'">])*>)*/i;
-  const htmlTag = /^<html(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
-  const headTag = /^<head(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
-  const trivia = (offset: number) => html.slice(offset).match(prologue)?.[0].length ?? 0;
-  let offset = trivia(0);
-  offset += html.slice(offset).match(htmlTag)?.[0].length ?? 0;
-  offset += trivia(offset);
-  return offset + (html.slice(offset).match(headTag)?.[0].length ?? 0);
-}
-
 export function appSettingsDocument(html: string, values: AppSettingValues | undefined): string {
   const clean = html.replace(/<!--app-settings--><script>[\s\S]*?<\/script><!--\/app-settings-->/g, '');
   const data = encodeSettings(values);
   if (!data) return clean;
   const block = `<!--app-settings--><script>globalThis.__APP_SETTINGS__=${data.replace(/</g, '\\u003c')};</script><!--/app-settings-->`;
-  const offset = settingsStampOffset(clean);
+  const offset = documentHeadOffset(clean);
   return clean.slice(0, offset) + block + clean.slice(offset);
 }

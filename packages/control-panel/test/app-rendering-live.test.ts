@@ -31,7 +31,7 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
       await until(() => seen.length > 0);
       assert.deepEqual(seen.at(-1), { antialias: 'fxaa', renderScale: 1.5 }, 'the running app gets the change');
       assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'item 31: temporary, nothing is saved while the app runs');
-      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: 1 } })).status, 200);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: null } })).status, 200);
       assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'still nothing saved');
       await until(() => (seen.at(-1) as any)?.antialias === 'auto');
       assert.deepEqual(seen.at(-1), { antialias: 'auto', renderScale: 1 }, 'reset returns to the app\'s own settings');
@@ -50,7 +50,7 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
       assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'off', renderScale: 1.5 } })).status, 200);
       await until(() => own.length > 0);
       assert.deepEqual(own.at(-1), { antialias: 'off', renderScale: 1.5 });
-      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: 1 } })).status, 200);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: null } })).status, 200);
       await until(() => own.length > 1);
       assert.deepEqual(own.at(-1), { antialias: 'auto', renderScale: 0.75 });
     } finally { stopOwn!(); }
@@ -60,8 +60,8 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
 
 test('the Render dropdowns stay editable during a run, and the runtime re-applies scale and passes live', () => {
   const app = read('../ui/app.js'), runtime = read('../../runtime/src/index.ts');
-  assert.match(app, /const LIVE_SETTINGS = \/\^\(\?:componentSettings\\\.\|cursor\$\|cursorDot\$\|cursorScale\$\|rendering\\\.antialias\$\|rendering\\\.renderScale\$\)\//);
-  assert.match(app, /await api\('PUT', `\$\{projectUrl\(p\.id\)\}\/app-rendering`, \{ antialias, renderScale \}\);/);
+  assert.match(app, /const LIVE_SETTINGS = .*antialias\|renderScale\|quality\|ambientOcclusion/);
+  assert.match(app, /await api\('PUT', `\$\{projectUrl\(p\.id\)\}\/app-rendering`, patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
   assert.match(runtime, /if \(next\.renderScale !== this\.view\.resolutionScale\) \{ this\.view\.resolutionScale = next\.renderScale; this\.view\.applyCanvasSize\(\); \}/);
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias \|\| next\.samples !== previous\.samples \|\| next\.filter !== previous\.filter\) this\.rebuildPasses\(\);/);
@@ -69,7 +69,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(runtime, /needsPasses\(this\._rendering, contextMultisamples\)/);
   assert.match(runtime, /createEyePasses\(this\.renderer, this\._rendering, contextMultisamples\)/);
   // The app's own settings are the defaults for fields the panel leaves unset.
-  assert.match(runtime, /options\.resolutionScale \?\? RENDER_SCALE\.default \}/);
+  assert.match(runtime, /resolved\.renderScale = this\.legacyResolutionScale/);
   // Built-in multisampling is fixed with the context: Auto chosen live on a context without it multisamples each eye.
   assert.match(runtime, /resolved\.antialias === 'auto' && !this\._stereo && !builtIn \? \{ \.\.\.resolved, samples: 4 \} : resolved/);
   assert.match(runtime, /if \(this\.disposed \|\| generation !== this\.passesGeneration\) \{ passes\?\.dispose\(\); return; \}/);

@@ -15,7 +15,7 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 #### Scenario: Defaults are not stored
 
 - **GIVEN** the app has no explicit quality preset or ambient occlusion override
-- **WHEN** the user sets Anti-aliasing back to Auto and Render scale to 100%
+- **WHEN** the user sets Anti-aliasing back to Auto and resets Render scale to the app default (100% for an app without its own scale)
 - **THEN** the app's manifest keeps no rendering setting
 
 #### Scenario: Quality and ambient occlusion round trip

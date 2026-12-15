@@ -847,7 +847,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // The app's Render settings: saved when idle; while the app runs, temporary for that run (read live).
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
         if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
-        const saved = await panel.saveAppRendering(p, await readJson<{ antialias?: unknown; renderScale?: unknown }>(req));
+        const saved = await panel.saveAppRendering(p, await readJson<unknown>(req));
         return sendJson(res, 200, saved);
       }
       let writable = projectWritableRoot(projects, p);

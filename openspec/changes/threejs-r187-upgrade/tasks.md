@@ -8,9 +8,9 @@
 
 ## 2. Quality and ambient occlusion choices across runtime and delivery
 
-- [ ] 2.1 Extend the shared manifest/launch/stamp contract and the runtime profile and subscriptions; cover unset legacy choices, invalid values, precedence, resetting, explicit Off and explicit 100% in focused resolver/serialization tests.
-- [ ] 2.2 Add the Render controls using existing design and read-only behavior. Extend idle save, authorized temporary update/poll and stop/reset paths; cover reload, locked apps, live-to-idle behavior and stale-run rejection in focused panel tests.
-- [ ] 2.3 Carry settings across browser preview, native dev and built launch, self-contained packaging and publication without copying transient overrides. Exercise the produced URL or document metadata and document the runtime profile, override precedence and rebuild/re-publish behavior.
+- [x] 2.1 Extend the shared manifest/launch/stamp contract and the runtime profile and subscriptions; cover unset legacy choices, invalid values, precedence, resetting, explicit Off and explicit 100% in focused resolver/serialization tests.
+- [x] 2.2 Add the Render controls using existing design and read-only behavior. Extend idle save, authorized temporary update/poll and stop/reset paths; cover reload, locked apps, live-to-idle behavior and stale-run rejection in focused panel tests.
+- [x] 2.3 Carry settings across browser preview, native dev and built launch, self-contained packaging and publication without copying transient overrides. Exercise the produced URL or document metadata and document the runtime profile, override precedence and rebuild/re-publish behavior.
 
 ## 3. Opaque-only per-eye WebGL ambient occlusion
 

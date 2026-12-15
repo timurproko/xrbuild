@@ -66,7 +66,7 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       await sleep(900);
       const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; scale: string; aa: string }[];
       assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
-      assert.deepEqual(transitions(samples.map(s => s.scale)), ['1', '1.5'], 'Render scale changes once');
+      assert.deepEqual(transitions(samples.map(s => s.scale)), ['', '1.5'], 'Render scale changes once from its unset default');
       assert.deepEqual(transitions(samples.map(s => s.aa)), ['auto', 'fxaa'], 'Anti-aliasing changes once');
     } finally { clearInterval(ticker); }
     // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
@@ -74,9 +74,10 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await pick();
     await until(`document.querySelector('[name="rendering.renderScale"]')?.value === '1.5' && document.querySelector('[name="rendering.antialias"]')?.value === 'fxaa'`, 'a reloaded page shows the run\'s temporary Render settings');
     await evaluate(`(() => { const i = document.querySelector('[name="rendering.renderScale"]'); i.value = '2'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await evaluate(`(() => { for (const [k,v] of [['quality','high'],['ambientOcclusion','off']]) { const i = document.querySelector('[name="rendering.'+k+'"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     const viewer = async () => (await discoverProjectCatalog(repo, workspace, (server.panel as any).projects)).projects.find(({ project }: any) => project.id === projectId)!.project;
-    for (let i = 0; i < 40 && server.panel.appRendering(await viewer()).renderScale !== 2; i++) await sleep(50);
-    assert.deepEqual(server.panel.appRendering(await viewer()), { antialias: 'fxaa', renderScale: 2 }, 'Render scale after a reload does not undo FXAA');
+    for (let i = 0; i < 40 && (server.panel.appRendering(await viewer()).renderScale !== 2 || server.panel.appRendering(await viewer()).ambientOcclusion !== 'off' || server.panel.appRendering(await viewer()).quality !== 'high'); i++) await sleep(50);
+    assert.deepEqual(server.panel.appRendering(await viewer()), { antialias: 'fxaa', renderScale: 2, quality: 'high', ambientOcclusion: 'off' }, 'Render overrides merge by field after a reload');
     // Review 15, 1: Stop while a change is still on the way. It reaches the panel after the run ended and is never saved.
     await evaluate(`window.__putDelay = 700; (() => { const i = document.querySelector('[name="rendering.antialias"]'); i.value = 'smaa'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(100);
@@ -85,7 +86,8 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     const idle = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null };
     (server.panel.runner as any).s = idle; server.hub.send('run', idle);
     const preRun = `(() => { const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
-      return !!flat && flat.checked === true && scale?.value === '1' && aa?.value === 'auto'; })()`;
+      return !!flat && flat.checked === true && scale?.value === '' && aa?.value === 'auto'
+        && document.querySelector('[name="rendering.quality"]')?.value === '' && document.querySelector('[name="rendering.ambientOcclusion"]')?.value === ''; })()`;
     await until(preRun, 'the controls return to their pre-run values when the run ends');
     await sleep(900);
     await pick();

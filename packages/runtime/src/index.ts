@@ -11,14 +11,14 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
-import { isAntialiasMode, isRenderScale, RENDER_SCALE, resolveRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+import { renderingFromLaunch, resolveRendering, selectRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
 import { watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
-export { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE, isAntialiasMode, isRenderScale, renderingChoiceErrors, renderingDocument, renderingLaunchParameters, resolveRendering, type AntialiasMode, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -161,10 +161,13 @@ export interface RuntimeOptions {
  * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
  * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
  */
-export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
+function pageRenderingChoice(fallback?: RenderingChoice): RenderingChoice {
   const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
-  const page = (globalThis as { __APP_RENDERING__?: Partial<RenderingChoice> }).__APP_RENDERING__;
-  return resolveRendering({ antialias: launch.get('app-aa'), renderScale: launch.get('app-render-scale') ?? undefined }, page, fallback);
+  const page = (globalThis as { __APP_RENDERING__?: RenderingChoice }).__APP_RENDERING__;
+  return selectRendering(renderingFromLaunch(launch.get), page, fallback);
+}
+export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
+  return resolveRendering(pageRenderingChoice(fallback));
 }
 
 /**
@@ -261,6 +264,8 @@ export class Runtime {
    */
   get rendering(): RenderingSettings { return this._rendering; }
   private _rendering: RenderingSettings;
+  private renderingChoice: RenderingChoice;
+  private readonly legacyResolutionScale: number | undefined;
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
   private passesGeneration = 0;
@@ -433,10 +438,9 @@ export class Runtime {
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
-    // The app's Rendering settings: an explicit render scale wins over the app's own resolutionScale option.
-    const rendering = pageRendering(options.rendering), launchScale = launch.get('app-render-scale');
-    const explicitScale = launchScale !== null || (globalThis as { __APP_RENDERING__?: { renderScale?: unknown } }).__APP_RENDERING__?.renderScale !== undefined || options.rendering?.renderScale !== undefined;
-    this._rendering = Object.freeze({ ...rendering, renderScale: explicitScale ? rendering.renderScale : options.resolutionScale ?? rendering.renderScale });
+    this.legacyResolutionScale = options.resolutionScale;
+    this.renderingChoice = pageRenderingChoice(options.rendering);
+    this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
     this.handsObject.overScene = options.handsOverScene !== false;
@@ -444,11 +448,9 @@ export class Runtime {
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     this.settings = connectAppSettings(options.appSettings, { live: !this.icon });
     if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
-      initial: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale },
-      // The app's own settings, for fields the panel leaves unset: its rendering option, then its resolutionScale.
-      defaults: { antialias: isAntialiasMode(options.rendering?.antialias) ? options.rendering!.antialias! : 'auto',
-        renderScale: isRenderScale(options.rendering?.renderScale) ? options.rendering!.renderScale! : options.resolutionScale ?? RENDER_SCALE.default },
-      apply: (choice) => { if (!this.disposed) this.setRendering(choice); } });
+      initial: this.renderingChoice,
+      defaults: options.rendering ?? {},
+      apply: (choice) => { if (!this.disposed) this.applyRenderingChoice(choice); } });
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -1114,11 +1116,23 @@ export class Runtime {
    * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts).
    */
   setRendering(choice: RenderingChoice): void {
-    const resolved = resolveRendering(choice, this._rendering);
+    this.applyRenderingChoice(selectRendering({ ...this.renderingChoice, ...choice }));
+  }
+
+  private resolveRenderingChoice(choice: RenderingChoice): RenderingSettings {
+    const resolved = resolveRendering(choice);
+    if (choice.renderScale === undefined && !resolved.qualityProfile && this.legacyResolutionScale !== undefined) resolved.renderScale = this.legacyResolutionScale;
+    return resolved;
+  }
+
+  private applyRenderingChoice(choice: RenderingChoice): void {
+    this.renderingChoice = choice;
+    const resolved = this.resolveRenderingChoice(choice);
     const builtIn = this.renderer.getContextAttributes?.()?.antialias ?? false;
     const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
     const previous = this._rendering;
-    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale) return;
+    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale
+      && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion) return;
     this._rendering = next;
     if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
     if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();

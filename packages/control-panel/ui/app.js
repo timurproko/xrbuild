@@ -1505,7 +1505,7 @@ async function applyAppRunSetting(p, id, value) {
 /** What a running app uses for a kind of live setting before any temporary change: the saved values. */
 function savedRunValues(p, kind) {
   const m = p.manifest ?? {};
-  if (kind === 'rendering') return { antialias: m.rendering?.antialias ?? 'auto', renderScale: m.rendering?.renderScale ?? 1 };
+  if (kind === 'rendering') return { ...m.rendering };
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
 /**
@@ -1560,7 +1560,8 @@ async function hydrateRunOverrides() {
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
-const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$|rendering\.antialias$|rendering\.renderScale$)/;
+const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion)$/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion)$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -3476,11 +3477,10 @@ function cursorSettingsField(p) {
 /** Rendering choices; the runtime's ANTIALIAS_MODES and RENDER_SCALE (rendering-settings.ts) are the source, pinned by a test. */
 const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-/**
- * The RENDERING section: the app's anti-aliasing and render scale, for its browser, desktop and 3D display runs and
- * packages (a headset draws through WebXR, so headset apps have none). Unset means Auto and 100%, the runtime defaults;
- * a bundled app shows its values locked (duplicate it to change them). Saved at once; while the app runs, temporary for that run.
- */
+const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
+const QUALITY_DEFAULTS = { low: { scale: '75%', ao: 'Off' }, medium: { scale: '100%', ao: 'Half' }, high: { scale: '125%', ao: 'Full' } };
+/** Saved Render choices; while running the same controls apply to that run only. */
 function renderingSettingsField(p, { divider = false } = {}) {
   // While the app runs, its temporary Render settings show; the saved ones are back when the run ends.
   const live = runOverrides(p)?.rendering;
@@ -3488,14 +3488,20 @@ function renderingSettingsField(p, { divider = false } = {}) {
   if (m?.kind !== 'app' || isHeadset(m)) return '';
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   const antialias = ANTIALIAS_CHOICES.some(([value]) => value === m.rendering?.antialias) ? m.rendering.antialias : 'auto';
-  const scale = RENDER_SCALE_CHOICES.includes(m.rendering?.renderScale) ? m.rendering.renderScale : 1;
-  const aa = field('Anti-aliasing', 'rendering.antialias', antialias, { options: ANTIALIAS_CHOICES.map(([value]) => value),
-    optionLabels: Object.fromEntries(ANTIALIAS_CHOICES), raw: true, disabled: locked,
-    title: title ?? 'Auto: the browser\'s multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.' });
-  const resolution = field('Render scale', 'rendering.renderScale', String(scale), { options: RENDER_SCALE_CHOICES.map(String),
-    optionLabels: Object.fromEntries(RENDER_SCALE_CHOICES.map((value) => [String(value), `${Math.round(value * 100)}%`])), raw: true, disabled: locked,
-    title: title ?? 'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.' });
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${aa}${resolution}</div></div>`;
+  const scale = RENDER_SCALE_CHOICES.includes(m.rendering?.renderScale) ? String(m.rendering.renderScale) : '';
+  const selectedQuality = QUALITY_CHOICES.find(([value]) => value === m.rendering?.quality)?.[0] ?? '';
+  const defaultProfile = QUALITY_DEFAULTS[selectedQuality];
+  const ao = AO_CHOICES.find(([value]) => value === m.rendering?.ambientOcclusion)?.[0] ?? '';
+  const choose = (label, key, value, choices, tooltip, defaultLabel) => field(label, `rendering.${key}`, value, {
+    options: [...(defaultLabel ? [''] : []), ...choices.map(([id]) => id)], optionLabels: Object.fromEntries(choices), defaultLabel,
+    raw: true, disabled: locked, title: title ?? tooltip,
+  });
+  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES, 'Preset for shadow detail, ambient occlusion, bloom allowance and render scale.', 'App default');
+  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ao, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.', defaultProfile ? `Preset (${defaultProfile.ao})` : 'App default (usually Off)');
+  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
+  const resolution = choose('Render scale', 'renderScale', scale, RENDER_SCALE_CHOICES.map(value => [String(value), `${Math.round(value * 100)}%`]),
+    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', defaultProfile ? `Preset (${defaultProfile.scale})` : 'App default (usually 100%)');
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
 }
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;
@@ -4222,22 +4228,23 @@ async function saveSettings(p, form, changedName) {
     await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
     await loadProjects(); return;
   }
-  if (changedName === 'rendering.antialias' || changedName === 'rendering.renderScale') {
-    // The app's Render settings: stored only when they differ from the runtime default (Auto, 100%). Like the cursor they
-    // stay editable during a run, temporarily: the running app applies them within a second (watch fps in the header)
-    // and the saved values are back when it ends.
+  if (RENDER_FIELD.test(changedName ?? '')) {
     if (p.readOnly) { renderDetail(true); return; }
-    const antialias = get('rendering.antialias') || 'auto', parsed = Number(get('rendering.renderScale')), renderScale = Number.isFinite(parsed) ? parsed : 1;
-    // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
-    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', changedName === 'rendering.antialias' ? { antialias } : { renderScale }); return; }
-    const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
-    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
-    p.manifest = { ...p.manifest, rendering: Object.keys(rendering).length ? rendering : undefined };
+    const key = changedName.split('.')[1], raw = get(changedName);
+    const value = !raw ? null : key === 'renderScale' ? Number(raw) : raw;
+    const patch = { [key]: value };
+    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', patch); return; }
+    const rendering = { ...m.rendering, ...patch };
+    if (value === null || key === 'antialias' && value === 'auto') delete rendering[key];
+    const update = project => { if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined }; };
+    for (const project of allProjects()) update(project);
+    update(p);
     state.dirty = false;
     renderDetailAfterPress(true);
     await settingsWriter.entry(p.id)?.running;
-    await api('PUT', `${projectUrl(p.id)}/app-rendering`, { antialias, renderScale });
-    await loadProjects(); return;
+    try { await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch); }
+    finally { await loadProjects(); }
+    return;
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);

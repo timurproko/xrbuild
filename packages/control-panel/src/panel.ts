@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isAntialiasMode, isCursorScale, isCursorStyle, isRenderScale, renderingLaunchParameters, resolveCursorStyle, resolveRendering } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, patchRendering, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, resolveRendering, selectRendering, type RenderingChoice, type RenderingPatch } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -298,7 +298,7 @@ export interface RuntimeSettings {
   componentSettings?: Record<string, Record<string, string>>;
   appSettings?: AppSettingValues;
   /** Render settings chosen during this run: both fields, replacing the saved ones for this run only. */
-  rendering?: { antialias: string; renderScale: number };
+  rendering?: RenderingChoice;
   /** The cursor chosen during this run, replacing the saved one for this run only. */
   cursor?: AppCursor;
 }
@@ -2765,35 +2765,29 @@ ${target.identity.slug}`;
    * The Render settings a running app reads live (GET /api/app-rendering): this run's temporary choice, else what is
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
-  appRendering(p: Project): { antialias?: string; renderScale?: number } {
-    // A temporary choice works like a saved one: Auto and 100% are unset, so the app's own defaults apply to them.
-    const temporary = this.runtimeSettings(p.id)?.rendering;
-    if (temporary) return { ...(temporary.antialias !== 'auto' ? { antialias: temporary.antialias } : {}), ...(temporary.renderScale !== 1 ? { renderScale: temporary.renderScale } : {}) };
-    const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
-    return { ...(isAntialiasMode(saved?.antialias) ? { antialias: saved.antialias } : {}), ...(isRenderScale(saved?.renderScale) ? { renderScale: saved.renderScale } : {}) };
+  appRendering(p: Project): RenderingChoice {
+    return selectRendering(this.runtimeSettings(p.id)?.rendering ?? p.manifest?.rendering);
   }
 
   /**
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
-   * through `setRunSettings` instead. Only `rendering` changes, stored only where it differs from Auto and 100%. Bundled
-   * apps keep theirs locked.
+   * through `setRunSettings` instead. Only the provided Render fields change. Bundled apps keep theirs locked.
    */
-  async saveAppRendering(p: Project, body: { antialias?: unknown; renderScale?: unknown }): Promise<{ antialias: string; renderScale: number }> {
-    if (!isAntialiasMode(body.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
-    if (!isRenderScale(body.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
+  async saveAppRendering(p: Project, body: unknown): Promise<RenderingChoice> {
+    const errors = renderingChoiceErrors(body, true);
+    if (!body || errors.length) throw new HttpError(400, errors[0]?.message ?? 'rendering must be an object', errors);
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    const antialias = body.antialias, renderScale = body.renderScale;
     this.settingsWrites.add(p.id);
     try {
       const write = async () => {
         const fresh = await readProject(p.dir, p.id, p.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-        const rendering = { ...(antialias !== 'auto' ? { antialias } : {}), ...(renderScale !== 1 ? { renderScale } : {}) };
+        const rendering = patchRendering(fresh.manifest.rendering, body as RenderingPatch);
         const manifest: Manifest = { ...fresh.manifest };
         if (Object.keys(rendering).length) manifest.rendering = rendering; else delete manifest.rendering;
         const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
@@ -2801,11 +2795,11 @@ ${target.identity.slug}`;
           throw e;
         });
         if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
+        return rendering;
       };
-      if (this.runner.projectId === p.id) await write();
-      else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
+      const saved = this.runner.projectId === p.id ? await write() : await withEmbeddedProjectLock(this.repo, this.projects, p, write);
       this.hub.send('projects-changed', { projectId: p.id });
-      return { antialias, renderScale };
+      return saved;
     } finally { this.settingsWrites.delete(p.id); }
   }
 
@@ -2891,13 +2885,10 @@ ${target.identity.slug}`;
       throw new HttpError(409, 'That run has ended; the change was not applied');
     const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
     if (body.rendering !== undefined) {
-      const r = body.rendering as { antialias?: unknown; renderScale?: unknown } | null;
-      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new HttpError(400, 'rendering must be an object');
-      if (r.antialias !== undefined && !isAntialiasMode(r.antialias)) throw new HttpError(400, 'antialias must be one of the anti-aliasing modes');
-      if (r.renderScale !== undefined && !isRenderScale(r.renderScale)) throw new HttpError(400, 'renderScale must be 0.5 to 2 in steps of 0.25');
-      const saved = p.manifest?.rendering as { antialias?: unknown; renderScale?: unknown } | undefined;
-      const base = current.rendering ?? { antialias: isAntialiasMode(saved?.antialias) ? saved.antialias : 'auto', renderScale: isRenderScale(saved?.renderScale) ? saved.renderScale : 1 };
-      next.rendering = { ...base, ...(r.antialias !== undefined ? { antialias: r.antialias as string } : {}), ...(r.renderScale !== undefined ? { renderScale: r.renderScale as number } : {}) };
+      if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
+      const errors = renderingChoiceErrors(body.rendering, true);
+      if (errors.length) throw new HttpError(400, errors[0].message, errors);
+      next.rendering = patchRendering(current.rendering ?? p.manifest?.rendering, body.rendering as RenderingPatch);
     }
     if (body.cursor !== undefined) {
       const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
