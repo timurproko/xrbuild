@@ -9,7 +9,7 @@ import { migrateLegacyTestTemps } from '@xr-build/test-runner/legacy-temp';
 import { assertManagedSandboxRoot, captureDevelopmentIdentityHome, cleanupLedgerFile, IDENTITY_RESET_WARNING, recordCleanupOutcomes, sandboxCleanupOutcomes, wipeDevSandboxes } from '@xr-build/control-panel/dev';
 
 export const USAGE = 'Usage: pnpm panel:dev:clean [--skip-locked] [--include-identity] [--root=<managed-sandbox-root>] [--scratch-root=<test-scratch-parent>]\n' +
-  'Removes every recognized development sandbox, backup and obsolete lease under the managed root (default ~/.xrbuild-dev),\n' +
+  'Removes recognized current and older development generations, legacy snapshots/backups, and obsolete leases under ~/.xrbuild-dev or --root,\n' +
   'with their isolated projects, settings and files. Development signing identities are preserved in <home>/keys/dev first.\n' +
   'By default no sandbox is removed while any sandbox is in use (idle test runs are still cleaned); --skip-locked leaves in-use groups whole and removes the rest.\n' +
   `--include-identity also removes this home's development signing store. ${IDENTITY_RESET_WARNING}\n` +

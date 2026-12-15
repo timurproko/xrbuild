@@ -6,6 +6,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { cleanupLedgerFile, recordCleanupOutcomes, type PendingCleanupSummary } from '../src/cleanup-pending.ts';
+import { OWNER_SUFFIX, recordSnapshotMember } from '../src/dev-snapshot-layout.ts';
 
 const cli = createRequire(import.meta.url).resolve('@xr-build/dev-panel/cleanup-pending');
 async function fixture(t: TestContext) {
@@ -48,6 +49,20 @@ test('cleanup:pending prints rows and the version 1 JSON projection read-only', 
   }
   result = f.run('--item=ffffffffffff');
   assert.match(result.stderr, /Unknown cleanup item/);
+});
+
+test('generation cleanup remains pending until its retained owner record is gone', async t => {
+  const f = await fixture(t), group = path.join(f.base, '.xrbuild-dev', 'snapshot-0123abcd');
+  const candidate = group + '.g-00000000-0000-4000-8000-000000000001';
+  await fs.mkdir(candidate, { recursive: true });
+  await recordSnapshotMember(group, path.basename(candidate));
+  await fs.rmdir(candidate); // The tree is gone, but unlinking the sidecar may have failed.
+  const [backup] = await recordCleanupOutcomes(cleanupLedgerFile(f.home), [{ owner: 'dev-sandbox', boundary: path.dirname(group), path: candidate,
+    identity: `backup:${path.basename(candidate)}`, result: 'failed', reason: 'member-cleanup-failed', error: 'EPERM: owner record is held', bytes: null }]);
+  const retry = () => JSON.parse(f.run('--retry', `--item=${backup.id}`, '--json').stdout);
+  assert.equal(retry().items[0].reason, 'awaiting-successful-start');
+  await fs.unlink(candidate + OWNER_SUFFIX);
+  assert.equal(retry().resolved.reason, 'verified-absent');
 });
 
 test('a successful single-item retry reports the resolution; unknown IDs and filtered totals are exact', async t => {

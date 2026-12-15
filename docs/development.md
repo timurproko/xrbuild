@@ -247,13 +247,13 @@ pnpm panel:dev --open
 1. **Source.** The launcher reads `--from=<workspace>`, else `XRB_DEV_SOURCE`, else the main checkout's private
    `.xrbuild/` (also from a linked worktree), else this checkout's own `.xrbuild/`. With none it refuses and copies
    nothing. The source is only read, never written.
-2. **Workspace.** The copy lives in `~/.xrbuild-dev/<checkout-folder>-<hash>/workspace`, one per checkout;
-   `pnpm panel:dev --help` prints this checkout's folder. When it is missing, the launch creates it: it copies the
-   source and the runtimes prepared under `~/.xrbuild`, then builds what is missing, such as the host and native
+2. **Workspace.** `pnpm panel:dev --help` prints this checkout's group path, `~/.xrbuild-dev/<checkout-folder>-<hash>`.
+   Its `.current.json` sibling selects the actual copy; new copies use `<group>.g-<id>/workspace`. The first launch
+   copies the source and runtimes prepared under `~/.xrbuild`, then builds what is missing, such as the host and native
    plugins. Meanwhile the address shows a **Preparing workspace** page naming the current step. A first launch copies
-   gigabytes and, with a native build, takes about ten minutes. When the folder exists, the launch reuses it with its
-   settings and edits, bringing in only newly prepared runtimes and changed plugin code. `--refresh` replaces it from
-   the source and keeps the previous copy as a `.backup-*` sibling.
+   gigabytes and, with a native build, takes about ten minutes. An ordinary launch reuses the selected copy with its
+   settings and edits, bringing in only newly prepared runtimes and changed plugin code. A legacy plain copy is reused
+   at its original path. `--refresh` prepares a new generation and switches the receipt only after preparation succeeds.
 3. **Port.** The panel answers on `http://127.0.0.1:5192`; `XRB_PANEL_PORT` chooses another. An occupied port is
    refused and nothing is stopped: if that port already serves this checkout's copy (see the check below), use it;
    otherwise choose another port.
@@ -267,7 +267,8 @@ which workspace the panel serves:
 curl -s http://127.0.0.1:5192/api/ping
 ```
 
-`workspace` must be the `.xrbuild-dev` folder that `--help` printed, and `repo` this checkout. Then list the projects
+`workspace` must be the `workspace` folder of the current member named in the group's `.current.json` receipt, and
+`repo` this checkout. An adopted legacy member uses the plain group path. Then list the projects
 in the source from step 1, such as the main checkout's `.xrbuild`, and the projects the panel serves from the copy:
 
 ```bash
@@ -329,8 +330,8 @@ choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupie
 never stops or switches another panel. Device/host capture still has the normal single-owner limits.
 
 The first launch copies plugins (including `bin/`), dependencies, project sources/built `dist/`, settings and
-configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, in
-`~/.xrbuild-dev/<checkout-folder>-<hash>` (one per checkout; `--help` prints this checkout's path), because
+configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, beside its stable
+`~/.xrbuild-dev/<checkout-folder>-<hash>` group path (`--help` prints that path), because
 plugins may refuse runtime files inside a checkout: MANO keeps its licensed models out of Git and will not run
 from a snapshot inside one. **Prepared runtimes behave as in a regular launch:** every generation under
 `~/.xrbuild/plugins/<runtime>/<generation>` (hand-processing runtimes, tracker payloads and any other prepared
@@ -374,18 +375,21 @@ To adopt current source settings/projects as well, quit this development panel, 
 XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --refresh --open
 ```
 
-`--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
-The previous snapshot is kept in one reported `<snapshot>.backup-<time>-<id>` sibling for recovering settings,
-**until the next successful start**: the next launch whose own panel answers on its port removes it (the launch that
-created it, a failed start and an in-panel Restart do not). There is at most one backup; a repeated refresh retires
-the older one first and refuses, before replacing anything, if it cannot. Development signing identities in a
-snapshot or backup are always preserved in the development identity store before it is removed or retired, so a
-backup is never the only copy of a key. `--workspace=<snapshot-storage>` selects a different storage root for an
-independent preview; it is **not** a live workspace selector here. A root inside a Git checkout is
-accepted with a warning, since plugins like MANO will not run from it. Each root records its source and owning
-checkout, and refuses reuse with another source or checkout.
+`--refresh` deliberately replaces development settings with the source copy. It prepares the new generation at its
+permanent path and atomically switches the group's `.current.json` only after copying and required runtime preparation
+succeed. Neither snapshot tree is renamed. The previous copy stays at its reported path as the one recovery backup
+**until the next successful start**: expiry runs after a later launch's own panel answers, not during a failed launch
+or an in-panel Restart. Repeated refreshes designate only the last current copy as the backup; older copies are
+removed after readiness. A locked leftover is reported and retried on a later launch or by `pnpm panel:dev:clean`,
+without blocking the new panel. Legacy `.backup-*` siblings are still recognized. Development keys are committed and
+verified in the private store before retiring or deleting a copy; refresh does not need to rewrite a receipt in the
+old tree. `--workspace=<snapshot-storage>` selects a different group path, **not** a live workspace or a physical
+generation. Storage inside Git is accepted with a warning, since plugins that require storage outside Git will not
+run there. Reuse refuses another source or owning checkout.
 
-Preparation and running panels hold a sibling `.lock` lease that records the wrapper, its phase and its panel child.
+Preparation and running panels hold the group's sibling `.lock` lease (shared by both layouts), which records the
+wrapper, its phase and its panel child. The repository shortcut matches the selected generation for the exact checkout
+before reopening an existing panel, rather than expecting the legacy workspace path.
 Launch, refresh and cleanup all take this same lease; a live or uncertain owner (including a crash between starting
 a panel and recording it, and older leases that do not record their child) is never removed automatically. A lease
 whose recorded wrapper and child are both positively gone is replaced by the next launch.
@@ -395,8 +399,8 @@ whose recorded wrapper and child are both positively gone is replaced by the nex
 After this launch's own panel is ready, the wrapper runs one background pass (it never delays the panel and its
 failures never stop it): it expires the backup described above, then removes managed sandboxes under
 `~/.xrbuild-dev` whose **recorded owning checkout no longer exists** (with their backups and stale lease), one group
-at a time under that group's lease, after preserving their development identities. The running sandbox's group is
-never touched. A sandbox without a recorded owner (made before owners were recorded) is kept and named once in the
+at a time under that group's lease, after preserving their development identities. Orphan collection never touches
+the running checkout's group. A sandbox without a recorded owner (made before owners were recorded) is kept and named once in the
 log; age, folder name, source or branch never make a sandbox removable. Custom `--workspace` destinations are never
 swept; only their own backup expires. Removal never follows links, handles paths longer than 260 characters on
 Windows and reports exactly what it removed. Anything kept or failed is listed by `pnpm cleanup:pending` and retried
@@ -408,14 +412,14 @@ To remove sandboxes on demand, quit their panels and run:
 pnpm panel:dev:clean
 ```
 
-It lists every recognized sandbox, backup and size first, then removes them all, with their isolated projects,
-settings and files. By default it removes nothing if any sandbox is in use; `--skip-locked` leaves in-use groups
-whole and removes the rest; `--root=<managed-sandbox-root>` selects another managed root, which must be a folder
-named `.xrbuild-dev` (any other root is refused). Only a sandbox with a valid `snapshot.json` receipt (or the backup
-or lease of one) is recognized, plus a lone `<name>-<8 hex>.lock` that holds this tool's own lease record: it goes
-when its lease is stale. Any other folder, even one named like a sandbox, is listed and left untouched; a sandbox whose
-`snapshot.json` is missing or damaged is listed with that reason (and named once at each panel start), and you remove
-it by hand after checking it holds nothing you need. It reports only bytes it actually removed.
+It lists recognized generations and legacy sandboxes/backups with their sizes, then removes their isolated projects,
+settings and files. By default it removes no sandboxes if any group is in use or uncertain; `--skip-locked` leaves
+those groups whole and removes the rest. `--root=<managed-sandbox-root>` must name a folder `.xrbuild-dev`.
+Generation owner records allow cleanup to retry an interrupted copy or a partially removed generation. Legacy
+`snapshot.json` receipts, recorded legacy backups, and this tool's own stale leases are still recognized. For a group
+with a current generation, a legacy-looking sibling needs its own ownership receipt. Refresh carries forward the exact
+backup paired by the old primary's receipt. Unverified lookalike folders are listed and left untouched. If a folder still refuses removal, the command names the failure
+and reports only bytes it actually removed.
 
 The same command also removes idle test runs: marked `r-<6>` folders of the current user whose recorded process is
 gone, below `DELIVERY_SCRATCH`, the documented fallback (`%ProgramData%/XRBuild/s`) and `--scratch-root=<parent>`.

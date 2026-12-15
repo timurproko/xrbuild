@@ -127,7 +127,7 @@ export interface PreservationResult {
  * are kept as separate entries. A pre-isolation sandbox holding private material is refused: its origin cannot be
  * proven, and it is neither imported nor discarded. Throws on any failure: the caller must not delete the sandbox.
  */
-export async function preserveLegacyDevIdentities(snapshotRoot: string, home: string, lineage: string, options: StoreOptions = {}): Promise<PreservationResult> {
+export async function preserveLegacyDevIdentities(snapshotRoot: string, home: string, lineage: string, options: StoreOptions & { writeReceipt?: boolean } = {}): Promise<PreservationResult> {
   // Metadata-only enumeration first: a sandbox holding no identity files has nothing to preserve, receipt or not.
   if (!(await candidates({ root: path.resolve(snapshotRoot), isolated: false })).length) return { disposable: true, entries: [] };
   const snapshot = await admitSnapshot(path.resolve(snapshotRoot));
@@ -188,11 +188,13 @@ export async function preserveLegacyDevIdentities(snapshotRoot: string, home: st
     }, options.restrict);
     result.push({ packageId: candidate.packageId, ref: committed, state: complete ? 'usable' : 'preserved-unverified', reused });
   }
-  // Non-secret receipt in the sandbox: which store entries now hold its identities.
-  const receipt = path.join(snapshot.root, MIGRATION_RECEIPT), temporary = `${receipt}.${randomUUID().slice(0, 8)}.tmp`;
-  await plainDirectoryParents(snapshot.root);
-  await fs.writeFile(temporary, JSON.stringify({ identityStoreVersion: 1, entries: result.map(({ packageId, ref }) => ({ packageId, ref })) }));
-  await fs.rename(temporary, receipt);
+  // Diagnostic only. Refresh and cleanup need the durable store commit above, not a write to the old tree.
+  if (options.writeReceipt !== false) {
+    const receipt = path.join(snapshot.root, MIGRATION_RECEIPT), temporary = `${receipt}.${randomUUID().slice(0, 8)}.tmp`;
+    await plainDirectoryParents(snapshot.root);
+    await fs.writeFile(temporary, JSON.stringify({ identityStoreVersion: 1, entries: result.map(({ packageId, ref }) => ({ packageId, ref })) }), { flag: 'wx' });
+    try { await fs.rename(temporary, receipt); } catch (error) { await fs.unlink(temporary).catch(() => {}); throw error; }
+  }
   return { disposable: true, entries: result };
   } finally { await use.release(); }
 }
