@@ -45,7 +45,12 @@ The panel's managed Vite watcher SHALL ignore app-local `.artifacts`, `.cache` a
 #### Scenario: Watcher reports a lock outside scratch
 
 - **WHEN** the watcher emits a file-lock error for a watched path outside scratch
-- **THEN** the dev log reports the error and the server stays up
+- **THEN** the dev log reports the error and the server stays up, including when the error occurs during startup
+
+#### Scenario: An app plugin waits for watcher readiness
+
+- **WHEN** a managed app dev server performs its first scan and an app plugin listens for watcher readiness
+- **THEN** the initial readiness event reports the scanned sources, not an empty placeholder scan
 
 ## MODIFIED Requirements
 

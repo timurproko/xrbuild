@@ -1,9 +1,44 @@
 // Loaded only by the app's Vite CLI, never imported by the app or its build. Keep the app's own Vite version.
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const slash = file => file.replaceAll('\\', '/');
+const startingWatchers = new Map();
+let restoreEmit;
+
+// Vite 6 constructs and starts its bundled Chokidar watcher before exposing it to configureServer.
+// Find only our watcher by the identity of its ignore predicate, without delaying its scan or swallowing
+// unrelated errors. Bind the real listener on the first startup error or at normal server handoff.
+function bindStartupWatcherErrors(ignore, onError) {
+  if (!startingWatchers.size) {
+    const emit = EventEmitter.prototype.emit;
+    function emitWhileStarting(event, ...args) {
+      if (event === 'error') {
+        const ignored = Object.getOwnPropertyDescriptor(this, 'options')?.value?.ignored;
+        if (Array.isArray(ignored)) {
+          for (const rule of ignored) {
+            const bind = startingWatchers.get(rule);
+            if (bind) { bind(this); break; }
+          }
+        }
+      }
+      return Reflect.apply(emit, this, [event, ...args]);
+    }
+    EventEmitter.prototype.emit = emitWhileStarting;
+    restoreEmit = () => {
+      if (EventEmitter.prototype.emit === emitWhileStarting) EventEmitter.prototype.emit = emit;
+    };
+  }
+  const bind = watcher => {
+    if (!startingWatchers.delete(ignore)) return;
+    if (!startingWatchers.size) restoreEmit();
+    watcher.on('error', onError);
+  };
+  startingWatchers.set(ignore, bind);
+  return bind;
+}
 
 export function liveCoreConfig(dir, links, configFiles = []) {
   const entries = new Map(), copies = [], watched = [...configFiles];
@@ -26,7 +61,7 @@ export function liveCoreConfig(dir, links, configFiles = []) {
     try { installed = slash(appRequire.resolve(name)); } catch { /* a new dependency may exist only in core */ }
     copies.push({ name, local: path.resolve(dir, folder), src: slash(path.resolve(source, 'src')), installed });
   }
-  const startWatching = new WeakMap();
+  const bindWatcher = new WeakMap();
   return {
     optimizeDeps: { exclude: links.map(link => link.name) },
     resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
@@ -38,34 +73,21 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         config.configFileDependencies.push(...watched.map(file => slash(path.resolve(dir, file))));
         const watch = config.server.watch;
         if (watch !== null) {
-          const ignored = watch?.ignored ?? [], deferred = new Set();
-          let armed = false;
-          config.server.watch = {
-            ...watch,
-            // Vite starts watching before configureServer. The Node backend checks ignores before opening a path.
-            useFsEvents: false,
-            ignored: [...(Array.isArray(ignored) ? ignored : [ignored]), file => {
-              // Match **/.artifacts/** (and the directory itself) below the app, not in its ancestors.
-              const relative = slash(path.relative(dir, path.resolve(dir, file)));
-              if (!path.isAbsolute(relative) && !relative.startsWith('../')
-                && /(?:^|\/)(?:\.artifacts|\.cache|node_modules)(?:\/|$)/.test(relative)) return true;
-              if (armed) return false;
-              deferred.add(file);
-              return true;
-            }],
+          const ignored = watch?.ignored ?? [];
+          const ignoreScratch = file => {
+            // Match **/.artifacts/** (and the directory itself) below the app, not in its ancestors.
+            const relative = slash(path.relative(dir, path.resolve(dir, file)));
+            return !path.isAbsolute(relative) && !relative.startsWith('../')
+              && /(?:^|\/)(?:\.artifacts|\.cache|node_modules)(?:\/|$)/.test(relative);
           };
-          startWatching.set(config, watcher => {
-            armed = true;
-            if (deferred.size) watcher.add([...deferred]);
-            deferred.clear();
-          });
+          config.server.watch = { ...watch, ignored: [...(Array.isArray(ignored) ? ignored : [ignored]), ignoreScratch] };
+          bindWatcher.set(config, bindStartupWatcherErrors(ignoreScratch,
+            error => config.logger.warn(`[panel] dev watcher: ${error.message}`)));
         }
       },
       configureServer({ watcher, config }) {
-        // A locked file can emit an EventEmitter error even outside the ignored directories.
-        watcher.on('error', error => config.logger.warn(`[panel] dev watcher: ${error.message}`));
-        startWatching.get(config)?.(watcher);
-        startWatching.delete(config);
+        bindWatcher.get(config)?.(watcher);
+        bindWatcher.delete(config);
       },
       async resolveId(id, importer) {
         const [file] = id.split(/[?#]/, 1), suffix = id.slice(file.length);
