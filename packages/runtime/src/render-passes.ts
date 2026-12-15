@@ -42,7 +42,7 @@ export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: R
   const output = new OutputPass();
   composer.addPass(output);
   const fxaa = settings.filter === 'fxaa' ? new ShaderPass(FXAAShader) : null;
-  const smaa = settings.filter === 'smaa' ? new SMAAPass(1, 1) : null;
+  const smaa = settings.filter === 'smaa' ? new SMAAPass() : null;
   if (fxaa) composer.addPass(fxaa);
   if (smaa) composer.addPass(smaa);
   let width = 0, height = 0, ratio = 0;

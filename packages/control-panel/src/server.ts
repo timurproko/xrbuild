@@ -546,12 +546,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       return serveStatic(res, entry, file);
     }
-    if (method === 'GET' && ['/vendor/three.module.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
-      // Fixed core viewer dependencies, never a plugin build or arbitrary package path.
+    if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
+      // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
-      return url.pathname === '/vendor/three.module.js'
-        ? serveStatic(res, path.dirname(require.resolve('three')), 'three.module.js')
-        : serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js');
+      return url.pathname === '/vendor/OrbitControls.js'
+        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js')
+        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname));
     }
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {

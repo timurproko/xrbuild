@@ -318,13 +318,35 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
   // Before any copy changes, the record says an install is pending (unfrozen if any copy's dependencies change), so a
   // failure partway (a copy in use) still installs, unfrozen, on the next Rebuild even if the copies are current by then.
   const changing = status.filter((item) => item.state === 'stale' || item.state === 'edited');
-  if (changing.length) {
+  // Rebuild previously refreshed the runtime peer but left template-authored pins in the consuming app.
+  // Advance only the known old pins of apps with a managed runtime; custom ranges and independent apps keep ownership.
+  const runtime = status.find(({ copy, state }) => copy.name === '@app/runtime' && state !== 'missing');
+  const manifest = path.join(p.dir, 'package.json');
+  const threePin = (runtime && JSON.parse(runtime.copy.expected.get('package.json')!.toString()).peerDependencies?.three) as string | undefined;
+  const nextManifest = threePin === '0.187.0' ? JSON.parse(await fs.readFile(manifest, 'utf8')) : undefined;
+  const advanced = new Set<string>();
+  if (nextManifest) for (const group of DEPENDENCY_GROUPS) for (const key of ['three', '@types/three']) {
+    if (nextManifest[group]?.[key] !== '0.170.0') continue;
+    nextManifest[group][key] = threePin;
+    advanced.add(key);
+  }
+  if (changing.length || advanced.size) {
+    dependenciesChanged ||= advanced.size > 0;
     for (const item of changing) {
       const before = await fs.readFile(path.join(p.dir, ...item.copy.folder.split('/'), 'package.json')).catch(() => undefined);
       dependenciesChanged ||= dependencyGroups(before) !== dependencyGroups(item.copy.expected.get('package.json'));
     }
     record.pendingInstall = { unfrozen: dependenciesChanged || record.pendingInstall?.unfrozen === true };
     await writeRecord(core, owner, p, record);
+  }
+  if (advanced.size) {
+    const temporary = `${manifest}.${randomUUID().slice(0, 8)}.tmp`;
+    assertWritablePath(core, owner, manifest);
+    assertWritablePath(core, owner, temporary);
+    await fs.writeFile(temporary, JSON.stringify(nextManifest, null, 2) + '\n', { flag: 'wx' });
+    try { await fs.rename(temporary, manifest); }
+    catch (error) { await fs.rm(temporary, { force: true }); throw error; }
+    log(`Aligned app package.json ${[...advanced].join(' and ')} with the managed runtime (${threePin}).`);
   }
   for (const item of status) {
     const { copy } = item;

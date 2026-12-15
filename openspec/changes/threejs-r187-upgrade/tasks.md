@@ -2,9 +2,9 @@
 
 ## 1. Aligned three.js r187 WebGL dependency closure
 
-- [ ] 1.1 Align three.js and its typings at `0.187.0` across root and embedded manifests/locks, runtime peers and managed app refresh, templates and standalone copies; check frozen install and assert one module identity for app, runtime, addons and Fiber/drei consumers.
-- [ ] 1.2 Migrate affected WebGL APIs, vendor module routes and shader hooks; retune migrated shadow filters only where needed. Add or update focused browser coverage for glass/transmission, custom GLSL, icon/Hands imports, mono, orthographic, SBS, Auto/Off/MSAA/FXAA/SMAA and the Fiber facade. Record handled breaking changes and non-applicable deprecations.
-- [ ] 1.3 Exercise canonical template and embedded sample Desktop and Source ZIP builds (including relocated frozen rebuild) and the existing publication/immersive bootstrap fixture. Distinguish fixture-native and simulated WebXR checks from installed hardware acceptance.
+- [x] 1.1 Align three.js and its typings at `0.187.0` across root and embedded manifests/locks, runtime peers and managed app refresh, templates and standalone copies; check frozen install and assert one module identity for app, runtime, addons and Fiber/drei consumers.
+- [x] 1.2 Migrate affected WebGL APIs, vendor module routes and shader hooks; retune migrated shadow filters only where needed. Add or update focused browser coverage for glass/transmission, custom GLSL, icon/Hands imports, mono, orthographic, SBS, Auto/Off/MSAA/FXAA/SMAA and the Fiber facade. Record handled breaking changes and non-applicable deprecations.
+- [x] 1.3 Exercise canonical template and embedded sample Desktop and Source ZIP builds (including relocated frozen rebuild) and the existing publication/immersive bootstrap fixture. Distinguish fixture-native and simulated WebXR checks from installed hardware acceptance.
 
 ## 2. Quality and ambient occlusion choices across runtime and delivery
 
@@ -14,8 +14,8 @@
 
 ## 3. Opaque-only per-eye WebGL ambient occlusion
 
-- [ ] 3.1 Pin N8AO and lock its compatible peer closure, preserving the upstream licensing notice. Add lazy, eye-local Half/Full passes before the final output path; assert camera, depth, sizing, AA, render-state restoration and resource lifecycle in focused tests.
-- [ ] 3.2 Implement scene participation/protection for transparent and transmissive draws, UI, hands, cursor and custom layers. Add a public deterministic scene regression for opaque contrast versus protected content in mono and off-axis SBS, and document the opt-out/participation contract and unsupported-path fallback.
+- [ ] 3.1 Pin N8AO and lock its compatible peer closure, preserving the upstream licensing notice. Add lazy, eye-local Half/Full passes before the final output path; assert camera, depth, sizing, AA, render-state restoration and resource lifecycle in focused tests, including preserving borrowed depth and releasing the pass-owned atlas and copy material.
+- [ ] 3.2 Implement scene participation/protection for transparent and transmissive draws, UI, hands, cursor and custom layers. Assert that hidden and late-added transparent meshes cannot enable N8AO's own transparency path. Add a public deterministic scene regression for opaque contrast versus protected content in mono and off-axis SBS, and document the opt-out/participation contract and unsupported-path fallback.
 - [ ] 3.3 Keep the existing app-owned and immersive paths intact. Exercise Off, view and projection switches, size changes, rapid live edits and simulated XR enter/exit; check stale pass disposal and that no desktop AO is inserted into the immersive renderer.
 
 ## Regression proof for handoff

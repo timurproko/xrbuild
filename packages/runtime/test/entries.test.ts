@@ -7,6 +7,21 @@ import * as runtime from '../src/index.ts';
 import * as react from '../src/react/index.ts';
 import * as ui from '../src/ui/index.ts';
 import * as controls from '../src/ui/react/index.ts';
+import { MouseCursor } from '../src/interaction/core/cursor.ts';
+import { createRequire } from 'node:module';
+import { REVISION, Controls, Object3D } from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+test('the runtime, addons and Fiber share the pinned three.js graph', () => {
+  assert.equal(REVISION, '187');
+  const cursor = new MouseCursor();
+  assert.ok(cursor instanceof Object3D);
+  cursor.dispose();
+  assert.ok(OrbitControls.prototype instanceof Controls);
+  const require = createRequire(import.meta.url);
+  const fiber = createRequire(require.resolve('@react-three/fiber'));
+  assert.equal(fiber.resolve('three'), require.resolve('three'));
+});
 
 test('standalone public entries expose neutral APIs', () => {
   for (const value of [runtime.createRuntime, runtime.createApp, runtime.AppDebug, react.mountApp, react.useRuntime, react.useFrame, ui.Button, controls.Button]) assert.equal(typeof value, 'function');

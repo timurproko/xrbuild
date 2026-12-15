@@ -77,7 +77,7 @@ export class Trackball extends Control {
       this.showStatus();
       this.emit(this.ball.touching ? 'grab' : 'release', { mode: 'hand' });
     }
-    if (this.ball.touching || this.mouse) this.count(this.last);
+    if (this.ball.touching || this.mouse) this.countTurn(this.last);
     for (const [k, ring] of Object.entries(this.rings)) {
       // The axis guide is a cue for input: a disabled trackball hides it (it fades out and back in).
       const target = this.enabled && this.axis === k ? (this.ball.touching || this.mouse ? 0.9 : 0.45) : 0;
@@ -88,7 +88,7 @@ export class Trackball extends Control {
   }
 
   /** Adds how far the object turned since `before` to the current mode's total. */
-  private count(before: THREE.Quaternion): void {
+  private countTurn(before: THREE.Quaternion): void {
     const deg = THREE.MathUtils.radToDeg(before.angleTo(this.object.quaternion));
     if (deg > 0) {
       this.turned[this.axis] += deg;
@@ -126,7 +126,7 @@ export class Trackball extends Control {
     }
     const before = this.object.quaternion.clone();
     this.object.quaternion.premultiply(q);
-    this.count(before);
+    this.countTurn(before);
     this.mouse = b;
   }
 }

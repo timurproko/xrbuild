@@ -36,7 +36,9 @@ test('the diagnostic scene publishes real nonempty renderer counters without dev
         assert.ok(sample.calls >= 2 && sample.calls <= 8);
         const extra = sample.calls - 2;
         assert.equal(sample.triangles, 1548 + Math.ceil(extra / 2) * 12 + Math.floor(extra / 2) * 1536);
-        assert.equal(sample.geometries, 2); assert.equal(sample.textures, 1); assert.equal(sample.programs, 2);
+        assert.equal(sample.geometries, 2);
+        assert.equal(sample.textures, 2, 'the authored color map and the r187 physical-material DFG lookup');
+        assert.equal(sample.programs, 2);
       }
       assert.equal(await evaluate(`__captures`), 0);
       assert.equal(server.panel.jobs.list().length, 0);

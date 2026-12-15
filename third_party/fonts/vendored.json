@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "fonts",
+  "upstream": {
+    "name": "Three.js example font",
+    "url": "https://threejs.org/",
+    "version": "r170",
+    "archive": {
+      "url": "https://registry.npmjs.org/three/-/three-0.170.0.tgz",
+      "sha256": "4a608a355dcaba72e0e5383cdc814303f5b6060b43c238cdf6932dceb699238d",
+      "root": "package/examples/fonts/"
+    }
+  },
+  "licence": {
+    "id": "LicenseRef-MgOpen-Font",
+    "file": "LICENSE"
+  },
+  "files": {
+    "LICENSE": {
+      "size": 2006,
+      "sha256": "35e8279356d7890871c4fce804d157e3f21456a7311ef2caab5cb4705c71b6bd"
+    },
+    "helvetiker_bold.typeface.json": {
+      "size": 61632,
+      "sha256": "bd68159ee0b8d10fe24b9daa2e32f19686f9d8269a79dc8d44203a66298bfa2f"
+    }
+  }
+}

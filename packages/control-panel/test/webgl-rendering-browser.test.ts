@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test } from 'node:test';
+import { build } from 'vite';
+import { REPO } from '../src/env.ts';
+import { withBrowser } from './browser-fixture.ts';
+
+// Bundle the public runtime like a standalone app, not from the panel's import map.
+test('WebGL paints both eyes and mono with each AA mode and compiles transmissive glass', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+  const root = path.join(REPO, 'packages/runtime'), entry = path.join(root, 'render-probe.js');
+  const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
+    plugins: [{ name: 'render-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `
+      import * as THREE from 'three';
+      import { createRuntime, ANTIALIAS_MODES } from '@app/runtime';
+      export default async function probe() {
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        const gl = renderer.getContext(), errors = [];
+        renderer.debug.onShaderError = (g, program, vertex, fragment) => errors.push(g.getProgramInfoLog(program), g.getShaderInfoLog(vertex), g.getShaderInfoLog(fragment));
+        const draw = createRuntime(renderer, { pointer: false });
+        const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .01, 4);
+        camera.position.z = .6;
+        const box = new THREE.Mesh(new THREE.BoxGeometry(.4,.4,.04), new THREE.MeshStandardMaterial({ color: '#ff4010' }));
+        const glass = new THREE.MeshPhysicalMaterial({ transmission: .9, thickness: .025, roughness: .3 });
+        glass.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight *= 0.9;\\n#include <opaque_fragment>'); };
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(.22,.22,.02), glass); pane.position.z = .10;
+        scene.add(box, pane, new THREE.HemisphereLight(0xffffff,0x444444,3));
+        const results = [];
+        const pixel = (x, y) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
+        for (const stereo of [false, true]) {
+          draw.setStereo(stereo); draw.view.setEyeSize(96, 96); draw.view.applyCanvasSize();
+          const eyeCamera = stereo ? camera : new THREE.OrthographicCamera(-.3,.3,.3,-.3,.01,4);
+          eyeCamera.position.z = .6;
+          for (const antialias of ANTIALIAS_MODES) {
+            draw.setRendering({ antialias });
+            // Wait for dynamic module import and SMAA's lookup images before readback.
+            const passes = antialias !== 'auto';
+            for (let tries = 0; tries < 120 && !!draw.view.passes !== passes; tries++) await new Promise(r => setTimeout(r,5));
+            if (antialias === 'smaa') await new Promise(r => setTimeout(r,20));
+            draw.render(scene, eyeCamera);
+            results.push({ stereo, antialias, passes: !!draw.view.passes, error: gl.getError(), pixels: stereo ? [pixel(48,48),pixel(144,48)] : [pixel(48,48)] });
+          }
+        }
+        draw.dispose(); box.geometry.dispose(); box.material.dispose(); pane.geometry.dispose(); glass.dispose(); renderer.dispose(); renderer.forceContextLoss();
+        return { results, errors };
+      }` : null }],
+    build: { write: false, target: 'es2022', lib: { entry, name: 'renderProbe', formats: ['iife'] }, minify: false },
+  });
+  await withBrowser(async ({ evaluate }) => {
+    const { results, errors } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn renderProbe(); })()`);
+    assert.deepEqual(errors, [], 'custom and physical WebGL shaders compiled');
+    assert.equal(results.length, 14);
+    for (const { stereo, antialias, passes, error, pixels } of results) {
+      assert.equal(error, 0, `${stereo}/${antialias}`);
+      assert.equal(passes, antialias !== 'auto', `pass path for ${stereo}/${antialias}`);
+      for (const [red, green, blue, alpha] of pixels) assert.ok(red > 32 && red > green && red > blue && alpha > 64, `${stereo}/${antialias}: ${pixels}`);
+    }
+  });
+});

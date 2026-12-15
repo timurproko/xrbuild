@@ -8,6 +8,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { parse } from 'yaml';
 import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
+import { stageTemplateAssets } from '../src/workspace.ts';
 import { embeddedInputs, prepareEmbeddedSnapshot, buildStateDirectory } from '../src/embedded-inputs.ts';
 import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
@@ -108,6 +109,7 @@ test('public template and embedded apps pass desktop and source targets', { time
   const template = path.join(root, 'template');
   await report('prepare-template', async log => {
     await fs.cp(path.join(REPO, 'templates/app'), template, { recursive: true });
+    await stageTemplateAssets(REPO, root, template);
     await copyAppRuntime(REPO, root, path.join(template, 'runtime'));
     const file = path.join(template, 'package.json');
     const pkg = JSON.parse((await fs.readFile(file, 'utf8')).replace('__PACKAGE__', 'public-template'));

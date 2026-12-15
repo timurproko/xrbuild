@@ -45,7 +45,7 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 ## Vendored material
 
 - Only publicly downloadable open-source material under a permissive licence is vendored: MIT, BSD-2-Clause,
-  BSD-3-Clause, Apache-2.0, ISC, Zlib, BSL-1.0, CC0-1.0, CC-BY-4.0, OFL-1.1 or Unlicense, from an https archive on
+  BSD-3-Clause, Apache-2.0, ISC, Zlib, BSL-1.0, CC0-1.0, CC-BY-4.0, OFL-1.1, MgOpen Font (`LicenseRef-MgOpen-Font`) or Unlicense, from an https archive on
   registry.npmjs.org, codeload.github.com, github.com or objects.githubusercontent.com. The manifest pins that archive
   by SHA-256 and lists the licence file, which is always vendored.
 - Each addition, update or removal is a reviewed pull request step made with `pnpm vendored`; the pull request's

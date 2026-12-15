@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritablePath } from './project-access.ts';
 import { copyAppRuntime } from './app-runtime.ts';
+import { stageVendored } from '@xr-build/vendored/stage';
 import { manifestFile } from './projects.ts';
 import { discoverAll, liveId, MANIFEST, PROJECTS, UNSORTED, validateManifest, type Manifest } from './projects.ts';
 
@@ -69,6 +70,15 @@ export class ProjectRefused extends Error {}
 /** Folder names a new project may have: lower case words with dashes (also its package name). */
 export const PROJECT_FOLDER = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/** Checked upstream assets that accompany writable, independently buildable template copies. */
+export async function stageTemplateAssets(core: string, owner: string, dir: string): Promise<string[]> {
+  const relative = 'assets/fonts/helvetiker';
+  const destination = path.join(dir, relative);
+  assertWritablePath(core, owner, destination);
+  const files = await stageVendored('fonts', destination, { repo: core });
+  return files.map(({ path: file }) => `${relative}/${file}`);
+}
+
 /** A new app from templates/app; optional lazy root scaffold never adds a companion starter app. */
 export async function createProject(core: string, workspace: string, folder: string, name = folder, scaffold?: 'combined' | 'projects'): Promise<string[]> {
   if (!PROJECT_FOLDER.test(folder)) throw new ProjectRefused(`"${folder}" is not a project folder name (lower case letters, digits, dashes)`);
@@ -83,6 +93,7 @@ export async function createProject(core: string, workspace: string, folder: str
   const html = (s: string) => s.replace(/[&<>"]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' } as Record<string, string>)[c]};`);
   const added = await copyMissing(core, path.join(core, APP_TEMPLATE), dir, (rel, text) =>
     text.replaceAll('__PACKAGE__', folder).replaceAll('__NAME__', rel.endsWith('.html') ? html(name) : json(name)));
+  added.push(...await stageTemplateAssets(core, workspace, dir));
   // Explicit creation vendors a portable dependency, not a path into this installation.
   added.push(...(await copyAppRuntime(core, workspace, path.join(dir, 'runtime'))).map(file => `runtime/${file}`));
   return added;
