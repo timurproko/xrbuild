@@ -36,27 +36,13 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-config-actions { display: flex; justify-content: flex-start; }
 .settings-card-disabled { opacity: .72; }
 
-/* ---- project list */
-/* Every column starts with a label of the same height, so the first cards line up. The labels
-   stay under the top bar while the page scrolls (Tests takes over from Apps in the list). */
-nav h2 { position: sticky; top: var(--top-h); z-index: 1; background: var(--bg); margin: -10px 0 0; padding: 10px 2px 8px; }
-/* Column labels exactly match the Projects | Archive row: their natural and sticky positions,
-   height, baseline and bottom gap are identical, so crossing the sticky threshold cannot move them. */
-.col-label { position: sticky; top: var(--xrb-workspace-sticky-top); z-index: 3; background: var(--bg); box-shadow: 0 calc(-1 * var(--xrb-workspace-block-start)) 0 var(--bg), 0 var(--xrb-sticky-mask-gap) 0 var(--bg); }
-nav h2:not(:first-child) { margin-top: 6px; }
-.proj { display: grid; grid-template-columns: 4px 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 8px 12px 8px 0; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+/* ---- project and plugin list content */
 /* The stripe shows only a colour the developer set (right-click menu), at full strength. */
-.proj .stripe { align-self: stretch; margin: -8px 0; background: transparent; }
-.proj:hover:not(.selected) { border-color: var(--field-hover-line); }
-/* Inset: an outer ring would stick out beside the sticky column label when the list scrolls. */
-/* Selected: a soft accent fill and one accent border (no extra ring). */
-.proj.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none; }
+.proj .stripe { align-self: stretch; margin-block: calc(-1 * var(--xrb-sidebar-list-gap)); background: transparent; }
 .proj img { width: 40px; height: 40px; object-fit: contain; }
 /* While an app's icon loads: a soft round placeholder of the same size, so the card never blanks or shifts. */
 .proj img.icon-loading { border-radius: 50%; background: var(--surface-2); }
-.proj .text { min-width: 0; }
 /* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
-.proj { position: relative; }
 .proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
 .proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: 8px; right: 10px; z-index: 1; }
@@ -74,8 +60,6 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .run-dot.plugin-issue { animation: none; }
 .run-dot.plugin-issue.rebuild { background: var(--rebuild); box-shadow: 0 0 0 3px var(--rebuild-soft); }
 .run-dot.plugin-issue.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
-.proj .name { font-weight: 600; font-size: .95rem; display: flex; gap: 6px; align-items: center; }
-.proj .meta { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
 .proj .text:has(.xrb-name-editor) { grid-column: 3 / -1; grid-row: 1; }
 .proj:has(.xrb-name-editor) > :is(.published, .pill:not(:has(.run-dot))) { visibility: hidden; }
@@ -301,26 +285,9 @@ dialog.ask .log { max-height: 200px; }
 .plugin-sample > div { min-width: 0; flex: 1; }
 .plugin-sample h3 { margin: 0; font-size: .94rem; }
 .plugin-sample .xrb-help { margin: 4px 0 0; }
-/* The list scrolls on its own under the heading; section headings stick to its top. */
 /* Until the first project list arrives the Apps dashboard keeps its layout but shows nothing (no reload flash). */
 #dashboard[data-loading] { visibility: hidden; }
 .nav-tabs.xrb-section-label { flex: none; }
-#projects h2, #plugin-nav h2, #settings-nav h2 { top: 0; }
-#projects .sec-head, #plugin-nav .sec-head, #settings-nav .sec-head { margin: 0; padding: 0 2px 8px; }
-/* A pinned section heading fades into the list scrolling under it over its last 8px instead of cutting it off; the fade
-   matches the card, so it is invisible while the heading is not pinned. */
-.xrb-workspace-sidebar-content .sec-head { background: linear-gradient(to bottom, var(--surface) calc(100% - 8px), transparent); }
-/* List items stand out inside the card sidebars. */
-.xrb-workspace-sidebar .proj:not(.selected) { background: var(--surface-2); }
-/* Settings: the All row sits above the Core / Custom sections with the same gap as between sections. */
-#settings-nav .proj + .sec { margin-top: 16px; }
-#projects .proj, #plugin-nav .proj, #settings-nav .proj { flex: none; }
-/* The project list keeps one gap on every side, the card's inline inset, in Active and Archive alike: from the tab line to
-   the first item (section label or card) and from the last item (card or New project) to the card's bottom edge. */
-#projects > .xrb-tabs { margin-bottom: var(--card-inline); }
-#projects > .nav-list { padding-bottom: var(--card-inline); }
-#projects > .nav-list > :last-child, #projects > .nav-list > .sec:last-child .proj:last-child, #projects > .nav-list > .sec:last-child .sec-items > :last-child { margin-bottom: 0; }
-#projects > .nav-list > button.xrb-add-action { margin-bottom: 0; }
 /* Disabled plugins remain selectable so they can be re-enabled, but their tiles look inactive. */
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
 #settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: .5; filter: grayscale(1); }
@@ -329,14 +296,8 @@ dialog.ask .log { max-height: 200px; }
 .hero-tag { display: flex; gap: 6px; }
 
 /* ---- sections of the project list (xrb-panel.json): headings, drag & drop, new section */
-.sec { display: flex; flex-direction: column; border-radius: 8px; transition: background .1s; }
-/* one spacing scale for all columns: 8px between items of a list, 16px between groups/cards */
-.sec + .sec { margin-top: 16px; }
-.sec-head { display: flex; align-items: center; gap: 6px; cursor: default; user-select: none; }
-.sec-head .sec-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Inset only the label. The shared editor aligns its text to it and keeps its own action spacing. */
-#projects .sec-head { padding-inline: 0; }
-#projects .sec-name { margin-inline: 12px; }
+.sec { transition: background .1s; }
+.sec-head { cursor: default; }
 /* Keep the heading's line box. Let the input's padding and border extend into the gaps without moving the cards. */
 #projects .sec-head .xrb-name-editor { height: 1lh; }
 #projects .sec-head input { height: auto; text-transform: inherit; padding-block: 4px; }
@@ -354,7 +315,6 @@ dialog.ask .log { max-height: 200px; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --c-blue: #86a4ff; --c-green: #71c995; --c-amber: #e3aa3f; --c-red: #ff8f85; --c-purple: #b99bff; --c-teal: #5fd3c4; --c-grey: #97a2b3; }
 }
-#projects .nav-list > h2 { margin: 16px 0 0; padding: 0 2px 8px; }
 
 /* ---- icon studio: feature layout and loading state */
 .studio-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px; text-align: center; font-size: .88rem; color: var(--muted); }

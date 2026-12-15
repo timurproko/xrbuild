@@ -1,5 +1,6 @@
 import {pageLoading} from '/page-loading.js';
 import {setPageIdentity} from '/design-system.js';
+import {sidebarItem, sidebarList, sidebarSection} from '/sidebar-list.js';
 import {initializeComponentDocument, mountComponentCatalog} from './components.js';
 import {mountToolNavigation, panelOrigin} from '/navigation.js';
 import {openPanelSetupHelp} from '/hands-mesh-setup.js';
@@ -112,17 +113,14 @@ async function render() {
   const available = entry.groups.flatMap(([, states]) => states.map(([id]) => id));
   if (!available.includes(selected)) selected = entry.defaultState;
   const heading = document.createElement('h2');heading.className = 'xrb-workspace-sidebar-heading xrb-section-label';heading.textContent = picker.value === 'main' ? 'Components' : 'Scenarios';
-  const content = document.createElement('div');content.className = 'xrb-workspace-sidebar-content';nav.replaceChildren(heading, content);
-  for (const [title, states] of entry.groups) {
-    const section = document.createElement('section');section.className = 'design-scenarios xrb-sidebar-section';
-    if (entry.groups.length > 1) {const heading = document.createElement('h2');heading.textContent = title;section.append(heading);}
-    const list = document.createElement('div');list.className = 'xrb-choice-list';section.append(list);
-    for (const [id, label] of states) {
-      const button = document.createElement('button');button.type = 'button';button.textContent = label;button.dataset.state = id;
-      button.setAttribute('aria-pressed', String(id === selected));
-      button.addEventListener('click', () => {selected = id;render();});list.append(button);
-    }
-    content.append(section);
+  const groups = entry.groups.map(([title, states]) => sidebarSection(states.map(([id, label]) =>
+    sidebarItem(label, {'data-state': id, 'aria-pressed': id === selected})).join(''), {
+    heading: entry.groups.length > 1 ? title : null,
+  }));
+  nav.innerHTML = sidebarList(groups.join(''));
+  nav.prepend(heading);
+  for (const button of nav.querySelectorAll('button[data-state]')) {
+    button.addEventListener('click', () => {selected = button.dataset.state;render();});
   }
   const values = new URLSearchParams({case: picker.value, state: selected});
   if (origin !== location.origin) values.set('xrbuildPanel', origin);

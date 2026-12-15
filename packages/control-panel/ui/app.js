@@ -17,6 +17,7 @@ import { SettingsWriter } from './settings-writer.js';
 import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
+import { sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
@@ -741,22 +742,23 @@ function renderProjects() {
     const meta = !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '';
     const pill = !m ? '<span class="state err">Error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">Archived</span>' : '';
     const published = m ? publishedMark(p) : '';
-    return `<button class="proj xrb-focus-inset ${kind} ${p.id === state.selected ? 'selected' : ''}" data-id="${esc(p.id)}" aria-current="${p.id === state.selected}" ${searching ? '' : 'draggable="true"'}>
-      <span class="stripe"></span>
+    return sidebarItem(`<span class="stripe"></span>
       <img data-icon-src="${esc(iconSrc(p))}" alt="" draggable="false">
-      <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}
-    </button>`;
+      <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}`, {
+      details: true, class: `proj ${kind} ${p.id === state.selected ? 'selected' : ''}`,
+      'data-id': p.id, 'aria-current': p.id === state.selected, draggable: searching ? null : true,
+    });
   };
   if (!state.projectsLoaded) {
     // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
     if (!state.projectsLoadError) { nav.replaceChildren(); return; }
-    nav.innerHTML = `<div class="xrb-workspace-sidebar-content"><div class="xrb-stack"><div class="empty-note">Projects could not be loaded: ${esc(state.projectsLoadError)}</div><button type="button" class="xrb-add-action" id="projects-retry">Retry</button></div></div>`;
+    nav.innerHTML = sidebarList(sidebarEmpty(`Projects could not be loaded: ${state.projectsLoadError}`) + sidebarAdd('Retry', { id: 'projects-retry' }));
     nav.querySelector('#projects-retry').addEventListener('click', action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
     return;
   }
   let body;
   if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
-    body = '<div class="xrb-stack"><div class="empty-note">No project yet.</div><button type="button" class="xrb-add-action" id="empty-projects">+ New project</button></div>';
+    body = sidebarEmpty('No project yet.') + sidebarAdd('+ New project', { id: 'empty-projects' });
   } else if (searching) {
     // Every word must appear in the name or the id; live projects first, then archived ones.
     const words = query.split(/\s+/);
@@ -764,10 +766,9 @@ function renderProjects() {
       const text = `${p.manifest?.name ?? ''} ${p.id}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
-    body = hits.length ? hits.map(item).join('') : '<div class="empty-note">Nothing matches.</div>';
+    body = hits.length ? hits.map(item).join('') : sidebarEmpty('Nothing matches.');
   } else if (archive) {
-    body = (state.archived.length ? state.archived.map(item).join('')
-      : '<div class="empty-note">Nothing is archived yet.</div>');
+    body = state.archived.length ? state.archived.map(item).join('') : sidebarEmpty('Nothing is archived yet.');
   } else {
     // The developer's sections (xrb-panel.json), then "Unsorted" for projects in none of them.
     const editable = state.projects;
@@ -780,13 +781,12 @@ function renderProjects() {
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
-    body = secs.map((s) => `<section class="sec" data-sec="${s.index}">
-        <h2 class="sec-head" data-tooltip="Double-click to rename"><span class="sec-name" data-tooltip-anchor>${esc(s.name)}</span></h2>
-        <div class="sec-items">${s.items.length ? s.items.map(item).join('') : '<div class="empty-note">Drag projects here.</div>'}</div>
-      </section>`).join('') +
-      '<button type="button" class="xrb-add-action" id="new-project">+ New project</button>' +
-      (state.unregistered.length ? `<h2>Without manifest</h2>` + state.unregistered.map((id) =>
-        `<div class="unregistered row">${esc(id)}<span class="spacer"></span><button class="small" data-create="${esc(id)}">Create manifest</button></div>`).join('') : '');
+    body = secs.map((s) => sidebarSection(s.items.length ? s.items.map(item).join('') : sidebarEmpty('Drag projects here.'), {
+      heading: s.name, sectionAttrs: { class: 'sec', 'data-sec': s.index },
+      headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '' },
+    })).join('') + sidebarAdd('+ New project', { id: 'new-project' }) +
+      (state.unregistered.length ? sidebarSection(state.unregistered.map((id) =>
+        `<div class="unregistered row">${esc(id)}<span class="spacer"></span><button class="small" data-create="${esc(id)}">Create manifest</button></div>`).join(''), { heading: 'Without manifest' }) : '');
   }
   // Projects | Archive tabs in the column's heading row; the list scrolls under them.
   const tab = (view, label, count) => `<button type="button" role="tab" class="xrb-tab" data-view="${view}" aria-selected="${state.view === view}">${label} <span class="xrb-tab-count">${count}</span></button>`;
@@ -802,8 +802,8 @@ function renderProjects() {
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  const warnings = state.projectProblems.map(problem => `<p class="empty-note errors" role="alert">${esc(problem)}</p>`).join('');
-  nav.innerHTML = `${head}<div class="nav-list xrb-workspace-sidebar-content">${warnings}${body}</div>`;
+  const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
+  nav.innerHTML = head + sidebarList(warnings + body);
   keepProjectIcons(nav);
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
@@ -4981,10 +4981,16 @@ function renderManagedPlugins() {
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const empty = !state.managedPlugins.length;
   $('#plugin-details').hidden = empty;
-  nav.innerHTML = `    <div class="nav-list xrb-workspace-sidebar-content">${empty ? '<div class="empty-note">No plugins installed yet.</div>' : pluginSections(state.managedPlugins).map(({ name, items }) =>
-      `<section class="sec"><h2 class="sec-head">${esc(name)}</h2><div class="sec-items">${items.map((p) =>
-      `<button type="button" class="proj xrb-focus-inset ${p.id === state.managedId ? 'selected' : ''} ${p.enabled ? '' : 'plugin-disabled'}" data-plugin="${esc(p.id)}" aria-current="${p.id === state.managedId}" ${p.enabled ? '' : `aria-label="${esc(`${managerName(p)}, disabled`)}"`}>
-        <span class="stripe"></span>${managerIcon(p)}<span class="text"><span class="name">${esc(managerName(p))}</span><span class="meta">${esc(managerType(p))}</span></span>${pluginIssue(p) ? `<span class="pill"><span class="run-dot plugin-issue ${pluginIssue(p).tone}" data-tooltip="${esc(pluginIssue(p).label)}" aria-label="${esc(pluginIssue(p).label)}"></span></span>` : ''}</button>`).join('')}</div></section>`).join('')}</div>`;
+  const row = (p) => {
+    const issue = pluginIssue(p);
+    const pill = issue ? `<span class="pill"><span class="run-dot plugin-issue ${issue.tone}" data-tooltip="${esc(issue.label)}" aria-label="${esc(issue.label)}"></span></span>` : '';
+    return sidebarItem(`<span class="stripe"></span>${managerIcon(p)}<span class="text"><span class="name">${esc(managerName(p))}</span><span class="meta">${esc(managerType(p))}</span></span>${pill}`, {
+      details: true, class: `proj ${p.id === state.managedId ? 'selected' : ''} ${p.enabled ? '' : 'plugin-disabled'}`,
+      'data-plugin': p.id, 'aria-current': p.id === state.managedId, 'aria-label': p.enabled ? null : `${managerName(p)}, disabled`,
+    });
+  };
+  nav.innerHTML = sidebarList(empty ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
+    sidebarSection(items.map(row).join(''), { heading: name })).join(''));
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
     state.managedId = b.dataset.plugin;
@@ -5415,11 +5421,14 @@ function renderGlobalSettings() {
     { id: 'control-panel', name: 'Apps', meta: 'core', icon: settingsGlyph(APPS_GLYPH, true) },
     ...plugins.map((plugin) => ({ id: plugin.id, name: managerName(plugin), meta: managerType(plugin), icon: managerIcon(plugin), enabled: plugin.enabled, custom: plugin.origin !== 'bundled' })),
   ];
-  const row = (row) => `<button type="button" class="proj xrb-focus-inset ${row.id === state.settingsFilter ? 'selected' : ''} ${row.enabled === false ? 'plugin-disabled' : ''}" data-settings-filter="${esc(row.id)}" aria-current="${row.id === state.settingsFilter}"><span class="stripe"></span>${row.icon}<span class="text"><span class="name">${esc(row.name)}</span><span class="meta">${esc(row.meta)}</span></span></button>`;
+  const row = (item) => sidebarItem(`<span class="stripe"></span>${item.icon}<span class="text"><span class="name">${esc(item.name)}</span><span class="meta">${esc(item.meta)}</span></span>`, {
+    details: true, class: `proj ${item.id === state.settingsFilter ? 'selected' : ''} ${item.enabled === false ? 'plugin-disabled' : ''}`,
+    'data-settings-filter': item.id, 'aria-current': item.id === state.settingsFilter,
+  });
   // Like the Plugins list: All on top, then Core (Apps and shipped plugins) and Custom sections.
-  const section = (name, items) => items.length ? `<section class="sec"><h2 class="sec-head">${esc(name)}</h2><div class="sec-items">${items.map(row).join('')}</div></section>` : '';
+  const section = (name, items) => items.length ? sidebarSection(items.map(row).join(''), { heading: name }) : '';
   const all = rows.filter((item) => item.id === 'all'), rest = rows.filter((item) => item.id !== 'all');
-  nav.innerHTML = `<div class="nav-list xrb-workspace-sidebar-content">${all.map(row).join('')}${section('Core', rest.filter((item) => !item.custom))}${section('Custom', rest.filter((item) => item.custom))}</div>`;
+  nav.innerHTML = sidebarList(all.map(row).join('') + section('Core', rest.filter((item) => !item.custom)) + section('Custom', rest.filter((item) => item.custom)));
   nav.querySelectorAll('[data-settings-filter]').forEach((button) => button.addEventListener('click', () => {
     state.settingsFilter = button.dataset.settingsFilter;
     const url = new URL(location.href);
