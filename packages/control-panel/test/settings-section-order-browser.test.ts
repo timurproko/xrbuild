@@ -33,28 +33,30 @@ test('reordering the Settings tabs reorders the stacked sections; dividers follo
     await evaluate(`Object.keys(localStorage).filter(k => k.startsWith('xrb.tabOrder.')).forEach(k => localStorage.removeItem(k))`);
     await open();
     await toggle(false);
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['run', 'mouse', 'hands', 'ui kit'], sections: ['run', 'mouse', 'hands', 'ui kit'], borders: divided(4) }, 'the default order');
+    const kit = 'library:bundled:ui-kit';
+    assert.deepEqual(await view(), { collapsed: false, tabs: ['run', 'mouse', 'hands', 'render', kit], sections: ['run', 'mouse', 'hands', 'render', 'ui kit'], borders: divided(5) }, 'the default order');
 
     // Compact: HANDS before MOUSE (RUN, HANDS, MOUSE, UI KIT), as the person did.
     await toggle(true);
     await drag('hands', 'mouse');
-    assert.deepEqual((await view()).tabs, ['run', 'hands', 'mouse', 'ui kit'], 'the tabs moved');
+    assert.deepEqual((await view()).tabs, ['run', 'hands', 'mouse', 'render', kit], 'the tabs moved');
     await toggle(false);
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['run', 'hands', 'mouse', 'ui kit'], sections: ['run', 'hands', 'mouse', 'ui kit'], borders: divided(4) }, 'stacked: the tab order, dividers between');
+    assert.deepEqual(await view(), { collapsed: false, tabs: ['run', 'hands', 'mouse', 'render', kit], sections: ['run', 'hands', 'mouse', 'render', 'ui kit'], borders: divided(5) }, 'stacked: the tab order, dividers between');
 
-    // A new first section: no top divider on it, and RUN, no longer first, gets one.
+    // Move the library ahead of Hands; RUN still leads on reload.
     await toggle(true);
-    await drag('ui kit', 'run');
+    await drag(kit, 'hands');
     await toggle(false);
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['ui kit', 'run', 'hands', 'mouse'], sections: ['ui kit', 'run', 'hands', 'mouse'], borders: divided(4) });
+    const ordered = { collapsed: false, tabs: ['run', kit, 'hands', 'mouse', 'render'], sections: ['run', 'ui kit', 'hands', 'mouse', 'render'], borders: divided(5) };
+    assert.deepEqual(await view(), ordered);
 
     // A reload keeps the order in both views.
     await open();
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['ui kit', 'run', 'hands', 'mouse'], sections: ['ui kit', 'run', 'hands', 'mouse'], borders: divided(4) }, 'after a reload, stacked');
+    assert.deepEqual(await view(), ordered, 'after a reload, stacked');
     await toggle(true);
-    assert.deepEqual((await view()).tabs, ['ui kit', 'run', 'hands', 'mouse'], 'after a reload, the tabs');
+    assert.deepEqual((await view()).tabs, ordered.tabs, 'after a reload, the tabs');
     // The order is the tab strip's own (tab-reorder.js), one for every app on this page.
-    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder./|Settings sections'))`), ['ui kit', 'run', 'hands', 'mouse']);
+    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder./|Settings sections'))`), ordered.tabs);
     await toggle(false);
   });
 });

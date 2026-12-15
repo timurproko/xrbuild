@@ -27,7 +27,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
-import { closeButtonLaunchParameters, renderingLaunchParameters, type CursorStyle } from '@app/runtime';
+import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
 
 export type RunMode = 'built' | 'dev';
 
@@ -132,6 +132,7 @@ export interface RunRequest {
   cursorScale?: number;
   /** the app's rendering settings (Settings > Rendering); unset fields: the runtime defaults */
   rendering?: import('@app/runtime').RenderingChoice;
+  appSettings?: AppSettingValues;
   /** The app's close X choice (Debug > Close button), passed as `app-close-button`; absent: the app's own option. */
   closeButton?: boolean;
   /** dev mode: panel address exposed to apps that need the active workspace catalog */
@@ -580,6 +581,7 @@ export class HostRunner extends EventEmitter {
         if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
         if (req.cursorScale !== undefined) devUrl.searchParams.set('app-cursor-scale', String(req.cursorScale));
         for (const [key, value] of renderingLaunchParameters(req.rendering)) devUrl.searchParams.set(key, value);
+        for (const [key, value] of appSettingsLaunchParameters(req.appSettings)) devUrl.searchParams.set(key, value);
         for (const [key, value] of closeButtonLaunchParameters(req.closeButton)) devUrl.searchParams.set(key, value);
         if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
         if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);

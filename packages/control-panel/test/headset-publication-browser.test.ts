@@ -23,6 +23,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   const write = async (file: string, value: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
     headset: { hands: true, controllers: false, handRay: true, controllerModels: 'simple' },
+    appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }],
     plugins: { headset: { id: 'com.example.glasses', version: '0.2.0' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
   await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>glasses</body></html>');
   const project = (await readProject(dir, 'glasses', 'Apps'))!;
@@ -99,7 +100,8 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await open();
       await until(`!document.querySelector('[data-package-publication]') && !document.querySelector('#act-package').disabled`);
       assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text], [data-go-publish]')`), false);
-      assert.match(await evaluate(`document.querySelector('[data-headset-publication-hint]').textContent`), /re-publishing; rebuilding the launcher alone does not apply/);
+      assert.match(await evaluate(`document.querySelector('[data-headset-publication-hint][data-app-publication-hint]').textContent`), /App settings take effect after re-publishing; rebuilding the launcher alone does not apply/);
+      assert.equal(await evaluate(`document.querySelectorAll('[data-app-publication-hint]').length`), 1, 'combine App and Headset guidance');
 
       const pageCount = async (count: number) => {
         for (let i = 0; i < 150 && publishedPages.length < count; i++) await sleep(100);
@@ -154,7 +156,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
-      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint]')`);
+      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint], [data-app-publication-hint]')`);
     });
   }
 });

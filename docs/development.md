@@ -211,6 +211,42 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   invokes the stable checkout's `start-repo.vbs`. Install Start-menu shortcuts from a stable checkout, not a
   disposable task worktree; use the task worktree's repository launcher directly for task-specific development.
 
+## App settings
+
+In `app.json`, declare the controls the panel should show in **Settings → App**. For example:
+
+```json
+"appSettings": [
+  { "id": "palette", "label": "Palette", "type": "enum", "default": "warm",
+    "choices": [{ "id": "warm", "label": "Warm" }, { "id": "cool", "label": "Cool" }] },
+  { "id": "music", "label": "Music", "type": "toggle", "default": true },
+  { "id": "volume", "label": "Volume", "type": "number", "min": 0, "max": 1, "step": 0.1, "default": 0.5 }
+]
+```
+
+Keep IDs stable and unique within the list (or within an enum's choices): start with an ASCII letter, then use
+letters, digits, `_` or `-`, up to 32 characters. Use at most 16 settings and 16 choices per enum, with plain
+labels of up to 80 characters. Number values must be finite and within bounds, in steps from `min`. An absent or
+empty declaration has no App tab. The panel stores idle choices separately in `appSettingValues`; if you remove or
+retype a setting, update any incompatible saved choice in the same manifest edit.
+
+Pass the same declaration to the runtime (for example, bundle just the manifest's `appSettings` field):
+
+```ts
+const runtime = createRuntime(renderer, { appSettings: declaration });
+const applyVolume = (value: unknown) => { if (typeof value === 'number') music.setVolume(value); };
+applyVolume(runtime.appSettings.get('volume'));
+const unsubscribe = runtime.appSettings.onChange('volume', applyVolume);
+```
+
+Read the current value at startup; subscriptions report changes only. Unsubscribe when the consumer unmounts;
+`runtime.dispose()` releases all subscriptions. Standalone runs use the declared defaults when no settings are
+stamped. Edits during a managed run do not save: Stop restores the saved values.
+
+Embedded packages freeze the saved values at Build. Publish freezes them in the release page. For Headset and any
+package that opens a published page, re-publish after saving changes; rebuilding the launcher alone does not apply
+those changes. Do not put secrets in these settings: the values are readable by the app page.
+
 ## App assets
 
 Apps keep models, textures, HDRIs, sounds and fonts in their root `assets/` folder and load them with

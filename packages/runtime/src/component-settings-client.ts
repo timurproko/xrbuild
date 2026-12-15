@@ -4,12 +4,16 @@ const loopback = (url: URL) => url.protocol === 'http:' && ['127.0.0.1', 'localh
 
 /** Only an existing managed launch supplies read authority. Standalone apps need no panel. */
 export function componentSettingsEndpoint(href: string): URL | null {
+  return managedSettingsEndpoint(href, '/api/component-settings');
+}
+
+export function managedSettingsEndpoint(href: string, pathname: string): URL | null {
   try {
     const app = new URL(href), parameters = launchParameters(app.searchParams), panel = new URL(parameters.get('app-panel') ?? '');
     if (!loopback(panel) || panel.pathname !== '/' || panel.search || panel.hash) return null;
     const project = parameters.get('app-project');
     if (!project || project.length > 160) return null;
-    const endpoint = new URL('/api/component-settings', panel);
+    const endpoint = new URL(pathname, panel);
     endpoint.searchParams.set('project', project);
     const token = parameters.get('app-preview-token'), session = parameters.get('app-preview-session'), route = parameters.get('app-preview-route');
     const run = parameters.get('app-hand-profile-run');

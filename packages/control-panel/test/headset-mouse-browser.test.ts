@@ -34,7 +34,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
     };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
-      return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab),
+      return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()),
         stacked: [...card.querySelectorAll('#component-settings > .component-settings-group')].map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
@@ -48,14 +48,15 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
     await open('build');
-    assert.deepEqual(await sections(), { tabs: ['run', 'mouse', 'hands', 'ui kit'], stacked: ['run', 'mouse', 'hands', 'ui kit'] }, 'Station keeps MOUSE');
+    const host = ['run', 'mouse', 'hands', 'render', 'ui kit'];
+    assert.deepEqual(await sections(), { tabs: host, stacked: host }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
-    assert.deepEqual((await sections()).tabs, ['run', 'mouse', 'hands', 'ui kit'], 'Desktop keeps MOUSE');
+    assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
 
     // Run (the display surface) keeps MOUSE.
     await open('display');
-    assert.deepEqual((await sections()).tabs, ['run', 'mouse', 'hands', 'ui kit'], 'Run keeps MOUSE');
+    assert.deepEqual((await sections()).tabs, host, 'Run keeps MOUSE');
   });
 });
 
@@ -83,12 +84,12 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
       await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]')`, `${choice} is selected`);
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
-      return { tabs: card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab) : [], gear: !!card?.querySelector('[data-hands-adjust]') }; })()`) as Promise<any>;
+      return { tabs: card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()) : [], gear: !!card?.querySelector('[data-hands-adjust]') }; })()`) as Promise<any>;
     const settled = async (tabs: string[], message: string) => {
       for (let i = 0; i < 150 && JSON.stringify((await view()).tabs) !== JSON.stringify(tabs); i++) await sleep(50);
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
     };
-    const full = ['run', 'mouse', 'hands', 'ui kit'];
+    const full = ['run', 'mouse', 'hands', 'render', 'ui kit'];
     await tab('display'); await settled(full, 'RUN');
     const headset = ['run', 'left', 'right', 'ui kit'];
     await tab('publish'); await settled([], 'RUN -> PUBLISH: no settings card');

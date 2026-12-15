@@ -11,7 +11,7 @@ import { validAppHandPreset } from './hand-preset-id.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
-import { appActionsErrors, isControllerSchemaId, type AppControllerAction } from '@app/runtime';
+import { appActionsErrors, appSettingDeclarationErrors, appSettingValueErrors, isControllerSchemaId, type AppControllerAction, type AppSetting, type AppSettingValues } from '@app/runtime';
 export const MANIFEST = 'app.json';
 export const LEGACY_MANIFEST = 'xrb-project.json';
 /** Prefer the neutral file even when invalid; never silently fall back to older settings. */
@@ -63,6 +63,8 @@ export interface Manifest extends ComponentMetadata {
   closeButton?: boolean;
   /** The app's rendering quality (Settings > Rendering): anti-aliasing and render scale; unset fields: the runtime defaults. */
   rendering?: RenderingChoice;
+  appSettings?: AppSetting[];
+  appSettingValues?: AppSettingValues;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
   platform?: string;
@@ -161,6 +163,9 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
   if (o.closeButton !== undefined && typeof o.closeButton !== 'boolean') err('closeButton', 'closeButton must be true or false');
   for (const e of renderingChoiceErrors(o.rendering)) err(e.field, e.message);
+  const appSettingsErrors = appSettingDeclarationErrors(o.appSettings);
+  errors.push(...appSettingsErrors);
+  if (!appSettingsErrors.length && o.appSettingValues !== undefined) errors.push(...appSettingValueErrors((o.appSettings as AppSetting[] | undefined) ?? [], o.appSettingValues));
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');

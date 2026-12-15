@@ -24,7 +24,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`); };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
-      return card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab) : []; })()`) as Promise<string[]>;
+      return card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()) : []; })()`) as Promise<string[]>;
     const openTab = () => evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null`) as Promise<string | null>;
     const show = async (surface: 'display' | 'publish' | 'build', locked = false) => {
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
@@ -92,11 +92,11 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display');
-    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="ui kit"]').click()`);
-    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'ui kit'`, 'UI KIT is open');
+    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="library:bundled:ui-kit"]').click()`);
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'library:bundled:ui-kit'`, 'UI KIT is open');
     for (const surface of ['publish', 'build', 'display'] as const) {
       const shown = await show(surface);
-      if (shown.includes('ui kit')) assert.equal(await openTab(), 'ui kit', `UI KIT stays open on ${surface}`);
+      if (shown.includes('ui kit')) assert.equal(await openTab(), 'library:bundled:ui-kit', `UI KIT stays open on ${surface}`);
     }
   });
 });

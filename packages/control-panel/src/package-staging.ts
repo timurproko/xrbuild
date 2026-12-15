@@ -16,7 +16,7 @@ import { frozenHostConfig } from './host-package-config.ts';
 import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
-import { CLOSE_BUTTON_PARAMETER, renderingDocument, shellDocument } from '@app/runtime';
+import { appSettingsDocument, CLOSE_BUTTON_PARAMETER, renderingDocument, shellDocument } from '@app/runtime';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
@@ -102,6 +102,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
     handProfile: input.handProfile && structuredClone(input.handProfile), handCorrection: structuredClone(input.handCorrection),
     handSelection: input.handSelection && { ...input.handSelection }, publication: input.publication && { ...input.publication },
     pluginPayloads: input.pluginPayloads && structuredClone(input.pluginPayloads),
+    appSettings: input.embed !== false && input.content !== 'published' && input.appSettings ? { ...input.appSettings } : undefined,
     mesh: input.mesh && { ...input.mesh, catalog: structuredClone(input.mesh.catalog), choice: structuredClone(input.mesh.choice) } };
   options.signal?.throwIfAborted();
   // Embed off: the package opens the published page, whose stamp holds the settings of its last publication. The package's
@@ -228,6 +229,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (options.controllerMapping) document = controllerMappingDocument(document, options.controllerMapping);
   if (options.rendering) document = renderingDocument(document, options.rendering);
   if (typeof options.closeButton === 'boolean') document = shellDocument(document, { closeButton: options.closeButton });
+  document = appSettingsDocument(document, options.appSettings);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.

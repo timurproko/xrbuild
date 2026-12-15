@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { connectAppSettings, type AppSetting } from '@app/runtime';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';
@@ -63,6 +65,35 @@ test('complete config is authoritative, frozen for both target contracts and cop
       } } : { name: 'legacy', async build(o) { inspect(o.config as typeof config); return { file: '', sizeBytes: 0 }; } }, options, path.join(f.root, `target-${embed}-${modern}`));
     }
   }
+});
+
+test('embedded Desktop freezes App values; online delivery leaves the published address authoritative', async t => {
+  const f = await fixture(t), original = await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8');
+  const appSettings = { music: false }, declaration: AppSetting[] = [{ id: 'music', label: 'Music', type: 'toggle', default: true }];
+  const launchUrl = 'https://example.test/apps/fixture/';
+  for (const embed of [true, false]) {
+    const staged = await prepareDelivery({ ...f.options, embed, launchUrl, appSettings }, path.join(f.root, `app-params-${embed}`));
+    const entry = await fs.readFile(path.join(staged.app, 'index.html'), 'utf8');
+    assert.doesNotMatch(entry, /app-preview-token|app-panel/);
+    if (embed) {
+      const script = entry.match(/<!--app-settings--><script>(.*?)<\/script>/)![1];
+      const stamped = JSON.parse(runInNewContext(`${script}\nJSON.stringify(__APP_SETTINGS__)`));
+      const offline = connectAppSettings(declaration, { stamped, href: 'https://app.local/', fetch: async () => { assert.fail('offline polling'); } });
+      assert.equal(offline.get('music'), false);
+      const out = path.join(f.root, 'desktop-with-app-settings');
+      await stageDesktopPackage(staged, out);
+      assert.equal(await fs.readFile(path.join(out, 'app/index.html'), 'utf8'), entry);
+    } else {
+      assert.doesNotMatch(entry, /__APP_SETTINGS__/);
+      assert.equal(staged.launchUrl, launchUrl);
+      assert.equal(staged.config?.url, launchUrl);
+    }
+  }
+  const headset = await prepareDelivery({ ...f.options, content: 'published', launchUrl, appSettings,
+    runtimeDir: '', plugins: [], pluginDirs: undefined, config: undefined }, path.join(f.root, 'published-only'));
+  assert.equal(headset.launchUrl, launchUrl);
+  assert.doesNotMatch(await fs.readFile(path.join(headset.app, 'index.html'), 'utf8'), /__APP_SETTINGS__/);
+  assert.equal(await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8'), original);
 });
 
 test('frozen config metadata uses the exact portable JSON representation, including negative zero', async t => {

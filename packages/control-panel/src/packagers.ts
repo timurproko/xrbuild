@@ -140,6 +140,8 @@ export interface PackagerBuildOptions {
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
   /** The app's rendering settings (Settings > Rendering), stamped into its page as `__APP_RENDERING__`; absent: runtime defaults. */
   rendering?: import('@app/runtime').RenderingChoice;
+  /** Effective saved app-owned settings, only for a locally delivered page or a new publication. */
+  appSettings?: import('@app/runtime').AppSettingValues;
   /** The app's close X (Debug > Close button), stamped into its page as `__APP_SHELL__`; absent: the app's own option. */
   closeButton?: boolean;
   /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */

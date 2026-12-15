@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, closeButtonLaunchParameters, isAntialiasMode, isCursorScale, isCursorStyle, isRenderScale, renderingLaunchParameters, resolveCursorStyle, resolveRendering } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isAntialiasMode, isCursorScale, isCursorStyle, isRenderScale, renderingLaunchParameters, resolveCursorStyle, resolveRendering } from '@app/runtime';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -296,6 +296,7 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
 export interface RuntimeSettings {
   componentSettings?: Record<string, Record<string, string>>;
+  appSettings?: AppSettingValues;
   /** Render settings chosen during this run: both fields, replacing the saved ones for this run only. */
   rendering?: { antialias: string; renderScale: number };
   /** The cursor chosen during this run, replacing the saved one for this run only. */
@@ -1448,6 +1449,7 @@ export class Panel {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
         ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
       if (version !== undefined) {
@@ -2644,6 +2646,7 @@ ${target.identity.slug}`;
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
+        appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
@@ -2882,7 +2885,7 @@ ${target.identity.slug}`;
    * edit still on the way at Stop never becomes permanent. Each kind takes only its changed fields, merged over what the
    * run already uses (its earlier temporary choice, else the saved one), so one field never undoes another.
    */
-  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown }): Promise<RuntimeSettings> {
+  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown }): Promise<RuntimeSettings> {
     const state = this.runner.state();
     if (!this.runner.busy || state.projectId !== p.id || state.startedMs === null || run !== state.startedMs)
       throw new HttpError(409, 'That run has ended; the change was not applied');
@@ -2905,9 +2908,19 @@ ${target.identity.slug}`;
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
+    let appPatch: AppSettingValues | undefined;
+    if (body.appSettings !== undefined) {
+      if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
+      const settings = p.manifest?.appSettings ?? [];
+      if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
+      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings');
+      if (errors.length) throw new HttpError(400, errors[0].message, errors);
+      appPatch = body.appSettings as AppSettingValues;
+    }
     // The run may have ended while the saved values were read.
     const after = this.runner.state();
     if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
+    if (appPatch) next.appSettings = { ...this.runtimeSettings(p.id)?.appSettings, ...appPatch };
     return this.setRuntimeSettings(p.id, next);
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
@@ -2974,6 +2987,7 @@ ${target.identity.slug}`;
         url.searchParams.set('app-cursor', cursor);
         if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
         for (const [key, value] of renderingLaunchParameters(m.rendering)) url.searchParams.set(key, value);
+        for (const [key, value] of appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues))) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
@@ -3114,8 +3128,8 @@ ${target.identity.slug}`;
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
@@ -3263,6 +3277,14 @@ ${target.identity.slug}`;
       const state = await readUserPluginConfigState(this.workspace, plugin.id, fields);
       return { config: fields, configValues: state.values, configRevision: state.revision };
     } catch (error) { return { config: fields, configProblem: (error as Error).message }; }
+  }
+
+  /** An idle App settings write keeps launch and other per-project setting operations out until it settles. */
+  async withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> {
+    if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
+    this.assertProjectIdle(p);
+    this.settingsWrites.add(p.id);
+    try { return await write(); } finally { this.settingsWrites.delete(p.id); }
   }
 
   /** Settings and organization cannot overlap launch preparation or that project's active work. */

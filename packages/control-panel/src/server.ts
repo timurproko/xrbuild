@@ -60,7 +60,7 @@ import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
-import { renderingDocument } from '@app/runtime';
+import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -540,6 +540,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
         html = renderingDocument(html, usable(p).rendering);
+        const { appSettings, appSettingValues } = usable(p);
+        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
         res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);
@@ -702,6 +704,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, rendering);
     }
+    if (is('GET', 'app-settings')) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App settings scope is not active');
+      const p = await findProject(url.searchParams.get('project')!);
+      if (!panel.componentSettingsScope(url.searchParams) || !p.manifest?.appSettings?.length) throw new HttpError(404, 'App settings scope is not active');
+      res.setHeader('cache-control', 'no-store');
+      return sendJson(res, 200, resolveAppSettings(p.manifest.appSettings, panel.runtimeSettings(p.id)?.appSettings, p.manifest.appSettingValues));
+    }
     if (is('GET', 'projects')) {
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
@@ -852,9 +861,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
       if (rest[0] === 'runtime-settings' && rest.length === 1 && (method === 'GET' || method === 'PUT')) {
         if (method === 'PUT') {
-          // A temporary change for the run named by `run` (its start time): library settings, Render or cursor. Never saved.
+          // A temporary change for the run named by `run` (its start time). Never saved.
           const body = await readJson<Record<string, unknown>>(req);
-          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor'].includes(kind))) throw new HttpError(400, 'Only library, Render and cursor settings change at runtime');
+          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor', 'appSettings'].includes(kind))) throw new HttpError(400, 'Only App, library, Render and cursor settings change at runtime');
           if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
           const values = body.componentSettings;
           if (values !== undefined) {
@@ -862,7 +871,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
             const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
             if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
           }
-          if (values === undefined && body.rendering === undefined && body.cursor === undefined) throw new HttpError(400, 'No setting to change');
+          if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined) throw new HttpError(400, 'No setting to change');
           await panel.setRunSettings(p, body.run, body);
         }
         return sendJson(res, 200, panel.runtimeSettings(p.id) ?? {});
@@ -871,6 +880,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const body = await readJson<{ manifest?: Manifest; mtimeMs?: number; revision?: string; confirm?: string[] }>(req);
         if (!body.manifest) throw new HttpError(400, 'manifest missing');
         body.manifest = panel.withoutObsoleteContentChoices(body.manifest);
+        const appSettingsChanged = JSON.stringify(p.manifest?.appSettings) !== JSON.stringify(body.manifest.appSettings)
+          || JSON.stringify(p.manifest?.appSettingValues) !== JSON.stringify(body.manifest.appSettingValues);
+        if (appSettingsChanged) {
+          if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
+          panel.assertProjectIdle(p);
+        }
         const componentErrors = await projectComponentErrors(core, workspace, projects, body.manifest, p.manifest);
         if (componentErrors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: componentErrors });
         const publicationErrors = panel.publicationErrors(body.manifest);
@@ -902,10 +917,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           assertEditableProject(core, projects, p);
           assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
-          const r = await withEmbeddedProjectLock(core, projects, p, async () => {
+          const write = () => withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
             return saveManifest(p.dir, body.manifest!, writeRevision);
           });
+          const r = await (appSettingsChanged ? panel.withAppSettingsWrite(p, write) : write());
           if (r.errors.length) return sendJson(res, 400, { error: 'invalid settings', fields: r.errors });
         } catch (e) {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
@@ -971,7 +987,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations++;
-    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';
