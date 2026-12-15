@@ -92,11 +92,11 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display');
-    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="ui kit"]').click()`);
-    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'ui kit'`, 'UI KIT is open');
+    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="library:bundled:ui-kit"]').click()`);
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'library:bundled:ui-kit'`, 'UI KIT is open');
     for (const surface of ['publish', 'build', 'display'] as const) {
       const shown = await show(surface);
-      if (shown.includes('ui kit')) assert.equal(await openTab(), 'ui kit', `UI KIT stays open on ${surface}`);
+      if (shown.includes('ui kit')) assert.equal(await openTab(), 'library:bundled:ui-kit', `UI KIT stays open on ${surface}`);
     }
   });
 });

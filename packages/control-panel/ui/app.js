@@ -1683,12 +1683,27 @@ function mountSettingsTabs(card) {
   const list = document.createElement('div');
   list.className = 'xrb-tabs settings-section-tabs';
   list.setAttribute('role', 'tablist'); list.setAttribute('aria-label', 'Settings sections'); list.dataset.xrbTabsId = 'settings-sections';
-  [...card.querySelectorAll('#component-settings > .component-settings-group')].forEach((section, index) => {
-    const label = section.querySelector('h2')?.textContent.trim() || `Section ${index + 1}`;
+  const sections = [...card.querySelectorAll('#component-settings > .component-settings-group')];
+  const labels = sections.map((section, index) => section.querySelector('h2')?.textContent.trim() || `Section ${index + 1}`);
+  const taken = new Set(labels.map(label => label.toLowerCase()));
+  const reserved = new Set(['run', 'mouse', 'hands', 'debug', 'render', 'controllers', 'left', 'right', 'app']);
+  sections.forEach((section, index) => {
+    let label = labels[index];
+    const titleKey = label.toLowerCase(), library = section.dataset.settingsLibrary;
+    const collides = labels.some((other, i) => i !== index && other.toLowerCase() === titleKey);
+    if (library && collides) {
+      const base = `${label} (library)`;
+      label = base;
+      for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${base} ${n}`;
+      taken.add(label.toLowerCase());
+      section.querySelector('h2').textContent = label;
+    }
+    const key = library ? `library:${library}` : section.dataset.settingsKey ?? titleKey;
     const tab = document.createElement('button');
-    tab.type = 'button'; tab.className = 'xrb-tab'; tab.id = `settings-tab-${index}`; tab.dataset.tab = label.toLowerCase();
+    tab.type = 'button'; tab.className = 'xrb-tab'; tab.id = `settings-tab-${key}`; tab.dataset.tab = key;
+    if (library && !collides && !reserved.has(titleKey)) tab.dataset.legacyTab = titleKey;
     tab.setAttribute('role', 'tab'); tab.textContent = label;
-    section.id = `settings-section-${index}`; section.dataset.settingsSection = tab.dataset.tab;
+    section.id = `settings-section-${key}`; section.dataset.settingsSection = label.toLowerCase();
     tab.setAttribute('aria-controls', section.id);
     list.append(tab);
   });
@@ -1729,9 +1744,11 @@ function applySettingsView(card) {
   const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
   let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
   // A feature that disappears must not leave a remembered hidden selection that returns on the next redraw.
-  const selection = settingsTabSelection(tabs.map(tab => tab.dataset.tab), stored);
+  const migrated = stored ? tabs.find(tab => tab.dataset.legacyTab === stored)?.dataset.tab : undefined;
+  const selection = settingsTabSelection(tabs.map(tab => tab.dataset.tab), migrated ?? stored);
   const current = tabs.find(tab => tab.dataset.tab === selection.active);
-  if (selection.remember) try { localStorage.setItem(SETTINGS_TAB_KEY, selection.remember); } catch { /* storage unavailable */ }
+  const remember = selection.remember ?? migrated;
+  if (remember) try { localStorage.setItem(SETTINGS_TAB_KEY, remember); } catch { /* storage unavailable */ }
   list.hidden = !compact;
   // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
   card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
@@ -3646,7 +3663,7 @@ function renderDetail(force = false) {
     const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
     // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
     const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
-    return `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${shown.map(([name, parameter]) => parameter.type === 'color'
+    return `<div class="xrb-stack component-settings-group xrb-section-divider" data-settings-library="${esc(group.id)}"><h2>${esc(group.label)}</h2><div class="settings-grid">${shown.map(([name, parameter]) => parameter.type === 'color'
       ? colorField(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name])
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');

@@ -34,7 +34,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
     };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
-      return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab),
+      return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()),
         stacked: [...card.querySelectorAll('#component-settings > .component-settings-group')].map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
@@ -83,7 +83,7 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
       await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]')`, `${choice} is selected`);
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
-      return { tabs: card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab) : [], gear: !!card?.querySelector('[data-hands-adjust]') }; })()`) as Promise<any>;
+      return { tabs: card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()) : [], gear: !!card?.querySelector('[data-hands-adjust]') }; })()`) as Promise<any>;
     const settled = async (tabs: string[], message: string) => {
       for (let i = 0; i < 150 && JSON.stringify((await view()).tabs) !== JSON.stringify(tabs); i++) await sleep(50);
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);

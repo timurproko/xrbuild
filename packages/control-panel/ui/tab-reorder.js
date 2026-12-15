@@ -28,7 +28,11 @@ function saveOrder(list) {
 export function applyTabOrder(list, order = readOrder(list)) {
   const tabs = tabsOf(list);
   if (!order || tabs.length < 2) return false;
-  const rank = (tab) => { const i = order.indexOf(tabKey(tab)); return i < 0 ? order.length + tabs.indexOf(tab) : i; };
+  const rank = (tab) => {
+    const key = order.indexOf(tabKey(tab));
+    const i = key < 0 && tab.dataset.legacyTab ? order.indexOf(tab.dataset.legacyTab) : key;
+    return i < 0 ? order.length + tabs.indexOf(tab) : i;
+  };
   const sorted = [...tabs].sort((a, b) => rank(a) - rank(b));
   if (sorted.every((tab, i) => tab === tabs[i])) return false;
   // Re-insert the tabs as one run where the first tab stood; other children (spacers, actions) keep their places.
