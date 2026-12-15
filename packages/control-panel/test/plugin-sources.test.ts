@@ -246,6 +246,48 @@ test('Windows delete-pending preference locks are retryable refusals without tou
   await assert.rejects(fs.access(lock));
 });
 
+test('Windows preference writes retry a blocked rename without releasing the lock or replaying the change', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t), file = path.join(f.workspace, 'xrb-plugins.json'), lock = `${file}.lock`;
+  const saved = await fs.readFile(file), rename = fs.rename;
+  let attempts = 0, changes = 0, writes = 0;
+  const mock = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === file) {
+      assert.deepEqual(await fs.readFile(file), saved);
+      assert.equal(JSON.parse(await fs.readFile(lock, 'utf8')).pid, process.pid);
+      if (++attempts < 3) throw Object.assign(new Error('Preference file held open'), { code: 'EPERM' });
+    }
+    await rename(from, to);
+  });
+  try {
+    await updatePluginPrefs(f.workspace, prefs => { changes++; prefs.settings.next = { value: true }; }, f.core, async () => { writes++; });
+  } finally { mock.mock.restore(); }
+  assert.deepEqual([attempts, changes, writes], [3, 1, 1]);
+  assert.deepEqual((await readPluginPrefs(f.workspace)).settings.next, { value: true });
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).futureField, { preserve: true });
+  await assert.rejects(fs.access(lock), { code: 'ENOENT' });
+  assert.equal((await fs.readdir(f.workspace)).some(name => name.endsWith('.tmp')), false);
+});
+
+test('Windows preference rename retries preserve external edits', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t), file = path.join(f.workspace, 'xrb-plugins.json'), rename = fs.rename;
+  const external = JSON.stringify({ settings: { manual: { value: true } } });
+  let attempts = 0;
+  const mock = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === file && ++attempts === 1) {
+      await fs.writeFile(file, external);
+      throw Object.assign(new Error('Preference file held open'), { code: 'EPERM' });
+    }
+    await rename(from, to);
+  });
+  try {
+    await assert.rejects(updatePluginPrefs(f.workspace, prefs => { prefs.settings.next = { value: true }; }, f.core), /preferences changed; reload/);
+  } finally { mock.mock.restore(); }
+  assert.equal(attempts, 1, 'recheck the revision before attempting another rename');
+  assert.equal(await fs.readFile(file, 'utf8'), external);
+  await assert.rejects(fs.access(`${file}.lock`), { code: 'ENOENT' });
+  assert.equal((await fs.readdir(f.workspace)).some(name => name.endsWith('.tmp')), false);
+});
+
 test('independent preference writers preserve unrelated settings without lost updates', async t => {
   const f = await fixture(t), ready = path.join(f.root, 'ready'); await fs.mkdir(ready);
   const script = `import fs from 'node:fs/promises'; import path from 'node:path'; import {updatePluginPrefs} from ${JSON.stringify(import.meta.resolve('../src/plugin-manager.ts'))};
@@ -276,7 +318,7 @@ test('real plugin-source form resolves conflict and switches services without re
       assert.equal(f.panel.packagers.found[0]?.plugin?.origin, origin);
       for (let n = 0; n < 100 && !await evaluate(`!!document.querySelector('.proj[data-plugin="${origin}:shared"][aria-current="true"]') && !document.querySelector('.plugin-enable').disabled`); n++) await sleep(50);
       assert.equal(await evaluate(`document.querySelector('.proj[data-plugin="${origin}:shared"]').getAttribute('aria-current')`), 'true');
-      assert.equal(await evaluate(`document.querySelector('#plugin-detail .plugin-roles .plugin-origin').textContent`), origin === 'bundled' ? 'embedded' : 'custom');
+      assert.equal(await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn .xrb-option-label').textContent`), origin === 'bundled' ? 'embedded' : 'custom');
       assert.equal(await evaluate(`document.querySelector('#plugin-detail .plugin-roles .state.ok').textContent`), '1.0.0');
       assert.equal(await evaluate(`document.querySelector('.proj[data-plugin="${origin}:shared"] .meta').textContent`), 'publisher');
     }
