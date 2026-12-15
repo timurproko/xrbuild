@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { appRuntimeBytes, isRuntimeFile } from './app-runtime.ts';
+import { APP_RUNTIME_SOURCE, appRuntimeBytes, isRuntimeFile } from './app-runtime.ts';
 import { backupStamp } from './core-copy-backup.ts';
 import { buildInventory } from './embedded-inputs.ts';
 import { containedPath } from './extension-catalog.ts';
@@ -72,7 +72,7 @@ async function copySources(core: string, dir: string, devScript?: string): Promi
     ? (await discoverAll(path.join(core, 'embedded'))).filter(p => p.manifest?.componentLibrary) : [];
   for (const name of names) {
     if (name === '@app/runtime') {
-      sources.push({ name, folder: 'runtime', source: 'packages/runtime' });
+      sources.push({ name, folder: 'runtime', source: APP_RUNTIME_SOURCE });
       continue;
     }
     for (const candidate of candidates) {

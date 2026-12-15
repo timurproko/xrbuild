@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
-import { appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
+import { APP_RUNTIME_SOURCE, appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
 import { isCoreCopyBackup } from '../src/core-copy-backup.ts';
 import { duplicateSkip } from '../src/embedded-projects.ts';
 import { sourcePayloadPath } from '../src/source-payload.ts';
@@ -53,7 +53,7 @@ async function app(dependencies: Record<string, string>) {
 test('runtime sync is a Git no-op after CRLF checkout and refreshes real changes with LF', async t => {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'runtime-eol' }));
   const core = path.join(root, 'core'), dir = path.join(root, 'app');
-  const source = path.join(core, 'packages/runtime'), runtime = path.join(dir, 'runtime');
+  const source = path.join(core, APP_RUNTIME_SOURCE), runtime = path.join(dir, 'runtime');
   const p = { dir, id: 'demo', origin: 'workspace' } as unknown as Project;
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=true', ...args], { encoding: 'utf8' });
   const crlf = (text: string) => text.replace(/\n/g, '\r\n');
