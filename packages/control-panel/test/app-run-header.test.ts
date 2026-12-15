@@ -15,13 +15,14 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
 
 test('every page other than Apps mounts the running app header',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
-  const [navigation,app,css,panel]=await Promise.all(['ui/navigation.js','ui/app.js','ui/design-system.css','src/panel.ts'].map(file=>fs.readFile(path.join(root,file),'utf8')));
+  const [navigation,app,css,header]=await Promise.all(['ui/navigation.js','ui/app.js','ui/design-system.css','ui/app-run-header.js'].map(file=>fs.readFile(path.join(root,file),'utf8')));
   assert.match(navigation,/maintenance && safe === location\.origin \? mountAppRunHeader\(button\.closest\('\.xrb-app-bar, \.top'\)\)/);
   assert.match(navigation,/disposeAppRun\(\)/);
   assert.match(app,/mountAppRunHeader\(document\.querySelector\('header\.top'\)\)/);
   assert.match(css,/body:not\(\.plugins-page\):not\(\.settings-page\) \.top \[data-app-run-header\] \{ display: none; \}/);
   assert.match(css,/body\[data-app-run="active"\]:not\(\[data-hands-session="live"\]\)/);
-  assert.match(panel,/case 'GET run\/state':\s*\/\/[^\n]*\n\s*sendJson\(res, 200, this\.runner\.state\(\)\);/);
+  // The HTTP response and discovery bypass are covered by plugin-discovery-deadline.test.ts.
+  assert.match(header,/request\('\/api\/run\/state', \{ cache: 'no-store' \}\)/);
 });
 
 test('run controls pair Start/Stop with a fixed-width status whose tone follows the lifecycle',async()=>{

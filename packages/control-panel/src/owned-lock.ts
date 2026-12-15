@@ -112,9 +112,25 @@ export function isRetentionLockSync(file: string): boolean {
  */
 export async function awaitRetentionLock(file: string, { timeoutMs = RETENTION_WAIT_MS, pollMs = 50 } = {}): Promise<'none' | 'other'> {
   const end = Date.now() + timeoutMs;
+  const sharingError = Symbol('Windows lock read access error');
+  let readRetryUntil: number | undefined;
   for (;;) {
-    const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? undefined : null);
+    const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException): typeof sharingError | null | undefined => {
+      if (error.code === 'ENOENT') return undefined;
+      if (process.platform === 'win32' && (error.code === 'EPERM' || error.code === 'EACCES')) return sharingError;
+      return null;
+    });
     if (text === undefined) return 'none';
+    if (text === sharingError) {
+      // Windows can deny reads while a releasing owner unlinks the lock. Reobserve briefly; do not treat it as absent.
+      const now = Date.now();
+      readRetryUntil ??= Math.min(end, now + 1000);
+      const remaining = readRetryUntil - now;
+      if (remaining <= 0) return 'other';
+      await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, remaining)));
+      continue;
+    }
+    readRetryUntil = undefined;
     const pid = text === null ? null : retentionPid(text);
     if (pid === null) return 'other';
     if (!running(pid)) {
@@ -138,6 +154,8 @@ export async function afterRetention<T>(file: string, open: () => Promise<T>, o:
       const code = (error as NodeJS.ErrnoException).code;
       if (attempt >= 20 || !(code === 'EEXIST' || process.platform === 'win32' && code === 'EPERM')) throw error;
       if (await awaitRetentionLock(file, o) !== 'none') throw error;
+      // Do not exhaust the exclusive-create retries in one turn if Windows still sees the deleting name.
+      if (process.platform === 'win32') await new Promise(resolve => setTimeout(resolve, o.pollMs ?? 50));
     }
   }
 }

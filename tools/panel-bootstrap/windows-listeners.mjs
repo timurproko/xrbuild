@@ -1,14 +1,15 @@
 // Dependency-free Windows IP Helper query, without cold C#/NetTCPIP/CIM compilation or discovery.
+// Use .NET constructors directly so the cold path does not autoload PowerShell cmdlet modules.
 // Emit only the fixed P/Invoke signature in memory; no compiler process, generated file or private runtime.
 const nativeQuery = String.raw`
-$assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName('PanelTcpOwners')), [Reflection.Emit.AssemblyBuilderAccess]::Run);
+$assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('PanelTcpOwners'), [Reflection.Emit.AssemblyBuilderAccess]::Run);
 $module = $assembly.DefineDynamicModule('Native');
 $builder = $module.DefineType('PanelTcpOwners', [Reflection.TypeAttributes]::Public);
 $signature = [Type[]]@([IntPtr], [UInt32].MakeByRefType(), [Int32], [Int32], [Int32], [UInt32]);
 $method = $builder.DefinePInvokeMethod('GetExtendedTcpTable', 'iphlpapi.dll', [Reflection.MethodAttributes]'Public,Static,PinvokeImpl', [Reflection.CallingConventions]::Standard, [UInt32], $signature, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Auto);
 $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig);
 $native = $builder.CreateType().GetMethod('GetExtendedTcpTable');
-$owners = New-Object 'System.Collections.Generic.HashSet[int]';
+$owners = [Collections.Generic.HashSet[int]]::new();
 foreach ($family in @(2, 23)) {
   $arguments = [Object[]]@([IntPtr]::Zero, [UInt32]0, [Int32]0, [Int32]$family, [Int32]3, [UInt32]0);
   $resultCode = $native.Invoke($null, $arguments);
@@ -32,10 +33,10 @@ foreach ($family in @(2, 23)) {
         $stateOffset = if ($family -eq 2) { 0 } else { 48 };
         if ($localPort -ne $panelPort -or [Runtime.InteropServices.Marshal]::ReadInt32($row, $stateOffset) -ne 2) { continue };
         if ($family -eq 23 -and [Runtime.InteropServices.Marshal]::ReadInt32($row, 16) -ne 0) { continue };
-        $bytes = New-Object byte[] $(if ($family -eq 2) { 4 } else { 16 });
+        $bytes = [byte[]]::new($(if ($family -eq 2) { 4 } else { 16 }));
         $addressOffset = if ($family -eq 2) { 4 } else { 0 };
         [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($row, $addressOffset), $bytes, 0, $bytes.Length);
-        $address = New-Object Net.IPAddress -ArgumentList (,$bytes);
+        $address = [Net.IPAddress]::new($bytes);
         $allowed = if ($family -eq 2) { $address.Equals([Net.IPAddress]::Any) -or $address.Equals([Net.IPAddress]::Loopback) }
           else { $address.Equals([Net.IPAddress]::IPv6Any) -or $address.Equals([Net.IPAddress]::Parse('::ffff:127.0.0.1')) };
         $pidOffset = if ($family -eq 2) { 20 } else { 52 };

@@ -547,7 +547,8 @@ Leases are files under `<root>/.xrb-leases/`.
   and service runtimes are kept as `old-client-fence` until the machine has rebooted after that time.
 
 Removal moves the exact generation into a quarantine under its producer lock. It is rechecked there and deleted, and
-`<root>/.xrb-retention-journal.json` lets an interrupted removal finish later.
+`<root>/.xrb-retention-journal.json` lets an interrupted removal finish later. On Windows, producers briefly recheck a
+lock that denies reads during release. They still require exclusive creation before proceeding and refuse an unknown owner.
 
 Every kept or failed entry goes to the cleanup ledger, under these owner kinds:
 - `workspace-output`: generations

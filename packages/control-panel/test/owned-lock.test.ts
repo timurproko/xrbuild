@@ -49,6 +49,49 @@ test('an empty or vanished lock file reads as unreadable or absent respectively'
   assert.equal((await readOwnedLock(file)).kind, 'none');
 });
 
+test('Windows producers wait through the delete-pending gap after a retention lock is released', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await scratch(t), file = path.join(dir, 'operation.lock');
+  const text = JSON.stringify({ pid: process.pid, maintenance: 'retention' });
+  await fs.writeFile(file, text);
+  const read = fs.readFile, open = fs.open;
+  let reads = 0, attempts = 0;
+  const mock = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    if (args[0] === file && ++reads === 2) {
+      await fs.unlink(file);
+      throw Object.assign(new Error('Lock is delete-pending'), { code: 'EPERM' });
+    }
+    return read(...args);
+  });
+  try {
+    const lock = await afterRetention(file, async () => {
+      if (++attempts === 2) throw Object.assign(new Error('Exclusive create still sees the deleting name'), { code: 'EEXIST' });
+      return open(file, 'wx');
+    }, { timeoutMs: 2000, pollMs: 5 });
+    await lock.close(); await fs.unlink(file);
+  } finally { mock.mock.restore(); }
+  assert.equal(attempts, 3);
+  assert.ok(reads >= 4, 'the producer rechecks the lock rather than assuming it is gone');
+});
+
+test('Windows lock read access errors remain bounded and never authorize removal', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await scratch(t), file = path.join(dir, 'operation.lock');
+  await fs.writeFile(file, 'unknown owner');
+  const read = fs.readFile;
+  let reads = 0;
+  const mock = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    if (args[0] === file) {
+      reads++;
+      throw Object.assign(new Error('Lock read denied'), { code: 'EACCES' });
+    }
+    return read(...args);
+  });
+  try {
+    await assert.rejects(afterRetention(file, () => fs.open(file, 'wx'), { timeoutMs: 100, pollMs: 5 }), { code: 'EEXIST' });
+  } finally { mock.mock.restore(); }
+  assert.ok(reads > 1, 'a brief Windows sharing violation is rechecked');
+  assert.equal(await fs.readFile(file, 'utf8'), 'unknown owner');
+});
+
 test('a killed retention pass whose lock cannot be removed is waited on with the deadline, then refused, and the lock is kept', async t => {
   const posixRoot = process.platform !== 'win32' && process.getuid?.() === 0;
   if (posixRoot) { t.skip('root can remove a file from a read-only folder'); return; }

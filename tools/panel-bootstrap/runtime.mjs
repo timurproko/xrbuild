@@ -158,13 +158,14 @@ export function createLog(file, env = process.env) {
 export async function portHolder(port, query = execFile) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
   if (process.platform !== 'win32') return null;
-  const script = `$ErrorActionPreference='Stop'; ${windowsListenerQuery(port)}if ($ids.Count -eq 1) { try { $p=[Diagnostics.Process]::GetProcessById($ids[0]); if (!$p.HasExited) { @{pid=[int]$p.Id; name=($p.ProcessName + '.exe'); started=$p.StartTime.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress } } catch [ArgumentException] {} }`;
+  // An ASCII reply avoids loading PowerShell's serialization module and preserves Unicode process names.
+  const script = `$ErrorActionPreference='Stop'; ${windowsListenerQuery(port)}if ($ids.Count -eq 1) { try { $p=[Diagnostics.Process]::GetProcessById($ids[0]); if (!$p.HasExited) { $name=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($p.ProcessName + '.exe')); [Console]::WriteLine(('{0}|{1}|{2}' -f $p.Id,$name,$p.StartTime.ToUniversalTime().ToString('o'))) } } catch [ArgumentException] {} }`;
   return new Promise((resolve, reject) => query('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, (error, stdout) => {
     if (error) return reject(Error('Cannot identify the program holding the panel port. No process was stopped.'));
-    try {
-      const p = JSON.parse(stdout);
-      resolve(Number.isSafeInteger(p.pid) && p.pid > 0 && typeof p.name === 'string' && typeof p.started === 'string' ? p : null);
-    } catch { resolve(null); }
+    const match = /^([1-9]\d*)\|([A-Za-z0-9+/]+={0,2})\|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z)$/.exec(stdout.trim());
+    if (!match) return resolve(null);
+    const [, id, encodedName, started] = match, pid = Number(id), name = Buffer.from(encodedName, 'base64').toString('utf8');
+    resolve(Number.isSafeInteger(pid) && Number.isFinite(Date.parse(started)) && Buffer.from(name).toString('base64') === encodedName ? {pid, name, started} : null);
   }));
 }
 export async function probePanel(target, root, timeout = 1500, holder = portHolder) {

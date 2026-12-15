@@ -55,6 +55,9 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 12, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
+    const projectRow = `document.querySelector('#projects [data-id="beta"]')`;
+    assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
+    assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
     await evaluate(`document.querySelector('[data-view="archive"]').click()`);
     await until(`!document.querySelector('#projects[data-xrb-height-animating]')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
@@ -63,10 +66,9 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await search('no such project');
     assert.equal(await evaluate(`document.querySelector('#projects .xrb-sidebar-list-empty').textContent`), 'Nothing matches.');
     await search('beta');
-    const searchRow = '#projects [data-id="beta"]';
-    assert.equal(await evaluate(`document.querySelector('${searchRow}').draggable`), false);
+    assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
     await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
-    assert.equal(await evaluate(`document.querySelector('${searchRow}').getAttribute('aria-current')`), 'true');
+    assert.equal(await evaluate(`${projectRow}.getAttribute('aria-current')`), 'true');
     await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('[data-view="projects"]').getAttribute('aria-selected')`), 'true');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 330, deviceScaleFactor: 1, mobile: false });
