@@ -1,3 +1,4 @@
+import {sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection} from '/sidebar-list.js';
 import {enhanceSelects, enhanceHelpText, installDropdowns, installNumberSteppers, installRanges, installTabs, installTooltips, installIcons, openFloating, setRevealed} from '/design-system.js';
 import {menuKeyboard} from '/navigation.js';
 import {mountPresetMenu} from '/preset-menu.js';
@@ -37,6 +38,29 @@ export function mountComponentCatalog(root) {
     group.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   });
   for (const button of all('.xrb-filter-chip')) on(button, 'click', () => button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')));
+
+  const sidebarDemo = query('#sidebar-list-demo'), addedItems = [];
+  let selectedItem = 'Sketch';
+  const listItem = label => sidebarItem(label, {'data-example-item': label, 'aria-pressed': label === selectedItem});
+  const renderSidebar = () => {
+    sidebarDemo.innerHTML = `<h2 class="xrb-workspace-sidebar-heading xrb-section-label">Sidebar list</h2>` + sidebarList(
+      sidebarSection(['Sketch', 'Viewer'].map(listItem).join(''), {heading: 'Examples'}) +
+      sidebarSection(addedItems.length ? addedItems.map(listItem).join('') : sidebarEmpty('No new items yet.'), {heading: 'New items'}) +
+      sidebarAdd('+ Add example', {'data-example-add': ''}));
+  };
+  on(sidebarDemo, 'click', event => {
+    const item = event.target.closest('[data-example-item]');
+    if (item) {
+      selectedItem = item.dataset.exampleItem;
+      sidebarDemo.querySelectorAll('[data-example-item]').forEach(button => button.setAttribute('aria-pressed', String(button === item)));
+    } else if (event.target.closest('[data-example-add]')) {
+      selectedItem = `Example ${addedItems.length + 1}`;
+      addedItems.push(selectedItem);
+      renderSidebar();
+      sidebarDemo.querySelector('[aria-pressed="true"]').focus();
+    }
+  });
+  renderSidebar();
 
   for (const tabs of all('[role=tablist]')) {
     const items = [...tabs.querySelectorAll('[role=tab]')];

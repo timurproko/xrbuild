@@ -2,6 +2,7 @@
 .component-catalog { min-width: 0; }
 .component-catalog > .xrb-card { scroll-margin-top: var(--xrb-workspace-sticky-top); }
 .component-catalog .xrb-media-stage { max-width: 400px; }
+#sidebar-list-demo { width: min(100%, var(--sidebar-w)); }
 .component-checker { height: 72px; }
 .component-catalog .xrb-swatch-group { --c-blue: var(--accent); --c-green: var(--ok); --c-amber: var(--warn); --c-red: var(--err); --c-purple: var(--rebuild); --c-teal: var(--test); --c-grey: var(--muted); }
 @media (max-width: 600px) {

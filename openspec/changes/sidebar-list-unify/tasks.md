@@ -9,5 +9,5 @@
 
 ## 2. Gallery example
 
-- [ ] 2.1 Mount an interactive, local-only sidebar list specimen in Design Main Navigation showing grouped cards, selected and unselected rows, and empty and add rows. Extend the gallery browser test to verify the shared component and its local interactions.
-- [ ] 2.2 Capture matching after views, compare all four sidebar pairs and attach the neutral evidence to the draft PR. Keep the image files under ignored `.artifacts/sidebar-list-unify/` and close all disposable instances before reporting.
+- [x] 2.1 Mount an interactive, local-only sidebar list specimen in Design Main Navigation showing grouped cards, selected and unselected rows, and empty and add rows. Extend the gallery browser test to verify the shared component and its local interactions.
+- [x] 2.2 Capture matching after views, compare all four sidebar pairs and attach the neutral evidence to the draft PR. Keep the image files under ignored `.artifacts/sidebar-list-unify/` and close all disposable instances before reporting.
