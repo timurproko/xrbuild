@@ -416,8 +416,9 @@ It lists recognized generations and legacy sandboxes/backups with their sizes, t
 settings and files. By default it removes no sandboxes if any group is in use or uncertain; `--skip-locked` leaves
 those groups whole and removes the rest. `--root=<managed-sandbox-root>` must name a folder `.xrbuild-dev`.
 Generation owner records allow cleanup to retry an interrupted copy or a partially removed generation. Legacy
-`snapshot.json` receipts, exact paired backups, and this tool's own stale leases are still recognized. Unverified
-lookalike folders are listed and left untouched. If a folder still refuses removal, the command names the failure
+`snapshot.json` receipts, recorded legacy backups, and this tool's own stale leases are still recognized. For a group
+with a current generation, a legacy-looking sibling needs its own ownership receipt. Refresh carries forward the exact
+backup paired by the old primary's receipt. Unverified lookalike folders are listed and left untouched. If a folder still refuses removal, the command names the failure
 and reports only bytes it actually removed.
 
 The same command also removes idle test runs: marked `r-<6>` folders of the current user whose recorded process is

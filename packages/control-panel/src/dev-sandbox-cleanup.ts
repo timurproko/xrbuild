@@ -135,8 +135,9 @@ async function listBoundary(root: string, custom?: string): Promise<DevSandboxIn
             group.current = member;
             group.primary = memberKind === 'generation' && !receipt.group ? { state: 'invalid', reason: 'no-complete-generation-receipt' } : receipt;
           }
-        } else if (memberKind === 'backup' && receipt.state === 'missing' && dir) {
-          // Older releases admitted exact legacy backup names paired with a validated primary, even without a receipt.
+        } else if (memberKind === 'backup' && receipt.state === 'missing' && dir && sameName(current, group.name)) {
+          // Only a validated plain legacy primary allows the old receiptless pairing rule. A generation
+          // proves nothing about pre-existing siblings; migrated pairings have their own owner record.
           legacyPaired.push(member);
         } else throw Error(receipt.reason ?? 'no-owner-record');
       } catch (error) {

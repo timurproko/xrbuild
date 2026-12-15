@@ -422,6 +422,17 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
   return { source, root, sourceUserRoot, core, identityStore };
 }
 
+/** Preserve only an explicit pairing from a verified legacy primary, not sibling names found by scanning. */
+async function carryLegacyBackupOwnership(groupRoot: string, value: unknown, worktree?: string): Promise<void> {
+  const group = path.basename(groupRoot), backup = recoveryCopy(value, group, group);
+  if (!backup || snapshotMember(group, backup.name) !== 'backup') return;
+  const dir = path.join(path.dirname(groupRoot), backup.name), stat = await fs.lstat(dir).catch(absent);
+  if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
+  // Already-receipted backups need no sidecar. Don't overwrite a sidecar or bless a damaged receipt.
+  if (await readSnapshotMemberOwner(groupRoot, backup.name) || await fs.lstat(path.join(dir, RECEIPT)).catch(absent)) return;
+  await recordSnapshotMember(groupRoot, backup.name, worktree);
+}
+
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
   return snapshotIndexes.run(new Map(), () => prepareDevSnapshotPass(options));
 }
@@ -449,6 +460,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
   const identityBinding = options.identityHome ? { root: canonicalFuturePath(developmentIdentityRoot(options.identityHome)), lineage: developmentLineage(groupRoot) } : undefined;
   let worktree = options.worktree ? await fs.realpath(options.worktree) : undefined;
   const existing = await fs.lstat(root).catch(absent);
+  let legacyBackup: unknown;
   if (selection && !existing) throw new Error(`Selected development snapshot is missing: ${root}`);
   // An existing snapshot is an owner too: index it before any audit or copy, so its identities join the combined set.
   if (existing) await ownIndex(root);
@@ -501,6 +513,7 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
       if (!selection) await writeLayoutRecord(`${groupRoot}${CURRENT_SUFFIX}`, { version: 1, current: group, ...(backup ? { backup } : {}) });
       return reused;
     }
+    if (!generated) legacyBackup = selection ? selection.backup : receipt.backup;
   }
   const name = `${group}.g-${randomUUID()}`, final = locations(path.join(boundary, name));
   const backup = existing ? { name: path.basename(root), invocation: options.invocation ?? 'unrecorded' } : undefined;
@@ -529,6 +542,10 @@ async function prepareDevSnapshotPass(options: DevSnapshotOptions): Promise<DevS
     // Keep legacy signing continuity before switching, without changing the old snapshot's location.
     if (existing && options.identityHome && identityBinding) await preserveLegacyDevIdentities(root, options.identityHome, identityBinding.lineage, { writeReceipt: false });
     await writeLayoutRecord(path.join(final.root, RECEIPT), receipt);
+    if (legacyBackup !== undefined) {
+      try { await carryLegacyBackupOwnership(groupRoot, legacyBackup, worktree); }
+      catch (error) { log(`[dev-panel] Could not record legacy backup ownership for ${groupRoot}: ${(error as Error).message}. Unverified copies are kept.`); }
+    }
     await writeLayoutRecord(`${groupRoot}${CURRENT_SUFFIX}`, { version: 1, current: name, ...(backup ? { backup } : {}) });
   } catch (error) {
     try {

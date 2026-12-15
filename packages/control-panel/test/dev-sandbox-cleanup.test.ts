@@ -131,12 +131,52 @@ test('managed orphan collection uses a generation receipt but protects a read-on
   for (const file of [snapshot.root, snapshot.root + OWNER_SUFFIX, root + CURRENT_SUFFIX, root + '.lock']) assert.equal(await exists(file), false, file);
 });
 
+test('first generation leaves an unowned legacy backup lookalike intact', async t => {
+  const f = await fixture(t), name = 'fresh-00000001', root = path.join(f.managed, name);
+  const lookalike = await f.sandbox(`${name}.backup-1-0000aaaa`, null);
+  const data = path.join(lookalike, 'workspace', 'projects', 'data.bin');
+  const source = path.join(f.base, 'source'), runtimes = path.join(f.base, 'runtimes');
+  await fs.mkdir(source); await fs.mkdir(runtimes);
+  const lease = await acquireDevSnapshotLease(root);
+  try {
+    await prepareDevSnapshot({ core: f.base, source, root, sourceUserRoot: runtimes, worktree: f.base, invocation: 'first' });
+    assert.equal(await exists(root), false, 'there is no legacy primary to pair with');
+    const expired = await expireDevSnapshotBackups({ root, invocation: 'first', identityHome: f.home, store: { restrict } });
+    assert.deepEqual(expired, []);
+    assert.equal(await fs.readFile(data, 'utf8'), 'x'.repeat(100));
+  } finally { await lease.release(); }
+  const report = await wipeDevSandboxes({ root: f.managed, identityHome: f.home, store: { restrict } });
+  assert.equal(report.groups[0].result, 'removed', 'the owned generation is still removable');
+  assert.ok(report.unrelated.includes(path.basename(lookalike)));
+  assert.equal(await fs.readFile(data, 'utf8'), 'x'.repeat(100));
+});
+
+test('legacy refresh carries the exact recorded backup but not a receiptless lookalike', async t => {
+  const f = await fixture(t), name = 'migrate-00000002';
+  const source = path.join(f.base, 'source'), runtimes = path.join(f.base, 'runtimes');
+  await fs.mkdir(source); await fs.mkdir(runtimes);
+  const recordedName = `${name}.backup-1-0000aaaa`;
+  const root = await f.sandbox(name, f.owner(f.base, { source, sourceUserRoot: runtimes, backup: { name: recordedName, invocation: 'legacy' } }));
+  const recorded = await f.sandbox(recordedName, null);
+  const lookalike = await f.sandbox(`${name}.backup-2-0000bbbb`, null);
+  const lease = await acquireDevSnapshotLease(root);
+  try {
+    const generation = await prepareDevSnapshot({ core: f.base, source, root, sourceUserRoot: runtimes, worktree: f.base, invocation: 'refresh', refresh: true });
+    assert.equal(generation.backup, root);
+    assert.ok(await exists(recorded + OWNER_SUFFIX), 'the old receipt pairing survives the selection switch');
+    const expired = await expireDevSnapshotBackups({ root, invocation: 'refresh', identityHome: f.home, store: { restrict } });
+    assert.deepEqual(expired.map(r => [r.name, r.result]), [[recordedName, 'removed']]);
+    assert.equal(await exists(recorded), false);
+    assert.ok(await exists(root), 'the previous current is retained');
+    assert.equal(await fs.readFile(path.join(lookalike, 'workspace', 'projects', 'data.bin'), 'utf8'), 'x'.repeat(100));
+  } finally { await lease.release(); }
+});
+
 test('one backup expires at next successful distinct start', async t => {
   const f = await fixture(t), source = path.join(f.base, 'source'), core = path.join(f.base, 'core'), runtimes = path.join(f.base, 'runtimes');
   await fs.mkdir(path.join(source, 'plugins'), { recursive: true }); await fs.mkdir(core); await fs.mkdir(runtimes);
   const custom = path.join(f.base, 'custom', 'my sandbox');
   await fs.mkdir(path.dirname(custom), { recursive: true });
-  // A legacy unrecorded backup of a custom destination: any later successful start expires it.
   const options = { core, source, root: custom, sourceUserRoot: runtimes, worktree: core };
   const first = await prepareDevSnapshot({ ...options, invocation: 'first' });
   const receipt = JSON.parse(await fs.readFile(path.join(first.root, 'snapshot.json'), 'utf8'));
@@ -155,8 +195,12 @@ test('one backup expires at next successful distinct start', async t => {
   assert.deepEqual(expired.map(r => r.result), ['removed']);
   assert.equal(await exists(third.backup!), false);
   assert.equal(readSnapshotSelection(custom)?.backup, undefined, 'bookkeeping follows removal');
-  // Old multiple backups normalize at the next ready start; an unrelated sibling is untouched.
-  await fs.mkdir(`${custom}.backup-1-0000aaaa`); await fs.mkdir(`${custom}.backup-2-0000bbbb`);
+  // Receipted legacy backups normalize at the next ready start; an unrelated sibling is untouched.
+  for (const suffix of ['.backup-1-0000aaaa', '.backup-2-0000bbbb']) {
+    const dir = custom + suffix;
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, 'snapshot.json'), JSON.stringify(f.owner(core)));
+  }
   await fs.writeFile(path.join(path.dirname(custom), 'my sandbox-other'), 'unrelated');
   const normalized = await expireDevSnapshotBackups({ root: custom, invocation: 'fifth', identityHome: f.home, store: { restrict } });
   assert.equal(normalized.length, 2);

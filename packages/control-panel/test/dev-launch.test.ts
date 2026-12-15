@@ -86,7 +86,9 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   // a legacy backup of this group, and an unattributable group that must stay.
   const managed = path.dirname(defaultDevSnapshotRoot(f.core, home)), current = defaultDevSnapshotRoot(f.core, home);
   const orphan = path.join(managed, 'gone-0000000b'), unknown = path.join(managed, 'unknown-0000000c');
-  for (const dir of [path.join(orphan, 'workspace'), `${current}.backup-1-0000aaaa`, path.join(unknown, 'workspace')]) await fs.mkdir(dir, { recursive: true });
+  const legacyBackup = `${current}.backup-1-0000aaaa`;
+  for (const dir of [path.join(orphan, 'workspace'), legacyBackup, path.join(unknown, 'workspace')]) await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(legacyBackup, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1, worktree: await fs.realpath(f.core) }));
   await fs.writeFile(path.join(orphan, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1, worktree: path.join(f.root, 'removed-checkout') }));
   await fs.writeFile(path.join(unknown, 'snapshot.json'), JSON.stringify({ version: 1, signingFileIsolation: 1 }));
   const entry = path.join(f.core, 'launch.mjs');
@@ -129,7 +131,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.equal((await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'))).nlink, 1);
     const gone = async (file: string) => { for (let i = 0; i < 100 && await fs.lstat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 100)); return !await fs.lstat(file).then(() => true, () => false); };
     assert.ok(await gone(orphan), `orphaned sandbox is collected after readiness\n${output}`);
-    assert.ok(await gone(`${current}.backup-1-0000aaaa`), 'an older backup expires at this successful start');
+    assert.ok(await gone(legacyBackup), 'an older, receipted backup expires at this successful start');
     assert.ok(await fs.lstat(path.join(unknown, 'workspace')).then(() => true), 'an unattributable group stays');
     assert.match(output, /unknown-0000000c has no recorded owning checkout/);
     assert.equal(JSON.parse(await fs.readFile(path.join(generation, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch recorded its owner');
