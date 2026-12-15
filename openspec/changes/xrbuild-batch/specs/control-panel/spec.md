@@ -27,6 +27,12 @@ The Apps Hands preset pill SHALL show green Running when the app’s current han
 - **WHEN** the preset has an existing prerequisite, starting, preparing, unavailable, or error state
 - **THEN** the pill retains that state and its existing hint rather than masking it with Running
 
+#### Scenario: Mesh is disabled for the active run
+
+- **GIVEN** a preset with mesh enabled in its saved settings and a running hand provider
+- **WHEN** mesh is disabled for the current run without changing the saved preset
+- **THEN** the matching app's pill shows green Running for the provider rather than Starting for mesh, and Build still checks the saved settings
+
 ### Requirement: Managed app dev watcher tolerates scratch files and file locks
 
 The panel's managed Vite watcher SHALL ignore app-local `.artifacts`, `.cache` and `node_modules` trees while still watching app and linked sources. Watcher errors SHALL appear in the dev log and SHALL NOT cause an unhandled watcher error to exit the server.
