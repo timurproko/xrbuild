@@ -738,8 +738,10 @@ and component library imports to this checkout. Saving an imported source file t
 The run log names the copies bypassed, including older or edited versions. No copy or `.app-core-copies.json` is
 changed. While the server runs, those differences alone don't light up Rebuild; other apps, unfinished installs and
 stale output still count. Stop ends the link. Turn Dev server off to use the built app. Rebuild still updates the
-copies for non-dev runs, packages and publishing. Custom servers, compound scripts and scripts already passing their
-own `--config` keep their normal startup.
+copies for non-dev runs, packages and publishing. The managed Vite watcher skips `.artifacts`, `.cache` and
+`node_modules` directories anywhere inside the app. If a watched file is locked and the watcher reports an error,
+the dev log shows the error without stopping the server. Custom servers, compound scripts and scripts already
+passing their own `--config` keep their normal startup.
 
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.

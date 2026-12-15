@@ -7,3 +7,7 @@
 ## 2. Shared sidebar list
 
 - [ ] 2.1 Integrate the finished shared list, documentation and Design Main example, preserving authorship; rerun its focused tests for spacing and interactions across Apps, Plugins, Settings and Design.
+
+## 3. Resilient app dev watcher
+
+- [x] 3.1 Exclude app scratch paths from the managed Vite watcher and log watcher errors; cover nested scratch trees, normal source paths and an emitted file-lock error in the focused dev-core tests.

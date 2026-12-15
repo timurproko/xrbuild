@@ -27,6 +27,20 @@ The Apps Hands preset pill SHALL show green Running when the app’s current han
 - **WHEN** the preset has an existing prerequisite, starting, preparing, unavailable, or error state
 - **THEN** the pill retains that state and its existing hint rather than masking it with Running
 
+### Requirement: Managed app dev watcher tolerates scratch files and file locks
+
+The panel's managed Vite watcher SHALL ignore app-local `.artifacts`, `.cache` and `node_modules` trees while still watching app and linked sources. Watcher errors SHALL appear in the dev log and SHALL NOT cause an unhandled watcher error to exit the server.
+
+#### Scenario: Locked browser profile in app scratch
+
+- **WHEN** a managed app dev server watches an app containing a browser profile under `.artifacts`
+- **THEN** the scratch tree is not watched, and edits to ordinary source still reach the server
+
+#### Scenario: Watcher reports a lock outside scratch
+
+- **WHEN** the watcher emits a file-lock error for a watched path outside scratch
+- **THEN** the dev log reports the error and the server stays up
+
 ## MODIFIED Requirements
 
 ### Requirement: The project list has one even gap

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
@@ -66,6 +67,36 @@ test('dev links follow declared libraries into the runtime, bypass older copies 
   for (const script of ['custom', 'chain', 'config']) assert.deepEqual(await devCoreLinks(root, dir, script), []);
   await write(dir, 'package.json', { scripts, dependencies: { ...dependencies, '@app/runtime': '1.0.0' } });
   assert.deepEqual(await devCoreLinks(root, dir, 'dev'), [links[0]], 'a registry pin is not a managed copy');
+});
+
+test('managed Vite watcher skips app scratch only and logs an emitted file-lock error', () => {
+  const root = path.resolve('.artifacts', 'dev-watch-fixture');
+  const app = path.join(root, 'app');
+  const plugin = liveCoreConfig(app, []).plugins[0];
+  const config = {
+    server: { fs: { allow: [] }, watch: { ignored: ['**/local-ignore/**'] as (string | ((file: string) => boolean))[] } },
+    configFileDependencies: [],
+  };
+  plugin.configResolved(config);
+  const [userIgnore, ignoreScratch] = config.server.watch.ignored;
+  assert.equal(userIgnore, '**/local-ignore/**');
+  assert.ok(typeof ignoreScratch === 'function', 'scratch matcher is added to the watcher');
+  for (const relative of ['.artifacts', '.artifacts/profile/Default/Network/Cookies', 'nested/.artifacts/file',
+    '.cache/data', 'node_modules/.cache/data']) {
+    assert.equal(ignoreScratch(path.join(app, relative)), true, relative);
+  }
+  for (const file of [app, path.join(app, 'src', 'main.ts'), path.join(app, 'src', '.artifacts-notes'),
+    path.join(root, 'linked', 'src', 'main.ts'), path.join(root, 'other-app', '.artifacts', 'file')]) {
+    assert.equal(ignoreScratch(file), false, file);
+  }
+  const disabled = { ...config, server: { ...config.server, watch: null } };
+  plugin.configResolved(disabled);
+  assert.equal(disabled.server.watch, null, 'the app can explicitly turn watching off');
+
+  const watcher = new EventEmitter(), warnings: string[] = [];
+  plugin.configureServer({ watcher, config: { logger: { warn: (line: string) => warnings.push(line) } } });
+  watcher.emit('error', Object.assign(new Error('EBUSY: src/locked.txt'), { code: 'EBUSY' }));
+  assert.deepEqual(warnings, ['[panel] dev watcher: EBUSY: src/locked.txt']);
 });
 
 test('two dev servers resolve independently and Vite sees new source bytes without a snapshot or prebundle', async t => {

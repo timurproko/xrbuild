@@ -13,6 +13,7 @@ Reuse the managed run's provider signal and existing status styles. Share sideba
 - Use live evidence belonging to the displayed app and preset. App lifecycle alone cannot establish that a hand provider is running. Preserve more specific diagnostic feedback.
 - Share list structure and spacing instead of duplicating CSS per page. Use the same components in Design examples so examples and production UI stay aligned.
 - Integrate each finished source change independently and preserve commit authorship. Fold its spec delta into this change rather than importing a second active OpenSpec change.
+- Add app-relative scratch exclusions to Vite's existing watcher options rather than replacing them or changing which scripts get the wrapper. Report watcher errors through Vite's logger rather than intercepting process-wide errors.
 
 ## Risks / Trade-offs
 

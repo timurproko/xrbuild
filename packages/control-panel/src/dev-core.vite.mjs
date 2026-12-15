@@ -35,6 +35,23 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         // Extend rather than replace Vite's normal workspace access and config restart watches.
         config.server.fs.allow.push(...copies.map(copy => copy.src));
         config.configFileDependencies.push(...watched.map(file => slash(path.resolve(dir, file))));
+        const watch = config.server.watch;
+        if (watch !== null) {
+          const ignored = watch?.ignored ?? [];
+          config.server.watch = {
+            ...watch,
+            ignored: [...(Array.isArray(ignored) ? ignored : [ignored]), file => {
+              // Match **/.artifacts/** (and the directory itself) below the app, not in its ancestors.
+              const relative = slash(path.relative(dir, path.resolve(dir, file)));
+              return !path.isAbsolute(relative) && !relative.startsWith('../')
+                && /(?:^|\/)(?:\.artifacts|\.cache|node_modules)(?:\/|$)/.test(relative);
+            }],
+          };
+        }
+      },
+      configureServer({ watcher, config }) {
+        // A locked file can emit an EventEmitter error even outside the ignored directories.
+        watcher.on('error', error => config.logger.warn(`[panel] dev watcher: ${error.message}`));
       },
       async resolveId(id, importer) {
         const [file] = id.split(/[?#]/, 1), suffix = id.slice(file.length);
