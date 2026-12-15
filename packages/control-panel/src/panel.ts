@@ -1449,6 +1449,7 @@ export class Panel {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
         ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
       if (version !== undefined) {
@@ -2645,6 +2646,7 @@ ${target.identity.slug}`;
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
+        appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };

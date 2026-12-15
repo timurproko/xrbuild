@@ -56,6 +56,49 @@ async function readAll(app: string) {
   return texts;
 }
 
+test('publish and embedded Build freeze App values without rewriting the shared built page', async t => {
+  const f = await fixture(t), entry = path.join(f.dir, 'dist/index.html');
+  const pages: string[] = [], packages: string[] = [];
+  publisher(f, async input => {
+    pages.push(await fs.readFile(path.join(input.app, 'index.html'), 'utf8'));
+    return { url: 'https://example.test/demo/' };
+  });
+  const base = (await f.project()).manifest!;
+  const save = async (fields: Partial<Manifest>) => {
+    await f.write(path.join(f.dir, 'xrb-project.json'), { ...base, ...fields });
+    await f.receipt();
+  };
+  const release = async () => {
+    const job = await f.finished(await f.panel.publish(await f.project()));
+    assert.equal(job.state, 'done', job.error);
+  };
+  await release();
+  // Ordinary build preparation can refresh the app icon. Only the App stamp must stay out of shared output.
+  const before = await fs.readFile(entry, 'utf8');
+  assert.doesNotMatch(pages[0], /__APP_SETTINGS__/);
+  const appSettings: Manifest['appSettings'] = [{ id: 'music', label: 'Music', type: 'toggle', default: true }];
+  await save({ appSettings });
+  await release();
+  assert.match(pages[1], /__APP_SETTINGS__=\{"music":true\}/);
+  await save({ appSettings, appSettingValues: { music: false } });
+  assert.equal(pages.length, 2, 'saving settings does not touch the live release');
+  assert.match(pages.at(-1)!, /__APP_SETTINGS__=\{"music":true\}/);
+  f.panel.packagers = { found: [{ dir: f.workspace, packager: { name: 'fixture', target: 'webxr', standalone: true, identityFields: [], validate: () => [],
+    async build(input: { app: string; out: string }) {
+      packages.push(await fs.readFile(path.join(input.app, 'index.html'), 'utf8'));
+      await fs.mkdir(input.out, { recursive: true });
+      const file = path.join(input.out, 'demo.zip'); await fs.writeFile(file, 'fixture package');
+      return { file, sizeBytes: 15 };
+    } } as never }], problems: [] };
+  const build = await f.finished(await f.panel.packageBuild(await f.project(), {}));
+  assert.equal(build.state, 'done', build.error);
+  assert.match(packages[0], /__APP_SETTINGS__=\{"music":false\}/);
+  await release();
+  assert.match(pages[2], /__APP_SETTINGS__=\{"music":false\}/);
+  assert.doesNotMatch(pages[2], /app-preview-token|app-panel/);
+  assert.equal(await fs.readFile(entry, 'utf8'), before);
+});
+
 test('publication staging is disposed after every terminal job', async t => {
   const f = await fixture(t);
   const seen: Array<{ app: string; texts: Record<string, string>; marker: boolean }> = [];

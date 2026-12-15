@@ -14,5 +14,5 @@
 
 ## 3. Embedded builds and publication
 
-- [ ] 3.1 Pass the saved effective snapshot through the checked app staging path for embedded packages and publications. Test actual staged HTML and runtime consumption, no token or source mutation, and no overhead when nothing is declared.
-- [ ] 3.2 Keep saved changes off published addresses until re-publishing. Update the existing help and developer guide for online packages and Headset; focused staging/publication and browser tests check old versus new release values, no URL override, and conditional guidance.
+- [x] 3.1 Pass the saved effective snapshot through the checked app staging path for embedded packages and publications. Test actual staged HTML and runtime consumption, no token or source mutation, and no overhead when nothing is declared.
+- [x] 3.2 Keep saved changes off published addresses until re-publishing. Update the existing help and developer guide for online packages and Headset; focused staging/publication and browser tests check old versus new release values, no URL override, and conditional guidance.

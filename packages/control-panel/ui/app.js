@@ -3759,12 +3759,18 @@ function renderDetail(force = false) {
       ${runtimeSettings ? `<div class="settings-grid xrb-field-grid inline runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
     </form>`;
+  const appPublicationHint = !!bp.manifest?.appSettings?.length;
+  const headsetPublicationHint = bp.packaging?.publishedOnly && isPackagedHeadset(bp.manifest);
+  const opensPublishedPage = bp.packaging?.publishedOnly || (bp.packaging?.available && !shownPackageEmbed(bp, bp.manifest));
+  const republishHint = headsetPublicationHint
+    ? `<span class="xrb-help" data-headset-publication-hint ${appPublicationHint ? 'data-app-publication-hint' : ''}>${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>`
+    : appPublicationHint && opensPublishedPage ? '<span class="xrb-help" data-app-publication-hint>App settings take effect after re-publishing; rebuilding this package alone does not apply them.</span>' : '';
   const packageFields = surface === 'build' && bp.packaging?.available ? `<div class="package-inline">
     ${identityFields(bp, true)}
     <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
       <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
-  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest) ? '<span class="xrb-help" data-headset-publication-hint>Input settings and controller mappings take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>' : ''}` : '';
+  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${republishHint}` : '';
   const publication = publicationControl.fields ?? '';
   // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
   const buildsCollapsed = sectionCollapsed('builds');

@@ -241,8 +241,11 @@ const unsubscribe = runtime.appSettings.onChange('volume', applyVolume);
 
 Read the current value at startup; subscriptions report changes only. Unsubscribe when the consumer unmounts;
 `runtime.dispose()` releases all subscriptions. Standalone runs use the declared defaults when no settings are
-stamped. Edits during a managed run do not save: Stop restores the saved values. Do not put secrets in these settings;
-the selected values are readable by the app page.
+stamped. Edits during a managed run do not save: Stop restores the saved values.
+
+Embedded packages freeze the saved values at Build. Publish freezes them in the release page. For Headset and any
+package that opens a published page, re-publish after saving changes; rebuilding the launcher alone does not apply
+those changes. Do not put secrets in these settings: the values are readable by the app page.
 
 ## App assets
 
