@@ -11,3 +11,7 @@
 ## 3. Resilient app dev watcher
 
 - [x] 3.1 Exclude app scratch paths from the managed Vite watcher and log watcher errors; cover nested scratch trees, normal source paths and an emitted file-lock error in the focused dev-core tests.
+
+## 4. Browser-enabled sidebar CI
+
+- [x] 4.1 Add the cross-page sidebar regression to the public build job's browser-enabled step and guard that enrollment with the CI policy test.

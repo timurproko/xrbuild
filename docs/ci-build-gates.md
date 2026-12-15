@@ -10,7 +10,9 @@ The **Public build targets and leak gates** Windows CI job runs on every pull re
 - Both source ZIPs are extracted into separate folders, installed frozen with dependency hooks disabled, and rebuilt. Desktop app script bytes must match their authored build output.
 - Ten negative cases cover both gate profiles: planted UTF-16 binary markers, absolute author paths, files injected after declaration capture, missing declared payloads, and unresolved non-system DLL imports. Each asserts the precise finding (or resolve diagnostic) and preserves an existing output sentinel. Expected refusals pass; a gate that accepts a planted fault fails the job.
 
-Native files are small, non-executable PE fixtures. No CEF download, private workspace, native toolchain, app instance, server or device is involved. This lane does **not** replace the nightly real compiled host/provider package acceptance test. Platform targets with user-provisioned tools remain outside this job.
+The same job also runs the shared sidebar regression with an installed browser, covering Apps, Plugins, Settings and Design even on draft PRs.
+
+In the package fixture, native files are small, non-executable PEs. That fixture needs no CEF download, private workspace, native toolchain, running app, server or device. It does **not** replace the nightly real compiled host/provider package acceptance test. Platform targets with user-provisioned tools remain outside this job.
 
 The template has no authored lockfile. The fixture initializes one with hooks disabled (pinning Rollup to the reviewed embedded Vite graph), then all installations and relocated builds use frozen locks. Embedded dependencies use the committed public lock without re-resolution. Only writable copies are installed or built; product sources stay unchanged.
 

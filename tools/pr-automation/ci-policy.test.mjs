@@ -34,6 +34,13 @@ test('shared prerequisite fixtures include real browser checks even for draft he
   for (const file of ['browser-launch.test.ts', 'user-prerequisite.test.ts', 'setup-adapters.test.ts', 'setup-help.test.ts', 'setup-file-row-browser.test.ts', 'design-gallery-browser.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
 });
 
+test('the cross-page sidebar regression runs in the browser-enabled public build step', () => {
+  const step = job('public-build').match(/- name: Shared prerequisite foundation fixtures\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.ok(step);
+  assert.match(step, /if \(-not \$browser\) \{ throw/);
+  assert.match(step, /\$env:XRB_TEST_BROWSER = \$browser[\s\S]*node tools\/test-runner\/run\.mjs [^\n]*packages\/control-panel\/test\/sidebar-lists-browser\.test\.ts/);
+});
+
 test('the bounded Run wiring command runs in the existing browser-capable public build job', () => {
   const build = job('public-build');
   const wiring = build.match(/- name: Bounded Run declaration wiring\n([\s\S]*?)(?=      - name:)/)?.[1];
