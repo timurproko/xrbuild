@@ -8,7 +8,7 @@ A development refresh can finish copying several gigabytes and then lose the new
 
 - Give each first launch and refresh a unique generation, with saved paths bound directly to that generation. Update the current-generation receipt atomically only after workspace and runtime preparation succeed.
 - Reuse the selected copy on ordinary launches, including adoption of an existing legacy snapshot in place. Keep the previous copy as the one reported recovery backup; defer and report cleanup if obsolete directories are locked.
-- Extend the shared lease, identity-preserving cleanup, help and documentation to cover both layouts without changing port handling or the read-only source rule.
+- Extend the shared lease, shortcut port matching, identity-preserving cleanup, help and documentation to cover both layouts without changing the existing switch rules or the read-only source rule. Publication requires a verified signing-store commit where applicable, not a write to the previous copy.
 
 ## Capabilities
 

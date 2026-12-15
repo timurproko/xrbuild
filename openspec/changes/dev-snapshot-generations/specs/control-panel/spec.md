@@ -38,6 +38,14 @@ Ordinary launches SHALL reuse snapshot files and settings without recopying asse
 - **WHEN** a launch finds a validated existing snapshot in the old layout without a generation receipt
 - **THEN** a non-refresh launch reuses it at the same path without a full copy, and a refresh can retain it in place as the previous snapshot
 
+#### Scenario: Repository shortcut matches the selected generation
+- **WHEN** a linked checkout starts its first isolated panel through the repository shortcut or reopens that running panel
+- **THEN** the shortcut accepts the serving child for the exact checkout and selected workspace and projects, without offering to switch away from that child or accepting another group as the target
+
+#### Scenario: Legacy migration metadata is held open
+- **WHEN** a refresh preserves the legacy development identity durably but the old copy's diagnostic migration receipt cannot be replaced
+- **THEN** the new generation can become current without modifying that receipt, and destructive cleanup still requires verified preservation
+
 #### Scenario: Restart keeps the snapshot
 - **WHEN** the development panel restarts in place
 - **THEN** the launcher retains the snapshot lease and restarts the child with the same copied workspace and isolated home, without refreshing assets or settings

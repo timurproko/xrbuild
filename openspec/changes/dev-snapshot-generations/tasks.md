@@ -5,6 +5,8 @@
 - [ ] 1.1 Resolve a validated current receipt or legacy snapshot under the same group lease, then prepare first launches and refreshes directly at unique final paths. Exercise final path rebasing, legacy adoption without copying, and ordinary reuse of edits in `dev-workspace.test.ts`.
 - [ ] 1.2 Include required runtime preparation in the pre-publication boundary and atomically publish current and recovery selection together. Inject a directory rename refusal and separate copy/runtime/publication failures; assert no tree swap and no change to the prior selection on failure.
 - [ ] 1.3 Keep the port, lease and restart behavior; pass the actual generation to the serving child and bind signing to the stable group identity. Cover group lease contention and signing continuity and exclusions in focused tests. Update launcher help, README and the workspace/refresh instructions in `docs/development.md`.
+- [ ] 1.4 Resolve the shortcut's matched workspace through the current selection on each probe, with no switch offer for the selected child. Cover first startup from a missing pointer, reopening, and rejection of another group or obsolete generation.
+- [ ] 1.5 Preserve the current legacy identity through the durable store commit without writing the old migration receipt during refresh. Inject a held migration receipt separately from directory-rename refusal and check the new generation and original signing binding.
 
 ## 2. Generation retention and cleanup
 
