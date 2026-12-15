@@ -30,6 +30,11 @@ The selected app's Settings card SHALL show exactly one **App** tab in compact v
 - **THEN** the App tab shows only the newly selected app's controls and values
 - **AND** switching to an app with no declaration or an empty declaration removes App and leaves a visible section selected
 
+#### Scenario: A component library named App
+
+- **WHEN** an app declares its own settings and consumes a component library with the display name App
+- **THEN** compact Settings shows distinct labels and can select, restore and reorder each section independently
+
 #### Scenario: Headset app
 
 - **WHEN** the selected headset app declares settings
