@@ -6,7 +6,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 
-export async function componentSettingsFixture(t: TestContext) {
+export async function componentSettingsFixture(t: TestContext, options: { libraryName?: string; launcher?: object; bundled?: object; plain?: object } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'component-settings' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const writeProject = async (owner: string, name: string, extra = {}) => {
@@ -18,12 +18,12 @@ export async function componentSettingsFixture(t: TestContext) {
   };
   const kit = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
   const launcher = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/app.json'), 'utf8'));
-  await writeProject(path.join(core, 'embedded'), 'ui-kit', { name: 'UI Kit', componentLibrary: kit.componentLibrary });
+  await writeProject(path.join(core, 'embedded'), 'ui-kit', { name: options.libraryName ?? 'UI Kit', componentLibrary: kit.componentLibrary });
   // Hand input: Settings shows Hands (the preset) only for apps that take it.
   const hands = { inputs: ['mouse', 'keyboard', 'hand'] };
-  await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me', ...hands });
-  await writeProject(workspace, 'plain', hands);
-  const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries, ...hands });
+  const local = await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me', ...hands, ...options.launcher });
+  const plain = await writeProject(workspace, 'plain', { ...hands, ...options.plain });
+  const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries, ...hands, ...options.bundled });
   // The core serves the runtime's cursor drawing to the Mouse section's preview under /sdk/, as the real core does.
   // So are the controller mapping rules, which Settings > Controllers reads.
   for (const file of ['interaction/core/cursor-drawing.ts', 'controller-mapping.ts', 'controller-schemas.ts'].map(name => `packages/runtime/src/${name}`)) {
@@ -39,5 +39,5 @@ export async function componentSettingsFixture(t: TestContext) {
   };
   const get = async (id = 'launcher') => (await request('GET', `/api/projects/${encodeURIComponent(id)}`)).json;
   const save = (p: any, value: string) => request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, componentSettings: { 'bundled:ui-kit': { theme: value } } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
-  return { server, core, workspace, source, request, get, save };
+  return { server, core, workspace, source, local, plain, request, get, save };
 }

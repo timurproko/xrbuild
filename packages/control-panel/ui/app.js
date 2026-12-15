@@ -1441,18 +1441,19 @@ const runOverrides = (p) => {
 };
 /** Live UI Kit edits of each project's current run, so overlapping requests settle per field (see live-component-edits.js). */
 const liveEdits = new Map();
-function liveEditsOf(p) {
-  const startedMs = state.run.startedMs;
-  let held = liveEdits.get(p.id);
+function liveEditsOf(p, kind = 'componentSettings') {
+  const startedMs = state.run.startedMs, key = `${kind}:${p.id}`;
+  let held = liveEdits.get(key);
   if (!held || held.startedMs !== startedMs) {
-    held = { startedMs, edits: new LiveComponentEdits(runOverrides(p)?.componentSettings ?? {}) };
-    liveEdits.set(p.id, held);
+    const saved = runOverrides(p)?.[kind];
+    held = { startedMs, edits: new LiveComponentEdits(kind === 'appSettings' ? { app: saved ?? {} } : saved ?? {}) };
+    liveEdits.set(key, held);
   }
-  return held.edits;
+  return held;
 }
 /** Applies one kind of live-capable setting to the running app only; nothing is saved. */
 async function applyRuntimeSettings(p, values) {
-  const startedMs = state.run.startedMs, edits = liveEditsOf(p);
+  const startedMs = state.run.startedMs, { edits } = liveEditsOf(p);
   const show = () => {
     if (state.run?.startedMs !== startedMs) return;
     const held = state.runtime?.[p.id]?.startedMs === startedMs ? state.runtime[p.id].values : {};
@@ -1472,6 +1473,35 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
+async function applyAppRunSetting(p, id, value) {
+  const held = liveEditsOf(p, 'appSettings'), { edits, startedMs } = held;
+  const active = () => projectRunning(p) && state.run.startedMs === startedMs;
+  const show = () => {
+    if (!active()) return;
+    const values = runOverrides(p) ?? {};
+    state.runtime = { ...state.runtime, [p.id]: { startedMs, values: { ...values, appSettings: edits.settings().app ?? {} } } };
+  };
+  const ticket = edits.begin({ app: { [id]: value } });
+  show();
+  state.dirty = false;
+  renderDetailAfterPress(true);
+  // Render the newest edit immediately, but send in gesture order so an older value cannot reach the server last.
+  held.running = (held.running ?? Promise.resolve()).then(async () => {
+    if (!active()) return;
+    try {
+      const result = await api('PUT', `${projectUrl(p.id)}/runtime-settings`, { run: startedMs, appSettings: ticket.send.app });
+      edits.accept(ticket, { app: result.appSettings ?? {} });
+      show();
+    } catch (error) {
+      edits.refuse(ticket);
+      show();
+      toast({ id: `runtime-app-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
+      if (active() && selected()?.id === p.id) renderDetailAfterPress(true);
+    }
+  });
+  await held.running;
+}
+
 /** What a running app uses for a kind of live setting before any temporary change: the saved values. */
 function savedRunValues(p, kind) {
   const m = p.manifest ?? {};
@@ -1553,7 +1583,7 @@ function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name)) continue;
+    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.')) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
@@ -3467,6 +3497,22 @@ function renderingSettingsField(p, { divider = false } = {}) {
     title: title ?? 'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.' });
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${aa}${resolution}</div></div>`;
 }
+function appSettingsField(p) {
+  const settings = p.manifest?.appSettings;
+  if (!settings?.length) return '';
+  const values = { ...p.manifest.appSettingValues, ...runOverrides(p)?.appSettings };
+  const disabled = !!p.readOnly, title = disabled ? 'Duplicate this app to change its app settings' : '';
+  const controls = settings.map(setting => {
+    const name = `appSettings.${setting.id}`, label = esc(setting.label), value = values[setting.id] ?? setting.default;
+    if (setting.type === 'enum') return field(label, name, value, { raw: true, disabled, title,
+      options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) });
+    const lock = disabled ? 'disabled' : '';
+    if (setting.type === 'toggle') return renderField(label, `<span class="xrb-switch" title="${esc(title)}"><input type="checkbox" role="switch" name="${name}" aria-label="${label}" ${value ? 'checked' : ''} ${lock}></span>`);
+    return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" min="${setting.min}" max="${setting.max}" step="${setting.step}" value="${value}" required ${lock}>`);
+  });
+  return `<div class="xrb-stack component-settings-group" data-settings-key="app"><h2>App</h2><div class="settings-grid">${controls.join('')}</div></div>`;
+}
+
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */
 function openRunAdjust(projectId) {
@@ -3704,9 +3750,10 @@ function renderDetail(force = false) {
   const controllersField = m.kind === 'app' && controllerHands.length ? controllerSettingsHtml(sp, { running: projectRunning(p), divider: !!(leadField || handsField || debugField), hands: controllerHands }) : '';
   // RENDERING follows the app's run sections: anti-aliasing and render scale for its next run and package.
   const renderingField = renderingSettingsField(buildLockedByRebuild ? sp : p, { divider: !!(leadField || handsField || debugField) });
-  const appSettings = leadField || handsField || debugField || renderingField || controllersField || componentFields;
+  const appField = appSettingsField(p);
+  const appSettings = leadField || handsField || debugField || renderingField || appField || controllersField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${renderingField}${controllersField}${leadField || handsField || debugField || renderingField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = !publishSurface && appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${controllersField ? '<span class="controller-presets" data-controller-presets></span>' : ''}${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${renderingField}${appField}${controllersField}${leadField || handsField || debugField || renderingField || appField || controllersField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid xrb-field-grid inline runtime-settings">${runtimeSettings}</div>` : ''}
@@ -4185,6 +4232,22 @@ async function saveSettings(p, form, changedName) {
     await settingsWriter.entry(p.id)?.running;
     await api('PUT', `${projectUrl(p.id)}/app-rendering`, { antialias, renderScale });
     await loadProjects(); return;
+  }
+  if (changedName?.startsWith('appSettings.')) {
+    const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
+    if (p.readOnly || !setting) { renderDetailAfterPress(true); return; }
+    const text = get(changedName);
+    const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
+    if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
+    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value);
+    const saved = { ...m.appSettingValues };
+    if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
+    const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
+    for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
+    state.dirty = false;
+    renderDetailAfterPress(true);
+    await saving;
+    return;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));

@@ -8,9 +8,9 @@
 
 ## 2. Generic App tab and managed edits
 
-- [ ] 2.1 Mount App as one generated Settings section using existing controls and tab behavior. Use stable library tab IDs and disambiguate labels on collision. Browser tests cover all three types, defaults, switching apps, missing and empty declarations, compact and expanded views, a library named App, Headset without Render, and locked bundled controls.
-- [ ] 2.2 Route typed edits through idle manifest saves and the shared temporary runtime settings path; reuse field-scoped optimistic updates, hydration and conflict handling. HTTP and browser tests cover persistence, write refusal, rapid independent edits, reload, Stop and no mutations to Render, unrelated settings or the installed project.
-- [ ] 2.3 Carry saved values through built and dev managed launches on Browser and Desktop. Reuse scoped reads for live updates; exercise the runtime subscription against the real panel fixture and check preview/native run identity, missing and stale scopes, and late writes after Stop.
+- [x] 2.1 Mount App as one generated Settings section using existing controls and tab behavior. Use stable library tab IDs and disambiguate labels on collision. Browser tests cover all three types, defaults, switching apps, missing and empty declarations, compact and expanded views, a library named App, Headset without Render, and locked bundled controls.
+- [x] 2.2 Route typed edits through idle manifest saves and the shared temporary runtime settings path; reuse field-scoped optimistic updates, hydration and conflict handling. HTTP and browser tests cover persistence, write refusal, rapid independent edits, reload, Stop and no mutations to Render, unrelated settings or the installed project.
+- [x] 2.3 Carry saved values through built and dev managed launches on Browser and Desktop. Reuse scoped reads for live updates; exercise the runtime subscription against the real panel fixture and check preview/native run identity, missing and stale scopes, and late writes after Stop.
 
 ## 3. Embedded builds and publication
 
