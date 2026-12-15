@@ -57,6 +57,9 @@ export function appAssets(options = {}) {
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        // Module imports are Vite's to transform, even if the same URL is also used as a raw app asset.
+        const query = req.url?.split('?')[1];
+        if (query && new URLSearchParams(query).has('import')) return next();
         const file = assetFile(dir, base, req.url);
         if (!file) return next();
         res.setHeader('Content-Type', assetType(file));

@@ -146,7 +146,7 @@ test('installed file packages export as independent workspace links and install 
 test('canonical new app source installs frozen and builds outside its author workspace', { skip: !process.env.XRB_TEST_SOURCE_INSTALL || process.platform !== 'win32', timeout: 120000 }, async t => {
   const f = await sourceFixture(t), repo = path.resolve(import.meta.dirname, '../../..');
   await fs.cp(path.join(repo, 'templates/app'), f.source, { recursive: true });
-  const { stageTemplateAssets } = await import('../src/workspace.ts');
+  const { stageTemplateAssets } = await import('../src/template-assets.ts');
   await stageTemplateAssets(repo, f.root, f.source);
   await fs.rm(path.join(f.source, 'runtime'), { recursive: true });
   await fs.mkdir(path.join(f.source, 'runtime'));

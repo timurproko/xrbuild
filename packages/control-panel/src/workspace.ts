@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritablePath } from './project-access.ts';
 import { copyAppRuntime } from './app-runtime.ts';
-import { stageVendored } from '@xr-build/vendored/stage';
+import { stageTemplateAssets } from './template-assets.ts';
 import { manifestFile } from './projects.ts';
 import { discoverAll, liveId, MANIFEST, PROJECTS, UNSORTED, validateManifest, type Manifest } from './projects.ts';
 
@@ -69,15 +69,6 @@ export class ProjectRefused extends Error {}
 
 /** Folder names a new project may have: lower case words with dashes (also its package name). */
 export const PROJECT_FOLDER = /^[a-z0-9][a-z0-9-]{0,62}$/;
-
-/** Checked upstream assets that accompany writable, independently buildable template copies. */
-export async function stageTemplateAssets(core: string, owner: string, dir: string): Promise<string[]> {
-  const relative = 'assets/fonts/helvetiker';
-  const destination = path.join(dir, relative);
-  assertWritablePath(core, owner, destination);
-  const files = await stageVendored('fonts', destination, { repo: core });
-  return files.map(({ path: file }) => `${relative}/${file}`);
-}
 
 /** A new app from templates/app; optional lazy root scaffold never adds a companion starter app. */
 export async function createProject(core: string, workspace: string, folder: string, name = folder, scaffold?: 'combined' | 'projects'): Promise<string[]> {

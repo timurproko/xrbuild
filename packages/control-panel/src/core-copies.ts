@@ -11,6 +11,7 @@ import { backupStamp } from './core-copy-backup.ts';
 import { buildInventory } from './embedded-inputs.ts';
 import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
+import { migrateTemplateFont } from './template-assets.ts';
 import { discoverAll, type Project } from './projects.ts';
 
 /** Where a workspace app records which core content each copy came from (file hashes as written). */
@@ -329,6 +330,10 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     if (nextManifest[group]?.[key] !== '0.170.0') continue;
     nextManifest[group][key] = threePin;
     advanced.add(key);
+  }
+  if (threePin === '0.187.0') {
+    if (advanced.size) assertWritablePath(core, owner, manifest);
+    await migrateTemplateFont(core, owner, p.dir, log);
   }
   if (changing.length || advanced.size) {
     dependenciesChanged ||= advanced.size > 0;

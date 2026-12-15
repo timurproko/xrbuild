@@ -31,10 +31,13 @@ test('WebGL paints both eyes and mono with each AA mode and compiles transmissiv
           const eyeCamera = stereo ? camera : new THREE.OrthographicCamera(-.3,.3,.3,-.3,.01,4);
           eyeCamera.position.z = .6;
           for (const antialias of ANTIALIAS_MODES) {
+            const previousPass = draw.view.passes;
             draw.setRendering({ antialias });
             // Wait for dynamic module import and SMAA's lookup images before readback.
             const passes = antialias !== 'auto';
-            for (let tries = 0; tries < 120 && !!draw.view.passes !== passes; tries++) await new Promise(r => setTimeout(r,5));
+            const ready = () => passes ? draw.view.passes && draw.view.passes !== previousPass : !draw.view.passes;
+            for (let tries = 0; tries < 120 && !ready(); tries++) await new Promise(r => setTimeout(r,5));
+            if (!ready()) throw new Error('AA pass did not transition to '+antialias);
             if (antialias === 'smaa') await new Promise(r => setTimeout(r,20));
             draw.render(scene, eyeCamera);
             results.push({ stereo, antialias, passes: !!draw.view.passes, error: gl.getError(), pixels: stereo ? [pixel(48,48),pixel(144,48)] : [pixel(48,48)] });

@@ -2,13 +2,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { parse } from 'yaml';
+import { refreshCoreCopies } from '../src/core-copies.ts';
+import { readProject } from '../src/projects.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
 import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
-import { stageTemplateAssets } from '../src/workspace.ts';
+import { stageTemplateAssets } from '../src/template-assets.ts';
 import { embeddedInputs, prepareEmbeddedSnapshot, buildStateDirectory } from '../src/embedded-inputs.ts';
 import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
@@ -121,6 +126,42 @@ test('public template and embedded apps pass desktop and source targets', { time
     await fs.writeFile(file, JSON.stringify(pkg, null, 2));
     await fs.writeFile(path.join(template, 'pnpm-workspace.yaml'), 'packages: []\n');
     pnpm(['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], template, log);
+    pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
+    pnpm(['run', 'build'], template, log);
+    // Test the generated dev import as a module, not just production bundling.
+    const viteServer = fork(fileURLToPath(new URL('./fixtures/vite-dev-probe.mjs', import.meta.url)), [template], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    const exited = once(viteServer, 'exit');
+    try {
+      const address = await Promise.race([once(viteServer, 'message', { signal: AbortSignal.timeout(20000) }).then(([url]) => url as string),
+        exited.then(([code]) => { throw new Error(`Dev server exited before listening (${code})`); })]);
+      const font = 'assets/fonts/helvetiker/helvetiker_bold.typeface.json';
+      const raw = await fetch(new URL(font, address));
+      assert.match(raw.headers.get('content-type') ?? '', /application\/json/);
+      const imported = await fetch(new URL(`${font}?import`, address));
+      assert.ok(imported.ok); assert.match(imported.headers.get('content-type') ?? '', /javascript/);
+      assert.match(await imported.text(), /export default/);
+      if (process.env.XRB_TEST_BROWSER) await withBrowser(async ({ navigate, evaluate, send }) => {
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.draws=0; const draw=WebGL2RenderingContext.prototype.drawElements; WebGL2RenderingContext.prototype.drawElements=function(...args){window.draws++; return draw.apply(this,args);};` });
+        await navigate(address, `window.draws>5 && !!document.querySelector('canvas')`);
+        await sleep(50);
+        assert.ok(await evaluate(`window.draws>5`));
+      });
+    } finally {
+      if (viteServer.connected) viteServer.disconnect();
+      const kill = setTimeout(() => viteServer.kill(), 5000);
+      try { await exited; } finally { clearTimeout(kill); }
+    }
+    // Reproduce the old generated template and its r170 dependency declarations, with an authored edit.
+    const oldScene = path.join(template, 'src/scene.tsx');
+    const code = await fs.readFile(oldScene, 'utf8');
+    const custom = '\n// An app-owned scene change.\n';
+    await fs.writeFile(oldScene, code.replace('../assets/fonts/helvetiker/', 'three/examples/fonts/') + custom);
+    await fs.rm(path.join(template, 'assets/fonts/helvetiker'), { recursive: true });
+    await fs.writeFile(file, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, three: '0.170.0' }, devDependencies: { ...pkg.devDependencies, '@types/three': '0.170.0' } }, null, 2));
+    const project = await readProject(template, 'template', 'unsorted');
+    assert.ok(project);
+    assert.equal((await refreshCoreCopies(REPO, root, project, log)).dependenciesChanged, true);
+    assert.equal(await fs.readFile(oldScene, 'utf8'), code + custom);
     pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
     pnpm(['run', 'build'], template, log);
   });

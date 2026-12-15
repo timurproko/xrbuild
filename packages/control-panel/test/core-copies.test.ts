@@ -165,6 +165,21 @@ test('Rebuild aligns old template pins with the refreshed runtime without replac
   } finally { await f.dispose(); }
 });
 
+test('an ambiguous legacy starter font import refuses before changing dependencies', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const source = path.join(f.dir, 'src/scene.tsx'), manifest = path.join(f.dir, 'package.json');
+    const before = await fs.readFile(manifest, 'utf8');
+    await fs.mkdir(path.dirname(source));
+    const edited = `const content = import('three/examples/fonts/helvetiker_bold.typeface.json');\n`;
+    await fs.writeFile(source, edited);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /replace three\/examples\/fonts\/helvetiker_bold\.typeface\.json/);
+    assert.equal(await fs.readFile(manifest, 'utf8'), before);
+    assert.equal(await fs.readFile(source, 'utf8'), edited);
+    await assert.rejects(fs.access(path.join(f.dir, CORE_COPIES_RECORD)));
+  } finally { await f.dispose(); }
+});
+
 test('an app without core copies has none; other file: dependencies are the app\'s own', async () => {
   const f = await app({ three: '0.170.0', mine: 'file:./vendor/mine' });
   try { assert.deepEqual(f.copies, []); assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] }); }
