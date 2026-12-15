@@ -26,6 +26,7 @@ export function liveCoreConfig(dir, links, configFiles = []) {
     try { installed = slash(appRequire.resolve(name)); } catch { /* a new dependency may exist only in core */ }
     copies.push({ name, local: path.resolve(dir, folder), src: slash(path.resolve(source, 'src')), installed });
   }
+  const startWatching = new WeakMap();
   return {
     optimizeDeps: { exclude: links.map(link => link.name) },
     resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
@@ -37,21 +38,34 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         config.configFileDependencies.push(...watched.map(file => slash(path.resolve(dir, file))));
         const watch = config.server.watch;
         if (watch !== null) {
-          const ignored = watch?.ignored ?? [];
+          const ignored = watch?.ignored ?? [], deferred = new Set();
+          let armed = false;
           config.server.watch = {
             ...watch,
+            // Vite starts watching before configureServer. The Node backend checks ignores before opening a path.
+            useFsEvents: false,
             ignored: [...(Array.isArray(ignored) ? ignored : [ignored]), file => {
               // Match **/.artifacts/** (and the directory itself) below the app, not in its ancestors.
               const relative = slash(path.relative(dir, path.resolve(dir, file)));
-              return !path.isAbsolute(relative) && !relative.startsWith('../')
-                && /(?:^|\/)(?:\.artifacts|\.cache|node_modules)(?:\/|$)/.test(relative);
+              if (!path.isAbsolute(relative) && !relative.startsWith('../')
+                && /(?:^|\/)(?:\.artifacts|\.cache|node_modules)(?:\/|$)/.test(relative)) return true;
+              if (armed) return false;
+              deferred.add(file);
+              return true;
             }],
           };
+          startWatching.set(config, watcher => {
+            armed = true;
+            if (deferred.size) watcher.add([...deferred]);
+            deferred.clear();
+          });
         }
       },
       configureServer({ watcher, config }) {
         // A locked file can emit an EventEmitter error even outside the ignored directories.
         watcher.on('error', error => config.logger.warn(`[panel] dev watcher: ${error.message}`));
+        startWatching.get(config)?.(watcher);
+        startWatching.delete(config);
       },
       async resolveId(id, importer) {
         const [file] = id.split(/[?#]/, 1), suffix = id.slice(file.length);

@@ -24,7 +24,8 @@
     "@xr-build/embedded-tools": "workspace:*",
     "@xr-build/test-runner": "workspace:*",
     "@xr-build/charts": "workspace:*",
-    "@xr-build/ui-kit": "workspace:*"
+    "@xr-build/ui-kit": "workspace:*",
+    "vite": "6.4.3"
   },
   "scripts": {
     "start": "node src/server.ts --open",
