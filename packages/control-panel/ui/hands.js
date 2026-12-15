@@ -317,6 +317,8 @@ const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
+  // Managed runs use the host report; the standalone page still owns its own acquisition status.
+  const tracking = snapshot?.runtime ? (snapshot.handState === 'running' ? { text: 'Running', tone: 'ok' } : null) : displayTracking;
   // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
   // its corrected skeleton under the filter's name.
   const skeletons = displayCorrection ? [['raw', skeletonName(), true], ['skeleton', displayCorrection.label ?? 'Corrected skeleton', true]] : [['skeleton', skeletonName(), true]];
@@ -338,7 +340,7 @@ const renderDisplayChoices = () => {
       pill.append(box, name);
       // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
       // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : choice === (displayCorrection ? 'raw' : 'skeleton') ? displayTracking : null;
+      const badge = choice === 'mesh' ? displayActivity : choice === (displayCorrection ? 'raw' : 'skeleton') ? tracking : null;
       { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
