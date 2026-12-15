@@ -23,6 +23,7 @@ export * from './hand-profile.ts';
 export * from './hand-source.ts';
 export * from './hand-visual.ts';
 export * from './hands.ts';
+export { prependDocumentHead } from './html-document.ts';
 export * from './host.ts';
 export * from './icon.ts';
 export * from './interaction/core/cursor.ts';

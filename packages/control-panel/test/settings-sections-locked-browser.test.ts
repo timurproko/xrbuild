@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, target?: 'webxr') => ({ name, label, ...(target ? { target } : {}), needs: { built: true as const },
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
@@ -11,7 +12,10 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 // unlocked for the app's saved choice on it, never every section; the open section stays when switching tabs.
 test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
-  const packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  const packagers = { found: [
+    { dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } },
+    { dir: f.core, packager: packager('station', 'Station') as any },
+  ], problems: [] };
   f.server.panel.packagers = packagers;
   const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
@@ -49,7 +53,10 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
 
-    for (const [buildChoice, forgetPlugins] of [['Station', false], ['Headset', false], ['Station', true], ['Headset', true]] as const) {
+    const headsetSections = ['run', 'left', 'right', 'ui kit'];
+    const headsetCached = `!!JSON.parse(localStorage.getItem('panel.lastServices'))?.plugins?.platformRuns?.headset`;
+    // Leave the cached Headset case last for the Browser-manifest check below.
+    for (const [buildChoice, forgetPlugins] of [['Station', false], ['Station', true], ['Headset', true], ['Headset', false]] as const) {
       // Unlocked: Run on its default, Build on the chosen platform, Publish.
       panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
@@ -57,22 +64,25 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await show('build');
       await choose(buildChoice);
       const build = await sections();
+      if (buildChoice === 'Headset') assert.deepEqual(build, headsetSections, 'unlocked Headset settings come from its Run declaration');
       const publish = await show('publish');
       // Run and Build share the selected platform slot (PR #182 item 30): Run shows the slot chosen on Build.
       const run = await show('display');
 
+      await until(headsetCached, 'the checked Headset declaration is cached before services are locked');
       // Locked until rebuild: no packagers or publishers loaded yet.
       panel.servicesPending = true; f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
-      // With no remembered plugin list either (a fresh browser, another workspace): the platforms are not known.
-      if (forgetPlugins) await evaluate(`Object.keys(localStorage).filter(k => /services/i.test(k)).forEach(k => localStorage.removeItem(k))`);
+      if (forgetPlugins) await evaluate(`localStorage.removeItem('panel.lastServices')`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       const lockedRun = await show('display');
       const lockedPublish = await show('publish', true);
       const lockedBuild = await show('build', true);
-      assert.deepEqual(lockedRun, run, 'Run shows its sections either way');
+      // Without a cached declaration the panel cannot invent a plugin's settings. Built-in sections still match.
+      const unknownHeadset = buildChoice === 'Headset' && forgetPlugins;
+      assert.deepEqual(lockedRun, unknownHeadset ? ['ui kit'] : run, 'Run only shows settings for known declarations');
       assert.deepEqual(lockedPublish, publish, 'locked Publish shows the sections Publish shows unlocked');
-      assert.deepEqual(lockedBuild, build, `locked Build shows the sections Build shows unlocked on ${buildChoice}${forgetPlugins ? ', with no remembered plugin list' : ''}`);
+      assert.deepEqual(lockedBuild, unknownHeadset ? ['ui kit'] : build, `locked Build sections on ${buildChoice}${forgetPlugins ? ', without a service cache' : ''}`);
     }
 
     // Headset Build sections are RUN, LEFT, RIGHT, UI KIT (PR #182 items 11 and 27).
@@ -83,9 +93,9 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     assert.equal(put.status, 200, JSON.stringify(put.json));
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    assert.deepEqual(await show('build', true), ['run', 'left', 'right', 'ui kit'], 'locked Build on a Browser app keeps Build and its Headset sections');
-    assert.deepEqual(await show('build', true), ['run', 'left', 'right', 'ui kit'], 'and pressing Build again changes nothing');
-    assert.equal(await evaluate(`localStorage.getItem([...Object.keys(localStorage)].find(k => k.startsWith('panel.platformSlot.')))`), 'headset', 'Build keeps the saved Headset slot');
+    assert.deepEqual(await show('build', true), headsetSections, 'locked Build on a Browser app keeps Build and its Headset sections');
+    assert.deepEqual(await show('build', true), headsetSections, 'and pressing Build again changes nothing');
+    assert.equal(await evaluate(`localStorage.getItem('panel.platformSlot.launcher')`), 'headset', 'Build keeps the saved Headset slot');
 
     // The open section stays when switching tabs where the other tab has it too.
     panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
@@ -94,9 +104,11 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await show('display');
     await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="library:bundled:ui-kit"]').click()`);
     await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'library:bundled:ui-kit'`, 'UI KIT is open');
-    for (const surface of ['publish', 'build', 'display'] as const) {
-      const shown = await show(surface);
-      if (shown.includes('ui kit')) assert.equal(await openTab(), 'library:bundled:ui-kit', `UI KIT stays open on ${surface}`);
+    await show('publish');
+    assert.equal(await openTab(), null, 'Publish has no selected Settings tab');
+    for (const surface of ['build', 'display'] as const) {
+      await show(surface);
+      assert.equal(await openTab(), 'library:bundled:ui-kit', `UI KIT stays open on ${surface}`);
     }
   });
 });
