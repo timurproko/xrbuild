@@ -93,7 +93,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
       const toast = `${root}?.querySelector('.xrb-toast:not([data-leaving])')`;
       for (const wrapped of [false, true]) {
         const target = `${origin}/preview/notice/`;
-        const url = wrapped ? `${origin}/fullscreen-preview.html?${new URLSearchParams({ target, route: '/preview/notice/', token: 'notice-test-token' })}` : target;
+        const url = wrapped ? `${origin}/fullscreen-preview.html?${new URLSearchParams({ route: '/preview/notice/', token: 'notice-test-token' })}#${target}` : target;
         await navigate(url, wrapped ? `!!document.querySelector('#preview')?.contentWindow?.runtime` : `!!window.runtime`);
         // Evaluate in the app document for both direct and fullscreen-wrapper previews.
         const app = async (expression: string) => evaluate(wrapped ? `document.querySelector('#preview').contentWindow.eval(${JSON.stringify(expression)})` : expression);
@@ -165,7 +165,7 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
     const route = '/preview/dev-notice/', token = 'dev-notice-token', session = 'dev-notice-session';
     const target = new URL('/dev-app', devOrigin);
     for (const [key, value] of Object.entries({ panel: origin, route, token, session })) target.searchParams.set(`app-preview-${key}`, value);
-    const wrapper = `${origin}/fullscreen-preview.html?${new URLSearchParams({ target: target.href, route, token, session })}`;
+    const wrapper = `${origin}/fullscreen-preview.html?${new URLSearchParams({ route, token, session })}#${target.href}`;
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.noticeMessages=[];addEventListener('message',event=>{if(event.origin!==${JSON.stringify(devOrigin)})return;if(event.data?.type==='notice-fixture-state')window.fixtureState=event.data;if(event.data?.type==='app-preview-notice')noticeMessages.push(event.data);});` });
       const until = async (expression: string) => {
@@ -212,7 +212,9 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
       // A stylesheet failure retains bounded readable/dismissible feedback, not a lost notice.
       await send('Network.enable');
       await send('Network.setBlockedURLs', { urls: [`${origin}/design-system.css`] });
-      await navigate(wrapper, '!!window.fixtureState');
+      const fallbackWrapper = new URL(wrapper);
+      fallbackWrapper.searchParams.set('case', 'stylesheet-blocked');
+      await navigate(fallbackWrapper.href, '!!window.fixtureState');
       await until(`!!document.querySelector('[role="alert"] button')`);
       assert.equal(await evaluate(`document.querySelector('[role="alert"]').textContent.includes('early replacement')`), true);
       await evaluate(`document.querySelector('[role="alert"] button').click()`);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { createServer as createPreparer } from 'node:http';
+import { createServer as createPreparer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
@@ -74,6 +74,98 @@ async function activationFixture(t: TestContext) {
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
 const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
 const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
+const reconnecting = `document.querySelector('[data-toast-id="panel-reconnecting"]')`;
+const errorModal = `document.querySelector('#ask[open] #ask-title')?.textContent === 'Something went wrong'`;
+
+function interceptReads(panel: ReturnType<typeof createServer>, intercept: (route: string | undefined, response: ServerResponse, forward: () => void) => boolean) {
+  const server = panel.server;
+  const handle = server.listeners('request')[0] as (req: IncomingMessage, res: ServerResponse) => void;
+  server.removeListener('request', handle);
+  server.prependListener('request', (req, res) => {
+    const forward = () => handle.call(server, req, res);
+    if (req.method !== 'GET' || !intercept(req.url, res, forward)) forward();
+  });
+}
+
+// Observe the browser's real fetch rejection without replacing the failing request with a mock exception.
+const observeRefreshFailures = `(() => {
+  const fetchPanel = window.fetch;
+  window.failedRefreshes = [];
+  window.fetch = async (...args) => {
+    try { return await fetchPanel(...args); }
+    catch (error) {
+      if (new URL(args[0], location.href).pathname === '/api/projects') window.failedRefreshes.push(error.name);
+      throw error;
+    }
+  };
+})()`;
+const appsReady = `document.querySelector('#dashboard')?.matches(':not([data-loading])') && !!document.xrbStatusBar`;
+
+test('Update restart tolerates a dropped in-flight Apps inventory refresh and reloads', options, async t => {
+  const f = await activationFixture(t);
+  const held = new Set<ServerResponse>();
+  let hold = false, restarting = false;
+  interceptReads(f.original, (route, response) => {
+    if (!hold || route !== '/api/projects') return false;
+    held.add(response);
+    return true;
+  });
+  f.original.panel.onRestart = () => { restarting = true; };
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(f.url, appsReady);
+      await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+      await evaluate(observeRefreshFailures);
+      await evaluate('window.__updateOldDocument = true');
+      hold = true;
+      await f.start();
+      await until(() => held.size > 0, 'Update job-end event triggered a real GET /api/projects refresh');
+      await until(async () => restarting && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'Update restart was announced');
+      const closing = f.original.close();
+      for (const response of held) response.destroy();
+      await closing;
+      await until(() => evaluate(`window.failedRefreshes.includes('TypeError')`), 'the in-flight refresh saw a browser network error');
+      assert.equal(await evaluate(errorModal), false, 'no generic modal over the Update restart notice');
+      assert.equal(await evaluate(`!!${reconnecting}`), false, 'the restart already owns connectivity feedback');
+      assert.match(await evaluate(`${notice}.textContent`), /Updated core .*Restarting.*reload/);
+      await f.replace();
+      await until(() => evaluate(`!window.__updateOldDocument && (${appsReady})`), 'Apps reloaded on the replacement');
+      assert.equal(await evaluate(errorModal), false);
+    });
+  } finally { for (const response of held) response.destroy(); }
+});
+
+test('an unexpected Apps refresh disconnect shows reconnecting feedback until the panel answers', options, async t => {
+  const f = await activationFixture(t);
+  let mode = '';
+  const pings: { response: ServerResponse; forward: () => void }[] = [];
+  interceptReads(f.original, (route, response, forward) => {
+    if (route === '/api/ping' && mode === 'offline') { pings.push({ response, forward }); return true; }
+    if (route !== '/api/projects' || !mode) return false;
+    if (mode === 'offline') response.destroy();
+    else { response.writeHead(500, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'Fixture inventory error' })); }
+    return true;
+  });
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(f.url, appsReady);
+      await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+      await evaluate(observeRefreshFailures);
+      mode = 'offline';
+      f.original.hub.send('projects-changed', {});
+      await until(() => evaluate(`window.failedRefreshes.includes('TypeError') && !!${reconnecting}`), 'network loss has friendly feedback');
+      assert.match(await evaluate(`${reconnecting}.textContent`), /Panel is not reachable.*Reconnecting/);
+      assert.equal(await evaluate(errorModal), false);
+      mode = '';
+      for (const ping of pings) if (!ping.response.destroyed) ping.forward();
+      await until(() => evaluate(`!${reconnecting}`), 'the notice cleared on a healthy ping');
+      mode = 'error';
+      f.original.hub.send('projects-changed', {});
+      await until(() => evaluate(errorModal), 'a real HTTP failure still shows the error dialog');
+      assert.match(await evaluate(`document.querySelector('#ask-details').textContent`), /Fixture inventory error/);
+    });
+  } finally { for (const { response } of pings) response.destroy(); }
+});
 
 for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Update activation is panel-owned: ${mode}`, options, async t => {
   const f = await activationFixture(t), origin = f.original.panel.instanceId;

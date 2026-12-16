@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
 import { isRestartingResponse } from '../ui/navigation.js';
+import { isPanelNetworkError } from '../ui/panel-availability.js';
 
 test('no blocker when the panel is idle', () => {
   assert.equal(launchBlocker({}), null);
@@ -52,10 +53,11 @@ async function reportHarness() {
   const start = app.indexOf('function report(e)');
   const source = app.slice(start, app.indexOf('\n}\n', start) + 2);
   const asked: Array<Record<string, unknown>> = [];
-  let restarts = 0, answer: unknown = true;
+  let restarts = 0, reconnects = 0, answer: unknown = true;
+  const document = { xrbPanelRestarting: false };
   const ask = async (options: Record<string, unknown>) => { asked.push(options); return options.closeOnly ? null : answer; };
-  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelUnavailable', 'document', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, () => false, { querySelector: () => null }) as (e: unknown) => void;
-  return { asked, report, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
+  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
+  return { asked, report, document, reconnects: () => reconnects, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
 }
 
 test('error dialog offers Restart only for restart-required refusals', async () => {
@@ -75,6 +77,20 @@ test('requests refused mid-restart open no error dialog', async () => {
   const h = await reportHarness();
   h.report({ status: 503, message: 'The panel is restarting', data: { error: 'The panel is restarting' } });
   assert.equal(h.asked.length, 0);
+});
+
+test('only unexpected network failures request reconnecting feedback', async () => {
+  const h = await reportHarness();
+  const failure = new TypeError('Failed to fetch');
+  h.document.xrbPanelRestarting = true;
+  h.report(failure);
+  assert.equal(h.reconnects(), 0);
+  h.document.xrbPanelRestarting = false;
+  h.report(failure);
+  assert.equal(h.reconnects(), 1);
+  assert.equal(h.asked.length, 0);
+  h.report(new TypeError('Cannot read properties of undefined (reading \'fetch\')'));
+  assert.equal(h.asked.length, 1, 'a code error mentioning fetch is not a network failure');
 });
 
 test('declining Restart leaves the panel running', async () => {

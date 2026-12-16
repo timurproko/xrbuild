@@ -374,7 +374,12 @@ export class Panel {
   private sessionHandPresetId = 'default';
   private runHands: HandsRunOverrides | null = null;
   private currentRunHands(): HandsRunOverrides | null {
-    return this.runner.state().phase === 'running' && this.liveHands === this.runHands?.live ? this.runHands : null;
+    return this.runner.state().phase === 'running' ? this.runHandsForDiagnostics() : null;
+  }
+  /** Stop keeps the bound runtime diagnostic readable, but does not keep its editor alive. */
+  private runHandsForDiagnostics(): HandsRunOverrides | null {
+    const phase = this.runner.state().phase;
+    return (phase === 'running' || phase === 'stopping') && this.liveHands === this.runHands?.live ? this.runHands : null;
   }
   private requireRunHands(id: unknown): HandsRunOverrides {
     const run = this.currentRunHands();
@@ -3061,7 +3066,8 @@ ${target.identity.slug}`;
         href = compatibleLaunchUrl(url).href;
         if (!devUrl) return this.launchBrowser(href, options.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
-        wrapper.searchParams.set('target', href);
+        // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
+        wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
@@ -3837,7 +3843,7 @@ ${target.identity.slug}`;
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
         // Apps reads the saved launch preset, but its badge needs the running app's volatile choice and delivery together.
-        const managed = this.currentRunHands(), app = this.runner.state(), runEpoch = app.capture?.epoch;
+        const managed = this.runHandsForDiagnostics(), app = this.runner.state(), runEpoch = app.capture?.epoch;
         const liveMesh = managed && preset.id === app.handPresetId && preset.id === managed.context.presetId &&
           managed.context.projectId === app.projectId && managed.live.envelope.runId === runEpoch
           ? { runEpoch, choice: managed.read().postprocessing, running: !!this.meshRun, delivery: this.meshRun?.state() ?? null } : null;

@@ -57,6 +57,7 @@ apps save the id in their project manifest; read-only embedded apps use personal
 `default` reference silently shows and uses the first listed Hands preset for launch, publication and packaging, without rewriting
 the stored reference. Only an actual selection change saves a new id. With no added presets, the dropdown is disabled with
 “No presets”; the existing editable base profile remains the runtime fallback without becoming a selectable list entry.
+In Apps, the preset status chip follows the tracker for that app and launch preset. It shows green **Running** while the tracker reports frames, even if the app is still stopping, and returns to **Ready** after tracking stops. Tracker startup and errors are shown without hiding any preset or mesh diagnostic.
 
 Run, Publish and Build package resolve the app's preset once when the operation starts. During a managed run,
 Hands shows that run's current values instead of editing the workspace's selected preset. Transform and drawing settings,

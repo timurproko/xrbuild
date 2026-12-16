@@ -45,8 +45,9 @@ export async function handPresetStatusFixture(workspace: string, uiDir?: string)
       panel.runner.set({ projectId, projectName, handPresetId: launchPreset, phase: 'running', status: null, startedMs: Date.now() + next++, capture: { epoch: live.envelope.runId, enabledKinds: [], changedAtMs: 0 } });
       return live.envelope.runId;
     };
-    const report = (handState: string) => panel.runner.onHostLine(`@status ${JSON.stringify({ uptimeS: 1, pageFps: 60, frameMs: 16.7, handsHz: handState === 'running' ? 45 : 0, handState, hands: 0, clients: 1 })}`);
+    const report = (handState: string, handsHz = handState === 'running' ? 45 : 0) => panel.runner.onHostLine(`@status ${JSON.stringify({ uptimeS: 1, pageFps: 60, frameMs: 16.7, handsHz, handState, hands: 0, clients: 1 })}`);
+    const stopping = () => panel.runner.set({ phase: 'stopping' });
     const stop = () => panel.runner.set({ phase: 'idle', status: null });
-    return { app, begin, report, stop, close, presetId, request };
+    return { app, begin, report, stopping, stop, close, presetId, request };
   } catch (error) { await close(); throw error; }
 }
