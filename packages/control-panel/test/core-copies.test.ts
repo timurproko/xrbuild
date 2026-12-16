@@ -233,6 +233,9 @@ test('Rebuild aligns old template pins with the refreshed runtime without replac
 test('Rebuild stages the legacy font without inspecting or editing renamed scenes or comments', async () => {
   const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
   try {
+    const fontDirectory = path.join(f.dir, 'assets/fonts/helvetiker');
+    const readme = path.join(fontDirectory, 'README.md');
+    await fs.mkdir(fontDirectory, { recursive: true }); await fs.writeFile(readme, 'Keep this project note.');
     const source = path.join(f.dir, 'src/assets/starter-scene.tsx'), note = path.join(f.dir, 'src/notes.ts');
     await fs.mkdir(path.dirname(source), { recursive: true });
     const legacy = 'three/examples/fonts/helvetiker_bold.typeface.json';
@@ -242,7 +245,23 @@ test('Rebuild stages the legacy font without inspecting or editing renamed scene
     assert.equal(await fs.readFile(source, 'utf8'), code);
     assert.equal(await fs.readFile(note, 'utf8'), comment);
     const font = 'helvetiker_bold.typeface.json';
-    assert.deepEqual(await fs.readFile(path.join(f.dir, 'assets/fonts/helvetiker', font)), await fs.readFile(path.join(core, 'third_party/fonts/files', font)));
+    assert.deepEqual(await fs.readFile(path.join(fontDirectory, font)), await fs.readFile(path.join(core, 'third_party/fonts/files', font)));
+    assert.equal(await fs.readFile(readme, 'utf8'), 'Keep this project note.');
+    assert.match(await fs.readFile(path.join(fontDirectory, 'VENDORED-NOTICE.txt'), 'utf8'), /LicenseRef-MgOpen-Font/);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild refuses a conflicting legacy font notice before advancing dependency pins', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    await fs.mkdir(dir, { recursive: true });
+    const notice = path.join(dir, 'LICENSE'); await fs.writeFile(notice, 'Authored notice');
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*LICENSE/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readdir(dir), ['LICENSE']);
+    assert.equal(await fs.readFile(notice, 'utf8'), 'Authored notice');
   } finally { await f.dispose(); }
 });
 

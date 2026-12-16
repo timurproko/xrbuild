@@ -69,10 +69,13 @@ type DrawMaterial = THREE.Material | THREE.Material[];
 type DrawMesh = THREE.Mesh<THREE.BufferGeometry, DrawMaterial>;
 const supported = (m: THREE.Material): m is SourceMaterial => m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshPhongMaterial;
 const baseShader = THREE.Material.prototype.onBeforeCompile;
+const baseMaterialDraw = THREE.Material.prototype.onBeforeRender;
+type EyeUniforms = { visibility: THREE.IUniform<THREE.Texture | null>; depth: THREE.IUniform<THREE.Texture | null> };
+const eyeUniforms = new WeakMap<THREE.WebGLRenderer, EyeUniforms>();
 const opaque = (m: THREE.Material) => m.visible && m.colorWrite && m.depthWrite && m.depthTest && !m.transparent && !m.alphaToCoverage
   && m.userData.ambientOcclusion !== false && !(m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0);
 const canReplay = (m: THREE.Material): m is SourceMaterial | THREE.MeshBasicMaterial => opaque(m)
-  && (supported(m) || m instanceof THREE.MeshBasicMaterial) && m.onBeforeCompile === baseShader;
+  && (supported(m) || m instanceof THREE.MeshBasicMaterial) && m.onBeforeCompile === baseShader && m.onBeforeRender === baseMaterialDraw;
 
 const varying = 'varying vec4 vAppAOClip;';
 const aoHeader = `${varying}\nuniform sampler2D appAOVisibility;\nuniform sampler2D appAODepth;`;
@@ -84,6 +87,34 @@ if (abs(appAOFar - appAOPosition.z) < 0.0007) {
   outgoingLight *= texture2D(appAOVisibility, appAOPosition.xy).r;
 }
 #include <opaque_fragment>`;
+
+// Use one shader variant per original material, not one per eye or pass instance. Three caches
+// the uniform references per renderer; point those references at the active eye only during draw.
+function withOcclusionShader(material: SourceMaterial, uniforms: EyeUniforms, restore: (() => void)[]): void {
+  const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
+  const ownsCompile = Object.hasOwn(material, 'onBeforeCompile'), ownsKey = Object.hasOwn(material, 'customProgramCacheKey');
+  const shader: typeof compile = (program) => {
+    program.uniforms.appAOVisibility = uniforms.visibility;
+    program.uniforms.appAODepth = uniforms.depth;
+    program.vertexShader = `${varying}\n` + program.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvAppAOClip = gl_Position;');
+    program.fragmentShader = `${aoHeader}\n` + program.fragmentShader.replace('#include <opaque_fragment>', shade);
+  };
+  const aoKey = () => `${key.call(material)}|app-opaque-ao-2`;
+  let invalidated = false;
+  restore.push(() => {
+    if (material.onBeforeCompile === shader) {
+      if (ownsCompile) material.onBeforeCompile = compile; else Reflect.deleteProperty(material, 'onBeforeCompile');
+    }
+    if (material.customProgramCacheKey === aoKey) {
+      if (ownsKey) material.customProgramCacheKey = key; else Reflect.deleteProperty(material, 'customProgramCacheKey');
+    }
+    if (invalidated) material.needsUpdate = true;
+  });
+  material.onBeforeCompile = shader;
+  material.customProgramCacheKey = aoKey;
+  material.needsUpdate = true;
+  invalidated = true;
+}
 
 function copyDepth(depth: THREE.MeshDepthMaterial, m: SourceMaterial | THREE.MeshBasicMaterial): void {
   // Preserve cutouts, displacement, culling and local clipping without running beauty callbacks a second time.
@@ -109,7 +140,7 @@ export class OpaqueEyeOcclusion {
   private readonly source = new THREE.WebGLRenderTarget(2, 2, { depthTexture: this.depth });
   private readonly visibility = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false });
   private readonly hidden = new THREE.MeshDepthMaterial({ visible: false });
-  private readonly materials = new Map<THREE.Material, { depth: THREE.MeshDepthMaterial; beauty?: SourceMaterial; revision: number }>();
+  private readonly materials = new Map<THREE.Material, THREE.MeshDepthMaterial>();
   private readonly meshes = new Map<DrawMesh, DrawMesh>();
   private readonly instances = new WeakMap<THREE.InstancedMesh, { attribute: THREE.InstancedBufferAttribute; version: number }>();
   private readonly Pass: N8AOConstructor;
@@ -121,119 +152,115 @@ export class OpaqueEyeOcclusion {
     this.visibility.texture.name = 'app-ao-visibility';
   }
 
-  private variant(m: SourceMaterial | THREE.MeshBasicMaterial) {
-    let pair = this.materials.get(m);
-    if (!pair) {
-      const depth = new THREE.MeshDepthMaterial({ colorWrite: false });
-      const beauty = supported(m) ? m.clone() : undefined;
-      if (beauty) {
-        beauty.customProgramCacheKey = () => `${m.customProgramCacheKey()}|app-opaque-ao-1`;
-        beauty.onBeforeCompile = (shader) => {
-          shader.uniforms.appAOVisibility = { value: this.visibility.texture };
-          shader.uniforms.appAODepth = { value: this.depth };
-          shader.vertexShader = `${varying}\n` + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvAppAOClip = gl_Position;');
-          shader.fragmentShader = `${aoHeader}\n` + shader.fragmentShader.replace('#include <opaque_fragment>', shade);
-        };
+  private prepareDepth(scene: THREE.Scene, camera: THREE.Camera): SourceMaterial[] {
+    const active = new Set<DrawMesh>(), activeMaterials = new Set<THREE.Material>(), protectedMaterials = new Set<THREE.Material>();
+    const candidates: DrawMesh[] = [];
+    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    // A material shared with any protected draw stays unmodified for all draws. No custom
+    // renderer sorting, material substitution, or extra calls to authored render hooks.
+    const visit = (object: THREE.Object3D, excluded: boolean) => {
+      if (!object.visible) return;
+      excluded ||= object.userData.ambientOcclusion === false;
+      if (object.layers.test(camera.layers)) {
+        if (!excluded && object instanceof THREE.Mesh && !(object instanceof THREE.SkinnedMesh) && !(object instanceof THREE.BatchedMesh)
+          && object.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) candidates.push(object as DrawMesh);
+        else if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite) {
+          for (const material of Array.isArray(object.material) ? object.material : [object.material]) protectedMaterials.add(material);
+        }
       }
-      pair = { depth, beauty, revision: m.version };
-      this.materials.set(m, pair);
+      for (const child of object.children) visit(child, excluded);
+    };
+    visit(scene, false);
+    for (const mesh of candidates) {
+      const original = mesh.material;
+      const depth = (Array.isArray(original) ? original : [original]).map(m => {
+        if (protectedMaterials.has(m) || !canReplay(m)) return this.hidden;
+        let material = this.materials.get(m);
+        if (!material) this.materials.set(m, material = new THREE.MeshDepthMaterial({ colorWrite: false }));
+        if (!activeMaterials.has(m)) copyDepth(material, m);
+        activeMaterials.add(m);
+        return material;
+      });
+      if (depth.some(m => m !== this.hidden)) {
+        active.add(mesh);
+        let proxy = this.meshes.get(mesh);
+        if (!proxy) {
+          proxy = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, this.hidden, 0) : new THREE.Mesh(mesh.geometry, this.hidden);
+          proxy.matrixAutoUpdate = false;
+          this.meshes.set(mesh, proxy);
+          this.depthScene.add(proxy);
+        }
+        if (mesh instanceof THREE.InstancedMesh && proxy instanceof THREE.InstancedMesh) {
+          const attribute = mesh.instanceMatrix, before = this.instances.get(proxy);
+          // Own the instance buffer so retiring the depth proxy never retires the app's buffer.
+          if (before?.attribute !== attribute || before.version !== attribute.version || proxy.count !== mesh.count) {
+            if (proxy.instanceMatrix.count !== attribute.count) proxy.instanceMatrix = new THREE.InstancedBufferAttribute(attribute.array.slice(), attribute.itemSize, attribute.normalized, attribute.meshPerAttribute);
+            else proxy.instanceMatrix.array.set(attribute.array);
+            proxy.instanceMatrix.needsUpdate = true;
+            this.instances.set(proxy, { attribute, version: attribute.version });
+          }
+          proxy.count = mesh.count; proxy.boundingSphere = mesh.boundingSphere; proxy.morphTexture = mesh.morphTexture;
+        }
+        proxy.geometry = mesh.geometry; proxy.layers.mask = mesh.layers.mask; proxy.renderOrder = mesh.renderOrder;
+        proxy.frustumCulled = mesh.frustumCulled; proxy.visible = true; proxy.matrix.copy(mesh.matrixWorld);
+        proxy.morphTargetInfluences = mesh.morphTargetInfluences;
+        proxy.material = Array.isArray(original) ? depth : depth[0];
+      }
     }
-    copyDepth(pair.depth, m);
-    if (pair.beauty && supported(m)) {
-      pair.beauty.copy(m);
-      if (pair.revision !== m.version) { pair.revision = m.version; pair.beauty.needsUpdate = true; }
-    }
-    return pair;
+    for (const [mesh, proxy] of this.meshes) if (!active.has(mesh)) this.releaseMesh(mesh, proxy);
+    for (const [material, depth] of this.materials) if (!activeMaterials.has(material)) { depth.dispose(); this.materials.delete(material); }
+    return [...activeMaterials].filter(supported);
   }
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, draw: () => void): void {
     if (this.failed || scene.overrideMaterial || renderer.xr.isPresenting || width < 2 || height < 2) { draw(); return; }
-    const replacements: { mesh: DrawMesh; original: DrawMaterial; beauty: DrawMaterial }[] = [];
-    const active = new Set<DrawMesh>(), activeMaterials = new Set<THREE.Material>();
-    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
-    const visit = (object: THREE.Object3D) => {
-      if (!object.visible || object.userData.ambientOcclusion === false) return;
-      if (object instanceof THREE.Mesh && !(object instanceof THREE.SkinnedMesh) && !(object instanceof THREE.BatchedMesh)
-        && object.layers.test(camera.layers) && object.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) {
-        const mesh = object as DrawMesh;
-        const original = mesh.material;
-        const list = Array.isArray(original) ? original : [original];
-        const pairs = list.map(m => {
-          if (!canReplay(m)) return null;
-          if (activeMaterials.has(m)) return this.materials.get(m)!;
-          activeMaterials.add(m);
-          return this.variant(m);
-        });
-        if (pairs.some(Boolean)) {
-          active.add(mesh);
-          let proxy = this.meshes.get(mesh);
-          if (!proxy) {
-            proxy = object instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(mesh.geometry, this.hidden, 0) : new THREE.Mesh(mesh.geometry, this.hidden);
-            proxy.matrixAutoUpdate = false;
-            this.meshes.set(mesh, proxy);
-            this.depthScene.add(proxy);
-          }
-          if (object instanceof THREE.InstancedMesh && proxy instanceof THREE.InstancedMesh) {
-            const attribute = object.instanceMatrix, before = this.instances.get(proxy);
-            // Own the instance buffer so retiring the depth proxy never retires the app's buffer.
-            if (before?.attribute !== attribute || before.version !== attribute.version || proxy.count !== object.count) {
-              if (proxy.instanceMatrix.count !== attribute.count) proxy.instanceMatrix = new THREE.InstancedBufferAttribute(attribute.array.slice(), attribute.itemSize, attribute.normalized, attribute.meshPerAttribute);
-              else proxy.instanceMatrix.array.set(attribute.array);
-              proxy.instanceMatrix.needsUpdate = true;
-              this.instances.set(proxy, { attribute, version: attribute.version });
-            }
-            proxy.count = object.count; proxy.boundingSphere = object.boundingSphere; proxy.morphTexture = object.morphTexture;
-          }
-          proxy.geometry = mesh.geometry; proxy.layers.mask = mesh.layers.mask; proxy.renderOrder = mesh.renderOrder;
-          proxy.frustumCulled = mesh.frustumCulled; proxy.visible = true; proxy.matrix.copy(mesh.matrixWorld);
-          proxy.morphTargetInfluences = mesh.morphTargetInfluences;
-          const depth = pairs.map(pair => pair?.depth ?? this.hidden);
-          proxy.material = Array.isArray(original) ? depth : depth[0];
-          const lit = list.map((m, i) => pairs[i]?.beauty ?? m);
-          if (pairs.some(pair => pair?.beauty)) replacements.push({ mesh, original, beauty: Array.isArray(original) ? lit : lit[0] });
-        }
-      }
-      for (const child of object.children) visit(child);
-    };
-    visit(scene);
-    for (const [mesh, proxy] of this.meshes) if (!active.has(mesh)) this.releaseMesh(mesh, proxy);
-    for (const [material, pair] of this.materials) if (!activeMaterials.has(material)) {
-      pair.depth.dispose(); pair.beauty?.dispose(); this.materials.delete(material);
-    }
-    if (!replacements.length) { draw(); return; }
-    const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
-    const autoClear = renderer.autoClear, xrEnabled = renderer.xr.enabled;
+    const restore: (() => void)[] = [];
+    const restoreShaders = () => { while (restore.length) restore.pop()!(); };
     try {
-      const orthographic = camera instanceof THREE.OrthographicCamera;
-      if (!this.pass || this.orthographic !== orthographic) {
-        if (this.pass) disposeN8AO(this.pass);
-        this.pass = configureN8AO(this.Pass, scene, camera, this.mode, this.depth);
-        this.orthographic = orthographic;
+      const lit = this.prepareDepth(scene, camera);
+      if (lit.length) {
+        const orthographic = camera instanceof THREE.OrthographicCamera;
+        if (!this.pass || this.orthographic !== orthographic) {
+          if (this.pass) disposeN8AO(this.pass);
+          this.pass = null;
+          this.pass = configureN8AO(this.Pass, scene, camera, this.mode, this.depth);
+          this.orthographic = orthographic;
+        }
+        this.pass.scene = scene; this.pass.camera = camera;
+        if (this.source.width !== width || this.source.height !== height) {
+          this.source.setSize(width, height); this.visibility.setSize(width, height);
+        }
+        this.pass.configuration.aoRadius = Math.max(8, height * .028);
+        this.pass.setSize(width, height);
+        const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+        const autoClear = renderer.autoClear, xrEnabled = renderer.xr.enabled;
+        try {
+          renderer.xr.enabled = false;
+          renderer.setRenderTarget(this.source);
+          renderer.clear(true, true, false);
+          renderer.autoClear = false;
+          renderer.render(this.depthScene, camera);
+          this.pass.render(renderer, this.source, this.visibility);
+        } finally {
+          renderer.autoClear = autoClear;
+          renderer.xr.enabled = xrEnabled;
+          renderer.setRenderTarget(target, face, mip);
+        }
+        let uniforms = eyeUniforms.get(renderer);
+        if (!uniforms) eyeUniforms.set(renderer, uniforms = { visibility: { value: null }, depth: { value: null } });
+        const { visibility, depth } = uniforms;
+        const previousVisibility = visibility.value, previousDepth = depth.value;
+        visibility.value = this.visibility.texture; depth.value = this.depth;
+        restore.push(() => { visibility.value = previousVisibility; depth.value = previousDepth; });
+        for (const material of lit) withOcclusionShader(material, uniforms, restore);
       }
-      this.pass.scene = scene; this.pass.camera = camera;
-      if (this.source.width !== width || this.source.height !== height) {
-        this.source.setSize(width, height); this.visibility.setSize(width, height);
-      }
-      this.pass.configuration.aoRadius = Math.max(8, height * .028);
-      this.pass.setSize(width, height);
-      renderer.xr.enabled = false;
-      renderer.setRenderTarget(this.source);
-      renderer.clear(true, true, false);
-      renderer.autoClear = false;
-      renderer.render(this.depthScene, camera);
-      this.pass.render(renderer, this.source, this.visibility);
     } catch (error) {
       this.failed = true;
+      restoreShaders();
       console.warn('Ambient occlusion unavailable; drawing without it.', error);
-    } finally {
-      renderer.autoClear = autoClear;
-      renderer.xr.enabled = xrEnabled;
-      renderer.setRenderTarget(target, face, mip);
     }
-    if (this.failed) { draw(); return; }
-    for (const { mesh, beauty } of replacements) mesh.material = beauty;
     try { draw(); }
-    finally { for (const { mesh, original } of replacements) mesh.material = original; }
+    finally { restoreShaders(); }
   }
 
   private releaseMesh(mesh: DrawMesh, proxy: DrawMesh): void {
@@ -248,7 +275,7 @@ export class OpaqueEyeOcclusion {
   dispose(): void {
     if (this.pass) { disposeN8AO(this.pass); this.pass = null; }
     for (const [mesh, proxy] of this.meshes) this.releaseMesh(mesh, proxy);
-    for (const { depth, beauty } of this.materials.values()) { depth.dispose(); beauty?.dispose(); }
+    for (const depth of this.materials.values()) depth.dispose();
     this.materials.clear();
     this.source.depthTexture = null;
     this.source.dispose(); this.depth.dispose();

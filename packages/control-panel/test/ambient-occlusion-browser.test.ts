@@ -81,17 +81,73 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
             result.push({stereo,ambientOcclusion,w,h,dark,maxDark,uiChanges,uiPixels,counts:[uiDraws,glassDraws],baseCounts,depths:[...depths],masks:[...masks],error:gl.getError(),restored:gray===scene.children[1].material && r.getRenderTarget()===null});
           }
         }
+        // Exercise the colour pass with original material identities, same-depth sort ties and
+        // application callbacks/metadata. Depth replay must never invoke those callbacks.
+        rt.setStereo(false); rt.view.setEyeSize(160,128); rt.view.applyCanvasSize();
+        const camera = new THREE.OrthographicCamera(-.4,.4,.32,-.32,.01,4); camera.position.z=.6;
+        const authored = new THREE.Scene(); authored.add(new THREE.AmbientLight(0xffffff,3));
+        const circular = new THREE.MeshStandardMaterial({ color: '#00ff00' });
+        circular.userData.self = circular.userData;
+        const red = new THREE.MeshStandardMaterial({ color: '#ff0000' });
+        const hooked = new THREE.MeshStandardMaterial({ color: '#00ff00' });
+        let calls = 0, order = [];
+        function pane(x, material, tag) {
+          const object = new THREE.Mesh(new THREE.PlaneGeometry(.17,.17),material);
+          object.position.x = x;
+          object.onAfterRender = (_r,_s,_c,_g,drawn) => {
+            if (drawn !== material || object.material !== material) errors.push('authored material replaced: '+tag);
+            order.push(tag);
+          };
+          authored.add(object); return object;
+        }
+        pane(-.2,circular,'lower'); excludeFromAmbientOcclusion(pane(-.2,red,'protected'));
+        const hookMesh = pane(.2,hooked,'hook');
+        hooked.onBeforeRender = function(_r,_s,_c,_g,object) {
+          if (this !== hooked || object !== hookMesh) errors.push('callback used the wrong receiver or object');
+          this.color.set('#ff0000'); calls++;
+        };
+        const authoredFrames = [];
+        for (const ambientOcclusion of ['off','full','off','half','off']) {
+          rt.setRendering({ambientOcclusion}); await wait(ambientOcclusion !== 'off');
+          order = []; calls = 0; hooked.color.set('#00ff00');
+          rt.render(authored,camera);
+          const pixels = read(), sample = x => [...pixels.slice(4*(64*160+x),4*(64*160+x)+4)];
+          authoredFrames.push({ calls, order, overlap:sample(40), hook:sample(120),
+            sameMetadata:circular.userData.self === circular.userData,
+            restored:!Object.hasOwn(circular,'onBeforeCompile') && !Object.hasOwn(circular,'customProgramCacheKey') });
+        }
+        const locked = new THREE.MeshStandardMaterial({ color: '#ffffff' });
+        Object.defineProperty(locked,'customProgramCacheKey',{ value:locked.customProgramCacheKey });
+        pane(0,locked,'locked');
+        let fallbacks = 0;
+        const warn = console.warn;
+        console.warn = (...args) => { if (String(args[0]).startsWith('Ambient occlusion unavailable')) fallbacks++; else warn(...args); };
+        try {
+          rt.setRendering({ambientOcclusion:'full'}); await wait(true);
+          order = []; calls = 0;
+          rt.render(authored,camera);
+        } finally { console.warn = warn; }
+        const fallback = { count:fallbacks, calls, order,
+          restored:!Object.hasOwn(circular,'onBeforeCompile') && !Object.hasOwn(circular,'customProgramCacheKey') && !Object.hasOwn(locked,'onBeforeCompile') };
         rt.setRendering({ambientOcclusion:'half'}); rt.setRendering({ambientOcclusion:'full'}); rt.setRendering({ambientOcclusion:'off'});
         await new Promise(resolve=>setTimeout(resolve,50)); await wait(false);
         rt.dispose(); r.dispose(); r.forceContextLoss();
-        return {result, errors};
+        return {result, errors, authoredFrames, fallback};
       }` : null }],
     build: { write: false, target: 'es2022', lib: { entry, name: 'aoProbe', formats: ['iife'] }, minify: false },
   });
   await withBrowser(async ({ evaluate }) => {
-    const { result, errors } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn aoProbe(); })()`);
+    const { result, errors, authoredFrames, fallback } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn aoProbe(); })()`);
     assert.deepEqual(errors, []);
     assert.equal(result.length, 4);
+    assert.deepEqual(authoredFrames[0].order, ['lower', 'protected', 'hook']);
+    assert.deepEqual(fallback, { count: 1, calls: 1, order: ['lower', 'protected', 'hook', 'locked'], restored: true });
+    for (const frame of authoredFrames) {
+      assert.equal(frame.calls, 1);
+      assert.equal(frame.sameMetadata, true); assert.equal(frame.restored, true);
+      for (const pixel of [frame.overlap, frame.hook]) assert.ok(pixel[0] > 170 && pixel[1] < 5 && pixel[2] < 5, JSON.stringify(frame));
+      assert.deepEqual(frame, authoredFrames[0], 'AO transitions must preserve the authored draw and opaque tie ordering');
+    }
     for (const row of result) {
       assert.equal(row.error, 0, JSON.stringify(row)); assert.equal(row.restored, true);
       assert.equal(row.depths.length, row.stereo ? 2 : 1);

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -173,7 +174,12 @@ test('public template and embedded apps pass desktop and source targets', { time
       await fs.mkdir(path.dirname(path.join(template, location)), { recursive: true });
       await fs.writeFile(path.join(template, location), body);
       for (const entry of entries) await fs.writeFile(path.join(template, entry.name), location === moved ? entry.code.replaceAll('./scene.tsx', './assets/starter-scene.tsx') : entry.code);
-      await fs.rm(path.join(template, 'assets/fonts/helvetiker'), { recursive: true });
+      const fontDir = path.join(template, 'assets/fonts/helvetiker');
+      await fs.rm(fontDir, { recursive: true });
+      if (location === moved) {
+        await fs.mkdir(fontDir, { recursive: true });
+        await fs.writeFile(path.join(fontDir, 'README.md'), 'Author font notes');
+      }
       await fs.writeFile(file, JSON.stringify(oldPackage, null, 2));
       const project = await readProject(template, 'template', 'unsorted');
       assert.ok(project);
@@ -181,10 +187,13 @@ test('public template and embedded apps pass desktop and source targets', { time
       assert.equal(await fs.readFile(path.join(template, location), 'utf8'), body);
       pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
       pnpm(['run', 'build'], template, log);
-      if (location === moved) await probeDev(location, true);
+      if (location === moved) {
+        assert.equal(await fs.readFile(path.join(fontDir, 'README.md'), 'utf8'), 'Author font notes');
+        await probeDev(location, true);
+      }
     }
   });
-  let embedded!: string, owner!: string;
+  let embedded!: string, launcher!: string, owner!: string;
   await report('prepare-embedded', async log => {
     const workspace = path.join(root, 'e'); await fs.mkdir(workspace);
     const plan = await embeddedWorkspacePlan(REPO), inputs = await embeddedInputs(REPO, plan.excluded);
@@ -196,15 +205,21 @@ test('public template and embedded apps pass desktop and source targets', { time
     await snapshot.install(ctx);
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'build');
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'test');
+    await snapshot.run(ctx, 'projects/core/launcher', 'build');
     await snapshot.markWorking('complete');
     owner = snapshot.snapshot; embedded = path.join(owner, 'projects/archive/hello-cube');
+    launcher = path.join(owner, 'projects/core/launcher');
     // The real generated tree, not string arithmetic: every installed and stored path fits the declared fixture tail.
     const longest = await longestGeneratedPath(workspace, await fs.realpath(scratch));
     log(`longest generated path below the test root: ${longest.length} characters (${longest.path})`);
     assert.ok(longest.length <= FIXTURE_TAIL, `generated path ${longest.path} is ${longest.length} > ${FIXTURE_TAIL} characters below the test root`);
   });
-  for (const [name, source, dependencyRoot] of [['template', template, template], ['embedded', embedded, owner]]) {
-    for (const target of ['desktop', 'source']) await t.test(`${name} ${target}`, async () => report(`${name}-${target}`, async output => {
+  const runtimeRequire = createRequire(import.meta.resolve('@app/runtime'));
+  for (const [name, source, dependencyRoot, targets] of [
+    ['template', template, template, ['desktop', 'source']], ['embedded', embedded, owner, ['desktop', 'source']],
+    ['launcher', launcher, owner, ['desktop']],
+  ] as const) {
+    for (const target of targets) await t.test(`${name} ${target}`, async () => report(`${name}-${target}`, async output => {
       const messages: string[] = [], log = (line: string) => { messages.push(line); output(line); };
       const targetRoot = path.join(root, `${name}-${target}`);
       const native = await fixtureNative(targetRoot, path.join(source, 'dist'), log);
@@ -235,10 +250,12 @@ test('public template and embedded apps pass desktop and source targets', { time
         const html = await fs.readFile(path.join(relocated, 'app/index.html'), 'utf8');
         assert.match(html, /__APP_RENDERING__=\{"renderScale":1,"quality":"high","ambientOcclusion":"off"\}/);
         const notices = path.join(relocated, 'app/assets/licenses');
-        assert.match(await fs.readFile(path.join(notices, 'n8ao-LICENSE.txt'), 'utf8'), /CC0 1\.0 Universal/);
-        assert.match(await fs.readFile(path.join(notices, 'postprocessing-LICENSE.txt'), 'utf8'), /This notice may not be removed or altered/);
+        for (const [dependency, upstream] of [['n8ao', 'LICENSE'], ['postprocessing', 'LICENSE.md']]) {
+          const dependencyRoot = path.dirname(path.dirname(runtimeRequire.resolve(dependency)));
+          assert.deepEqual(await fs.readFile(path.join(notices, `${dependency}-LICENSE.txt`)), await fs.readFile(path.join(dependencyRoot, upstream)));
+        }
         const scripts = (await fs.readdir(native.app, { recursive: true })).filter(file => file.endsWith('.js'));
-        assert.ok(scripts.length > 0, 'real Vite output required');
+        assert.ok(scripts.some(file => /(?:^|[/\\])N8AO-[\w-]+\.js$/.test(file)), 'real Vite AO chunk required');
         for (const file of scripts) assert.deepEqual(await fs.readFile(path.join(relocated, 'app', file)), await fs.readFile(path.join(native.app, file)), `authored script preserved: ${file}`);
       }
     }));

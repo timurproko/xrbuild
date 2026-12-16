@@ -47,6 +47,22 @@ export function assetFile(dir, base, request) {
   return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
 }
 
+function emitRenderNotices(context, bundle, occupied) {
+  // AO is lazy but its chunk is distributed with the build. Include the pinned dependencies' actual notices.
+  if (!Object.values(bundle).some(entry => entry.type === 'chunk' && Object.keys(entry.modules).some(id => /[/\\]n8ao[/\\]dist[/\\]N8AO\.js$/.test(id)))) return;
+  for (const [dependency, notice] of [['n8ao', 'LICENSE'], ['postprocessing', 'LICENSE.md']]) {
+    const fileName = `${APP_ASSETS_FOLDER}/licenses/${dependency}-LICENSE.txt`;
+    if (bundle[fileName] || occupied?.has(fileName)) context.error(`App asset occupies the dependency notice path ${fileName}`);
+    const directory = path.dirname(path.dirname(require.resolve(dependency)));
+    context.emitFile({ type: 'asset', fileName, source: fs.readFileSync(path.join(directory, notice)) });
+  }
+}
+
+/** For apps that ship the runtime but do not use the app asset folder plugin. */
+export function renderDependencyNotices() {
+  return { name: 'render-dependency-notices', generateBundle(_options, bundle) { emitRenderNotices(this, bundle); } };
+}
+
 export function appAssets(options = {}) {
   const folder = options.folder ?? APP_ASSETS_FOLDER;
   let dir = '', base = '/', logger = console;
@@ -82,15 +98,7 @@ export function appAssets(options = {}) {
         if (bundle[fileName]) this.error(`${folder}/${relative} has the same path as a generated file; rename it`);
         this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(path.join(dir, relative)) });
       }
-      // AO is lazy but its chunk is distributed with the build. Include the pinned dependencies' actual notices.
-      if (Object.values(bundle).some(entry => entry.type === 'chunk' && Object.keys(entry.modules).some(id => /[/\\]n8ao[/\\]dist[/\\]N8AO\.js$/.test(id)))) {
-        for (const [dependency, notice] of [['n8ao', 'LICENSE'], ['postprocessing', 'LICENSE.md']]) {
-          const fileName = `${APP_ASSETS_FOLDER}/licenses/${dependency}-LICENSE.txt`;
-          if (bundle[fileName] || files.includes(`licenses/${dependency}-LICENSE.txt`)) this.error(`App asset occupies the dependency notice path ${fileName}`);
-          const directory = path.dirname(path.dirname(require.resolve(dependency)));
-          this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(path.join(directory, notice)) });
-        }
-      }
+      emitRenderNotices(this, bundle, new Set(files.map(file => `${APP_ASSETS_FOLDER}/${file}`)));
       if (files.length) logger.info(`App assets: ${files.length} file${files.length === 1 ? '' : 's'} from ${folder}/.`);
     },
   };
