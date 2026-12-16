@@ -69,6 +69,13 @@ saved now, resolves Hands, display, screen, Debug and plugin owners once, and fr
 waiting job keeps those values and checks again that what they need is still there from the same owner. A changed or missing
 one is an error with its name, never a substitute. Every consumer takes values from the snapshot, not from a second read.
 
+A chosen screen is saved as a slot; `src/run-local-bindings.ts` keeps which physical display it is on this machine, as a hash
+of its device path that no page, log, package or command line ever gets. The start proves it again. The native host
+(`native/host/src/builtin_placement.cpp`) checks it before it creates, shows and loads anything, and answers with one
+`@monitor-placement` line; `src/host-runner.ts` keeps the run `starting` until that line and gives up after 10 seconds. A
+Browser run (`src/preview-browser.ts`) opens on the empty `ui/preview-hold.html`, which gets the app's address only once
+`src/preview-window.ps1` finds that window on the chosen screen. A host older than this cannot answer: rebuild it.
+
 On the page, `ui/run-settings-state.js` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
 with the shown platform and Run values over it. Save only what `savedManifest` returns, so shown Run values never enter the

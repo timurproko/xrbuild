@@ -9,7 +9,8 @@ import { DEFAULT_PORT, EXPLICIT_WORKSPACE_PORT, panelPort, shortcutWorkspace, wo
 import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, launch, recoverStaleShortcutPanel, shortcutLaunchFromArgs, shortcutRecoveryPatterns, silentRestartInvocation, type PanelServer } from '../src/server.ts';
-import { launchPreviewBrowser, Panel } from '../src/panel.ts';
+import { Panel } from '../src/panel.ts';
+import { launchPreviewBrowser } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 import { runSettingsClient } from './run-settings.client.ts';
 
@@ -1124,7 +1125,8 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
     launched = { executable, args, options };
     return child;
   }) as any;
-  assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, execute, start), child);
+  const launch = { started() {}, monitors: async () => [], execute, start };
+  assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
   assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--new-window', '--window-position=2760,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
@@ -1132,7 +1134,7 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   assert.match(resolveScript, /\$horizontal[\s\S]*ForEach-Object \{ \$_\.Bounds\.Width \}/);
 
   launched = null;
-  await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, execute, start);
+  await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, launch);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--new-window', '--window-position=2560,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
 });
 

@@ -107,6 +107,7 @@ import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicati
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
+import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
@@ -121,59 +122,6 @@ export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
-/** Resolves the requesting browser and starts one panel-owned preview window on the selected monitor. */
-export function launchPreviewBrowser(url: string, clientPort: number, placement: MonitorPlacement, fullscreen: boolean, execute: typeof execFile = execFile, start: typeof spawn = spawn): Promise<ChildProcess> {
-  if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) return Promise.reject(new Error('cannot identify the requesting browser'));
-  if (placement.kind !== 'primary') return Promise.reject(new Error('the selected monitor cannot be verified'));
-  const screen = 0;
-  const script = [
-    `$p = Get-NetTCPConnection -State Established -LocalPort ${clientPort} -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess;`,
-    'if ($p) {',
-    '  $exe = (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath;',
-    '  Add-Type -AssemblyName System.Windows.Forms;',
-    '  $all = @([System.Windows.Forms.Screen]::AllScreens);',
-    '  $ordered = @($all | Where-Object Primary) + @($all | Where-Object { -not $_.Primary } | Sort-Object DeviceName);',
-    `  $i = if (${screen} -lt $ordered.Count) { ${screen} } else { 0 };`,
-    '  $bounds = $ordered[$i].Bounds; $primary = $ordered[0].Bounds;',
-    // Screen.Bounds can mix physical origins with effective sizes on mixed-DPI desktops. Chromium expects effective coordinates.
-    '  $horizontal = @($all | Where-Object { $_.Bounds.Y -lt ($bounds.Y + $bounds.Height) -and ($_.Bounds.Y + $_.Bounds.Height) -gt $bounds.Y });',
-    '  $vertical = @($all | Where-Object { $_.Bounds.X -lt ($bounds.X + $bounds.Width) -and ($_.Bounds.X + $_.Bounds.Width) -gt $bounds.X });',
-    '  $left = if ($bounds.X -gt $primary.X) { ($horizontal | Where-Object { $_.Bounds.X -ge $primary.X -and $_.Bounds.X -lt $bounds.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } elseif ($bounds.X -lt $primary.X) { -($horizontal | Where-Object { $_.Bounds.X -ge $bounds.X -and $_.Bounds.X -lt $primary.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } else { 0 };',
-    '  $top = if ($bounds.Y -gt $primary.Y) { ($vertical | Where-Object { $_.Bounds.Y -ge $primary.Y -and $_.Bounds.Y -lt $bounds.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } elseif ($bounds.Y -lt $primary.Y) { -($vertical | Where-Object { $_.Bounds.Y -ge $bounds.Y -and $_.Bounds.Y -lt $primary.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } else { 0 };',
-    '  [PSCustomObject]@{ executable = $exe; left = $left; top = $top; width = $bounds.Width; height = $bounds.Height } | ConvertTo-Json -Compress;',
-    '}',
-  ].join(' ');
-  return new Promise((resolve, reject) => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, (error, stdout) => {
-      let resolved: { executable?: string; left?: number; top?: number; width?: number; height?: number } | null = null;
-      try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
-      const executable = resolved?.executable?.trim();
-      if (error || !executable) return reject(new Error('cannot identify the requesting browser executable or display'));
-      try {
-        const profile = path.join(os.tmpdir(), `xr-build-preview-${randomUUID()}`);
-        const screenLeft = Math.trunc(Number(resolved?.left) || 0), screenTop = Math.trunc(Number(resolved?.top) || 0);
-        const screenWidth = Math.max(320, Math.trunc(Number(resolved?.width) || 1520)), screenHeight = Math.max(240, Math.trunc(Number(resolved?.height) || 856));
-        // Windowed browser previews match the native host's 1520 x 856 outer target, while retaining
-        // a safety margin when the selected display is smaller.
-        const width = fullscreen ? screenWidth : Math.max(320, Math.min(1520, screenWidth - 80));
-        const height = fullscreen ? screenHeight : Math.max(240, Math.min(856, screenHeight - 80));
-        const left = fullscreen ? screenLeft : screenLeft + Math.floor((screenWidth - width) / 2);
-        const top = fullscreen ? screenTop : screenTop + Math.floor((screenHeight - height) / 2);
-        const firefox = path.basename(executable).toLowerCase().startsWith('firefox');
-        const geometry = firefox
-          ? ['--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height)]
-          : [`--window-position=${left},${top}`, `--window-size=${width},${height}`];
-        const args = firefox
-          ? ['--new-instance', '--profile', profile, ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
-          : [`--user-data-dir=${profile}`, '--no-first-run', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
-        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
-        const child = start(executable, args, { detached: true, stdio: 'ignore', windowsHide: false });
-        child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
-        resolve(child);
-      } catch (launchError) { reject(launchError); }
-    });
-  });
-}
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
 const OPEN_FOLDER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'open-folder.ps1');
 const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle.ps1');
@@ -579,7 +527,7 @@ export class Panel {
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
   private stopPackageWatch: () => void = () => {};
-  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr' } | null = null;
+  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
 
@@ -1626,6 +1574,7 @@ export class Panel {
    */
   async hostArgs(p: Project, m: Manifest, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }, effective?: RoleSelection, versionFrom?: string): Promise<string[]> {
     const h = m.host ?? {};
+    if (h.args?.some(arg => /^--plugin\.desktop\.managedMonitor/.test(arg))) throw new HttpError(409, 'Choose the monitor in Run, not in the host arguments');
     if (h.args?.some(arg => /^--(?:input|config)=/.test(arg))) throw new HttpError(409, 'Choose the hand provider in Hands, not host input/config arguments');
     if (p.readOnly && h.args?.length) throw new HttpError(409, 'Prepare embedded working state before using custom host arguments');
     const key = projectStateKey(this.repo, p);
@@ -3128,7 +3077,20 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat }, mode, async (devUrl) => {
+      const open = async (address: string, started: (child: ChildProcess) => void) => {
+        const monitors = () => this.monitors();
+        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors });
+        // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
+        const hold = new URL('/preview-hold.html', this.panelUrl!);
+        hold.searchParams.set('token', token);
+        hold.searchParams.set('session', session);
+        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel });
+        const current = this.previewProjection;
+        if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
+        current.release = address;
+        return child;
+      };
+      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat }, mode, async (devUrl, started) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3147,18 +3109,18 @@ ${target.identity.slug}`;
         url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
-        if (!devUrl) return this.launchBrowser(href, clientPort, placement, fullscreen);
+        if (!devUrl) return open(href, started);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
         wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
-        return this.launchBrowser(wrapper.href, clientPort, placement, fullscreen);
+        return open(wrapper.href, started);
       });
     } catch (e) {
-      if (this.previewProjection?.token === token) this.endRun();
-      throw new HttpError(400, (e as Error).message);
+      if (this.previewProjection?.token === token && this.previewProjection.session === session) this.endRun();
+      throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
     }
     return href;
   }
@@ -3289,13 +3251,15 @@ ${target.identity.slug}`;
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, { fullscreen: settings.fullscreen, monitor: settings.bindings.monitor }, nativeSelection, versionFrom)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
+        ...(settings.bindings.monitor?.kind === 'bound' ? { placement: { label: settings.bindings.monitorLabel } } : {}),
       });
       // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
       this.meshRun?.appStarted();
     } catch (e) {
-      this.endRun(); await this.stopMesh();
+      if (!this.activeRun || this.activeRun.manifest === m) { this.endRun(); await this.stopMesh(); }
       const last = this.runner.state().last;
       const output = last?.projectId === p.id && last.endedMs >= attemptedAt ? last.lines : null;
+      if (e instanceof HttpError) throw e;
       throw new HttpError(400, (e as Error).message, output?.length ? output.join('\n') : undefined);
     }
   }
@@ -4228,6 +4192,11 @@ ${target.identity.slug}`;
           live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision, ...(correction ? { correction } : {}) });
         }
         res.setHeader('cache-control', 'no-store'); sendJson(res, 200, live.envelope); return true;
+      }
+      case 'GET preview/hold': {
+        const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams, current = this.previewProjection;
+        if (!current || !this.runner.busy || query.get('token') !== current.token || query.get('session') !== current.session) throw new HttpError(404, 'The preview is not waiting');
+        res.setHeader('cache-control', 'no-store'); sendJson(res, 200, { href: current.release ?? null }); return true;
       }
       case 'GET preview/projection': {
         const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;

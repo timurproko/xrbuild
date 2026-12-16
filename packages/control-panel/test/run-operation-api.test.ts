@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
   const idle = () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); };
   onTeardown(t, async () => { idle(); await server.close(); });
-  const started: any[] = [], opened: any[] = [];
+  const started: any[] = [], opened: any[] = [], start = panel.runner.start.bind(panel.runner);
   panel.runner.start = async (request: any) => { const file = request.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9); started.push({ request, config: JSON.parse(await fs.readFile(file, 'utf8')) }); panel.runner.s = { ...panel.runner.s, phase: 'running', projectId: request.projectId, startedMs: started.length }; };
   panel.launchBrowser = async (url: string, _port: number, placement: unknown, fullscreen: boolean) => { opened.push({ url, placement, fullscreen }); return { once() {}, on() {}, exitCode: null, pid: 1 }; };
   const tracker = async (name: string, id: string, size: number) => {
@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
   const client = runSettingsClient(`http://127.0.0.1:${port}`);
   const hold = () => { const gate = barrier(); return { gate, job: panel.jobs.start('web-build', 'desk', 'rebuild: desk', () => gate.opened) }; };
   const done = async (id: number) => panel.jobs.wait(panel.jobs.get(id));
-  return { core, workspace, server, panel, client, started, opened, trackers, tracker, idle, hold, done };
+  return { core, workspace, server, panel, client, started, opened, start, trackers, tracker, idle, hold, done };
 }
 const flag = (request: any, name: string) => request.hostArgs.find((arg: string) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 
@@ -105,4 +105,20 @@ test('a Dev server run opens the wrapper around the app\'s own address with the 
   assert.equal(wrapper.port, new URL(f.server.url).port, 'the panel serves the wrapper'); assert.ok(decodeURIComponent(wrapper.hash).includes('127.0.0.1:4999/app'), wrapper.href);
   assert.equal(inner.origin + inner.pathname, 'http://127.0.0.1:4999/app'); assert.equal(q.get('present'), '1'); assert.ok(inner.hash.startsWith('#entry'), 'the app\'s own query and fragment survive');
   assert.deepEqual(['app-camera', 'app-mouse', 'app-cursor-scale'].map(key => q.get(key)), ['perspective', '0', '2']); assert.equal(f.opened[0].fullscreen, false);
+});
+test('a native Run on a chosen screen succeeds only once its host proves the screen, directly and from the queue', async t => {
+  const f = await fixture(t), screens = ['a', 'b'].map((letter, index) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: !index, width: 100, height: 100, targetKey: letter.repeat(64) })); f.panel.monitors = async () => screens;
+  const view = await f.client.view('desk'), { handle } = (await f.client.request('GET', '/api/monitors')).json.monitors[1];
+  assert.equal((await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: 'desktop', revision: view.workingRevision, handle })).status, 200);
+  const host = path.join(f.workspace, 'host.mjs'), configs: any[] = []; let answer = '';
+  f.panel.runner.start = async (request: any) => { configs.push(JSON.parse(await fs.readFile(request.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9), 'utf8')));
+    await fs.writeFile(host, `setTimeout(() => console.log('@monitor-placement ' + JSON.stringify({ v: 1, launch: process.env.APP_MONITOR_PLACEMENT, ${answer} })), 100); setInterval(() => {}, 1000);`);
+    return f.start({ ...request, hostExe: process.execPath, hostArgs: [host], acquisitionHelper: undefined }); };
+  answer = `ok: false, code: 'mismatch'`; const refused = await f.client.act('desk', 'run', { mode: 'built' });
+  assert.equal(refused.status, 409, JSON.stringify(refused.json)); assert.match(refused.json.error, /^Screen 2 \(not available\)/); assert.ok(!JSON.stringify(refused.json).includes('b'.repeat(64))); assert.equal(f.panel.runner.state().phase, 'idle'); assert.equal(f.panel.activeRun, null);
+  assert.equal(configs[0].plugins.desktop.managedMonitor, 'b'.repeat(64)); assert.equal(configs[0].plugins.desktop.monitor, 0);
+  let held = f.hold(), queued = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(queued.status, 202); held.gate.open();
+  let ended = await f.done(queued.json.id); assert.equal(ended.state, 'failed'); assert.match(ended.error, /Screen 2 \(not available\)/);
+  answer = 'ok: true'; held = f.hold(); queued = await f.client.act('desk', 'run', { mode: 'built' }); held.gate.open(); ended = await f.done(queued.json.id); assert.equal(ended.state, 'done', ended.error); assert.equal(f.panel.runner.state().phase, 'running');
+  const { pid } = f.panel.runner.state(); process.kill(pid); await new Promise<void>(resolve => { const look = () => f.panel.runner.state().phase === 'idle' ? resolve() : void setTimeout(look, 20); look(); });
 });

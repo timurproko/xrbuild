@@ -6,7 +6,7 @@
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from '@app/runtime/core';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -18,6 +18,8 @@ import { devCoreLinks } from './core-copies.ts';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
+import { HttpError } from './http.ts';
+import { monitorUnavailable } from './run-local-bindings.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
@@ -154,6 +156,51 @@ export interface RunRequest {
   cameraView?: boolean;
   cameraAvailable?: boolean;
   hostArgs: string[];
+  /** A run on a chosen screen (named by its label): it counts as started only once the host has proven its window is there. */
+  placement?: { label?: string };
+}
+
+/** How long a host may take to show its window on the chosen screen. Preparing and a dev server are over by then. */
+const PLACEMENT_TIMEOUT_MS = 10_000;
+const PLACEMENT_MARK = '@monitor-placement ', PLACEMENT_CODES = new Set(['unavailable', 'ambiguous', 'mismatch']);
+/** The host's one answer about its window: for this start, for another one (null), or unusable (throws). */
+export function parsePlacement(text: string, launch: string): { ok: boolean } | null {
+  if (text.length > 512) throw new Error('placement record is too long');
+  const record = JSON.parse(text) as Record<string, unknown>;
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('placement record');
+  if (record.launch !== launch) return null;
+  const known = Object.keys(record).every(key => ['v', 'launch', 'ok', 'code'].includes(key));
+  if (record.v !== 1 || !known || typeof record.ok !== 'boolean' || (record.ok ? 'code' in record : !PLACEMENT_CODES.has(record.code as string))) throw new Error('placement record');
+  return { ok: record.ok };
+}
+/** The first outcome counts: a later record, exit or timeout changes nothing. */
+class PlacementWait {
+  readonly launch = randomBytes(16).toString('hex');
+  readonly done: Promise<void>;
+  failure: Error | null = null;
+  private settled = false;
+  private resolve!: () => void;
+  private reject!: (error: Error) => void;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly label: string;
+  constructor(label = 'Selected monitor') {
+    this.label = label;
+    this.done = new Promise<void>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
+    this.done.catch(() => {}); // awaited later, after the handoff
+  }
+  begin(limitMs: number): void { this.timer = setTimeout(() => this.unconfirmed(), limitMs); }
+  record(text: string): void {
+    let answer; try { answer = parsePlacement(text, this.launch); } catch { this.unconfirmed(); return; }
+    if (answer?.ok) this.settle(null); else if (answer) this.settle(monitorUnavailable(this.label));
+  }
+  unconfirmed(): void {
+    this.settle(new HttpError(409, `${this.label}: the app could not confirm that it opened on this monitor, so it was closed. If the host is older than this panel, rebuild the host and try again.`, { reason: 'monitor-unconfirmed' }));
+  }
+  settle(failure: Error | null): void {
+    if (this.settled) return;
+    this.settled = true; this.failure = failure; clearTimeout(this.timer);
+    if (failure) this.reject(failure); else this.resolve();
+  }
 }
 
 export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
@@ -396,6 +443,8 @@ export class HostRunner extends EventEmitter {
   private nativeInput: ManagedNativeInputRun | null = null;
   private rawObserver: RawProducer | null = null;
   reserveAcquisition = reserveHandAcquisition;
+  placementTimeoutMs = PLACEMENT_TIMEOUT_MS;
+  private placement: PlacementWait | null = null;
   checkAcquisitionHost = checkHandAcquisitionHost;
   private preview: ChildProcess | null = null;
   private previewStopping = false;
@@ -509,36 +558,47 @@ export class HostRunner extends EventEmitter {
   }
 
   /** Starts and owns one standalone browser preview, including its optional dev server. */
-  async startPreview(req: PreviewRequest, mode: RunMode, launch: (devUrl: string | null) => Promise<ChildProcess>): Promise<void> {
+  async startPreview(req: PreviewRequest, mode: RunMode, launch: (devUrl: string | null, started: (child: ChildProcess) => void) => Promise<ChildProcess>): Promise<void> {
     if (this.busy) throw new Error(`${this.s.projectId} is already running; stop it first`);
     // Preview replacement also retires any native startup still awaiting handoff.
-    this.startEpoch++;
+    const epoch = ++this.startEpoch, current = () => this.startEpoch === epoch;
+    let browser: ChildProcess | null = null;
+    // Owned from the moment it exists: Stop ends it even while its screen is still being checked.
+    const started = (child: ChildProcess) => {
+      if (browser) return;
+      if (!child.pid) throw new Error('the preview browser did not start');
+      browser = child;
+      if (!current()) throw new Error('The preview was stopped');
+      this.preview = child;
+      this.previewStopping = false;
+      child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
+      child.on('close', (code) => this.onPreviewExit(child, code));
+    };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
-      const browser = await launch(devUrl);
-      if (!browser.pid) throw new Error('the preview browser did not start');
-      this.preview = browser;
-      this.previewStopping = false;
-      browser.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
-      browser.on('close', (code) => this.onPreviewExit(browser, code));
+      if (!current()) throw new Error('The preview was stopped');
+      const child = await launch(devUrl, started);
+      started(child);
+      if (!current() || this.preview !== child) throw new Error('The preview was stopped');
       if (mode === 'dev') {
         const dev = this.dev!;
         dev.on('close', (code) => {
-          if (this.dev !== dev || this.preview !== browser) return;
+          if (this.dev !== dev || this.preview !== child) return;
           this.dev = null;
           this.addLog(`[panel] dev server exited with code ${code}`);
-          if (browser.pid && browser.exitCode === null) void this.kill(browser.pid, true);
+          if (child.pid && child.exitCode === null) void this.kill(child.pid, true);
         });
       }
-      this.set({ pid: browser.pid, phase: 'running' });
+      this.set({ pid: child.pid, phase: 'running' });
     } catch (e) {
-      const browser = this.preview;
-      this.preview = null;
-      this.previewStopping = false;
-      if (browser?.pid && browser.exitCode === null) await this.kill(browser.pid, true);
+      const owned = browser as ChildProcess | null;
+      if (owned && this.preview === owned) { this.preview = null; this.previewStopping = false; }
+      if (owned?.pid && owned.exitCode === null) await this.kill(owned.pid, true);
+      // Stopped meanwhile: what runs now belongs to whoever stopped or replaced this preview.
+      if (!current()) throw e;
       this.stopDev();
       this.addLog(`[panel] ${(e as Error).message}`);
       this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId: req.projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false }, warning: (e as Error).message });
@@ -567,6 +627,7 @@ export class HostRunner extends EventEmitter {
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
     let timelineTicket: string | undefined;
+    const placement = this.placement = req.placement ? new PlacementWait(req.placement.label) : null;
     this.log = [];
     this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
@@ -600,7 +661,7 @@ export class HostRunner extends EventEmitter {
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
-      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = withoutRecordedInputEnvironment(withoutRawObserverEnvironment(process.env));
+      const { APP_HAND_LEASE_TICKET: _ambientTicket, APP_MONITOR_PLACEMENT: _ambientPlacement, ...hostEnvironment } = withoutRecordedInputEnvironment(withoutRawObserverEnvironment(process.env));
       if (this.rawPublications && rawObservationLaunch(req)) {
         try { this.rawObserver = this.rawPublications.createProducer({ targetId: req.projectId, sessionId: this.s.capture!.epoch, kind: 'app', origin: new URL(req.panelUrl!).origin, sources: req.rawSources! }); }
         catch { /* Optional observation cannot prevent ordinary acquisition. */ }
@@ -618,10 +679,12 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
+      const child = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
-      const out = new LineSplitter(line => {
+      placement?.begin(this.placementTimeoutMs);
+      const onLine = (line: string) => {
         const marker = line.indexOf('@delivered ');
         if (marker >= 0) {
           if (marker > 0) this.onHostLine(line.slice(0, marker));
@@ -640,15 +703,26 @@ export class HostRunner extends EventEmitter {
         if (at > 0) this.onHostLine(line.slice(0, at));
         try { if (line.length - at > 4096) throw new Error(); observation?.attach(JSON.parse(line.slice(at + 10))); }
         catch { observation?.close('runtime-unsupported'); }
-      });
+      };
+      // Where the window opened is taken from this child's own standard output only, never from a log or error text.
+      const out = new LineSplitter(line => {
+        const at = placement ? line.indexOf(PLACEMENT_MARK) : -1;
+        if (at < 0) { onLine(line); return; }
+        if (at > 0) onLine(line.slice(0, at));
+        if (this.host === child && epoch === this.startEpoch) placement!.record(line.slice(at + PLACEMENT_MARK.length));
+      }), err = new LineSplitter(onLine);
       host.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d));
-      host.stderr!.setEncoding('utf8').on('data', (d: string) => out.push(d));
-      host.on('error', (e) => this.addLog(`[panel] cannot start the host: ${e.message}`));
-      const child = host;
+      host.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
+      host.on('error', (e) => { this.addLog(`[panel] cannot start the host: ${e.message}`); placement?.settle(new Error(`cannot start the host: ${e.message}`)); });
       closed = this.hostClosed = new Promise<void>((resolve, reject) => {
         child.once('close', (code) => {
           this.handTimelines.stopped(timelineTicket);
-          this.onHostExit(child, code, out).then(resolve, reject);
+          err.flush();
+          this.onHostExit(child, code, out).then(() => {
+            // Another running host is the better reason than a missing answer.
+            if (code === EXIT_ALREADY_RUNNING && epoch === this.startEpoch) placement?.settle(new Error(this.s.warning ?? 'another host is already running'));
+            placement?.unconfirmed();
+          }).then(resolve, reject);
         });
       });
       this.set({ pid: host.pid ?? null });
@@ -656,8 +730,12 @@ export class HostRunner extends EventEmitter {
       // Reservation teardown is part of startup too: a failure must not orphan this child.
       await closeReservation();
       current();
+      if (placement) { await placement.done; current(); }
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
-    } catch (e) {
+    } catch (error) {
+      // What the host said about its screen explains the end better than what its closing broke.
+      const e = placement?.failure ?? error;
+      placement?.settle(e as Error);
       this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
       this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
@@ -672,6 +750,7 @@ export class HostRunner extends EventEmitter {
       }
       throw e;
     } finally {
+      if (this.placement === placement) this.placement = null;
       if (this.handReservation === reservation) this.handReservation = null;
       await closeReservation();
     }
@@ -731,6 +810,8 @@ export class HostRunner extends EventEmitter {
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
     const epoch = ++this.startEpoch;
+    // A late answer from the host can no longer start this run.
+    this.placement?.settle(new Error('Native launch was cancelled')); this.placement = null;
     // Snapshot the complete owned shutdown transaction before its first await. An old host
     // may exit and a replacement may start while applied lane cleanup is still pending.
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;

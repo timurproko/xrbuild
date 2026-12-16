@@ -57,7 +57,7 @@ const PROJECTIONS = {
     // A display provider (not the desktop monitor) is an external, e.g. 3D, display.
     facts: v => ({ externalDisplay: !!v && v.display !== 'desktop' }),
     optionOf: v => v.display === 'desktop' ? `desktop:${v.monitor}` : v.display,
-    fromOption: (option, previous) => /^desktop:\d+$/.test(option) ? { display: 'desktop', monitor: Number(option.slice(8)) } : { display: option, monitor: previous?.monitor ?? 0 },
+    fromOption: (option, previous) => option.startsWith('desktop:') ? { display: 'desktop', monitor: monitorOf(option.slice(8)) } : { display: option, monitor: previous?.monitor ?? 0 },
   },
   monitor: {
     read: m => {
@@ -73,7 +73,7 @@ const PROJECTIONS = {
     check: v => !object(v) || v.display !== 'desktop' ? 'display is invalid' : !Number.isInteger(v.monitor) || v.monitor < 0 || v.monitor > 255 ? 'monitor is invalid' : null,
     same: (a, b) => Number(a.monitor) === Number(b.monitor),
     optionOf: v => `desktop:${v.monitor}`,
-    fromOption: option => ({ display: 'desktop', monitor: /^desktop:\d+$/.test(option) ? Number(option.slice(8)) : 0 }),
+    fromOption: option => ({ display: 'desktop', monitor: monitorOf(option.slice(8)) }),
   },
   inputs: {
     read: m => {

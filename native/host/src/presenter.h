@@ -42,8 +42,11 @@ class Presenter {
 
   // fullscreen: borderless popup over `rect`; else a normal window centered on that monitor
   // when windowedOnMonitor is set, with the requested client size where it fits.
+  // With holdWindow set it stays unseen until showWindow(), so its screen can be checked first.
   void createWindow(const RECT& rect, bool fullscreen, const wchar_t* title, bool windowedOnMonitor = false,
                     int windowW = 0, int windowH = 0);
+  bool holdWindow = false;
+  void showWindow();
   void createDevice(int pageW, int pageH);
   // New page size (the view switched between side by side and mono): the old page texture goes,
   // frames of the old size are dropped and black is presented until a frame of the new size arrives.
@@ -71,6 +74,8 @@ class Presenter {
   long long softwareFrames() const { return softwareFrames_; }
 
  private:
+  bool fullscreen_ = false;
+  RECT fullscreenRect_{};
   bool releasingCapture_ = false;  // our own ReleaseCapture is not a capture loss
   static LRESULT CALLBACK wndProc(HWND, UINT, WPARAM, LPARAM);
   void ensurePageTexture(DXGI_FORMAT fmt);
