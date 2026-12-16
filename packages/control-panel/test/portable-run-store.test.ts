@@ -5,9 +5,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { prepareEmbeddedProject } from '../src/embedded-project-state.ts';
+import { discoverProjectCatalog } from '../src/extension-catalog.ts';
+import { archiveProject, unarchiveProject } from '../src/layout.ts';
 import { withPortableFileIo } from '../src/portable-run-files.ts';
-import { checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
-import { mutatePortableRunLibrary, readPortableRunLibrary } from '../src/portable-run-store.ts';
+import { admitPortablePluginBlocks, checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
+import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type PortableRunAppScope } from '../src/portable-run-store.ts';
+import { moveProject } from '../src/projects.ts';
 
 const LIBRARY = 'config/run/portable-presets.json';
 const BROWSER = { general: { inputs: ['mouse'], fullscreen: false } }, DESKTOP = { general: { display: 'provider:stereo-panel' } };
@@ -286,4 +290,221 @@ test('a blocked rename gives up after ten attempts and 675 ms', async t => {
     () => f.edit('browser', before.revision, { action: 'delete', id: before.createdId })), status(409, /in use/));
   assert.equal(renames, 10); assert.deepEqual(delays, [15, 30, 45, 60, 75, 90, 105, 120, 135]); assert.equal(delays.reduce((a, b) => a + b), 675);
   assert.deepEqual(await fs.readFile(f.file), bytes); assert.deepEqual(await f.leftovers(), []);
+});
+
+// ---- App working copies ----
+const manifest = { name: 'Demo', kind: 'app' };
+async function apps(t: TestContext) {
+  const f = await fixture(t);
+  const app = async (relative: string, base = f.projects) => { const dir = path.join(base, 'projects', relative); await f.put(path.join(dir, 'app.json'), JSON.stringify(manifest)); return dir; };
+  const catalog = (projects = f.projects) => discoverProjectCatalog(f.core, f.workspace, projects);
+  const entry = async (key: string, projects?: string) => { const all = await catalog(projects), selected = all.projects.find(item => item.key === key); assert.ok(selected, `${key} is in the catalog`); return { all, selected }; };
+  const scope = async (key = 'workspace:demo', projects = f.projects) => { const { all, selected } = await entry(key, projects); return checkPortableRunAppScope(f.core, projects, selected, all); };
+  const working = (app: PortableRunAppScope) => readPortableRunWorkingCopy(f.workspace, app);
+  const write = async (app: PortableRunAppScope, platform: any, values: unknown, extra: object = {}, registry?: any) =>
+    writePortableRunWorkingCopy(f.workspace, app, platform, (await working(app)).revision, { action: 'write', values, ...extra } as any, registry);
+  const documents = async () => (await fs.readdir(path.join(f.workspace, 'config/projects'), { recursive: true }).catch(() => [] as string[])).filter(name => /\.(json|lock|tmp)$/.test(name)).map(name => path.join(f.workspace, 'config/projects', name));
+  return { ...f, app, catalog, entry, scope, working, write, documents };
+}
+
+test('an app without values reads as empty; writes keep platforms apart and clear removes one entry', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const demo = await f.scope(), empty = await f.working(demo);
+  assert.deepEqual(empty.entries, {}); assert.deepEqual(await fs.readdir(f.workspace), []);
+  const values = structuredClone(BROWSER), hint = id(7);
+  let state = await f.write(demo, 'browser', values, { previousPresetId: hint });
+  values.general.inputs.push('hand');
+  assert.deepEqual(state.entries, { browser: { values: BROWSER, previousPresetId: hint } });
+  state = await f.write(demo, 'headset', { general: { handRay: true } });
+  assert.deepEqual(state.entries, { browser: { values: BROWSER, previousPresetId: hint }, headset: { values: { general: { handRay: true } } } });
+  (state.entries.browser!.values.general as any).fullscreen = true;
+  assert.deepEqual((await f.working(demo)).entries.browser!.values, BROWSER);
+  const cleared = await writePortableRunWorkingCopy(f.workspace, demo, 'browser', state.revision, { action: 'clear' });
+  assert.deepEqual(cleared.entries, { headset: { values: { general: { handRay: true } } } });
+  const last = await writePortableRunWorkingCopy(f.workspace, demo, 'headset', cleared.revision, { action: 'clear' });
+  assert.deepEqual(last.entries, {}); assert.notEqual(last.revision, empty.revision);
+  await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', empty.revision, { action: 'write', values: {} }), status(409, /changed/), 'clearing does not revive the first revision');
+  await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', last.revision, { action: 'clear' }), status(404));
+  for (const edit of [null, {}, { action: 'import' }, { action: 'write' }, { action: 'write', values: { dev: true } }, { action: 'write', values: {}, previousPresetId: 'custom' }, { action: 'clear', values: {} }])
+    await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', last.revision, edit as any), status(400), JSON.stringify(edit));
+  assert.equal((await f.documents()).length, 1);
+});
+test('apps, origins and project roots have separate working copies; preparing a bundled app keeps its own', async t => {
+  const f = await apps(t), other = path.join(f.root, 'apps2');
+  await f.app('First/demo'); await f.app('First/second'); await f.app('First/demo', other);
+  const product = await f.app('core/demo', path.join(f.core, 'embedded'));
+  const scopes = { demo: await f.scope(), second: await f.scope('workspace:second'), other: await f.scope('workspace:demo', other), bundled: await f.scope('bundled:demo') };
+  for (const [name, app] of Object.entries(scopes)) { assert.deepEqual((await f.working(app)).entries, {}); await f.write(app, 'desktop', { hands: { presetId: `p-${name}` } }); }
+  for (const [name, app] of Object.entries(scopes)) assert.deepEqual((await f.working(app)).entries, { desktop: { values: { hands: { presetId: `p-${name}` } } } });
+  assert.equal((await f.documents()).length, 4);
+  const before = await f.working(scopes.bundled), sources = await fs.readdir(product);
+  await prepareEmbeddedProject(f.core, f.workspace, f.projects, (await f.entry('bundled:demo')).selected.project);
+  const { selected } = await f.entry('bundled:demo');
+  assert.notEqual(selected.project.dir, product, 'the prepared copy is the effective project');
+  assert.deepEqual(await f.working(await f.scope('bundled:demo')), before); assert.deepEqual(await fs.readdir(product), sources);
+});
+test('only a valid member of the current catalog gets a scope', async t => {
+  const f = await apps(t); const dir = await f.app('First/demo'), { all, selected } = await f.entry('workspace:demo');
+  const check = (entry: any, catalog: any = all, projects = f.projects) => checkPortableRunAppScope(f.core, projects, entry, catalog);
+  await assert.rejects(check({ ...selected }), status(409, /not in the current/));
+  await assert.rejects(check(selected, { projects: [selected], problems: [] }), status(409, /not in the current/), 'a catalog without its rejected candidates proves nothing');
+  await assert.rejects(check(selected, all, path.join(f.root, 'apps2')), status(409, /does not belong/));
+  const twin = { ...selected, key: 'workspace:archive/DEMO', project: { ...selected.project, dir: path.join(f.projects, 'projects/First/renamed') } };
+  await assert.rejects(check(selected, { ...all, projects: [selected, twin] }), status(409, /More than one/), 'equal normalized keys');
+  await assert.rejects(readPortableRunWorkingCopy(f.workspace, {} as any), status(409)); await assert.rejects(readPortableRunWorkingCopy(f.workspace, { ...await check(selected) }), status(409));
+  await fs.writeFile(path.join(dir, 'app.json'), '{');
+  await assert.rejects(f.scope(), status(409, /valid manifest/));
+  await f.app('First/demo'); await f.app('archive/demo');
+  for (const key of ['workspace:demo', 'workspace:archive/demo']) await assert.rejects(f.scope(key), status(409, /More than one/), `${key} with a live and an archived folder`);
+});
+test('a scope stops working once its folder is replaced, also between rename attempts', async t => {
+  const f = await apps(t), dir = await f.app('First/demo'), demo = await f.scope(), saved = await f.write(demo, 'browser', BROWSER), [file] = await f.documents(), bytes = await fs.readFile(file);
+  const replace = async () => { await fs.rename(dir, path.join(f.root, 'gone')); await f.app('First/demo'); };
+  await assert.rejects(withPortableFileIo({ platform: 'win32', rename: async () => { throw sharing(); }, delay: replace }, () => f.write(demo, 'browser', {})), status(409, /replaced/));
+  assert.deepEqual(await fs.readFile(file), bytes); assert.deepEqual(await f.leftovers(file), []);
+  await assert.rejects(f.working(demo), status(409, /replaced/));
+  await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', saved.revision, { action: 'clear' }), status(409, /replaced/));
+  assert.deepEqual(await fs.readFile(file), bytes);
+});
+test('corrupt, unsupported, oversized and obstructed working copies are refused and kept', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const demo = await f.scope(), { revision } = await f.write(demo, 'browser', BROWSER), [file] = await f.documents(), text = await fs.readFile(file, 'utf8'), good = JSON.parse(text);
+  for (const bad of ['', '{', text.slice(0, 40), JSON.stringify({ ...good, version: 2 }), JSON.stringify({ ...good, appFingerprint: 'x' }), JSON.stringify({ ...good, entries: { visor: {} } }), JSON.stringify({ ...good, entries: { headset: good.entries.browser } }),
+    JSON.stringify({ ...good, entries: { browser: { ...good.entries.browser, previousPresetId: 'custom' } } }), JSON.stringify({ ...good, active: 'browser' }), text + ' '.repeat(32 * 1024)]) {
+    await fs.writeFile(file, bad);
+    await assert.rejects(f.working(demo), status(409), bad.slice(0, 80)); await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', revision, { action: 'clear' }), status(409));
+    assert.equal(await fs.readFile(file, 'utf8'), bad);
+  }
+  await fs.writeFile(file, text); assert.equal((await f.working(demo)).revision, revision);
+  const projects = path.join(f.workspace, 'config/projects'); await fs.rename(projects, path.join(f.root, 'aside')); await fs.writeFile(projects, 'sentinel');
+  await assert.rejects(f.working(demo), status(409, /obstructed/)); await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', revision, { action: 'clear' }), status(409, /obstructed/));
+  assert.equal(await fs.readFile(projects, 'utf8'), 'sentinel'); assert.deepEqual(await fs.readdir(path.join(f.workspace, 'config')), ['projects']);
+});
+test('a file in place of the config folder obstructs both stores', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const demo = await f.scope(), library = await f.read(), copy = await f.working(demo), config = path.join(f.workspace, 'config');
+  await fs.writeFile(config, 'sentinel');
+  for (const attempt of [f.read, () => f.working(demo), () => f.edit('browser', library.revision, { action: 'add', name: 'A', values: {} }),
+    () => writePortableRunWorkingCopy(f.workspace, demo, 'browser', copy.revision, { action: 'write', values: {} }),
+    () => copyPortableRunPresetToWorkingCopy(f.workspace, demo, 'browser', { presetId: id(1), libraryRevision: library.revision }, copy.revision)])
+    await assert.rejects(attempt(), status(409, /obstructed/));
+  assert.ok((await fs.lstat(config)).isFile()); assert.equal(await fs.readFile(config, 'utf8'), 'sentinel'); assert.deepEqual(await fs.readdir(f.workspace), ['config']);
+});
+test('the largest values on every platform fit one working copy', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const demo = await f.scope(), plugins = widest(), layoutIds = Array.from({ length: 64 }, (_, i) => `${'l'.repeat(45)}-${String(i).padStart(2, '0')}`);
+  const host = { mouse: { cursor: 'ring-dot', cursorScale: 1.5 }, hands: { presetId: `p-${'a'.repeat(64)}` }, render: { antialias: 'msaa-8', ambientOcclusion: 'full', renderScale: 0.75, quality: 'medium', preset: 'medium' }, plugins };
+  await f.write(demo, 'browser', host, {}, widestRegistry()); await f.write(demo, 'desktop', { ...host, debug: { layoutIds } }, {}, widestRegistry());
+  assert.equal(Object.keys((await f.write(demo, 'headset', { plugins }, {}, widestRegistry())).entries).length, 3);
+});
+test('working copies follow an app through section moves, archive and restore', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const unrelated = [path.join(f.workspace, 'config/run/presets.json'), path.join(f.workspace, 'config/projects/legacy/run.json'), path.join(f.projects, 'notes.txt')];
+  for (const file of unrelated) await f.put(file, 'sentinel');
+  await f.add('browser', 'A', BROWSER); const library = await fs.readFile(f.file);
+  let app = await f.scope(); await f.write(app, 'browser', BROWSER); await f.write(app, 'desktop', DESKTOP); let latest = await f.write(app, 'headset', { general: { controllerModels: 'off' } });
+  const [file] = (await f.documents()).filter(name => name.endsWith('portable-run-working.json'));
+  const project = async (key = 'workspace:demo') => (await f.entry(key)).selected.project;
+  const settled = async (key?: string) => { app = await f.scope(key); assert.deepEqual(await f.working(app), latest); assert.deepEqual((await f.documents()).filter(name => name.endsWith('portable-run-working.json')), [file]); };
+  await moveProject(f.projects, await project(), 'Next'); assert.equal(existsSync(path.join(f.projects, 'projects/First/demo')), false);
+  await assert.rejects(f.working(app), status(409, /reload/), 'a scope from before the move is refreshed from the catalog');
+  await settled(); latest = await f.write(app, 'browser', { general: { fullscreen: true } });
+  await moveProject(f.projects, await project(), 'First'); await settled();
+  await archiveProject(f.projects, await project()); await settled('workspace:archive/demo');
+  latest = await f.write(app, 'desktop', { render: { renderScale: 1 } });
+  await unarchiveProject(f.projects, await project('workspace:archive/demo')); await settled();
+  assert.deepEqual(latest.entries, { browser: { values: { general: { fullscreen: true } } }, desktop: { values: { render: { renderScale: 1 } } }, headset: { values: { general: { controllerModels: 'off' } } } });
+  for (const other of unrelated) assert.equal(await fs.readFile(other, 'utf8'), 'sentinel');
+  assert.deepEqual(await fs.readFile(f.file), library); assert.equal(await fs.readFile(path.join((await project()).dir, 'app.json'), 'utf8'), JSON.stringify(manifest));
+});
+test('unavailable plugin values survive unrelated app edits and belong to one platform entry', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const demo = await f.scope(), refused = (platform: string, plugins: unknown[]) => assert.rejects(f.write(demo, platform, { plugins }), status(400, /owner-unavailable/));
+  await refused('browser', [BLOCK]);
+  await f.write(demo, 'browser', { plugins: [BLOCK] }, {}, tracker()); await f.write(demo, 'desktop', DESKTOP);
+  const state = await f.write(demo, 'browser', { ...BROWSER, plugins: [BLOCK] });
+  assert.deepEqual(state.entries.browser!.values, { ...BROWSER, plugins: [BLOCK] });
+  await refused('desktop', [BLOCK]); await refused('browser', [{ ...BLOCK, values: { enabled: false } }]);
+  assert.deepEqual(await f.working(demo), state);
+});
+
+// ---- Real catalog ambiguity and reassigned names ----
+test('two live folders of one name are both refused, and the name\'s next owner cannot use the first app\'s values', async t => {
+  const f = await apps(t), first = await f.app('First/demo'), aside = path.join(f.root, 'aside');
+  let demo = await f.scope(); const empty = await f.working(demo), saved = await f.write(demo, 'browser', BROWSER), [file] = await f.documents(), bytes = await fs.readFile(file);
+  const preset = await f.add('browser', 'A', {});
+  const second = await f.app('Next/demo'), both = await f.catalog();
+  assert.deepEqual(both.projects.map(entry => entry.key).sort(), ['workspace:demo', 'workspace:demo@Next']); assert.deepEqual(both.rejectedCandidates, []);
+  for (const key of ['workspace:demo', 'workspace:demo@Next']) await assert.rejects(f.scope(key), status(409, /More than one/), key);
+  await fs.rename(first, aside);
+  const next = await f.scope();
+  const hidden = (error: any) => status(409)(error) && !JSON.stringify([error.message, error.details ?? '']).includes(saved.revision);
+  await assert.rejects(f.working(next), (error: any) => hidden(error) && /another app/.test(error.message));
+  for (const edit of [{ action: 'write', values: {} }, { action: 'clear' }] as const) await assert.rejects(writePortableRunWorkingCopy(f.workspace, next, 'browser', saved.revision, edit), hidden);
+  await assert.rejects(copyPortableRunPresetToWorkingCopy(f.workspace, next, 'browser', { presetId: preset.createdId!, libraryRevision: preset.revision }, saved.revision), hidden);
+  assert.deepEqual(await fs.readFile(file), bytes); assert.deepEqual(await f.documents(), [file]);
+  await fs.rename(second, path.join(f.root, 'second')); await fs.mkdir(path.dirname(first), { recursive: true }); await fs.rename(aside, first);
+  demo = await f.scope(); assert.deepEqual(await f.working(demo), saved);
+  await fs.rm(file); assert.equal((await f.working(demo)).revision, empty.revision);
+  await fs.rename(first, aside); await fs.rename(path.join(f.root, 'second'), second);
+  assert.notEqual((await f.working(await f.scope())).revision, empty.revision, 'an empty revision belongs to one app too');
+});
+test('a rejected duplicate with a linked manifest blocks the admitted name without becoming an app', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const saved = await f.write(await f.scope(), 'browser', BROWSER), target = path.join(f.root, 'target'), duplicate = path.join(f.projects, 'projects/Next/demo');
+  await fs.mkdir(target); await fs.mkdir(duplicate, { recursive: true }); await fs.symlink(target, path.join(duplicate, 'app.json'), 'junction');
+  const catalog = await f.catalog();
+  assert.deepEqual(catalog.projects.map(entry => entry.key), ['workspace:demo']); assert.deepEqual(catalog.rejectedCandidates, [{ origin: 'workspace', folder: 'demo' }]);
+  assert.equal(catalog.problems.length, 1); assert.match(catalog.problems[0], /^workspace:demo@Next: .*symbolic link or junction/);
+  await assert.rejects(f.scope(), status(409, /More than one/));
+  await fs.unlink(path.join(duplicate, 'app.json')); await fs.rm(duplicate, { recursive: true });
+  assert.deepEqual((await f.catalog()).rejectedCandidates, []); assert.deepEqual(await f.working(await f.scope()), saved);
+});
+
+// ---- Revision-bound copy of a saved preset ----
+async function copies(t: TestContext) {
+  const f = await apps(t); await f.app('First/demo'); await f.app('First/second');
+  const values = { ...BROWSER, render: { renderScale: 1 }, plugins: [BLOCK] }, library = await f.add('browser', 'A', values, tracker()), presetId = library.createdId!;
+  const demo = await f.scope(), copy = (source: any = {}, revision?: string, platform: any = 'browser', app = demo) => f.working(app).then(current =>
+    copyPortableRunPresetToWorkingCopy(f.workspace, app, platform, { presetId, libraryRevision: library.revision, ...source }, revision ?? current.revision));
+  return { ...f, values, library, presetId, demo, copy };
+}
+test('applying a preset copies its stored values, also blocks whose owner is gone, without admitting them', async t => {
+  const f = await copies(t), library = await fs.readFile(f.file), saved = await f.copy();
+  assert.deepEqual(saved.entries, { browser: { values: f.values, previousPresetId: f.presetId } }); assert.deepEqual(await f.working(f.demo), saved);
+  assert.deepEqual(await fs.readFile(f.file), library); assert.equal((await f.read()).revision, f.library.revision);
+  assert.deepEqual(admitPortablePluginBlocks('browser', saved.entries.browser!.values.plugins!, portablePluginRegistry([])),
+    { admitted: [], unavailable: [{ owner: BLOCK.owner, schema: BLOCK.schema, schemaVersion: BLOCK.schemaVersion, reason: 'owner-unavailable' }] });
+  await assert.rejects(f.write(await f.scope('workspace:second'), 'browser', f.values, { previousPresetId: f.presetId }), status(400, /owner-unavailable/), 'equal values from a caller are not trusted');
+  await f.edit('browser', f.library.revision, { action: 'delete', id: f.presetId });
+  assert.deepEqual(await f.working(f.demo), saved, 'the values and the hint outlive the preset');
+  const edited = await f.write(f.demo, 'browser', { plugins: [BLOCK] });
+  assert.deepEqual((await f.read()).lists.browser, []); assert.deepEqual(edited.entries.browser, { values: { plugins: [BLOCK] } });
+});
+test('a stale, missing, misplaced or corrupt source leaves the destination unchanged', async t => {
+  const f = await copies(t), before = await f.write(f.demo, 'browser', {}), file = (await f.documents())[0], bytes = await fs.readFile(file);
+  const refused = async (attempt: Promise<unknown>, code: number) => { await assert.rejects(attempt, status(code)); assert.deepEqual(await fs.readFile(file), bytes); assert.deepEqual([...await f.leftovers(), ...await f.leftovers(file)], []); };
+  await refused(f.copy({ presetId: id(1) }), 404); await refused(f.copy({}, undefined, 'desktop'), 404);
+  await refused(f.copy({ presetId: 'custom' }), 400); await refused(f.copy({ values: {} }), 400); await refused(f.copy({}, undefined, 'visor'), 400);
+  await refused(f.copy({ libraryRevision: before.revision }), 409); await refused(f.copy({}, f.library.revision), 409);
+  await f.edit('browser', f.library.revision, { action: 'rename', id: f.presetId, name: 'B' }); await refused(f.copy(), 409);
+  const { revision } = await f.read(); await fs.writeFile(f.file, '{'); await refused(f.copy({ libraryRevision: revision }), 409);
+});
+test('a busy library or destination refuses the copy and frees what it took', async t => {
+  const f = await copies(t), before = await f.write(f.demo, 'browser', {}), file = (await f.documents())[0];
+  for (const [busy, other, name] of [[f.file, file, /portable-presets\.json\.lock/], [file, f.file, /portable-run-working\.json\.lock/]] as const) {
+    await fs.writeFile(`${busy}.lock`, 'held');
+    await assert.rejects(f.copy(), status(409, name));
+    assert.equal(existsSync(`${other}.lock`), false); assert.equal(await fs.readFile(`${busy}.lock`, 'utf8'), 'held'); await fs.unlink(`${busy}.lock`);
+  }
+  assert.deepEqual(await f.working(f.demo), before);
+});
+test('a copy holds both locks and rechecks its source before each rename attempt', async t => {
+  const f = await copies(t); await f.write(f.demo, 'browser', {});
+  const file = (await f.documents())[0], bytes = await fs.readFile(file), held: boolean[] = [];
+  let renames = 0;
+  const locks = () => held.push(existsSync(`${f.file}.lock`), existsSync(`${file}.lock`));
+  await assert.rejects(withPortableFileIo({ platform: 'win32', rename: async () => { renames++; locks(); throw sharing(); }, delay: async () => { locks(); await fs.appendFile(f.file, '\n'); } }, () => f.copy()), status(409, /preset library changed/));
+  assert.equal(renames, 1); assert.deepEqual(held, [true, true, true, true]);
+  assert.deepEqual(await fs.readFile(file), bytes); assert.deepEqual([...await f.leftovers(), ...await f.leftovers(file)], []);
 });

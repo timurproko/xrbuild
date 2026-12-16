@@ -1,10 +1,16 @@
-// The new portable Run model: one ordered preset list per Run platform for the workspace, in config/run/portable-presets.json.
-// Separate from the older Run presets, which this never reads, imports or changes. Nothing uses it before the runtime cutover.
-import { randomUUID } from 'node:crypto';
+// The new portable Run model: one ordered preset list per Run platform for the workspace, in config/run/portable-presets.json, and
+// a separate working copy per app, in config/projects/<scope>/portable-run-working.json. Separate from the older Run presets and
+// app choices, which this never reads, imports or changes. Nothing uses it before the runtime cutover.
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { CatalogProject, ExtensionOrigin, ProjectCatalog } from './extension-catalog.ts';
 import { HttpError } from './http.ts';
-import { readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
+import { canonicalFuturePath } from './plugin-artifacts.ts';
+import { assertPlainDirectories, readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
 import { isRunPlatform, plainList, plainRecord, pluginBlockId, portablePluginRegistry, PortableRunValueError, RUN_PLATFORMS, type PortablePluginRegistry } from './portable-run-plugins.ts';
 import { parsePortableRunValues, type PortableRunValues, type RunPlatform } from './portable-run-values.ts';
+import { liveId } from './projects.ts';
 
 export interface PortableRunPreset<P extends RunPlatform = RunPlatform> { id: string; name: string; values: PortableRunValues<P> }
 export type PortableRunLists = { [P in RunPlatform]: PortableRunPreset<P>[] };
@@ -137,4 +143,139 @@ export async function mutatePortableRunLibrary<P extends RunPlatform>(core: stri
     return bytes;
   });
   return { version: 1, revision: committed.revision, lists: saved!, ...(createdId ? { createdId } : {}) };
+}
+
+// ---- App working copies ----
+export interface PortableRunEntry<P extends RunPlatform = RunPlatform> {
+  values: PortableRunValues<P>;
+  /** The preset last applied, as a hint only: it selects nothing and may name a deleted preset. */
+  previousPresetId?: string;
+}
+export type PortableRunEntries = { [P in RunPlatform]?: PortableRunEntry<P> };
+export interface PortableRunWorkingCopy { version: 1; revision: string; entries: PortableRunEntries }
+/** `write` replaces the platform's whole entry, so a hint that is left out is gone; `clear` removes the entry. */
+export type WorkingEdit = { action: 'write'; values: unknown; previousPresetId?: string } | { action: 'clear' };
+declare const checkedScope: unique symbol;
+/** One app proven by the catalog; opaque, made only by `checkPortableRunAppScope`. Refresh it after the app's folder moves. */
+export interface PortableRunAppScope { readonly [checkedScope]: true }
+
+interface AppScope { core: string; projects: string; key: string; root: string; source: string; fingerprint: string }
+const scopes = new WeakMap<object, AppScope>();
+const WORKING_BYTES = 32 * 1024;
+const sha256 = (tuple: string[]) => createHash('sha256').update(JSON.stringify(tuple)).digest('hex');
+const sourceOf = ({ origin, project }: CatalogProject) => origin === 'bundled' ? project.productDir ?? project.dir : project.dir;
+
+/** The identity of the app's own folder: kept by a rename on its volume, not shared by another folder of that name. */
+async function appFingerprint(root: string, source: string): Promise<string> {
+  try {
+    assertPlainDirectories(root, source);
+    const { dev, ino, birthtimeNs } = await fs.lstat(source, { bigint: true });
+    if (ino <= 0n || birthtimeNs <= 0n) throw new Error('No usable folder identity');
+    return sha256(['portable-run-app/v1', `${dev}`, `${ino}`, `${birthtimeNs}`]);
+  } catch { throw new HttpError(409, 'The app folder moved or cannot be identified; reload the projects'); }
+}
+/**
+ * Prove which app a working copy belongs to. `catalog` is the full current discovery of these roots, with its rejected candidates:
+ * every app whose folder name is claimed twice in its origin is refused, whichever of them discovery listed under the plain key.
+ */
+export async function checkPortableRunAppScope(core: string, projects: string, selected: CatalogProject, catalog: ProjectCatalog): Promise<PortableRunAppScope> {
+  const refuse = (message: string): never => { throw new HttpError(409, message); };
+  if (!catalog.projects.includes(selected) || !Array.isArray(catalog.rejectedCandidates)) return refuse('The app is not in the current project catalog; reload the projects');
+  const folderOf = (origin: ExtensionOrigin, folder: string) => `${origin}:${folder.toLowerCase()}`, keyOf = (entry: CatalogProject) => liveId(entry.key).toLowerCase();
+  const source = path.resolve(sourceOf(selected)), key = keyOf(selected), folder = folderOf(selected.origin, path.basename(source));
+  const claims = [...catalog.projects.map(entry => folderOf(entry.origin, path.basename(sourceOf(entry)))), ...catalog.rejectedCandidates.map(entry => folderOf(entry.origin, entry.folder))];
+  if (claims.filter(claim => claim === folder).length !== 1 || catalog.projects.filter(entry => keyOf(entry) === key).length !== 1)
+    return refuse('More than one project uses this folder name; rename or remove the others, then reload the projects');
+  if (!selected.project.manifest || selected.project.errors.length) return refuse('The app needs a valid manifest');
+  const canonicalCore = canonicalFuturePath(core), canonicalProjects = canonicalFuturePath(projects);
+  const root = selected.origin === 'bundled' ? canonicalFuturePath(path.join(core, 'embedded')) : canonicalProjects, segments = path.relative(root, source).split(path.sep);
+  if (key !== folder || canonicalFuturePath(selected.workspaceRoot) !== root || segments.length !== 3 || segments[0] !== 'projects' || segments.includes('..'))
+    return refuse('The app does not belong to the selected projects; reload the projects');
+  const scope = Object.freeze({}) as PortableRunAppScope;
+  scopes.set(scope, { core: canonicalCore, projects: canonicalProjects, key, root, source, fingerprint: await appFingerprint(root, source) });
+  return scope;
+}
+function scopeOf(app: PortableRunAppScope): AppScope {
+  const scope = scopes.get(app);
+  if (!scope) throw new HttpError(409, 'The app was not checked against the project catalog');
+  return scope;
+}
+/** The document is addressed by the app's move-stable catalog key; its fingerprint decides who may use it. */
+function workingFile(workspace: string, scope: AppScope): PortableFile {
+  const hash = sha256(['portable-run-working/v1', scope.core, scope.projects, scope.key]).slice(0, 24);
+  return { core: scope.core, workspace, relative: `config/projects/${hash}/portable-run-working.json`, label: 'The app\'s portable Run settings', limit: WORKING_BYTES, scope: [scope.fingerprint] };
+}
+const assertCurrent = async (scope: AppScope) => {
+  if (await appFingerprint(scope.root, scope.source) !== scope.fingerprint) throw new HttpError(409, 'The app folder was replaced; reload the projects');
+};
+function entriesOf(file: PortableFile, scope: AppScope, bytes: Buffer | null): PortableRunEntries {
+  if (!bytes) return {};
+  const { owner, entries } = decode(file, bytes, raw => {
+    if (typeof raw.appFingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(raw.appFingerprint)) return invalid('Owner is invalid');
+    const source = plainRecord(raw.entries, 'Entries', RUN_PLATFORMS);
+    return { owner: raw.appFingerprint, entries: Object.fromEntries(RUN_PLATFORMS.filter(platform => platform in source).map(platform => {
+      const entry = plainRecord(source[platform], 'Entry', ['values', 'previousPresetId']);
+      return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: presetId(entry.previousPresetId) } : {}) }];
+    })) as PortableRunEntries };
+  }, ['appFingerprint', 'entries']);
+  if (owner !== scope.fingerprint) throw new HttpError(409, 'These portable Run settings belong to another app that used this name');
+  return entries;
+}
+/** Commits one change of one platform's entry; `sources` are locked first and rechecked with the destination. */
+async function commitEntries(workspace: string, scope: AppScope, revision: string, sources: Array<{ file: PortableFile; revision: string }>, change: (entries: PortableRunEntries, sources: Array<Buffer | null>) => void): Promise<PortableRunWorkingCopy> {
+  const file = workingFile(workspace, scope);
+  let saved: PortableRunEntries;
+  const committed = await replacePortableFile([...sources, { file, revision }], current => {
+    const entries = entriesOf(file, scope, current.at(-1)!);
+    change(entries, current);
+    const bytes = encode({ appFingerprint: scope.fingerprint, entries });
+    saved = entriesOf(file, scope, bytes);
+    return bytes;
+  }, () => assertCurrent(scope));
+  return { version: 1, revision: committed.revision, entries: saved! };
+}
+
+/** The app's values per platform. An app without any reads as empty and nothing is created. */
+export async function readPortableRunWorkingCopy(workspace: string, app: PortableRunAppScope): Promise<PortableRunWorkingCopy> {
+  const scope = scopeOf(app), file = workingFile(workspace, scope);
+  await assertCurrent(scope);
+  const { bytes, revision } = await readPortableFile(file);
+  return { version: 1, revision, entries: entriesOf(file, scope, bytes) };
+}
+/** Write or clear one platform's values; other platforms, apps and every named preset stay as they are. */
+export async function writePortableRunWorkingCopy<P extends RunPlatform>(workspace: string, app: PortableRunAppScope,
+  platform: P, revision: string, edit: WorkingEdit, registry: PortablePluginRegistry = NO_PLUGINS): Promise<PortableRunWorkingCopy> {
+  const next = input((): PortableRunEntry | null => {
+    platformOf(platform); revisionOf(revision, 'App Run settings');
+    const { action } = plainRecord(edit, 'App Run edit');
+    if (action === 'clear') { plainRecord(edit, 'App Run edit', ['action']); return null; }
+    if (action !== 'write') return invalid('App Run action is invalid');
+    const source = plainRecord(edit, 'App Run edit', ['action', 'values', 'previousPresetId']);
+    return { values: parsePortableRunValues(platform, source.values), ...('previousPresetId' in source ? { previousPresetId: presetId(source.previousPresetId) } : {}) };
+  });
+  return commitEntries(workspace, scopeOf(app), revision, [], entries => {
+    const all = entries as Partial<Record<RunPlatform, PortableRunEntry>>, saved = all[platform];
+    if (next) { authorizePlugins(platform, next.values, saved?.values, registry); all[platform] = next; return; }
+    if (!saved) throw new HttpError(404, 'The app has no Run settings for this platform');
+    delete all[platform];
+  });
+}
+/**
+ * Apply a saved preset: copy its values, as stored, to the same platform of this app. Both revisions must be current, and the library
+ * stays locked until the copy is committed. This is the only way to store plugin blocks whose owner is unavailable, because they come
+ * from the checked library and not from the caller; it does not admit them for running or shipping.
+ */
+export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(workspace: string, app: PortableRunAppScope, platform: P,
+  source: { presetId: string; libraryRevision: string }, workingRevision: string): Promise<PortableRunWorkingCopy> {
+  const scope = scopeOf(app), from = input(() => {
+    platformOf(platform); revisionOf(workingRevision, 'App Run settings');
+    const { presetId: id, libraryRevision } = plainRecord(source, 'Run preset source', ['presetId', 'libraryRevision']);
+    return { id: presetId(id), revision: revisionOf(libraryRevision, 'Run preset library') };
+  });
+  const library = libraryFile(scope.core, workspace);
+  return commitEntries(workspace, scope, workingRevision, [{ file: library, revision: from.revision }], (entries, [bytes]) => {
+    const preset = (listsOf(library, bytes)[platform] as PortableRunPreset[]).find(entry => entry.id === from.id);
+    if (!preset) throw new HttpError(404, 'Run preset is missing from this platform');
+    (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
+  });
 }
