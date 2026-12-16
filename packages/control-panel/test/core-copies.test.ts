@@ -180,6 +180,21 @@ test('an ambiguous legacy starter font import refuses before changing dependenci
   } finally { await f.dispose(); }
 });
 
+test('a renamed starter scene is reported before advancing its dependency pins', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const source = path.join(f.dir, 'src/ui/starter-scene.tsx'), manifest = path.join(f.dir, 'package.json');
+    const before = await fs.readFile(manifest, 'utf8');
+    await fs.mkdir(path.dirname(source), { recursive: true });
+    const code = `import fontData from 'three/examples/fonts/helvetiker_bold.typeface.json';\n`;
+    await fs.writeFile(source, code);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /src\/ui\/starter-scene\.tsx.*\.\.\/\.\.\/assets\/fonts\/helvetiker\//);
+    assert.equal(await fs.readFile(manifest, 'utf8'), before);
+    assert.equal(await fs.readFile(source, 'utf8'), code);
+    await assert.rejects(fs.access(path.join(f.dir, CORE_COPIES_RECORD)));
+  } finally { await f.dispose(); }
+});
+
 test('an app without core copies has none; other file: dependencies are the app\'s own', async () => {
   const f = await app({ three: '0.170.0', mine: 'file:./vendor/mine' });
   try { assert.deepEqual(f.copies, []); assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] }); }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { stageVendored } from '@xr-build/vendored/stage';
 import { assertWritablePath } from './project-access.ts';
+import { isCoreCopyBackup } from './core-copy-backup.ts';
 
 const fontDirectory = 'assets/fonts/helvetiker';
 const font = 'helvetiker_bold.typeface.json';
@@ -17,18 +18,40 @@ export async function stageTemplateAssets(core: string, owner: string, dir: stri
   return files.map(({ path: file }) => `${fontDirectory}/${file}`);
 }
 
-/** Replace only the old template's import, before advancing its dependency pins. */
+const generated = 'src/scene.tsx';
+const ignored = new Set(['node_modules', 'assets', 'dist', 'build', 'out', 'coverage', 'runtime']);
+async function* legacyImportFiles(dir: string, parent = ''): AsyncGenerator<{ file: string; text: string }> {
+  const entries = await fs.readdir(path.join(dir, parent), { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || ignored.has(entry.name.toLowerCase()) || isCoreCopyBackup(entry.name)) continue;
+    const file = parent ? `${parent}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) yield* legacyImportFiles(dir, file);
+    else if (entry.isFile() && /\.(?:[cm]?[jt]sx?|vue|svelte|html)$/i.test(file)) {
+      const text = await fs.readFile(path.join(dir, file), 'utf8');
+      if (text.includes(oldImport)) yield { file, text };
+    }
+  }
+}
+const manualMigration = (file: string): string => {
+  const relative = path.posix.relative(path.posix.dirname(file), `${fontDirectory}/${font}`);
+  const localImport = relative.startsWith('.') ? relative : `./${relative}`;
+  return `The old starter font import in ${file} could not be migrated safely. Copy ${font} and LICENSE from the checked starter font into ${fontDirectory}, replace ${oldImport} with ${localImport} in ${file}, and Rebuild again.`;
+};
+
+/** Replace only the original template's import; refuse moved or ambiguous uses before advancing pins. */
 export async function migrateTemplateFont(core: string, owner: string, dir: string, log: (line: string) => void): Promise<void> {
-  const source = path.join(dir, 'src/scene.tsx');
-  const stat = await fs.lstat(source).catch(error => { if (error.code !== 'ENOENT') throw error; });
-  if (!stat?.isFile()) return;
-  const text = await fs.readFile(source, 'utf8');
-  if (!text.includes(oldImport)) return;
+  let original: string | undefined;
+  for await (const { file, text } of legacyImportFiles(dir)) {
+    if (file !== generated) throw new Error(manualMigration(file));
+    original = text;
+  }
+  if (original === undefined) return;
+  const source = path.join(dir, generated), text = original;
   assertWritablePath(core, owner, source);
   const importLine = /^(\s*import\s+fontData\s+from\s+['"])three\/examples\/fonts\/helvetiker_bold\.typeface\.json(?=['"]\s*;)/m;
   const migrated = text.replace(importLine, `$1${newImport}`);
   const destination = path.join(dir, fontDirectory);
-  const guidance = `The old starter font import in src/scene.tsx could not be migrated safely. Copy ${font} and LICENSE from the checked starter font into ${fontDirectory}, replace ${oldImport} with ${newImport}, and Rebuild again.`;
+  const guidance = manualMigration(generated);
   if (migrated.includes(oldImport)) throw new Error(guidance);
   assertWritablePath(core, owner, destination);
   const stamp = randomUUID().slice(0, 8), staged = `${destination}.${stamp}.tmp`, edited = `${source}.${stamp}.tmp`;
