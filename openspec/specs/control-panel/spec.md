@@ -3548,19 +3548,13 @@ display's reported mono or stereo state SHALL NOT change the run's camera choice
 
 ### Requirement: Render shows effective values and complete quality presets
 
-The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without guess or inheritance wrappers. Quality SHALL show a preset only if all three values match it and no conflicting profile is active; otherwise it SHALL show a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. The panel SHALL offer a separate Reset rendering action to follow the app again.
+The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without guess or inheritance wrappers. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. The panel SHALL offer a separate Reset rendering action to follow the app again.
 
 #### Scenario: An app's effective settings match a preset
 
-- **GIVEN** the app declares or reports Half, MSAA 2x and 100% without a conflicting active profile or user override
+- **GIVEN** the app declares or reports Half, MSAA 2x and 100% and the user has not overridden them
 - **WHEN** the Render tab opens
 - **THEN** it shows Medium, Half, MSAA 2x and 100% without storing a preset or per-field choice
-
-#### Scenario: The active profile conflicts with the matching values
-
-- **GIVEN** the effective selections are Half, MSAA 2x and 100% while the High profile is active
-- **WHEN** the Render tab opens
-- **THEN** Quality shows Custom and the three effective selections remain visible as ordinary values
 
 #### Scenario: Inheriting and changing a preset
 
