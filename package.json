@@ -40,7 +40,7 @@
   "devDependencies": {
     "@xr-build/control-panel": "workspace:*",
     "@types/node": "24.10.1",
-    "@types/three": "0.170.0",
+    "@types/three": "0.187.0",
     "typescript": "5.9.3"
   }
 }

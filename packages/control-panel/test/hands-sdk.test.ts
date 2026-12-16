@@ -29,7 +29,15 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
     assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
     for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-refiner', 'hand-refiner', 'hand-calibration'])
       assert.ok(seen.has(`/sdk/${name}.js`), 'the correction ingress and lazy registration closure coexist with mesh retention');
-    for (const name of ['/vendor/three.module.js', '/vendor/OrbitControls.js']) assert.equal((await fetch(base + name)).status, 200);
+    const vendor = async (name: string) => {
+      const response = await fetch(base + '/vendor/' + name);
+      assert.equal(response.status, 200, name);
+      return response.text();
+    };
+    assert.match(await vendor('three.module.js'), /from '\.\/three\.core\.js'/);
+    assert.match(await vendor('three.core.js'), /const REVISION = '187'/);
+    assert.match(await vendor('OrbitControls.js'), /from 'three'/);
+    assert.equal((await fetch(base + '/vendor/three.webgpu.js')).status, 404);
     for (const name of ['/sdk/index.js', '/sdk/pointer.js', '/sdk/debug-overlay-live.js', '/sdk/component-settings-client.js', '/sdk/hands.ts', '/sdk/../../package.json']) assert.equal((await fetch(base + name)).status, 404, name);
     assert.equal(app.panel.jobs.list().length, 0); assert.equal(app.panel.runner.busy, false);
   } finally { await app.close(); }

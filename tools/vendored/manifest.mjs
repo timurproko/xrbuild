@@ -9,9 +9,9 @@ export const MANIFEST = 'vendored.json';
 export const FILES = 'files';
 const MiB = 1024 * 1024;
 export const LIMITS = Object.freeze({ file: 4 * MiB, package: 8 * MiB, area: 32 * MiB });
-/** Permissive open-source licences only (SPDX ids). Copyleft and non-commercial licences are refused. */
+/** Permissive open-source licences only. Use SPDX IDs or a named LicenseRef for a reviewed licence without one. */
 export const LICENCES = Object.freeze(['MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'ISC', 'Zlib', 'BSL-1.0', 'CC0-1.0',
-  'CC-BY-4.0', 'OFL-1.1', 'Unlicense']);
+  'CC-BY-4.0', 'OFL-1.1', 'LicenseRef-MgOpen-Font', 'Unlicense']);
 /** Public hosts an upstream archive may come from. */
 export const HOSTS = Object.freeze(['registry.npmjs.org', 'codeload.github.com', 'github.com', 'objects.githubusercontent.com']);
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;

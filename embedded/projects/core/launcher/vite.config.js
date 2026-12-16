@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { renderDependencyNotices } from '@app/runtime/vite';
 
 const PUBLICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PUBLICATION_SLUG = /^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/;
@@ -19,7 +20,7 @@ export default defineConfig(() => {
   const publication = launcherPublicationIdentity();
   const { componentLibraries, componentSettings } = JSON.parse(fs.readFileSync('app.json', 'utf8'));
   return {
-    base: './', plugins: [react(), appIcon],
+    base: './', plugins: [react(), appIcon, renderDependencyNotices()],
     // No sibling-project traversal, private workspace lookup or implicit deployment origin.
     define: {
       'import.meta.env.VITE_APP_COMPONENTS': JSON.stringify({ componentLibraries, componentSettings }),

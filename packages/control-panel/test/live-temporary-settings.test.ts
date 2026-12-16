@@ -41,10 +41,15 @@ test('Render and cursor changes during a run are temporary for that run: never s
 
   // Review 15, 2: a page reloaded during the run learns the run's choices, and a later change keeps the others.
   const hydrated = await fetch(new URL(`/api/projects/${projectId}/runtime-settings`, server.url)).then(r => r.json());
-  assert.deepEqual(hydrated.rendering, { antialias: 'fxaa', renderScale: 1 }, 'the store a reloaded page reads');
+  assert.deepEqual(hydrated.rendering, { antialias: 'fxaa' }, 'a reloaded page receives sparse choices, not resolved defaults');
   assert.equal((await temporary({ run: startedMs, rendering: { renderScale: 1.5 } })).status, 200);
   assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'fxaa', renderScale: 1.5 }, 'Render scale does not undo FXAA');
+  assert.equal((await temporary({ run: startedMs, rendering: { quality: 'high', ambientOcclusion: 'off', renderScale: 1 } })).status, 200);
+  assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'fxaa', quality: 'high', ambientOcclusion: 'off', renderScale: 1 });
+  assert.equal((await temporary({ run: startedMs, rendering: { ambientOcclusion: null, renderScale: null } })).status, 200);
+  assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'fxaa', quality: 'high' });
   assert.equal((await temporary({ run: startedMs, rendering: { antialias: 'ssaa' } })).status, 400, 'validated like a save');
+  assert.equal((await temporary({ run: startedMs, rendering: { ambientOcclusion: 'quarter' } })).status, 400);
   assert.equal((await temporary({ run: startedMs, display: 'desktop' })).status, 400, 'only live-capable kinds');
 
   // A new run of the same app starts from the saved settings again; an edit made in the old run is refused there.
@@ -61,6 +66,19 @@ test('Render and cursor changes during a run are temporary for that run: never s
   assert.deepEqual(await server.panel.appCursor(await project()), { cursor: 'arrow', cursorScale: 1.5 });
 
   // A save is a save: idle, it is written.
-  assert.equal((await put('app-rendering', { antialias: 'fxaa', renderScale: 1 })).status, 200);
+  assert.equal((await put('app-rendering', { antialias: 'fxaa', renderScale: null })).status, 200);
   assert.deepEqual((await file()).rendering, { antialias: 'fxaa' }, 'idle, a change is saved');
+  assert.equal((await put('app-rendering', { quality: 'high', ambientOcclusion: 'off', renderScale: 1 })).status, 200);
+  assert.deepEqual((await file()).rendering, { antialias: 'fxaa', quality: 'high', ambientOcclusion: 'off', renderScale: 1 });
+  assert.equal((await put('app-rendering', { quality: 'cinema' })).status, 400);
+  assert.equal((await put('app-rendering', { quality: null, ambientOcclusion: null, renderScale: null, antialias: 'auto' })).status, 200);
+  assert.equal((await file()).rendering, undefined, 'reset removes the empty manifest object');
+  // A project may explicitly author Auto to override an app-side FXAA fallback. Unrelated patches must preserve it.
+  await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ ...saved, rendering: { antialias: 'auto', renderScale: 1.75 } }));
+  assert.equal((await put('app-rendering', { quality: 'high' })).status, 200);
+  assert.deepEqual((await file()).rendering, { antialias: 'auto', renderScale: 1.75, quality: 'high' });
+  runner.s = { ...runner.state(), phase: 'running', projectId, startedMs: startedMs + 2 };
+  assert.equal((await temporary({ run: startedMs + 2, rendering: { ambientOcclusion: 'off' } })).status, 200);
+  assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'auto', renderScale: 1.75, quality: 'high', ambientOcclusion: 'off' });
+  runner.s = { ...runner.state(), phase: 'idle', projectId: null, startedMs: null };
 });

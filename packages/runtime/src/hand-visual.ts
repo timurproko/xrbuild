@@ -136,6 +136,7 @@ export class HandVisual extends THREE.Group {
 
   constructor(style: Partial<HandVisualStyle> = {}) {
     super();
+    this.userData.ambientOcclusion = false;
     this.name = 'app-hands';
     // Three sorts transparent draws by group first, then mesh. Reserve the last finite group
     // above all UI overlays; the existing mesh orders put the depth clear before every part.

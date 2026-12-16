@@ -2,12 +2,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { parse } from 'yaml';
+import { refreshCoreCopies } from '../src/core-copies.ts';
+import { readProject } from '../src/projects.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
 import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
+import { stageTemplateAssets } from '../src/template-assets.ts';
 import { embeddedInputs, prepareEmbeddedSnapshot, buildStateDirectory } from '../src/embedded-inputs.ts';
 import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
@@ -108,6 +115,7 @@ test('public template and embedded apps pass desktop and source targets', { time
   const template = path.join(root, 'template');
   await report('prepare-template', async log => {
     await fs.cp(path.join(REPO, 'templates/app'), template, { recursive: true });
+    await stageTemplateAssets(REPO, root, template);
     await copyAppRuntime(REPO, root, path.join(template, 'runtime'));
     const file = path.join(template, 'package.json');
     const pkg = JSON.parse((await fs.readFile(file, 'utf8')).replace('__PACKAGE__', 'public-template'));
@@ -121,8 +129,71 @@ test('public template and embedded apps pass desktop and source targets', { time
     pnpm(['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], template, log);
     pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
     pnpm(['run', 'build'], template, log);
+    // Test the generated dev import as a module, not just production bundling.
+    const probeDev = async (scene: string, legacy = false) => {
+    const viteServer = fork(fileURLToPath(new URL('./fixtures/vite-dev-probe.mjs', import.meta.url)), [template], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    const exited = once(viteServer, 'exit');
+    try {
+      const address = await Promise.race([once(viteServer, 'message', { signal: AbortSignal.timeout(20000) }).then(([url]) => url as string),
+        exited.then(([code]) => { throw new Error(`Dev server exited before listening (${code})`); })]);
+      const font = 'assets/fonts/helvetiker/helvetiker_bold.typeface.json';
+      const raw = await fetch(new URL(font, address));
+      assert.match(raw.headers.get('content-type') ?? '', /application\/json/);
+      const imported = await fetch(new URL(`${font}?import`, address));
+      assert.ok(imported.ok); assert.match(imported.headers.get('content-type') ?? '', /javascript/);
+      assert.match(await imported.text(), /export default/);
+      if (legacy) {
+        const source = await fetch(new URL(scene, address));
+        assert.ok(source.ok);
+        assert.match(await source.text(), /\/assets\/fonts\/helvetiker\/helvetiker_bold\.typeface\.json\?import/);
+      }
+      if (process.env.XRB_TEST_BROWSER) await withBrowser(async ({ navigate, evaluate, send }) => {
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.draws=0; const draw=WebGL2RenderingContext.prototype.drawElements; WebGL2RenderingContext.prototype.drawElements=function(...args){window.draws++; return draw.apply(this,args);};` });
+        await navigate(address, `window.draws>5 && !!document.querySelector('canvas')`);
+        await sleep(50);
+        assert.ok(await evaluate(`window.draws>5`));
+      });
+    } finally {
+      if (viteServer.connected) viteServer.disconnect();
+      const kill = setTimeout(() => viteServer.kill(), 5000);
+      try { await exited; } finally { clearTimeout(kill); }
+    }
+    };
+    await probeDev('src/scene.tsx');
+    // The same old template builds after Rebuild with its import unchanged, even if an author moved the scene.
+    const original = 'src/scene.tsx', moved = 'src/assets/starter-scene.tsx';
+    const code = await fs.readFile(path.join(template, original), 'utf8');
+    const entries = await Promise.all(['src/main.tsx', 'src/index.ts'].map(async name => ({ name, code: await fs.readFile(path.join(template, name), 'utf8') })));
+    const oldPackage = { ...pkg, dependencies: { ...pkg.dependencies, three: '0.170.0' }, devDependencies: { ...pkg.devDependencies, '@types/three': '0.170.0' } };
+    const old = 'three/examples/fonts/helvetiker_bold.typeface.json';
+    for (const [location, form] of [[original, 'import'], [moved, 'import-query'], [original, 'comment']] as const) {
+      let body = form === 'comment' ? `${code}\n// Older apps used ${old}.\n` : code.replace('../assets/fonts/helvetiker/helvetiker_bold.typeface.json', old + (form === 'import-query' ? '?import' : ''));
+      if (location === moved) body = body.replace('./icon-theme.js', '../icon-theme.js');
+      await fs.rm(path.join(template, original), { force: true });
+      await fs.rm(path.join(template, moved), { force: true });
+      await fs.mkdir(path.dirname(path.join(template, location)), { recursive: true });
+      await fs.writeFile(path.join(template, location), body);
+      for (const entry of entries) await fs.writeFile(path.join(template, entry.name), location === moved ? entry.code.replaceAll('./scene.tsx', './assets/starter-scene.tsx') : entry.code);
+      const fontDir = path.join(template, 'assets/fonts/helvetiker');
+      await fs.rm(fontDir, { recursive: true });
+      if (location === moved) {
+        await fs.mkdir(fontDir, { recursive: true });
+        await fs.writeFile(path.join(fontDir, 'README.md'), 'Author font notes');
+      }
+      await fs.writeFile(file, JSON.stringify(oldPackage, null, 2));
+      const project = await readProject(template, 'template', 'unsorted');
+      assert.ok(project);
+      assert.equal((await refreshCoreCopies(REPO, root, project, log)).dependenciesChanged, true);
+      assert.equal(await fs.readFile(path.join(template, location), 'utf8'), body);
+      pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
+      pnpm(['run', 'build'], template, log);
+      if (location === moved) {
+        assert.equal(await fs.readFile(path.join(fontDir, 'README.md'), 'utf8'), 'Author font notes');
+        await probeDev(location, true);
+      }
+    }
   });
-  let embedded!: string, owner!: string;
+  let embedded!: string, launcher!: string, owner!: string;
   await report('prepare-embedded', async log => {
     const workspace = path.join(root, 'e'); await fs.mkdir(workspace);
     const plan = await embeddedWorkspacePlan(REPO), inputs = await embeddedInputs(REPO, plan.excluded);
@@ -134,18 +205,25 @@ test('public template and embedded apps pass desktop and source targets', { time
     await snapshot.install(ctx);
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'build');
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'test');
+    await snapshot.run(ctx, 'projects/core/launcher', 'build');
     await snapshot.markWorking('complete');
     owner = snapshot.snapshot; embedded = path.join(owner, 'projects/archive/hello-cube');
+    launcher = path.join(owner, 'projects/core/launcher');
     // The real generated tree, not string arithmetic: every installed and stored path fits the declared fixture tail.
     const longest = await longestGeneratedPath(workspace, await fs.realpath(scratch));
     log(`longest generated path below the test root: ${longest.length} characters (${longest.path})`);
     assert.ok(longest.length <= FIXTURE_TAIL, `generated path ${longest.path} is ${longest.length} > ${FIXTURE_TAIL} characters below the test root`);
   });
-  for (const [name, source, dependencyRoot] of [['template', template, template], ['embedded', embedded, owner]]) {
-    for (const target of ['desktop', 'source']) await t.test(`${name} ${target}`, async () => report(`${name}-${target}`, async output => {
+  const runtimeRequire = createRequire(import.meta.resolve('@app/runtime'));
+  for (const [name, source, dependencyRoot, targets] of [
+    ['template', template, template, ['desktop', 'source']], ['embedded', embedded, owner, ['desktop', 'source']],
+    ['launcher', launcher, owner, ['desktop']],
+  ] as const) {
+    for (const target of targets) await t.test(`${name} ${target}`, async () => report(`${name}-${target}`, async output => {
       const messages: string[] = [], log = (line: string) => { messages.push(line); output(line); };
       const targetRoot = path.join(root, `${name}-${target}`);
       const native = await fixtureNative(targetRoot, path.join(source, 'dist'), log);
+      native.rendering = { quality: 'high', ambientOcclusion: 'off', renderScale: 1 };
       const stage = path.join(targetRoot, 'verified');
       const result = target === 'desktop'
         ? await buildDelivery(packager, native, stage)
@@ -169,9 +247,15 @@ test('public template and embedded apps pass desktop and source targets', { time
         pnpm(['run', 'build'], relocated, log);
         assert.ok((await fs.stat(path.join(relocated, 'dist/index.html'))).size > 0);
       } else {
-        assert.ok((await fs.stat(path.join(relocated, 'app/index.html'))).size > 0);
+        const html = await fs.readFile(path.join(relocated, 'app/index.html'), 'utf8');
+        assert.match(html, /__APP_RENDERING__=\{"renderScale":1,"quality":"high","ambientOcclusion":"off"\}/);
+        const notices = path.join(relocated, 'app/assets/licenses');
+        for (const [dependency, upstream] of [['n8ao', 'LICENSE'], ['postprocessing', 'LICENSE.md']]) {
+          const dependencyRoot = path.dirname(path.dirname(runtimeRequire.resolve(dependency)));
+          assert.deepEqual(await fs.readFile(path.join(notices, `${dependency}-LICENSE.txt`)), await fs.readFile(path.join(dependencyRoot, upstream)));
+        }
         const scripts = (await fs.readdir(native.app, { recursive: true })).filter(file => file.endsWith('.js'));
-        assert.ok(scripts.length > 0, 'real Vite output required');
+        assert.ok(scripts.some(file => /(?:^|[/\\])N8AO-[\w-]+\.js$/.test(file)), 'real Vite AO chunk required');
         for (const file of scripts) assert.deepEqual(await fs.readFile(path.join(relocated, 'app', file)), await fs.readFile(path.join(native.app, file)), `authored script preserved: ${file}`);
       }
     }));

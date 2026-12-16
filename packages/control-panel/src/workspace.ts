@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritablePath } from './project-access.ts';
 import { copyAppRuntime } from './app-runtime.ts';
+import { stageTemplateAssets } from './template-assets.ts';
 import { manifestFile } from './projects.ts';
 import { discoverAll, liveId, MANIFEST, PROJECTS, UNSORTED, validateManifest, type Manifest } from './projects.ts';
 
@@ -83,6 +84,7 @@ export async function createProject(core: string, workspace: string, folder: str
   const html = (s: string) => s.replace(/[&<>"]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' } as Record<string, string>)[c]};`);
   const added = await copyMissing(core, path.join(core, APP_TEMPLATE), dir, (rel, text) =>
     text.replaceAll('__PACKAGE__', folder).replaceAll('__NAME__', rel.endsWith('.html') ? html(name) : json(name)));
+  added.push(...await stageTemplateAssets(core, workspace, dir));
   // Explicit creation vendors a portable dependency, not a path into this installation.
   added.push(...(await copyAppRuntime(core, workspace, path.join(dir, 'runtime'))).map(file => `runtime/${file}`));
   return added;

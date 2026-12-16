@@ -6,7 +6,6 @@ import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {TextGeometry} from 'three/addons/geometries/TextGeometry.js';
 import {FontLoader} from 'three/addons/loaders/FontLoader.js';
-const require=createRequire(import.meta.url);
 import {build} from 'vite';
 import configFactory from '../vite.config.js';
 const core=process.env.XRB_CORE;
@@ -23,7 +22,10 @@ test('new project has pure public exports, exact text/ring animation and owned t
  const state=await componentApp(root);try{
   const text=state.app.scene.getObjectByName('app-title'),ring=state.app.scene.getObjectByName('app-ring');assert.ok(text&&ring);
   assert.ok((await fs.readFile(path.join(root,'src/scene.tsx'),'utf8')).includes('"Fresh Components"'));const options=text.geometry.parameters.options;
-  const font=new FontLoader().parse(JSON.parse(await fs.readFile(require.resolve('three/examples/fonts/helvetiker_bold.typeface.json'),'utf8')));
+  const fontPath='helvetiker_bold.typeface.json',asset=await fs.readFile(path.join(root,'assets/fonts/helvetiker',fontPath),'utf8');
+  assert.equal(asset,await fs.readFile(path.join(core,'third_party/fonts/files',fontPath),'utf8'));
+  assert.match(await fs.readFile(path.join(root,'assets/fonts/helvetiker/VENDORED-NOTICE.txt'),'utf8'),/LicenseRef-MgOpen-Font/);
+  const font=new FontLoader().parse(JSON.parse(asset));
   const expected=new TextGeometry('Fresh Components',{...options,font});expected.center();assert.deepEqual(Array.from(text.geometry.attributes.position.array),Array.from(expected.attributes.position.array));expected.dispose();
   for(const [key,value]of Object.entries({size:Math.min(0.85,7/'Fresh Components'.length),depth:0.22,curveSegments:12,bevelEnabled:true,bevelThickness:0.025,bevelSize:0.018,bevelSegments:5}))assert.equal(options[key],value,key);
   assert.equal(text.scale.x,0.7);assert.equal(text.material.metalness,0.35);assert.equal(text.material.roughness,0.22);assert.equal(ring.geometry.parameters.radius,1.35);assert.equal(ring.position.z,-0.8);assert.equal(ring.material.opacity,0.55);

@@ -61,7 +61,7 @@ export interface Manifest extends ComponentMetadata {
   cursorScale?: number;
   /** The optional close X in the app's top-right corner (fullscreen desktop runs and station builds); off when absent. */
   closeButton?: boolean;
-  /** The app's rendering quality (Settings > Rendering): anti-aliasing and render scale; unset fields: the runtime defaults. */
+  /** Stored Render choices; preset defaults and the app's fallback settings are resolved at runtime. */
   rendering?: RenderingChoice;
   appSettings?: AppSetting[];
   appSettingValues?: AppSettingValues;

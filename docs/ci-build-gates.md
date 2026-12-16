@@ -5,12 +5,12 @@ The **Public build targets and leak gates** Windows CI job runs on every pull re
 ## Coverage
 
 - The canonical `templates/app` with an ordinary vendored neutral runtime, and the embedded Hello Cube app in a fresh public workspace snapshot.
-- Actual Vite builds, Desktop ZIPs through `buildDelivery`, and Source ZIPs through `exportSource`. Both producers must pass completeness and leak verification before their real archive targets run.
+- Actual Vite builds, Desktop ZIPs through `buildDelivery`, and Source ZIPs through `exportSource`. Both producers must pass completeness and leak verification before their real archive targets run. The Launcher also builds from the frozen snapshot and ships its AO chunk with both byte-checked upstream notices in its Desktop ZIP.
 - Version 2 declared fixture plugin payloads: provider DLL, non-system helper DLL and model asset. The dependency import must resolve; an unselected file must not enter either ZIP.
 - Both source ZIPs are extracted into separate folders, installed frozen with dependency hooks disabled, and rebuilt. Desktop app script bytes must match their authored build output.
 - Ten negative cases cover both gate profiles: planted UTF-16 binary markers, absolute author paths, files injected after declaration capture, missing declared payloads, and unresolved non-system DLL imports. Each asserts the precise finding (or resolve diagnostic) and preserves an existing output sentinel. Expected refusals pass; a gate that accepts a planted fault fails the job.
 
-The same job runs browser regressions for shared sidebars across Apps, Plugins, Settings and Design, and for live Hands preset status, even on draft PRs.
+The same job requires an installed Chrome or Edge, even on draft PRs. It opens generated and upgraded apps in the Vite dev server to verify font imports, and runs WebGL readback checks for mono and side-by-side anti-aliasing, transmission glass and per-eye ambient occlusion. It also runs browser regressions for shared sidebars across Apps, Plugins, Settings and Design, and for live Hands preset status.
 
 In the package fixture, native files are small, non-executable PEs. That fixture needs no CEF download, private workspace, native toolchain, running app, server or device. It does **not** replace the nightly real compiled host/provider package acceptance test. Platform targets with user-provisioned tools remain outside this job.
 
@@ -22,10 +22,13 @@ Each preparation and app/target case writes a JSON report with status, duration,
 
 ## Focused local run (Windows)
 
-Install the root pinned dependencies and Corepack manager, then run:
+Install the root pinned dependencies and Corepack manager. Set `XRB_TEST_BROWSER` to the path to an installed Chrome or Edge executable and run (PowerShell example):
 
-```sh
-pnpm test:focus -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+```powershell
+$env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+pnpm test:focus -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts packages/control-panel/test/webgl-rendering-browser.test.ts packages/control-panel/test/ambient-occlusion-browser.test.ts
 ```
+
+Without `XRB_TEST_BROWSER`, the local run still builds and packages the apps but skips browser launches and WebGL readback.
 
 The runner gives the fixture one owned run below `DELIVERY_SCRATCH` (otherwise the documented fallback; see [development](development.md#test-and-native-check-scratch)) and removes it afterwards; `--keep` retains it. JSON diagnostics are retained outside the run, in ignored `.artifacts/public-build-reports/` (the folder CI uploads on failure), unless `XRB_BUILD_GATE_REPORTS` selects another folder; they survive the run's removal. The fixture uses compact names (`p-<6>/e/...`), a fixture-scoped package store and a 50-character pnpm virtual-store cap, and checks its real generated tree against the 196-character tail the runner budgets; CI runs it through the same runner below `runner.temp`. It removes its build snapshot on exit and starts no long-lived process. Run directly with `node --test`, it still falls back to ignored `.artifacts/build-gate/`.

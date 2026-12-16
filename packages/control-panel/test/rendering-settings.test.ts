@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ANTIALIAS_LABELS, ANTIALIAS_MODES, RENDER_SCALE } from '@app/runtime';
+import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -24,13 +24,21 @@ test('Settings > Render offers exactly the runtime\'s choices with the design-sy
   for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max + 1e-9; value += RENDER_SCALE.step) expected.push(value);
   assert.deepEqual(scales, expected);
   assert.match(app, /<h2>Render<\/h2>/);
-  assert.match(app, /field\('Anti-aliasing', 'rendering\.antialias'/);
-  assert.match(app, /field\('Render scale', 'rendering\.renderScale'/);
+  assert.match(app, /choose\('Anti-aliasing', 'antialias'/);
+  assert.match(app, /choose\('Render scale', 'renderScale'/);
+  assert.match(app, /choose\('Quality', 'quality'/);
+  assert.match(app, /choose\('Ambient Occlusion', 'ambientOcclusion'/);
+  const dropdown = (name: string) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);\\n`).exec(app)![1].replace(/'/g, '"'));
+  assert.deepEqual(dropdown('QUALITY_CHOICES').map(([key]: string[]) => key), QUALITY_PRESETS);
+  assert.deepEqual(dropdown('AO_CHOICES').map(([key]: string[]) => key), AMBIENT_OCCLUSION_MODES);
+  for (const [key, { renderScale, ambientOcclusion }] of Object.entries(RENDER_PROFILES)) {
+    assert.ok(app.includes(`${key}: { scale: '${renderScale * 100}%', ao: '${ambientOcclusion[0].toUpperCase() + ambientOcclusion.slice(1)}' }`));
+  }
   // Headset apps draw through WebXR and have no Render section; a bundled app's is locked.
   assert.match(app, /if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return '';/);
   assert.match(app, /const locked = !!p\.readOnly/);
   // Saved only when different from the defaults, so an untouched app keeps no rendering field.
-  assert.match(app, /antialias !== 'auto' \? \{ antialias \}/);
+  assert.match(app, /key === 'antialias' && value === 'auto'\) delete rendering\[key\]/);
   assert.match(app, /rendering: Object\.keys\(rendering\)\.length \? rendering : undefined/);
 });
 

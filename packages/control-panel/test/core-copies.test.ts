@@ -208,6 +208,114 @@ test('component library copies are refreshed the same way; their package.json is
   } finally { await f.dispose(); }
 });
 
+test('Rebuild aligns old template pins with the refreshed runtime without replacing custom dependencies', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0', 'other-lib': 'file:./mine' });
+  try {
+    await olderRuntime(f.dir);
+    const file = path.join(f.dir, 'package.json');
+    const before = JSON.parse(await fs.readFile(file, 'utf8'));
+    before.devDependencies = { '@types/three': '0.170.0', untouched: '^2.0.0' };
+    await fs.writeFile(file, JSON.stringify(before));
+    const lines: string[] = [];
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, line => lines.push(line))).dependenciesChanged, true);
+    const after = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.deepEqual(after, { ...before, dependencies: { ...before.dependencies, three: '0.187.0' }, devDependencies: { ...before.devDependencies, '@types/three': '0.187.0' } });
+    assert.match(lines.join('\n'), /Aligned app package.json three and @types\/three/);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(f.dir, CORE_COPIES_RECORD), 'utf8')).pendingInstall, { unfrozen: true });
+    await completeCoreCopiesInstall(core, f.root, f.p);
+    after.dependencies.three = '^0.187.0';
+    await fs.writeFile(file, JSON.stringify(after));
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), after);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild stages the legacy font without inspecting or editing renamed scenes or comments', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const fontDirectory = path.join(f.dir, 'assets/fonts/helvetiker');
+    const readme = path.join(fontDirectory, 'README.md');
+    await fs.mkdir(fontDirectory, { recursive: true }); await fs.writeFile(readme, 'Keep this project note.');
+    const source = path.join(f.dir, 'src/assets/starter-scene.tsx'), note = path.join(f.dir, 'src/notes.ts');
+    await fs.mkdir(path.dirname(source), { recursive: true });
+    const legacy = 'three/examples/fonts/helvetiker_bold.typeface.json';
+    const code = `import fontData from '${legacy}';\n`, comment = `// The starter once used ${legacy}.\n`;
+    await fs.writeFile(source, code); await fs.writeFile(note, comment);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.equal(await fs.readFile(source, 'utf8'), code);
+    assert.equal(await fs.readFile(note, 'utf8'), comment);
+    const font = 'helvetiker_bold.typeface.json';
+    assert.deepEqual(await fs.readFile(path.join(fontDirectory, font)), await fs.readFile(path.join(core, 'third_party/fonts/files', font)));
+    assert.equal(await fs.readFile(readme, 'utf8'), 'Keep this project note.');
+    assert.match(await fs.readFile(path.join(fontDirectory, 'VENDORED-NOTICE.txt'), 'utf8'), /LicenseRef-MgOpen-Font/);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild refuses a conflicting legacy font notice before advancing dependency pins', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    await fs.mkdir(dir, { recursive: true });
+    const notice = path.join(dir, 'LICENSE'); await fs.writeFile(notice, 'Authored notice');
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*LICENSE/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readdir(dir), ['LICENSE']);
+    assert.equal(await fs.readFile(notice, 'utf8'), 'Authored notice');
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild refuses a truncated legacy font without changing pins or overwriting it', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const name = 'helvetiker_bold.typeface.json', dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    const checked = await fs.readFile(path.join(core, 'third_party/fonts/files', name));
+    await fs.mkdir(dir, { recursive: true });
+    const font = path.join(dir, name), truncated = checked.subarray(0, 100);
+    await fs.writeFile(font, truncated);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readFile(font), truncated);
+    assert.deepEqual(await fs.readdir(dir), [name]);
+    const mismatched = Buffer.from(checked); mismatched[10] ^= 1;
+    await fs.writeFile(font, mismatched);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readFile(font), mismatched);
+    // The verified file is accepted and left in place once the conflict is resolved by the owner.
+    await fs.writeFile(font, checked);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.deepEqual(await fs.readFile(font), checked);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild publishes the checked font atomically without replacing a concurrent file', async t => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const name = 'helvetiker_bold.typeface.json', dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    const font = path.join(dir, name), checked = await fs.readFile(path.join(core, 'third_party/fonts/files', name));
+    const link = fs.link.bind(fs);
+    const publish = t.mock.method(fs, 'link', async (source: string, destination: string) => {
+      if (destination === font) {
+        await assert.rejects(fs.access(font), { code: 'ENOENT' });
+        assert.deepEqual(await fs.readFile(source), checked, 'the temporary file is complete before publishing');
+        await fs.writeFile(font, 'Concurrent author', { flag: 'wx' });
+      }
+      await link(source, destination);
+    });
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.equal(await fs.readFile(font, 'utf8'), 'Concurrent author');
+    publish.mock.restore();
+    await fs.unlink(font);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.deepEqual(await fs.readFile(font), checked);
+    assert.equal((await fs.stat(font)).nlink, 1, 'no staged link survives successful publication');
+  } finally { await f.dispose(); }
+});
+
 test('an app without core copies has none; other file: dependencies are the app\'s own', async () => {
   const f = await app({ three: '0.170.0', mine: 'file:./vendor/mine' });
   try { assert.deepEqual(f.copies, []); assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] }); }

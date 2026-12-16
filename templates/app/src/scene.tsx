@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
-import fontData from 'three/examples/fonts/helvetiker_bold.typeface.json';
+import fontData from '../assets/fonts/helvetiker/helvetiker_bold.typeface.json';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { iconTheme } from './icon-theme.js';
 

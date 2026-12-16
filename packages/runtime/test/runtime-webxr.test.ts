@@ -124,6 +124,28 @@ test('a headset offering passthrough enters an immersive-ar session with optiona
   assert.deepEqual(views.at(-1), { stereo: false, switchable: false });
 });
 
+test('a configured desktop AO pass is bypassed in immersive WebXR and resumes after exit', async () => {
+  setXr(['immersive-ar']);
+  const renderer = fakeRenderer();
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, rendering: { ambientOcclusion: 'half', passes: false }, xr: { button: false } });
+  let desktop = 0;
+  runtime.view.passes = { render() { desktop++; }, dispose() {} };
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .01, 4);
+  camera.position.z = .6;
+  try {
+    runtime.render(scene, camera);
+    assert.equal(desktop, 1);
+    await tick(); await runtime.enterXR();
+    runtime.render(scene, camera);
+    assert.equal(desktop, 1, 'immersive frame bypassed the desktop pass');
+    assert.ok(renderer.rendered.length > 0);
+    assert.equal(runtime.rendering.ambientOcclusion, 'half');
+    await runtime.exitXR();
+    runtime.render(scene, camera);
+    assert.equal(desktop, 2);
+  } finally { runtime.dispose(); }
+});
+
 test('the app can ask for VR even when passthrough is offered', async () => {
   setXr(['immersive-ar', 'immersive-vr']);
   const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { mode: 'immersive-vr', button: false } });

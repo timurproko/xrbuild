@@ -26,8 +26,9 @@ test('every drawn mouse style sorts after UI and hands and starts with fresh dep
     cursor.setStyle(style);
     cursor.update(interaction, panel, eye, 1, 1 / 60);
     const list = WebGLRenderList();
+    const cameras = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
     scene.traverseVisible(object => {
-      if (object instanceof THREE.Mesh) list.push(object, object.geometry, object.material, object.parent!.renderOrder, 0, null);
+      if (object instanceof THREE.Mesh) list.push(object, object.geometry, object.material, object.parent!.renderOrder, 0, null, cameras[0]);
     });
     list.sort();
     const draws = list.transparent.map(item => item.object);
@@ -36,7 +37,7 @@ test('every drawn mouse style sorts after UI and hands and starts with fresh dep
     assert.equal(draws.at(-last.length - 1).parent, hands);
     const events: string[] = [];
     const renderer = { state: { buffers: { depth: { setMask: (enabled: boolean) => events.push(`mask:${enabled}`) } } }, clearDepth: () => events.push('clear') };
-    for (const camera of [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()]) {
+    for (const camera of cameras) {
       for (const mesh of last) {
         assert.equal(mesh.parent, cursor);
         assert.equal(mesh.material.depthTest, false);

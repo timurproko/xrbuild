@@ -15,6 +15,7 @@ export class Board extends THREE.Group {
   get themeId(): string { return this.theme.id; }
   constructor(options: BoardOptions) {
     super();
+    this.userData.ambientOcclusion = false;
     const d = options.depth ?? 0.006, r = options.radius ?? 0.014;
     this.add(styleMesh(new THREE.Mesh(roundedBox(options.width, options.height, d, r), withFrost(material(options.color ?? '#1c222b', { roughness: 0.72, metalness: 0.03, ...options.material }), options.frost)), 'board', { shape: 'box', args: [options.width, options.height, d, r] }, { ...(options.color === undefined ? {} : { color: options.color }), ...options.material }));
     registerVisualStyle(this, { prepare: theme => ({ commit: () => { this.theme = theme; }, discard() {} }) });
