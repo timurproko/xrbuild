@@ -7,7 +7,8 @@ for (const state of ['success', 'stale', 'failed'] as const) test(`workspace con
   const f = await fixture(t), root = f.workspace.checkout;
   const built: string[] = [];
   let fail = false;
-  const deps = { core: f.core.checkout, git: f.runner, activationInstanceId: 'original',
+  const origin = (instanceId: string, port = 5210) => ({ instanceId, endpoint: `http://127.0.0.1:${port}` });
+  const deps = { core: f.core.checkout, git: f.runner, activation: origin('original'),
     outputsReady: async (scope: string) => built.includes(scope),
     rebuild: async (_pluginsOnly: boolean, _ctx: unknown, scope?: string) => {
       if (fail && scope === 'workspace') throw new Error('test build failed');
@@ -18,28 +19,29 @@ for (const state of ['success', 'stale', 'failed'] as const) test(`workspace con
   assert.equal(update.state, 'pending-activation'); assert.equal(update.restartRequired, true);
   assert.match(update.summary, /Workspace plugins finish after restart/);
   assert.deepEqual(built, ['core']);
-  assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, 'original', deps), null, 'the original instance cannot resume');
+  assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('original'), deps), null, 'the original instance cannot resume');
+  assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('other-port', 5211), deps), null, 'another panel using the same checkouts cannot resume');
   if (state === 'stale') {
     git(root, 'commit', '--allow-empty', '-qm', 'change the workspace revision');
-    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, 'replacement', deps), null);
+    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('replacement'), deps), null);
     assert.deepEqual(built, ['core']);
     return;
   }
-  const resume = await pendingUpdateWorkspace(f.core.checkout, root, 'replacement', deps);
+  const resume = await pendingUpdateWorkspace(f.core.checkout, root, origin('replacement'), deps);
   assert.ok(resume);
   f.calls.length = 0;
   if (state === 'failed') {
     fail = true;
     await assert.rejects(resume(f.ctx), /test build failed.*Retry Update/);
-    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, 'third-instance', deps), null, 'no automatic retry after a genuine failure');
+    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('third-instance'), deps), null, 'no automatic retry after a genuine failure');
     assert.deepEqual(built, ['core']);
     fail = false;
-    await runUpdate(root, f.ctx, { ...deps, activationInstanceId: 'replacement' });
+    await runUpdate(root, f.ctx, { ...deps, activation: origin('replacement') });
     assert.ok(built.some(scope => scope === 'workspace' || scope === 'all'));
   } else {
     await resume(f.ctx);
     assert.deepEqual(built, ['core', 'workspace']);
-    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, 'another', deps), null);
+    assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('another'), deps), null);
     assert.ok(!f.calls.some(({ args }) => ['fetch', 'ls-remote', 'merge'].includes(args[0]!)));
   }
 });

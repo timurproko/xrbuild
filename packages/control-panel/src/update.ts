@@ -247,7 +247,7 @@ export interface UpdateDeps {
   /** Test boundary; production verifies current outputs through the fresh recipe in the selected workspace. */
   outputsReady?: (scope: BuildScope) => Promise<boolean>;
   /** Only a serving panel can hand unfinished workspace follow-up to a replacement instance. */
-  activationInstanceId?: string;
+  activation?: { instanceId: string; endpoint: string };
 }
 
 /** Plugin ids from rebuilt native projects: a plugin's `<id>/runtime` subproject is the same plugin. */
@@ -470,7 +470,8 @@ async function coreDependencyFingerprint(core: RepoOutcome, git: GitRunner): Pro
 
 interface WorkspaceActivation {
   version: 1;
-  origin: string;
+  instanceId: string;
+  endpoint: string;
   core: string;
   workspace: string;
   coreHead: string;
@@ -491,7 +492,7 @@ async function readActivation(file: string, core: string, workspace: string, git
   if (!raw) return null;
   let value: WorkspaceActivation;
   try { value = JSON.parse(raw) as WorkspaceActivation; } catch { return null; }
-  if (value?.version !== 1 || typeof value.origin !== 'string' || value.core !== await canonicalPath(core) || value.workspace !== await canonicalPath(workspace)
+  if (value?.version !== 1 || typeof value.instanceId !== 'string' || typeof value.endpoint !== 'string' || value.core !== await canonicalPath(core) || value.workspace !== await canonicalPath(workspace)
     || !value.coreHead || !value.workspaceHead || value.coreHead !== await checkoutHead(core, git) || value.workspaceHead !== await checkoutHead(workspace, git)) return null;
   return { file, raw, value };
 }
@@ -520,11 +521,11 @@ function sourceBuildWork(core: string | undefined, workspace: string, deps: Upda
 }
 
 /** A startup may claim the one exact workspace-only continuation. Failure leaves an explicit Update retry, not a loop. */
-export async function pendingUpdateWorkspace(core: string, workspace: string, instanceId: string, deps: UpdateDeps) {
+export async function pendingUpdateWorkspace(core: string, workspace: string, replacement: NonNullable<UpdateDeps['activation']>, deps: UpdateDeps) {
   const git = deps.git ?? runGit;
   const file = await activationFile(core, workspace, git);
   const receipt = file && await readActivation(file, core, workspace, git);
-  if (!receipt || receipt.value.origin === instanceId) return null;
+  if (!receipt || receipt.value.instanceId === replacement.instanceId || receipt.value.endpoint !== replacement.endpoint) return null;
   return async (ctx: JobContext) => {
     const checkedGit = cancellableGit(git, ctx), retry = `${receipt.file}.retry`;
     if ((await readActivation(receipt.file, core, workspace, checkedGit))?.raw !== receipt.raw) return;
@@ -586,9 +587,11 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
   const workspaceRepo = repositories.find(repo => repo.role === 'workspace');
   const readyPair = core?.state === 'updated' && core.from !== core.to && !!core.to && !!workspaceRepo?.to && workspaceRepo.state !== 'failed';
   const file = deps.core && workspaceRepo && core?.state !== 'failed' && workspaceRepo.state !== 'failed' ? await activationFile(deps.core, workspace, git) : null;
-  const retry = file && deps.core ? await readActivation(`${file}.retry`, deps.core, workspace, git) ?? await readActivation(file, deps.core, workspace, git) : null;
-  const activateWorkspace = deps.activationInstanceId && readyPair && file ? async () => {
-    const value: WorkspaceActivation = { version: 1, origin: deps.activationInstanceId!, core: await canonicalPath(core.dir), workspace: await canonicalPath(workspace),
+  const activation = deps.activation;
+  const previous = file && deps.core ? await readActivation(`${file}.retry`, deps.core, workspace, git) ?? await readActivation(file, deps.core, workspace, git) : null;
+  const retry = previous && (!activation || previous.value.endpoint === activation.endpoint && previous.value.instanceId !== activation.instanceId) ? previous : null;
+  const activateWorkspace = activation && readyPair && file ? async () => {
+    const value: WorkspaceActivation = { version: 1, ...activation, core: await canonicalPath(core.dir), workspace: await canonicalPath(workspace),
       coreHead: core.to!, workspaceHead: workspaceRepo.to!, workspaceFrom: workspaceRepo.pending ? workspaceRepo.updateFrom : null };
     if (value.coreHead !== await checkoutHead(core.dir, git) || value.workspaceHead !== await checkoutHead(workspace, git))
       throw new Error('Source changed before workspace plugin activation could be recorded');
@@ -636,7 +639,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     .some(dir => restartNeeded.has(dir));
   const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
   const activationLine = restartRequired
-    ? deps.activationInstanceId && !failed ? 'Restart required: the panel will restart when idle.'
+    ? activation && !failed ? 'Restart required: the panel will restart when idle.'
       : 'Restart required: restart the panel to load the updated code; Update did not restart the panel.'
     : 'No repository code changed in this run; no restart needed.';
   const lastLine = componentsPending ? `Application components still need Rebuild; retry Update. ${activationLine}` : activationLine;

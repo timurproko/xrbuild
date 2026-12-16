@@ -935,8 +935,14 @@ export class Panel {
     ].filter(Boolean);
   }
 
+  private updateActivationOrigin() {
+    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin } : undefined;
+  }
+
   async resumeActivatedWorkspace(): Promise<void> {
-    const work = await pendingUpdateWorkspace(this.repo, this.workspace, this.instanceId, this.updateDeps);
+    const replacement = this.updateActivationOrigin();
+    if (!replacement) return;
+    const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
     if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
   }
 
@@ -4102,7 +4108,7 @@ ${target.identity.slug}`;
         // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
         sendJson(res, 202, jobSummary(this.startJob('update', null, 'update', async ctx => {
           await this.updateStatusRead?.catch(() => {});
-          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activationInstanceId: this.instanceId });
+          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: this.updateActivationOrigin() });
         })));
         return true;
       }

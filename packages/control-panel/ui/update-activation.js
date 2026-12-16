@@ -21,7 +21,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (result.state === 'ready') { reload(); return; }
     current = null; following = false;
     doc.xrbPanelRestarting = false; doc.xrbStatusBar?.syncBlocked();
-    show({ title: 'The panel did not restart', message: result.message });
+    show({ title: 'The panel did not restart', message: result.message.replace('Close this dialog and choose Restart to try again.', 'If the panel is still running, choose Restart to try again.') });
   };
 
   const confirm = async state => {

@@ -285,7 +285,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
     });
-    void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
+    if (source) void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
   };
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
