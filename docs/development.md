@@ -766,9 +766,11 @@ packaging and custom projects' own `runtime/` copies are never mirrored.
 Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
 "file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
 every copy that differs to this core's version (the job log lists changed, added and removed files), records the written
-file hashes in the app's `.app-core-copies.json`, then installs and builds. A copy is unedited when it matches that record
-or content the core's git history held. A copy with the app's own changes is still replaced, but first moved to a
-timestamped backup beside it (`runtime.backup-YYYYMMDD-HHMMSS/`, `libraries/<name>.backup-…/`, without its
+file hashes in the app's `.app-core-copies.json`, then installs and builds. Runtime text is written with LF on refresh;
+checkout line endings alone do not refresh a current runtime. Older recorded hashes match the original bytes or
+uniform LF or CRLF; a historical mixed-ending hash may not match after Git converts the file. A copy is unedited when
+it matches that record or, if unrecorded, content the core's git history held. A copy with the app's own changes is
+still replaced, but first moved to a timestamped backup beside it (`runtime.backup-YYYYMMDD-HHMMSS/`, `libraries/<name>.backup-…/`, without its
 `node_modules`); the job log names the changed files and the backup. Copy back what you need, then delete the backup:
 installs, Copy, Duplicate, source exports and packages leave these folders out. There is no separate replace command.
 The new copy is written beside the old one and swapped in by rename, never through hard links.

@@ -8,6 +8,8 @@ import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 
 export const RUNTIME_PACKAGE = '.app-runtime';
+/** The runtime's source directory relative to any core root, including fixture cores. */
+export const APP_RUNTIME_SOURCE = 'packages/runtime';
 /** The vendoring boundary: which runtime package files (posix, relative to packages/runtime) an app copy holds. */
 export const isRuntimeFile = (name: string) => name === 'package.json' || name === 'README.md' || name.startsWith('src/');
 /** Checkout test helpers are published for core consumers, never in the app-only copy. */
@@ -19,10 +21,10 @@ export function appRuntimeBytes(name: string, bytes: Buffer): Buffer {
   return Buffer.from(JSON.stringify(pkg, null, 2) + '\n');
 }
 export async function runtimeDeclaration(core: string) {
-  return JSON.parse(await fs.readFile(await containedPath(core, 'packages/runtime/package.json'), 'utf8'));
+  return JSON.parse(await fs.readFile(await containedPath(core, `${APP_RUNTIME_SOURCE}/package.json`), 'utf8'));
 }
 export async function assertAppRuntime(core: string, destination: string): Promise<void> {
-  const source = await containedPath(core, 'packages/runtime');
+  const source = await containedPath(core, APP_RUNTIME_SOURCE);
   const expected = await buildInventory(source, true, ['test']);
   const files = expected.files.filter(isRuntimeFile);
   const manifest = appRuntimeBytes('package.json', await fs.readFile(await containedPath(source, 'package.json')));
@@ -31,7 +33,7 @@ export async function assertAppRuntime(core: string, destination: string): Promi
   if (JSON.stringify(actual.files) !== JSON.stringify(files) || files.some(file => actual.hashes[file] !== expected.hashes[file])) throw new Error('Managed app runtime is missing or changed; refresh the working generation');
 }
 export async function copyAppRuntime(core: string, owner: string, destination: string, beforeCopy: (files: string[]) => void = () => {}): Promise<string[]> {
-  const source = await containedPath(core, 'packages/runtime');
+  const source = await containedPath(core, APP_RUNTIME_SOURCE);
   const tree = await buildInventory(source, true, ['test']);
   // The package's files allowlist is also the vendoring boundary.
   const files = tree.files.filter(isRuntimeFile);

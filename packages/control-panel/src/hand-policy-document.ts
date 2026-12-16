@@ -1,4 +1,4 @@
-import { handProfile, type HandProfile } from '@app/runtime/core';
+import { handProfile, prependDocumentHead, type HandProfile } from '@app/runtime/core';
 export type HandPolicy = 'off' | 'native' | 'webxr';
 /** What a headset build declares as input (`__APP_XR_INPUTS__`); only headset pages carry it. */
 export type ControllerModelsMode = 'realistic' | 'simple' | 'off';
@@ -16,5 +16,5 @@ export function handPolicyDocument(html: string, policy: HandPolicy, profile?: H
   const metadata = profile ? `globalThis.__${prefix}_HAND_PROFILE__=${JSON.stringify(handProfile(profile))};globalThis.__${prefix}_HAND_PROFILE_FROZEN__=${frozen};` : '';
   const inputs = xr ? `globalThis.__${prefix}_XR_INPUTS__=${JSON.stringify({ hands: xr.hands, controllers: xr.controllers, handRay: xr.handRay, controllerModels: xr.controllerModels })};` : '';
   const bootstrap = `<!--${marker}-hand-policy--><script>globalThis.__${prefix}_HAND_POLICY__=${JSON.stringify(policy)};${metadata}${inputs}</script><!--/${marker}-hand-policy-->`;
-  return /<head(?:\s[^>]*)?>/i.test(clean) ? clean.replace(/<head(?:\s[^>]*)?>/i, head => head + bootstrap) : bootstrap + clean;
+  return prependDocumentHead(clean, bootstrap);
 }

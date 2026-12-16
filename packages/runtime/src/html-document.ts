@@ -1,6 +1,6 @@
-// Find a real opening head tag, or where the browser would create an implicit head.
-// Never insert inside a comment, doctype or quoted attribute value.
-export function documentHeadOffset(html: string): number {
+// Insert trusted bootstrap markup at the beginning of the explicit or implicit head. Skip only leading
+// comments, the doctype, and the opening html tag; never match a head inside text or attributes.
+export function prependDocumentHead(html: string, markup: string): string {
   const prologue = /^(?:\s|<!--[\s\S]*?-->|<!doctype(?=[\s>])(?:"[^"]*"|'[^']*'|[^'">])*>)*/i;
   const htmlTag = /^<html(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
   const headTag = /^<head(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/i;
@@ -8,5 +8,6 @@ export function documentHeadOffset(html: string): number {
   let offset = trivia(0);
   offset += html.slice(offset).match(htmlTag)?.[0].length ?? 0;
   offset += trivia(offset);
-  return offset + (html.slice(offset).match(headTag)?.[0].length ?? 0);
+  offset += html.slice(offset).match(headTag)?.[0].length ?? 0;
+  return html.slice(0, offset) + markup + html.slice(offset);
 }

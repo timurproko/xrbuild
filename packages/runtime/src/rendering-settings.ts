@@ -1,5 +1,5 @@
 // Per-app Render choices shared by manifest validation, live updates, launch URLs and baked pages.
-import { documentHeadOffset } from './document-head.ts';
+import { prependDocumentHead } from './html-document.ts';
 export const ANTIALIAS_MODES = ['auto', 'off', 'msaa-2', 'msaa-4', 'msaa-8', 'fxaa', 'smaa'] as const;
 export type AntialiasMode = typeof ANTIALIAS_MODES[number];
 export const ANTIALIAS_LABELS: Readonly<Record<AntialiasMode, string>> = Object.freeze({
@@ -114,6 +114,5 @@ export function renderingDocument(html: string, choice: RenderingChoice | undefi
   const data = selectRendering(choice);
   if (!Object.keys(data).length) return clean;
   const block = `<!--app-rendering--><script>globalThis.__APP_RENDERING__=${JSON.stringify(data)};</script><!--/app-rendering-->`;
-  const offset = documentHeadOffset(clean);
-  return clean.slice(0, offset) + block + clean.slice(offset);
+  return prependDocumentHead(clean, block);
 }

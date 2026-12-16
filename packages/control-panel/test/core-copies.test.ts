@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
-import { appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
+import { APP_RUNTIME_SOURCE, appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
 import { isCoreCopyBackup } from '../src/core-copy-backup.ts';
 import { duplicateSkip } from '../src/embedded-projects.ts';
 import { sourcePayloadPath } from '../src/source-payload.ts';
@@ -48,6 +49,71 @@ async function app(dependencies: Record<string, string>) {
   }
   return { root, dir, p, copies, dispose: () => fs.rm(root, { recursive: true, force: true }) };
 }
+
+test('runtime sync is a Git no-op after CRLF checkout and refreshes real changes with LF', async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'runtime-eol' }));
+  const core = path.join(root, 'core'), dir = path.join(root, 'app');
+  const source = path.join(core, APP_RUNTIME_SOURCE), runtime = path.join(dir, 'runtime');
+  const p = { dir, id: 'demo', origin: 'workspace' } as unknown as Project;
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=true', ...args], { encoding: 'utf8' });
+  const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const values = { 'package.json': '{\n  "name": "@app/runtime"\n}\n', 'src/main.ts': 'export const value = 1;\n' };
+  for (const [file, text] of Object.entries(values)) {
+    for (const folder of [source, runtime]) {
+      const target = path.join(folder, file);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, folder === source ? crlf(text) : text);
+    }
+  }
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { '@app/runtime': 'file:./runtime' } }));
+  const receipt = path.join(dir, CORE_COPIES_RECORD);
+  await fs.writeFile(receipt, JSON.stringify({ copies: { runtime: { source: 'packages/runtime', files: {
+    'package.json': hash(crlf(values['package.json'])), 'src/main.ts': hash(values['src/main.ts']),
+  } } } }, null, 2) + '\n');
+  git('init', '-q');
+  // Exercise both directions: the CRLF checkout has an LF-era hash, the LF override a CRLF-era hash.
+  await fs.writeFile(path.join(dir, '.gitattributes'), 'runtime/package.json text eol=lf\n');
+  git('add', '.');
+  await fs.rm(runtime, { recursive: true });
+  await fs.rm(receipt);
+  git('checkout-index', '--force', '--all');
+  const appSource = path.join(runtime, 'src/main.ts'), coreSource = path.join(source, 'src/main.ts');
+  const appPackage = path.join(runtime, 'package.json');
+  assert.equal(await fs.readFile(appSource, 'utf8'), crlf(values['src/main.ts']));
+  assert.equal(await fs.readFile(appPackage, 'utf8'), values['package.json']);
+  const saved = await fs.readFile(receipt);
+  assert.deepEqual(await coreCopiesOutOfDate(core, p), []);
+  assert.deepEqual(await refreshCoreCopies(core, root, p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] });
+  assert.equal(git('diff', '--exit-code'), '');
+  assert.equal(await fs.readFile(appSource, 'utf8'), crlf(values['src/main.ts']), 'do not rewrite current checkout bytes');
+  assert.deepEqual(await fs.readFile(receipt), saved, 'keep compatible legacy hashes and the receipt itself unchanged');
+
+  const changed = 'export const value = 2;\n';
+  await fs.writeFile(coreSource, crlf(changed));
+  assert.deepEqual((await coreCopyStatus(core, p, await appCoreCopies(core, p))).map(item => item.state), ['stale']);
+  const lines: string[] = [];
+  assert.deepEqual(await refreshCoreCopies(core, root, p, line => lines.push(line)), { refreshed: ['runtime'], dependenciesChanged: false, backups: [] });
+  assert.match(lines.join('\n'), /\(1 changed, 0 added, 0 removed\)/);
+  assert.equal(await fs.readFile(appSource, 'utf8'), changed);
+  assert.deepEqual(JSON.parse(await fs.readFile(receipt, 'utf8')).copies.runtime.files, {
+    'package.json': hash(values['package.json']), 'src/main.ts': hash(changed),
+  });
+});
+
+test('a current runtime regenerates a partial receipt without refreshing the copy', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    const receipt = path.join(f.dir, CORE_COPIES_RECORD);
+    for (const files of [null, undefined, [], 'invalid']) {
+      await fs.writeFile(receipt, JSON.stringify({ copies: { runtime: { source: 'packages/runtime', files } } }));
+      assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] });
+      const record = JSON.parse(await fs.readFile(receipt, 'utf8'));
+      assert.deepEqual(record.copies.runtime.files, Object.fromEntries([...f.copies[0].expected]
+        .map(([file, bytes]) => [file, createHash('sha256').update(bytes).digest('hex')])));
+    }
+  } finally { await f.dispose(); }
+});
 
 test('Rebuild refreshes an unedited older runtime copy, writes new files and records what it wrote', async () => {
   const f = await app({ '@app/runtime': 'file:./runtime' });
@@ -119,7 +185,6 @@ test('a copy written by a newer core than this one is recognised from the app\'s
     const index = path.join(f.dir, 'runtime', 'src', 'index.ts');
     await fs.appendFile(index, '\n// from a newer core\n');
     const record = JSON.parse(await fs.readFile(path.join(f.dir, CORE_COPIES_RECORD), 'utf8'));
-    const { createHash } = await import('node:crypto');
     record.copies.runtime.files['src/index.ts'] = createHash('sha256').update(await fs.readFile(index)).digest('hex');
     await fs.writeFile(path.join(f.dir, CORE_COPIES_RECORD), JSON.stringify(record));
     assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => item.state), ['stale']);
@@ -281,7 +346,6 @@ test('a record in the first format ({ runtime: { source, files } }) still decide
 
 test('a refresh that fails on a later copy keeps the pending, unfrozen install for the next Rebuild', async () => {
   const f = await app({ '@app/runtime': 'file:./runtime', '@app/ui-components': 'file:./libraries/app-ui-components' });
-  const { createHash } = await import('node:crypto');
   const file = path.join(f.dir, CORE_COPIES_RECORD);
   try {
     await refreshCoreCopies(core, f.root, f.p, () => {});
