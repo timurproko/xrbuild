@@ -660,10 +660,10 @@ const loadHost = async () => {
 };
 async function loadRun() {
   const r = await api('GET', '/api/run');
-  state.run = r.state;
-  state.status = r.state.status;
+  state.run = r?.state ?? null;
+  state.status = state.run?.status ?? null;
   // Opened on an app that is already drawing: its rates are settled, show them at once.
-  state.statsSince = r.state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
+  state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
   renderRun();
   void hydrateRunOverrides();
 }
@@ -5988,16 +5988,16 @@ function connect() {
   });
   on('status', (s) => {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.
-    if (s.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
+    if (s?.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
     const wasUp = state.status?.pageFps != null;
     state.status = s;
-    if (s.runEpoch) state.run = { ...state.run, status: s };
+    if (s?.runEpoch) state.run = { ...state.run, status: s };
     // When the app began drawing steadily; a gap in frames starts the wait again.
-    if (!(s.pageFps > 0)) state.statsSince = null;
+    if (!(s?.pageFps > 0)) state.statsSince = null;
     else state.statsSince ??= performance.now();
     renderRun();
     // launching -> running: the list and the project header show the run state too.
-    if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
+    if (!wasUp && s?.pageFps != null) { renderProjects(); renderDetail(); }
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
@@ -6114,12 +6114,18 @@ function syncRunDock(p) {
   const m = p.manifest, running = projectRunning(p);
   const pending = running && (state.run?.phase === 'starting' || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
-  // Non-apps have no Run; the header still names the selected app. A Build/Publish platform (a packaged headset) does
-  // not hide it: Start runs the Run tab's own choice.
-  const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m)) && !isPackagedHeadset(m);
-  const runChoice = projectSurface(p) === 'display' ? platformChoiceOf(m) : (slotChoice(p, 'display') && choicesForSurface(p, 'display').includes(slotChoice(p, 'display')) ? slotChoice(p, 'display') : null) ?? (isPackagedHeadset(m) ? 'host:' : platformChoiceOf(m));
+  // Invalid manifests still have a project card (and can still be stopped if already running), but no platforms.
+  // A Build/Publish platform does not hide Start: it runs the Run tab's own choice.
+  const displayChoices = m ? choicesForSurface(p, 'display') : [];
+  const currentChoice = platformChoiceOf(m);
+  const onRunChoice = displayChoices.includes(currentChoice) && !isPackagedHeadset(m);
+  let runChoice = m ? currentChoice : null;
+  if (m && projectSurface(p) !== 'display') {
+    const storedRunChoice = slotChoice(p, 'display');
+    runChoice = displayChoices.includes(storedRunChoice) ? storedRunChoice : (isPackagedHeadset(m) ? 'host:' : currentChoice);
+  }
   const unsupported = headsetChoice(runChoice);
-  const runnable = !!m && m.kind === 'app' && choicesForSurface(p, 'display').length > 0;
+  const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   btn.hidden = !running && !runnable;
   // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".

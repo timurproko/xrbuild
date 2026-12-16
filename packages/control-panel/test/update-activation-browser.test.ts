@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { createServer as createPreparer } from 'node:http';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
@@ -123,6 +125,49 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
       assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
     }
+  });
+});
+
+test('Apps reloads after Update with a selected broken manifest and missing host status', options, async t => {
+  const f = await activationFixture(t);
+  for (const [id, manifest] of Object.entries({
+    demo: { name: 'Demo', kind: 'app', entry: '.', appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: 'Example' }] },
+    invalid: null,
+  })) {
+    const dir = path.join(f.workspace.checkout, 'projects', 'unsorted', id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(manifest));
+    await fs.writeFile(path.join(dir, 'index.html'), '<html><body>fixture</body></html>');
+  }
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const detail = `document.querySelector('#detail')`;
+    const modal = `Array.from(document.querySelectorAll('dialog[open]')).find(dialog => dialog.textContent.includes('Something went wrong'))`;
+    const control = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+    const caption = `document.querySelector('[name="appSettings.caption"]')`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.panelErrors = [];
+      addEventListener('error', event => { if (event.message) window.panelErrors.push(event.message); });
+      document.addEventListener('xrb-events', event => event.detail.addEventListener('status', status => {
+        if (status.data === 'null') window.sawNullStatus = true;
+      }));` });
+    await navigate(f.url, `!!${caption}`);
+    // Leave the old page on the healthy app; the new document restores the persisted selection.
+    await evaluate(`window.__updateOldDocument = true;
+      localStorage.setItem('panel.selected', 'invalid');
+      localStorage.setItem('panel.platformSlot.invalid', 'desktop');
+      localStorage.setItem('panel.appSettingsTab', 'app');`);
+    await f.start();
+    await until(() => evaluate(`!window.__updateOldDocument && (!!${modal} || document.querySelector('#dashboard')?.matches(':not([data-loading])'))`), 'Apps finished reloading');
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
+    assert.match(await evaluate(`${detail}.querySelector('.errors').textContent`), /manifest must be a JSON object/);
+    assert.equal(await evaluate(`${control}.hidden`), true);
+
+    f.replacement()!.hub.send('status', null);
+    await until(() => evaluate('window.sawNullStatus'), 'null host status delivered on the replacement stream');
+    assert.deepEqual(await evaluate('window.panelErrors'), []);
+    await evaluate(`document.querySelector('#projects [data-id="demo"]').click()`);
+    await until(() => evaluate(`${caption}?.value === 'Example' && !${control}.hidden`), 'healthy app is still selectable and runnable');
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
   });
 });
 
