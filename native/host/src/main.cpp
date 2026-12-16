@@ -105,9 +105,9 @@ int main() {
   const auto deliveredBootstrap = deliveredinput::environment();
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
   const auto recordedBootstrap = recordedinput::environment();
-  wchar_t timelinePath[2048]{};
-  const DWORD timelinePathSize = GetEnvironmentVariableW(L"APP_HAND_TIMELINE_FILE", timelinePath, _countof(timelinePath));
-  if (timelinePathSize) SetEnvironmentVariableW(L"APP_HAND_TIMELINE_FILE", nullptr);
+  wchar_t timelineTicket[33]{};
+  const DWORD timelineTicketSize = GetEnvironmentVariableW(L"APP_HAND_TIMELINE_TICKET", timelineTicket, _countof(timelineTicket));
+  if (timelineTicketSize) SetEnvironmentVariableW(L"APP_HAND_TIMELINE_TICKET", nullptr);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -344,13 +344,10 @@ int main() {
     if (!fullscreen) LOGI("[host] display %s: windowed 2D", display.name.c_str());
 
     Presenter presenter;
-    if (!iconRender && !args.background && timelinePathSize && timelinePathSize < _countof(timelinePath)) {
+    if (!iconRender && !args.background && timelineTicketSize == 32 && handtimeline::validTicket(timelineTicket)) {
       try {
-        std::filesystem::path destination(timelinePath);
-        if (destination.is_absolute()) {
-          timeline = std::make_unique<handtimeline::Trace>(destination, &channel::hostTimeMs, channel::hostTimeMs());
-          presenter.setHandTimeline(timeline.get());
-        }
+        timeline = std::make_unique<handtimeline::Trace>(std::filesystem::path(dataDir).make_preferred(), timelineTicket, &channel::hostTimeMs, channel::hostTimeMs());
+        presenter.setHandTimeline(timeline.get());
       } catch (...) { /* A diagnostic cannot prevent launch. */ }
     }
     presenter.onResize = [&] { prerequisiteDialog.resize(); };
@@ -844,7 +841,7 @@ int main() {
           live(frame, now, publication);
         });
         source->handTimingActive = [&] { return timeline->active(); };
-        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) { handtimeline::providerTiming(*timeline, sourceId, event); };
+        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) { handtimeline::providerTiming(timeline->buffer(), sourceId, event); };
       }
       source->inputStatus = [&, i, name](int state, float hz, const std::string& text) {
         int overall = XRB_INPUT_FAILED;

@@ -205,7 +205,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
         n[i] = values->GetDouble(i + 2);
         if (!std::isfinite(n[i]) || n[i] < 0 || (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i]))) return true;
       }
-      if (n[0] < handtimeline::admit || n[0] > handtimeline::direct || !n[1]) return true;
+      if (n[0] < static_cast<double>(handtimeline::admit) || n[0] > static_cast<double>(handtimeline::direct) || !n[1]) return true;
       handTimeline->put({static_cast<handtimeline::Kind>(n[0]), handTimelineDocument, static_cast<uint32_t>(n[1]),
         static_cast<uint32_t>(n[2]), static_cast<uint32_t>(n[3]), n[4], n[5]});
     } else if (name == "app-shell-close") {

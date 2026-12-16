@@ -1,13 +1,16 @@
 #pragma once
 // Numeric-only, fixed-capacity diagnostic. Producers never wait for the drain.
+#include <windows.h>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <sstream>
+#include <string_view>
 #include <iomanip>
 #include <locale>
 #include <memory>
@@ -100,45 +103,131 @@ class PresentMatches {
   uint32_t latest_ = 0;
 };
 
-class Trace : public Buffer {
+inline bool validTicket(std::wstring_view id) {
+  return id.size() == 32 && id.find_first_not_of(L"0123456789abcdef") == std::wstring_view::npos;
+}
+
+class FileHandle {
  public:
-  Trace(std::filesystem::path destination, double (*clock)(), double start) : start_(start), worker_([this, destination = std::move(destination), clock] {
-    const auto ms = std::chrono::steady_clock::now() + duration;
-    {
-      std::unique_lock lock(stopMutex_);
-      stop_.wait_until(lock, ms, [this] { return stopping_; });
+  explicit FileHandle(HANDLE h) : h_(h) {}
+  ~FileHandle() { if (*this) CloseHandle(h_); }
+  FileHandle(const FileHandle&) = delete;
+  explicit operator bool() const { return h_ != INVALID_HANDLE_VALUE; }
+  HANDLE get() const { return h_; }
+ private:
+  HANDLE h_;
+};
+
+inline bool localDosDirectory(const std::filesystem::path& dir) {
+  const auto native = dir.native();
+  if (native.size() < 3 || native.size() > 900 || native[1] != L':' || native[2] != L'\\' || native.find(L':', 2) != std::wstring::npos ||
+      dir.lexically_normal() != dir || GetDriveTypeW(native.substr(0, 3).c_str()) != DRIVE_FIXED) return false;
+  return true;
+}
+
+// Pin a real local directory, refusing namespace paths, links (including ancestors),
+// and short aliases. The handle does not grant delete sharing during publication.
+inline bool isExactDirectory(HANDLE handle, const std::filesystem::path& expected) {
+  FILE_ATTRIBUTE_TAG_INFO info{};
+  if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &info, sizeof(info)) ||
+      !(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+  wchar_t final[1024]{};
+  const DWORD len = GetFinalPathNameByHandleW(handle, final, _countof(final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  return len > 4 && len < _countof(final) && std::wstring_view(final, 4) == L"\\\\?\\" && _wcsicmp(final + 4, expected.c_str()) == 0;
+}
+
+inline bool publishFile(const std::filesystem::path& root, std::wstring_view ticket, std::string_view bytes, const std::atomic<bool>& cancel) {
+  if (cancel || !validTicket(ticket) || !localDosDirectory(root) || bytes.size() > 12 * 1024 * 1024) return false;
+  constexpr DWORD dirFlags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+  FileHandle base(CreateFileW(root.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, dirFlags, nullptr));
+  if (!base || !isExactDirectory(base.get(), root) || cancel) return false;
+  auto dir = root / (L"hand-timeline-" + std::wstring(ticket));
+  if (!CreateDirectoryW(dir.c_str(), nullptr)) return false; // Existing directories never become ours.
+  FileHandle owned(CreateFileW(dir.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, dirFlags, nullptr));
+  if (!owned || !isExactDirectory(owned.get(), dir) || cancel) return false;
+  const auto temp = dir / (L"pending-" + std::wstring(ticket));
+  FileHandle file(CreateFileW(temp.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+  if (!file || GetFileType(file.get()) != FILE_TYPE_DISK) return false;
+  DWORD written = 0;
+  bool ok = !cancel && WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size();
+  if (ok && !cancel) {
+    // Rename the open file (not a replaceable path), in the same pinned directory.
+    struct Rename { FILE_RENAME_INFO data; wchar_t space[1024]; } rename{};
+    const auto final = dir / L"trace.json";
+    rename.data.FileNameLength = static_cast<DWORD>(final.native().size() * sizeof(wchar_t));
+    std::memcpy(rename.data.FileName, final.native().data(), rename.data.FileNameLength);
+    ok = SetFileInformationByHandle(file.get(), FileRenameInfo, &rename, sizeof(rename)) != 0;
+  } else ok = false;
+  if (!ok) {
+    FILE_DISPOSITION_INFO discard{TRUE};
+    SetFileInformationByHandle(file.get(), FileDispositionInfo, &discard, sizeof(discard));
+  }
+  return ok;
+}
+
+class WriterTask {
+ public:
+  struct Control {
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool stopping = false, done = false;
+    std::atomic<bool> cancel{false};
+    void waitForStop() {
+      std::unique_lock lock(mutex);
+      changed.wait_for(lock, duration, [this] { return stopping; });
     }
-    const auto records = Buffer::finish();
-    const double end = clock();
-    // All serialization and file writes are off the producer and present paths.
-    try {
-      auto partial = destination; partial += L".partial";
-      std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+  };
+  template<class Work> explicit WriterTask(Work work) : thread_([control = control_, work = std::move(work)] {
+    try { work(*control); } catch (...) { /* Incomplete export remains unpublished. */ }
+    { std::lock_guard lock(control->mutex); control->done = true; }
+    control->changed.notify_all();
+  }) {}
+  ~WriterTask() {
+    std::unique_lock lock(control_->mutex);
+    control_->stopping = true;
+    control_->changed.notify_all();
+    const bool done = control_->changed.wait_for(lock, std::chrono::milliseconds(350), [this] { return control_->done; });
+    if (!done) control_->cancel = true;
+    lock.unlock();
+    // The writer owns its inputs; a filesystem/driver stall must not keep the host or singleton alive.
+    if (done) thread_.join();
+    else thread_.detach();
+  }
+ private:
+  std::shared_ptr<Control> control_ = std::make_shared<Control>();
+  std::thread thread_;
+};
+
+class Trace {
+ public:
+  Trace(std::filesystem::path root, std::wstring ticket, double (*clock)(), double start) : start_(start),
+    worker_([buffer = buffer_, root = std::move(root), ticket = std::move(ticket), clock, start](WriterTask::Control& control) {
+      control.waitForStop();
+      const auto records = buffer->finish();
+      const double end = clock();
+      if (control.cancel) return;
+      std::ostringstream out;
       out.imbue(std::locale::classic());
-      out << std::setprecision(17) << "{\"version\":1,\"drawToPaint\":false,\"startQpcMs\":" << start_ << ",\"endQpcMs\":" << end << ",\"drops\":[";
-      for (uint32_t i = 1; i < limit; ++i) out << (i == 1 ? "" : ",") << drops(static_cast<Kind>(i));
+      out << std::setprecision(17) << "{\"version\":1,\"drawToPaint\":false,\"startQpcMs\":" << start << ",\"endQpcMs\":" << end << ",\"drops\":[";
+      for (uint32_t i = 1; i < limit; ++i) out << (i == 1 ? "" : ",") << buffer->drops(static_cast<Kind>(i));
       out << "],\"events\":[\n";
       bool first = true;
       for (const Event& e : records) {
+        if (control.cancel) return;
         out << (first ? "" : ",\n") << '[' << e.kind << ',' << e.a << ',' << e.b << ',' << e.c << ',' << e.d << ',' << e.at << ',' << e.end << ']';
         first = false;
       }
       out << "\n]}\n";
-      out.close();
-      if (out) std::filesystem::rename(partial, destination);
-    } catch (...) { /* Diagnostics do not gate the app. No completed artifact is advertised. */ }
-  }) {}
-  ~Trace() {
-    { std::lock_guard lock(stopMutex_); stopping_ = true; }
-    stop_.notify_one();
-    worker_.join();
-  }
+      if (out) publishFile(root, ticket, out.view(), control.cancel);
+    }) {}
   double deadline() const { return start_ + std::chrono::duration<double, std::milli>(duration).count(); }
+  Buffer& buffer() const { return *buffer_; }
+  bool active() const { return buffer_->active(); }
+  void put(Event event) { buffer_->put(event); }
+  void drop(Kind kind) { buffer_->drop(kind); }
  private:
   double start_;
-  std::mutex stopMutex_;
-  std::condition_variable stop_;
-  bool stopping_ = false;
-  std::thread worker_;
+  std::shared_ptr<Buffer> buffer_ = std::make_shared<Buffer>();
+  WriterTask worker_;
 };
 } // namespace handtimeline

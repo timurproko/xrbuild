@@ -1001,6 +1001,46 @@ static void testSystemRecord() {
 #include "recorded_input_lane_tests.h"
 #include "recorded_mouse_tests.h"
 #include "hand_timeline.h"
+#include <fstream>
+
+static void testHandTimelineFiles() {
+  using namespace handtimeline;
+  std::atomic<bool> cancel{false};
+  wchar_t id[33]{};
+  swprintf_s(id, L"%032lx", GetCurrentProcessId());
+  EXPECT(validTicket(id) && !validTicket(L"../trace.json"));
+  EXPECT(!publishFile(LR"(\\.\pipe\diagnostic)", id, "never write", cancel));
+  auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()).make_preferred();
+  if (!root.has_filename()) root = root.parent_path();
+  auto dir = root / (L"hand-timeline-" + std::wstring(id));
+  const auto pending = dir / (L"pending-" + std::wstring(id));
+  EXPECT(std::filesystem::create_directory(dir));
+  { std::ofstream existing(pending); existing << "untouched"; }
+  EXPECT(!publishFile(root, id, "cannot overwrite", cancel));
+  { std::ifstream existing(pending); std::string text; existing >> text; EXPECT(text == "untouched"); }
+  std::filesystem::remove(pending);
+  std::filesystem::remove(dir);
+  EXPECT(publishFile(root, id, "numeric trace", cancel));
+  { std::ifstream ready(dir / L"trace.json"); std::string text; std::getline(ready, text); EXPECT(text == "numeric trace"); }
+  EXPECT(!std::filesystem::exists(pending));
+  std::filesystem::remove(dir / L"trace.json");
+  std::filesystem::remove(dir);
+
+  // Simulate a filesystem call that does not return until *after* writer destruction.
+  auto release = std::make_shared<std::atomic<bool>>(false);
+  auto cancelled = std::make_shared<std::atomic<bool>>(false);
+  const auto begin = std::chrono::steady_clock::now();
+  {
+    WriterTask task([release, cancelled](WriterTask::Control& control) {
+      while (!*release) Sleep(5);
+      *cancelled = control.cancel.load();
+    });
+  }
+  EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::seconds(2));
+  *release = true;
+  for (int i = 0; i < 100 && !*cancelled; ++i) Sleep(5);
+  EXPECT(cancelled->load());
+}
 
 static void testHandTimeline() {
   using namespace handtimeline;
@@ -1045,9 +1085,11 @@ int main(int argc, char** argv) {
   }
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
     testHandTimeline();
+    testHandTimelineFiles();
     return g_failures ? 1 : 0;
   }
   testHandTimeline();
+  testHandTimelineFiles();
   g_failures += testRecordedInputAuthority();
   g_failures += testRecordedInputLane();
   g_failures += testRecordedMouse();
