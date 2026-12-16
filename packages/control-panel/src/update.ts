@@ -663,6 +663,10 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     if ((repo.from && repo.to && repo.from !== repo.to) || (!alreadyLoaded && repo.updateFrom && repo.updateFrom !== repo.to))
       restartNeeded.add(await restartKey(repo.dir));
   }
+  // Another panel may have moved the core and cleared its build marker before this instance recovered the receipt.
+  const loadedCore = activation?.loaded?.core;
+  if (retries.length && loadedCore && core?.to && core.state !== 'failed' && loadedCore !== core.to)
+    restartNeeded.add(await restartKey(core.dir));
   const restartRequired = (await Promise.all(targets.map(target => restartKey(target.dir)))).some(key => restartNeeded.has(key));
   const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
   const activationLine = restartRequired

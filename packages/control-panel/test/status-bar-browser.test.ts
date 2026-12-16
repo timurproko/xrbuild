@@ -102,7 +102,7 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
         const {rebuildHostInPlace}=await import('/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
-      assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
+      assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
       // (Closing a finished Rebuild that asked for a restart restarts too, asynchronously: let that restart's dialog open and
       // settle, then close it. Maintenance never starts while a restart dialog is up, so the next case must begin without one.)
       await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`); await sleep(600);
