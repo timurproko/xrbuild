@@ -31,8 +31,8 @@ class HostNowHandler : public CefV8Handler {
 
 class ShellHandler : public CefV8Handler {
  public:
-  ShellHandler(CefRefPtr<CefFrame> frame, std::string url, std::string nonce)
-      : frame_(frame), url_(std::move(url)), nonce_(std::move(nonce)) {}
+  ShellHandler(CefRefPtr<CefFrame> frame, std::string url, std::string nonce, double timelineDeadline)
+      : frame_(frame), url_(std::move(url)), nonce_(std::move(nonce)), timelineDeadline_(timelineDeadline) {}
   void send(const std::string& name, const std::string& style = "") {
     auto message = CefProcessMessage::Create(name);
     auto args = message->GetArgumentList();
@@ -45,6 +45,7 @@ class ShellHandler : public CefV8Handler {
     if (name == "requestClose") send("app-shell-close");
     else if (name == "setCursorStyle" && args.size() == 1 && args[0]->IsString())
       send("app-shell-cursor", args[0]->GetStringValue().ToString());
+    else if (name == "handTimeline" && timelineDeadline_ > 0) timeline(args);
     retval = CefV8Value::CreateUndefined();
     return true;
   }
@@ -52,6 +53,26 @@ class ShellHandler : public CefV8Handler {
  private:
   CefRefPtr<CefFrame> frame_;
   std::string url_, nonce_;
+  double timelineDeadline_;
+  uint32_t sent_ = 0;
+  void timeline(const CefV8ValueList& values) {
+    constexpr uint32_t maxRecords = 32768;
+    if (values.size() != 6 || sent_ > maxRecords || channel::hostTimeMs() >= timelineDeadline_) return;
+    // Only numeric fields enter IPC. Cap even a page that calls the bridge directly.
+    double n[6]{};
+    for (size_t i = 0; i < values.size(); ++i) {
+      if (!(values[i]->IsInt() || values[i]->IsUInt() || values[i]->IsDouble())) return;
+      n[i] = values[i]->GetDoubleValue();
+      if (!std::isfinite(n[i]) || n[i] < 0 || (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i]))) return;
+    }
+    auto message = CefProcessMessage::Create("app-hand-timeline");
+    auto args = message->GetArgumentList();
+    args->SetString(0, url_); args->SetString(1, nonce_);
+    if (sent_++ < maxRecords) {
+      for (size_t i = 0; i < values.size(); ++i) args->SetDouble(i + 2, n[i]);
+    }
+    frame_->SendProcessMessage(PID_BROWSER, message);
+  }
 };
 
 constexpr auto kFrozen = static_cast<cef_v8_propertyattribute_t>(V8_PROPERTY_ATTRIBUTE_READONLY | V8_PROPERTY_ATTRIBUTE_DONTDELETE);
@@ -94,6 +115,9 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   if (publishedChannel) pageInfo->Remove("channel");
   pageInfo->Remove("meshPublishedUrl");
   pageInfo->Remove("recordedInputEnabled");
+  const double timelineDeadline = pageInfo->HasKey("handTimelineUrl") && pageInfo->GetString("handTimelineUrl") == frame->GetURL() ? pageInfo->GetDouble("handTimelineDeadline") : 0;
+  pageInfo->Remove("handTimelineUrl");
+  pageInfo->Remove("handTimelineDeadline");
   CefRefPtr<CefV8Value> host = toV8(pageInfo);
   if (recordedInputBrowsers_.contains(browser->GetIdentifier())) {
     try {
@@ -127,8 +151,12 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   host->SetValue("hostNow", CefV8Value::CreateFunction("hostNow", new HostNowHandler), kFrozen);
   static std::atomic<unsigned long long> sequence{0};
   CefRefPtr<ShellHandler> shell = new ShellHandler(frame, frame->GetURL().ToString(),
-      std::to_string(channel::hostTimeMs()) + "-" + std::to_string(++sequence));
+      std::to_string(channel::hostTimeMs()) + "-" + std::to_string(++sequence), timelineDeadline);
   shell->send("app-shell-register");
+  if (timelineDeadline > 0) {
+    host->SetValue("handTimelineDeadline", CefV8Value::CreateDouble(timelineDeadline), kFrozen);
+    host->SetValue("handTimeline", CefV8Value::CreateFunction("handTimeline", shell), kFrozen);
+  }
   host->SetValue("requestClose", CefV8Value::CreateFunction("requestClose", shell), kFrozen);
   host->SetValue("setCursorStyle", CefV8Value::CreateFunction("setCursorStyle", shell), kFrozen);
   context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);

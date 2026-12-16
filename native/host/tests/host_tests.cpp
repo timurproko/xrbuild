@@ -1023,6 +1023,18 @@ static void testHandTimeline() {
   EXPECT(matches.take(13) == 0);
   matches.present(14, 4); matches.present(14 + 128, 5);
   EXPECT(matches.take(14) == 0 && matches.take(14 + 128) == 5);
+  Buffer provider(10);
+  for (uint32_t cam : {0u, 1u}) {
+    providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_CAMERA, cam, 7, 0, 100.0 + cam, 0});
+    providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_MEMBER, cam, 7, 19, 102, 0});
+  }
+  providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_INFERENCE, 0, 0, 19, 103, 113});
+  provider.put({raw, 2, 1, 19, 0, 114, 101});  // genuine empty observation
+  provider.put({wire, 2, 1, 599, 0, 115});
+  const auto trace = provider.finish();
+  EXPECT(trace.size() == 7);
+  EXPECT(trace.size() == 7 && trace[0].b != trace[2].b && trace[0].c == trace[2].c);
+  EXPECT(trace.size() == 7 && trace[4].b == trace[5].c && trace[5].b == trace[6].b);
 }
 
 int main(int argc, char** argv) {

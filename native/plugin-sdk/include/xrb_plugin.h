@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 #define XRB_ABI_MAJOR 1
-#define XRB_ABI_MINOR 2
+#define XRB_ABI_MINOR 3
 
 #define XRB_CALL __cdecl
 #ifdef XRB_PLUGIN_BUILD
@@ -101,6 +101,25 @@ typedef struct XrbHandFrame {
   uint32_t count;
   const XrbHand* hands;
 } XrbHandFrame;
+
+/* Optional timing capability (ABI 1.3). IDs are run-local: camera index 0..31,
+   nonzero frame ID unique per camera, nonzero set ID unique per input instance.
+   Use the same set ID in the frame sent to publish_hands, with frame.size set
+   to sizeof(XrbTimedHandFrame). Do not use device serials. All times use now_ms. */
+#define XRB_HAND_TIMING_CAMERA 1u
+#define XRB_HAND_TIMING_MEMBER 2u
+#define XRB_HAND_TIMING_INFERENCE 3u
+
+typedef struct XrbTimedHandFrame {
+  XrbHandFrame frame;
+  uint32_t set_id;
+} XrbTimedHandFrame;
+
+typedef struct XrbHandTimingV1 {
+  uint32_t size, kind, camera, frame_id, set_id;
+  double time_ms; /* arrival, membership selection or inference start */
+  double end_ms;  /* inference end, otherwise 0 */
+} XrbHandTimingV1;
 
 /* Provider status (same numbers as the channel's STATUS message). */
 #define XRB_INPUT_STARTING 0
@@ -197,6 +216,11 @@ typedef struct XrbHost {
      before reading these appended members, then check the callback is non-NULL. */
   void(XRB_CALL* publish_debug)(void* ctx, const char* topic, const char* json);
   int32_t(XRB_CALL* debug_watched)(void* ctx, const char* topic);
+  /* ABI 1.3. Check size through hand_timing_v1 and both callbacks for non-NULL.
+     Query active before taking timing-only measurements; no callbacks need to be
+     serialized by the provider. Timing cannot substitute for publish_hands. */
+  int32_t(XRB_CALL* hand_timing_active)(void* ctx);
+  void(XRB_CALL* hand_timing_v1)(void* ctx, const XrbHandTimingV1* event);
 } XrbHost;
 
 /* ---- plugin function tables ----------------------------------------------------------------------

@@ -71,6 +71,9 @@ export interface HostInfo {
   platform?: { name: string; params: Record<string, unknown> };
   /** host clock in ms: the clock of every timestamp on the channel */
   hostNow(): number;
+  /** Optional, bounded timing-only transport for the admitted hosted document. */
+  handTimelineDeadline?: number;
+  handTimeline?(kind: number, id: number, related: number, detail: number, qpcMs: number, endMs: number): void;
 }
 
 /** ELF-SR2 as measured on the dev rig (GetDisplaySpec); used when no host is present. */

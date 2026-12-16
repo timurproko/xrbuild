@@ -208,11 +208,16 @@ int main() {
     LOGI("[%s%s] %s", source.c_str(), level >= XRB_LOG_ERROR ? " error" : level == XRB_LOG_WARN ? " warn" : level <= XRB_LOG_DEBUG ? " debug" : "",
          text.c_str());
   };
-  sink.hands = [&](const XrbHandFrame& f) {
+  auto publishHands = [&](const XrbHandFrame& f, uint32_t source, uint32_t publication) {
     handCount = (int)f.count;
     handsHz = f.tracking_hz;
     const std::vector<uint8_t> payload = channel::encodeHands(f);
     const std::vector<uint8_t> msg = chan.publish(channel::kHands, payload.data(), payload.size());
+    if (publication && msg.size() >= sizeof(channel::Header)) {
+      channel::Header header{};
+      memcpy(&header, msg.data(), sizeof(header));
+      timeline->put({handtimeline::wire, source, publication, header.seq, 0, header.hostTimeMs});
+    }
     recorder.write(msg.data(), msg.size());
   };
   sink.inputStatus = [&](int s, float hz, const std::string& text) {
@@ -748,6 +753,12 @@ int main() {
       if (mesh.size() <= 512) { info->SetString("handMeshRuntimeJson", mesh); info->SetString("meshOwnerUrl", url); }
     }
     if (debugShortcut.key) info->SetString("debugJson", fileCfg["debug"].dump());
+    if (timeline && timeline->active() && (url.rfind("https://app.local/", 0) == 0 || url.rfind("http://127.0.0.1:", 0) == 0)) {
+      info->SetString("handTimelineUrl", url);
+      info->SetDouble("handTimelineDeadline", timeline->deadline());
+      client->handTimeline = timeline.get();
+      client->handTimelineUrl = url;
+    }
     info->SetBool("stereo", stereo);
     info->SetBool("fullscreen", fullscreen);
     info->SetBool("mouseEnabled", sel.mouse);
@@ -794,7 +805,8 @@ int main() {
     for (size_t i = 0; i < sel.inputs.size(); ++i) {
       const std::string name = sel.inputs[i];
       auto source = std::make_unique<providers::Sink>(sink);
-      source->hands = rawhands::beforeLive(rawObserver, static_cast<uint32_t>(i), [&, i](const XrbHandFrame& frame, double) {
+      const auto sourceId = static_cast<uint32_t>(i);
+      auto live = [&, i, sourceId](const XrbHandFrame& frame, double, uint32_t publication = 0) {
         // The SDK keeps hands from different messages until they time out. Give each provider's
         // local hand IDs a stable, process-wide ID so two plugins can both track hand 0.
         std::vector<XrbHand> hands;
@@ -817,8 +829,23 @@ int main() {
         XrbHandFrame combined = frame;
         combined.hands = hands.data();
         combined.count = (uint32_t)hands.size();
-        sink.hands(combined);
-      });
+        publishHands(combined, sourceId, publication);
+      };
+      source->hands = rawhands::beforeLive(rawObserver, sourceId, live);
+      if (timeline) {
+        auto next = std::make_shared<std::atomic<uint32_t>>(0);
+        source->timedHands = rawhands::beforeLive(rawObserver, sourceId, [&, sourceId, live, next](const XrbHandFrame& frame, double now, uint32_t set) {
+          uint32_t publication = 0;
+          if (timeline->active()) {
+            publication = ++(*next);
+            const auto capture = frame.size >= sizeof(XrbHandFrame) && std::isfinite(frame.capture_time_ms) && frame.capture_time_ms >= 0 && frame.capture_time_ms <= now ? frame.capture_time_ms : 0;
+            timeline->put({handtimeline::raw, sourceId, publication, set, (std::min)(frame.count, 255u), now, capture});
+          }
+          live(frame, now, publication);
+        });
+        source->handTimingActive = [&] { return timeline->active(); };
+        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) { handtimeline::providerTiming(*timeline, sourceId, event); };
+      }
       source->inputStatus = [&, i, name](int state, float hz, const std::string& text) {
         int overall = XRB_INPUT_FAILED;
         {

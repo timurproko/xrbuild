@@ -128,7 +128,10 @@ export function restoreHandBoneLengths(points: Vec3[], reference: readonly Vec3[
   }
   return out;
 }
+/** IDs for the current anchor and direct previous raw input, not recursive filter ancestry. */
+export type HandObservationSink = (anchor: number, previousRaw: number, recursive: boolean) => void;
 interface Track {
+  observation?: { anchor: number; previous: number; recursive: boolean };
   correction?: { policy: HandCaptureCorrection['policy']; held: readonly boolean[] };
   id: number;
   handedness: number;
@@ -195,7 +198,7 @@ export class HandInput {
   }
 
   /** Feeds one HANDS message. `capturePageMs` is its capture time on the page clock. */
-  push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection): void {
+  push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection, observation?: number): void {
     this.newestCapture = Math.max(this.newestCapture, capturePageMs);
     const caps: HandCapabilities = msg.capabilities ?? ALL_CAPABILITIES;
     for (const wire of msg.hands) {
@@ -217,7 +220,11 @@ export class HandInput {
       const track = t;
       track.correction = correction ? { policy: correction.policy, held: correction.held.get(wire.id) ?? [] } : undefined;
       const smoothing = this.opts.smoothing && correction?.policy !== 'owns-smoothing';
-      if (correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window') this.updateWindowVelocity(track, raw, capturePageMs);
+      const windowUpdated = correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window' && this.updateWindowVelocity(track, raw, capturePageMs);
+      if (observation !== undefined) {
+        const previous = windowUpdated ? track.observation?.anchor ?? 0 : 0;
+        track.observation = { anchor: observation, previous, recursive: !isNew && (!!smoothing || windowUpdated) };
+      } else if (track.observation) delete track.observation;
       track.handedness = wire.handedness;
       track.captureTime = capturePageMs;
       track.confidence = Array.from({ length: NUM_KEYPOINTS }, (_, i) => {
@@ -249,7 +256,7 @@ export class HandInput {
    * Hands for a frame shown at `displayPageMs`: drops hands past the grace period
    * (emitting `lost`) and predicts the rest forward to the display time.
    */
-  sample(displayPageMs: number): Hand[] {
+  sample(displayPageMs: number, observe?: HandObservationSink): Hand[] {
     const out: Hand[] = [];
     for (const [id, t] of this.tracks) {
       if (displayPageMs - t.lastSeen > this.opts.graceMs) {
@@ -258,6 +265,10 @@ export class HandInput {
         if (t.grabbing) this.emit({ type: 'grabend', hand: this.view(t, displayPageMs) });
         this.emit({ type: 'lost', hand: this.view(t, displayPageMs) });
         continue;
+      }
+      if (observe && t.observation) {
+        const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && t.lastSeen >= this.newestCapture && displayPageMs > t.captureTime;
+        observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.recursive);
       }
       out.push(this.view(t, displayPageMs));
     }
@@ -302,12 +313,12 @@ export class HandInput {
    * low-passed value (noise spikes do not pass) and zero when the two disagree in sign (a stop or
    * reversal ends the prediction at once instead of carrying the old motion on).
    */
-  private updateWindowVelocity(t: Track, raw: Vec3[], now: number): void {
+  private updateWindowVelocity(t: Track, raw: Vec3[], now: number): boolean {
     const dt = (now - t.captureTime) / 1000;
     if (!t.raw.length || dt <= 0 || dt > 0.1) {
       t.windowVelocity = zeros(NUM_KEYPOINTS);
       t.velocity = zeros(NUM_KEYPOINTS);
-      return;
+      return false;
     }
     const alpha = 1 / (1 + 1 / (2 * Math.PI * this.opts.velocityCutoffHz * dt));
     const min = this.opts.predictionMinSpeed;
@@ -322,6 +333,7 @@ export class HandInput {
       const gain = min > 0 ? Math.min(1, Math.max(0, Math.hypot(f[0], f[1], f[2]) / min - 1)) : 1;
       return [v[0] * gain, v[1] * gain, v[2] * gain] as Vec3;
     });
+    return true;
   }
 
   private updateDistancePinch(t: Track): void {

@@ -15,9 +15,11 @@
 #include <thread>
 #include <vector>
 
+#include "xrb_plugin.h"
+
 namespace handtimeline {
 // On disk: [kind, a, b, c, d, qpcMs, endOrTargetMs]. See docs/debug.md.
-enum Kind : uint32_t { paint = 1, copy, complete, present, sync, camera, member, inference, raw, wire, admit, draw, sample, anchor, direct, limit };
+enum Kind : uint32_t { paint = 1, copy, complete, present, sync, camera, member, inference, raw, wire, admit, draw, sample, anchor, direct, pageIpc, limit };
 struct Event { Kind kind; uint32_t a, b, c, d; double at, end = 0; };
 constexpr size_t capacity = 65536;
 constexpr auto duration = std::chrono::seconds(60);
@@ -49,6 +51,23 @@ class Buffer {
   size_t max_;
   std::vector<Event> records_;
 };
+
+inline void providerTiming(Buffer& buffer, uint32_t source, const XrbHandTimingV1& e) noexcept {
+  switch (e.kind) {
+    case XRB_HAND_TIMING_CAMERA:
+      if (e.camera < 32 && e.frame_id) buffer.put({camera, source, e.camera, e.frame_id, 0, e.time_ms});
+      else buffer.drop(camera);
+      break;
+    case XRB_HAND_TIMING_MEMBER:
+      if (e.camera < 32 && e.frame_id && e.set_id) buffer.put({member, source, e.set_id, e.camera, e.frame_id, e.time_ms});
+      else buffer.drop(member);
+      break;
+    case XRB_HAND_TIMING_INFERENCE:
+      if (e.set_id && e.end_ms >= e.time_ms) buffer.put({inference, source, e.set_id, 0, 0, e.time_ms, e.end_ms});
+      else buffer.drop(inference);
+      break;
+  }
+}
 
 // The current texture may contain pixels from multiple paints after an overlap copy.
 struct ImageCopy {

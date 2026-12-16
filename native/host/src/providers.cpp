@@ -18,6 +18,10 @@ Bridge::Bridge(std::string source, Sink* sink) : source_(std::move(source)), sin
   host_.lifecycle = &Bridge::lifecycle;
   host_.publish_debug = &Bridge::publishDebug;
   host_.debug_watched = &Bridge::debugWatched;
+  if (sink_->handTiming) {
+    host_.hand_timing_active = &Bridge::handTimingActive;
+    host_.hand_timing_v1 = &Bridge::handTiming;
+  }
 }
 
 void XRB_CALL Bridge::log(void* ctx, int32_t level, const char* text) {
@@ -27,7 +31,19 @@ void XRB_CALL Bridge::log(void* ctx, int32_t level, const char* text) {
 double XRB_CALL Bridge::nowMs(void*) { return channel::hostTimeMs(); }
 void XRB_CALL Bridge::publishHands(void* ctx, const XrbHandFrame* frame) {
   auto* b = (Bridge*)ctx;
-  if (frame && b->sink_->hands) b->sink_->hands(*frame);
+  if (!frame) return;
+  if (b->sink_->timedHands) {
+    const uint32_t set = frame->size >= sizeof(XrbTimedHandFrame) ? reinterpret_cast<const XrbTimedHandFrame*>(frame)->set_id : 0;
+    b->sink_->timedHands(*frame, set);
+  } else if (b->sink_->hands) b->sink_->hands(*frame);
+}
+int32_t XRB_CALL Bridge::handTimingActive(void* ctx) {
+  auto* b = (Bridge*)ctx;
+  return b->sink_->handTimingActive && b->sink_->handTimingActive();
+}
+void XRB_CALL Bridge::handTiming(void* ctx, const XrbHandTimingV1* event) {
+  auto* b = (Bridge*)ctx;
+  if (event && event->size >= sizeof(XrbHandTimingV1)) b->sink_->handTiming(*event);
 }
 void XRB_CALL Bridge::setInputStatus(void* ctx, int32_t state, float hz, const char* text) {
   auto* b = (Bridge*)ctx;

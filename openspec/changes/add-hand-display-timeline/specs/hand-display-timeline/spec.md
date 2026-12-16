@@ -34,7 +34,7 @@ The timeline SHALL record supported camera frame IDs and arrival QPC, frame-set 
 
 #### Scenario: Multiple input dependencies
 
-- **WHEN** a draw samples from held or interpolated history rather than just the last admitted observation
+- **WHEN** a draw holds an older observation or predicts forward using the current raw pose and previous raw input
 - **THEN** the observation anchor and direct earlier prediction inputs are distinguished from recursive filter state, and sample target time is distinct from observation or arrival time
 
 #### Scenario: Uninstrumented provider and retired identity
@@ -61,3 +61,8 @@ Managed native runs SHALL offer explicit run-scoped activation and local export 
 - **WHEN** a person finishes an opted-in capture or the owning run stops
 - **THEN** the local bounded export contains only allowlisted timing records, run-local IDs and counts, with incomplete tails identified and no camera imagery or joint data
 - **AND** the summary gives rates and p50/p95 ages and gaps with sample counts, differentiating missing evidence from measured zero
+
+#### Scenario: Capture expires while the app runs
+
+- **WHEN** the opted-in capture reaches its time limit before the app stops
+- **THEN** collection ends and the summary and download become available without stopping the app

@@ -6,9 +6,9 @@
 
 ## 2. Hand production and sampled-pose timing
 
-- [ ] 2.1 Add an optional provider timing interface for camera arrival, frame sets and inference; connect set IDs to the existing before-drop callback sequence and propagate the actual live publication ID across the channel.
-- [ ] 2.2 Record actual page admission, sampled input dependencies and target time on the same draw identity, with checked page/QPC clocks and source/document retirement.
-- [ ] 2.3 Add focused native and runtime tests with a public two-camera timing fixture, latest-wins gaps, empty observations, held and predicted sample anchors, direct prediction inputs and older filter state, old providers and retired sources/documents.
+- [x] 2.1 Add an optional provider timing interface for camera arrival, frame sets and inference; connect set IDs to the existing before-drop callback sequence and propagate the actual live publication ID across the channel.
+- [x] 2.2 Record actual page admission, sampled input dependencies and target time on the same draw identity, with checked page/QPC clocks and source/document retirement.
+- [x] 2.3 Add focused native and runtime tests with a public two-camera timing fixture, latest-wins gaps, empty observations, held and predicted sample anchors, direct prediction inputs and older filter state, old providers and retired sources/documents.
 
 ## 3. Bounded panel capture and export
 
