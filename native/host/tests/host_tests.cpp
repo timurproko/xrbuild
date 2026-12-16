@@ -1000,6 +1000,30 @@ static void testSystemRecord() {
 #include "recorded_input_authority_tests.h"
 #include "recorded_input_lane_tests.h"
 #include "recorded_mouse_tests.h"
+#include "hand_timeline.h"
+
+static void testHandTimeline() {
+  using namespace handtimeline;
+  const auto full = ImageCopy::submitted(3, 100, 100, 100, 100);
+  const auto overlap = ImageCopy::submitted(4, 99, 100, 100, 100);
+  EXPECT(full.id == 3 && full.whole);
+  EXPECT(overlap.id == 4 && !overlap.whole);
+  Buffer buffer(2);
+  buffer.put({copy, overlap.id, 9, overlap.whole, 0, 1});
+  buffer.put({present, 11, overlap.id, overlap.whole, 0, 2});
+  buffer.put({present, 12, overlap.id, overlap.whole, 0, 3});
+  const auto events = buffer.finish();
+  EXPECT(events.size() == 2 && buffer.drops(present) == 1);
+  EXPECT(events.size() == 2 && events[1].b == events[0].a && !events[1].c);
+  EXPECT(!buffer.active());
+  PresentMatches matches;
+  matches.present(12, 1); matches.present(13, 3);  // attempt 2 failed
+  EXPECT(matches.take(11) == 0 && matches.take(12) == 1 && matches.take(12) == 0);
+  matches.disjoint();
+  EXPECT(matches.take(13) == 0);
+  matches.present(14, 4); matches.present(14 + 128, 5);
+  EXPECT(matches.take(14) == 0 && matches.take(14 + 128) == 5);
+}
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
@@ -1007,6 +1031,11 @@ int main(int argc, char** argv) {
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "argument tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
+  if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
+    testHandTimeline();
+    return g_failures ? 1 : 0;
+  }
+  testHandTimeline();
   g_failures += testRecordedInputAuthority();
   g_failures += testRecordedInputLane();
   g_failures += testRecordedMouse();

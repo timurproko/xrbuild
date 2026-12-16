@@ -11,6 +11,7 @@
 #include <string>
 
 #include "native_input.h"
+#include "hand_timeline.h"
 
 class Presenter {
  public:
@@ -54,6 +55,7 @@ class Presenter {
 
   // Called inside CEF's paint callbacks (render thread).
   void copySharedTexture(HANDLE handle);
+  void setHandTimeline(handtimeline::Trace* timeline);
   void copySoftwareFrame(const void* bgra, int w, int h);
   bool hasFrame() const { return frames_ > 0; }
 
@@ -73,6 +75,19 @@ class Presenter {
   static LRESULT CALLBACK wndProc(HWND, UINT, WPARAM, LPARAM);
   void ensurePageTexture(DXGI_FORMAT fmt);
   void resizeBackBuffer();
+  void tracedPresent(bool black);
+  void pollTimelineCopies();
+  void bracketTimelineCopy(uint32_t copyId);
+  handtimeline::Trace* timeline_ = nullptr;
+  struct CopyQuery { Microsoft::WRL::ComPtr<ID3D11Query> query; uint32_t id = 0; };
+  // Allocate diagnostic state and GPU queries only on the opt-in path.
+  struct TimelineState {
+    std::array<CopyQuery, 16> copies{};
+    handtimeline::PresentMatches presents;
+    handtimeline::ImageCopy image{};
+    uint32_t paintId = 0, copyId = 0, presentId = 0;
+  };
+  std::unique_ptr<TimelineState> timing_;
   HWND hwnd_ = nullptr;
   RECT windowedRect_{};
   HWND previousForeground_ = nullptr;

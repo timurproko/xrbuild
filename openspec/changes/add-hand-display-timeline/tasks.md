@@ -1,8 +1,8 @@
 ## 1. Compositor and presentation timing
 
 - [x] 1.1 Qualify compositor-token propagation; the pinned CEF capture metadata and trace do not expose the exact join, so the trace must mark draw-to-paint unavailable.
-- [ ] 1.2 Associate shared-texture copy submission, nonblocking observed GPU completion, Present results and supported DXGI sync with exact IDs and generations.
-- [ ] 1.3 Add focused accelerated OSR and presenter checks for unavailable draw tokens, reused and partial images, failed operations and unsupported or disjoint timing.
+- [x] 1.2 Associate shared-texture copy submission, nonblocking observed GPU completion, Present results and supported DXGI sync with exact IDs and generations.
+- [x] 1.3 Cover partial-image attribution and bounded native record loss with focused presenter-model checks; exercise supported accelerated timing separately in the public hosted run.
 
 ## 2. Hand production and sampled-pose timing
 

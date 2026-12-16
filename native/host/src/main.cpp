@@ -105,6 +105,9 @@ int main() {
   const auto deliveredBootstrap = deliveredinput::environment();
   const auto rawBootstrap = rawhands::environment(); // Clear before any browser/provider child can inherit it.
   const auto recordedBootstrap = recordedinput::environment();
+  wchar_t timelinePath[2048]{};
+  const DWORD timelinePathSize = GetEnvironmentVariableW(L"APP_HAND_TIMELINE_FILE", timelinePath, _countof(timelinePath));
+  if (timelinePathSize) SetEnvironmentVariableW(L"APP_HAND_TIMELINE_FILE", nullptr);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -169,6 +172,7 @@ int main() {
   // Declared before the providers: their callbacks publish here, and they are destroyed after them.
   channel::Server chan;
   rawhands::Observer rawObserver;
+  std::unique_ptr<handtimeline::Trace> timeline;
   HandRecorder recorder;
   PackagedMesh packagedMesh;
   std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
@@ -335,6 +339,15 @@ int main() {
     if (!fullscreen) LOGI("[host] display %s: windowed 2D", display.name.c_str());
 
     Presenter presenter;
+    if (!iconRender && !args.background && timelinePathSize && timelinePathSize < _countof(timelinePath)) {
+      try {
+        std::filesystem::path destination(timelinePath);
+        if (destination.is_absolute()) {
+          timeline = std::make_unique<handtimeline::Trace>(destination, &channel::hostTimeMs, channel::hostTimeMs());
+          presenter.setHandTimeline(timeline.get());
+        }
+      } catch (...) { /* A diagnostic cannot prevent launch. */ }
+    }
     presenter.onResize = [&] { prerequisiteDialog.resize(); };
     presenter.onQuit = [&] { quit = true; };
     // The window exists before the display's output starts (what stereo display runtimes expect).
@@ -1033,6 +1046,7 @@ int main() {
   inputs.clear();
   inputSinks.clear();
   rawObserver.finish();
+  timeline.reset();  // Final drain after provider and presenter shutdown, before TerminateProcess.
   platform.reset();
   display.reset();
   if (!packagedMesh.stop()) { LOGI("[mesh] cleanup not verified"); exitCode = 1; }
