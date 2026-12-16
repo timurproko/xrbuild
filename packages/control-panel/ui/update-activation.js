@@ -5,11 +5,52 @@ import { toast } from './toast.js';
 export function observeUpdateActivation(doc, origin, reload) {
   const id = 'update-activation';
   const storageKey = 'panel.updateActivationLater';
-  let current = null, shown = '', notice, following = false, disposed = false;
+  let current = null, shown = '', notice, following = false, disposed = false, recovery = null;
   const closeNotice = () => { notice?.close(true); notice = undefined; };
   const remember = key => { try { doc.defaultView.sessionStorage.setItem(storageKey, key); } catch {} };
   const dismissed = key => { try { return doc.defaultView.sessionStorage.getItem(storageKey) === key; } catch { return false; } };
   const show = options => { closeNotice(); notice = toast({ id, tone: 'info', ...options }, doc); };
+  const probe = () => fetch(new URL('/api/ping', origin), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
+    .then(response => response.ok ? response.json() : null).catch(() => null);
+  const panelId = ping => ping?.app === 'xrb-control-panel' && typeof ping.instanceId === 'string' ? ping.instanceId : null;
+
+  const renderRecovery = (ping, repaint = false) => {
+    if (!recovery || disposed) return;
+    const { state, detail } = recovery;
+    const instance = panelId(ping);
+    if (instance && instance !== state.instanceId) { recovery = null; reload(); return; }
+    const reachable = instance === state.instanceId;
+    if (!repaint && recovery.reachable === reachable) return;
+    recovery.reachable = reachable;
+    const instruction = reachable ? 'Choose Restart to try again.' : 'Relaunch the panel using the same shortcut or command, then reload this tab.';
+    show({ title: 'The panel did not restart', message: `${instruction}${detail ? ` ${detail}` : ''}`, timeoutMs: 0,
+      actions: reachable ? [{ label: 'Restart', onClick: () => void retryRecovery() }]
+        : [{ label: 'Check again', onClick: () => void checkRecovery(true) }] });
+  };
+  const checkRecovery = async (repaint = false) => {
+    const failed = recovery, ping = await probe();
+    if (failed === recovery) renderRecovery(ping, repaint);
+  };
+
+  const retryRecovery = async () => {
+    const failed = recovery, ping = await probe();
+    if (!failed || failed !== recovery || disposed) return;
+    const { state } = failed;
+    if (panelId(ping) !== state.instanceId) { renderRecovery(ping, true); return; }
+    try {
+      const response = await fetch(new URL('/api/restart', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ confirm: false, ifIdle: true, retryUpdateActivation: true, expectedInstanceId: state.instanceId }), signal: AbortSignal.timeout(5000) });
+      if (failed !== recovery || disposed) return;
+      if (response.status === 409) {
+        failed.detail = (await response.json().catch(() => null))?.error || 'Wait for the panel to be idle.';
+        await checkRecovery(true);
+        return;
+      }
+      // A server already closing can lose its response; observe without sending another request.
+    } catch { /* Wait for the replacement below. */ }
+    if (failed !== recovery || disposed) return;
+    recovery = null; void follow(state);
+  };
 
   const follow = async state => {
     if (disposed || following || doc.xrbPanelRestarting) return;
@@ -21,7 +62,8 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (result.state === 'ready') { reload(); return; }
     current = null; following = false;
     doc.xrbPanelRestarting = false; doc.xrbStatusBar?.syncBlocked();
-    show({ title: 'The panel did not restart', message: result.message.replace('Close this dialog and choose Restart to try again.', 'If the panel is still running, choose Restart to try again.') });
+    recovery = { state, detail: result.message.replace('Close this dialog and choose Restart to try again.', '').trim() };
+    await checkRecovery();
   };
 
   const confirm = async state => {
@@ -39,7 +81,7 @@ export function observeUpdateActivation(doc, origin, reload) {
   };
 
   const observe = state => {
-    if (disposed || !state?.instanceId || following) return;
+    if (disposed || !state?.instanceId || following || recovery) return;
     if (current && current.instanceId !== state.instanceId) { void follow(current); return; }
     if (current && current.jobId > state.jobId) return;
     current = state;
@@ -56,10 +98,15 @@ export function observeUpdateActivation(doc, origin, reload) {
   return {
     observe,
     ping(ping) {
-      if (current && ping?.instanceId && ping.instanceId !== current.instanceId) void follow(current);
+      if (recovery) renderRecovery(ping);
+      else if (current && panelId(ping) && ping.instanceId !== current.instanceId) void follow(current);
       else observe(ping?.updateActivation);
     },
-    lost() { if (current) { void follow(current); return true; } return false; },
+    lost() {
+      if (recovery) { renderRecovery(null); return true; }
+      if (current) { void follow(current); return true; }
+      return false;
+    },
     dispose() { disposed = true; closeNotice(); },
   };
 }

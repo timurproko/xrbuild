@@ -520,6 +520,7 @@ export class Panel {
   readonly instanceId = randomUUID();
   private pendingUpdateActivation: { jobId: number; message: string; notBefore: number } | null = null;
   private updateActivationTimer: ReturnType<typeof setTimeout> | null = null;
+  private restartRequestedMs = 0;
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
   readonly debugTools: DebugTools;
@@ -970,9 +971,10 @@ export class Panel {
     this.updateActivationTimer = setTimeout(check, 250).unref();
   }
 
-  private beginRestart(): void {
-    if (this.restartPending) return;
+  private beginRestart(retry = false): void {
+    if (this.restartPending && !retry) return;
     this.restartPending = true;
+    this.restartRequestedMs = Date.now();
     this.hub.send('update-activation', this.updateActivation());
     log('[panel] restart requested');
     setTimeout(() => this.onRestart(), 50);
@@ -4217,13 +4219,19 @@ ${target.identity.slug}`;
       case 'POST restart': {
         const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
         if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
-        const { confirm, ifIdle, expectedInstanceId, expectedRun } = await readJson<{ confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string; expectedRun?: number }>(req);
+        const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{
+          confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string; expectedRun?: number; retryUpdateActivation?: boolean;
+        }>(req);
         const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
         if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
-        if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
-        if ((ifIdle || expectedInstanceId !== undefined || expectedRun !== undefined) && expectedInstanceId !== this.instanceId)
+        if ([confirm, ifIdle, retryUpdateActivation].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+          throw new HttpError(400, 'Restart flags must be boolean');
+        if ((ifIdle || retryUpdateActivation || expectedInstanceId !== undefined || expectedRun !== undefined) && expectedInstanceId !== this.instanceId)
           throw new HttpError(409, 'The panel instance has changed');
         if (ifIdle && confirm !== false) throw new HttpError(409, 'Automatic restart cannot force active work');
+        // A person can retry a timed-out Update restart only on the still-serving, idle originating instance.
+        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !this.restartPending || Date.now() - this.restartRequestedMs < 30_000))
+          throw new HttpError(409, 'The previous Update restart has not timed out.');
         const busy = this.maintenanceActivity();
         const appRun = this.runner.busy ? this.runner.state().startedMs : null;
         // Update's Restart now only confirms stopping the app shown in its notice, not newly started or other work.
@@ -4235,7 +4243,7 @@ ${target.identity.slug}`;
           throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
         sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
-        this.beginRestart();
+        this.beginRestart(retryUpdateActivation);
         return true;
       }
       case 'POST quit': {

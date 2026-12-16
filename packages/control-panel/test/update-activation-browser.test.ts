@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer as createPreparer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
@@ -122,5 +123,60 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
       assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
     }
+  });
+});
+
+test('a timed-out Update offers a durable Restart that acts on the reachable original panel', options, async t => {
+  const f = await activationFixture(t), origin = f.original.panel.instanceId;
+  let attempts = 0;
+  f.original.panel.onRestart = () => {
+    if (++attempts > 1) { void f.replace(); return; }
+    // Simulate an attempt that did not stop the original server. Advance both clocks past the wait in this fixture.
+    (f.original.panel as unknown as { restartRequestedMs: number }).restartRequestedMs -= 31_000;
+  };
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${f.url}/design`, '!!document.xrbStatusBar');
+    await evaluate(`(() => { const now = Date.now; Date.now = () => now() + (window.__restartClockOffset ?? 0); window.__updateOldDocument = true; })()`);
+    await f.start();
+    await until(async () => attempts === 1 && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'initial restart in progress');
+    await evaluate('window.__restartClockOffset = 31_000');
+    await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
+    await sleep(5200);
+    assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), true);
+    await evaluate(click('Restart'));
+    await until(() => !!f.replacement()?.server.listening, 'replacement after restart retry');
+    await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
+    assert.equal(attempts, 2);
+    assert.deepEqual(f.posts, [origin]); assert.equal(f.replacementRestarts(), 0);
+  });
+});
+
+test('failed startup preparation leaves durable relaunch guidance without posting to a replacement', options, async t => {
+  const f = await activationFixture(t);
+  let preparerPosts = 0;
+  const preparer = createPreparer((req, res) => {
+    if (req.method === 'POST') preparerPosts++;
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/preparing') res.end(JSON.stringify({ preparing: true, failed: 'Test startup preparation failed.' }));
+    else { res.statusCode = 503; res.end('{}'); }
+  });
+  let closing: Promise<unknown> | undefined;
+  t.after(async () => { await closing; await new Promise<void>(resolve => preparer.close(() => resolve())); });
+  f.original.panel.onRestart = () => {
+    closing = f.original.close().then(() => new Promise<void>((resolve, reject) => {
+      preparer.once('error', reject);
+      preparer.listen(f.original.port, '127.0.0.1', resolve);
+    }));
+  };
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${f.url}/design`, '!!document.xrbStatusBar');
+    await f.start();
+    await until(() => evaluate(`${notice}?.textContent.includes('Relaunch the panel using the same shortcut or command')`), 'unreachable recovery guidance');
+    await sleep(5200);
+    assert.match(await evaluate(`${notice}.textContent`), /Test startup preparation failed/);
+    assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), false);
+    await evaluate(click('Check again'));
+    await until(() => evaluate(`${notice}?.textContent.includes('Relaunch the panel')`), 'manual check keeps recovery visible');
+    assert.deepEqual(f.posts, []); assert.equal(preparerPosts, 0);
   });
 });

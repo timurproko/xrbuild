@@ -101,8 +101,8 @@ async function samePath(a: string, b: string): Promise<boolean> {
   return x === y;
 }
 
-// Process-local activation state, deliberately independent of resumable build markers.
-// Only a new panel process clears this latch; another Update is not a restart.
+// Activation is latched per serving instance (or CLI process), separately from resumable build markers.
+// Repeating Update in the same instance is not a restart.
 const restartNeeded = new Set<string>();
 
 const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
@@ -484,7 +484,8 @@ async function activationFile(core: string, workspace: string, git: GitRunner) {
   return markerPath(core, readOnly(git), `xrb-update-workspace-activation-${key}`);
 }
 
-async function readActivation(file: string, core: string, workspace: string, git: GitRunner) {
+/** Read only receipt ownership and shape here. Automatic continuation must separately check both exact revisions. */
+async function readActivation(file: string, core: string, workspace: string) {
   const raw = await fs.readFile(file, 'utf8').catch(error => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
@@ -492,9 +493,14 @@ async function readActivation(file: string, core: string, workspace: string, git
   if (!raw) return null;
   let value: WorkspaceActivation;
   try { value = JSON.parse(raw) as WorkspaceActivation; } catch { return null; }
+  const sha = (head: unknown) => typeof head === 'string' && /^[0-9a-f]{40,64}$/.test(head);
   if (value?.version !== 1 || typeof value.instanceId !== 'string' || typeof value.endpoint !== 'string' || value.core !== await canonicalPath(core) || value.workspace !== await canonicalPath(workspace)
-    || !value.coreHead || !value.workspaceHead || value.coreHead !== await checkoutHead(core, git) || value.workspaceHead !== await checkoutHead(workspace, git)) return null;
+    || !sha(value.coreHead) || !sha(value.workspaceHead) || (value.workspaceFrom !== null && !sha(value.workspaceFrom))) return null;
   return { file, raw, value };
+}
+
+async function activationMatchesHeads(receipt: WorkspaceActivation, core: string, workspace: string, git: GitRunner): Promise<boolean> {
+  return receipt.coreHead === await checkoutHead(core, git) && receipt.workspaceHead === await checkoutHead(workspace, git);
 }
 
 async function removeActivation(receipt: { file: string; raw: string }): Promise<void> {
@@ -524,21 +530,25 @@ function sourceBuildWork(core: string | undefined, workspace: string, deps: Upda
 export async function pendingUpdateWorkspace(core: string, workspace: string, replacement: NonNullable<UpdateDeps['activation']>, deps: UpdateDeps) {
   const git = deps.git ?? runGit;
   const file = await activationFile(core, workspace, git);
-  const receipt = file && await readActivation(file, core, workspace, git);
-  if (!receipt || receipt.value.instanceId === replacement.instanceId || receipt.value.endpoint !== replacement.endpoint) return null;
+  const receipt = file && await readActivation(file, core, workspace);
+  if (!receipt || receipt.value.instanceId === replacement.instanceId || receipt.value.endpoint !== replacement.endpoint
+    || !await activationMatchesHeads(receipt.value, core, workspace, git)) return null;
   return async (ctx: JobContext) => {
     const checkedGit = cancellableGit(git, ctx), retry = `${receipt.file}.retry`;
-    if ((await readActivation(receipt.file, core, workspace, checkedGit))?.raw !== receipt.raw) return;
+    if ((await readActivation(receipt.file, core, workspace))?.raw !== receipt.raw
+      || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit)) return;
     // Claim by moving the same receipt: concurrent replacements cannot both claim it, and interrupted work can be retried explicitly.
     try { await fs.rename(receipt.file, retry); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
-    if ((await readActivation(retry, core, workspace, checkedGit))?.raw !== receipt.raw) return;
+    if ((await readActivation(retry, core, workspace))?.raw !== receipt.raw
+      || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit)) return;
     ctx.line('Finishing workspace plugins after Update activation…');
     const work = sourceBuildWork(core, workspace, deps, ctx);
     try {
       if (!await work.outputsReady('workspace')) await work.build('workspace');
       throwIfJobCancelled(ctx);
-      if ((await readActivation(retry, core, workspace, checkedGit))?.raw !== receipt.raw)
+      if ((await readActivation(retry, core, workspace))?.raw !== receipt.raw
+        || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit))
         throw new Error('source changed while finishing workspace plugins');
       if (receipt.value.workspaceFrom) {
         const marker = await markerPath(workspace, readOnly(checkedGit), WORKSPACE_MARKER);
@@ -588,8 +598,12 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
   const readyPair = core?.state === 'updated' && core.from !== core.to && !!core.to && !!workspaceRepo?.to && workspaceRepo.state !== 'failed';
   const file = deps.core && workspaceRepo && core?.state !== 'failed' && workspaceRepo.state !== 'failed' ? await activationFile(deps.core, workspace, git) : null;
   const activation = deps.activation;
-  const previous = file && deps.core ? await readActivation(`${file}.retry`, deps.core, workspace, git) ?? await readActivation(file, deps.core, workspace, git) : null;
-  const retry = previous && (!activation || previous.value.endpoint === activation.endpoint && previous.value.instanceId !== activation.instanceId) ? previous : null;
+  // Explicit Update already freshly checked both repositories. Even an old receipt is evidence of unfinished work,
+  // not proof that its old source revisions or outputs are current. Rebuild only from the newly checked inputs.
+  const eligible = (value: WorkspaceActivation) => !activation || value.endpoint === activation.endpoint && value.instanceId !== activation.instanceId;
+  const unclaimed = file && deps.core ? await readActivation(file, deps.core, workspace) : null;
+  const claimed = file && deps.core ? await readActivation(`${file}.retry`, deps.core, workspace) : null;
+  const retries = [unclaimed, claimed].filter((receipt): receipt is NonNullable<typeof receipt> => !!receipt && eligible(receipt.value));
   const activateWorkspace = activation && readyPair && file ? async () => {
     const value: WorkspaceActivation = { version: 1, ...activation, core: await canonicalPath(core.dir), workspace: await canonicalPath(workspace),
       coreHead: core.to!, workspaceHead: workspaceRepo.to!, workspaceFrom: workspaceRepo.pending ? workspaceRepo.updateFrom : null };
@@ -600,7 +614,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     finally { await fs.rm(tmp, { force: true }); }
   } : undefined;
   const { coreDependencies, rebuilt, steps } = await finishUpdateWork(repositories, ctx, {
-    sanitize: redactRemote, ...sourceBuildWork(deps.core, workspace, deps, ctx), activateWorkspace, retryWorkspace: !!retry,
+    sanitize: redactRemote, ...sourceBuildWork(deps.core, workspace, deps, ctx), activateWorkspace, retryWorkspace: retries.length > 0,
     prepareCore: async core => {
       const fingerprint = await coreDependencyFingerprint(core, git);
       const receipt = await markerPath(core.dir, readOnly(git), CORE_DEPENDENCIES_MARKER);
@@ -627,16 +641,21 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     },
   });
   const pendingActivation = steps.some(step => step.state === 'pending-activation');
-  if (retry && !pendingActivation && steps.some(step => step.id === 'workspace-build' && ['unchanged', 'completed'].includes(step.state))) await removeActivation(retry);
+  if (!pendingActivation && !workspaceRepo?.pending && steps.some(step => step.id === 'workspace-build' && ['unchanged', 'completed'].includes(step.state)))
+    for (const receipt of retries) await removeActivation(receipt);
   const componentsPending = steps.some(step => step.id === 'components' && ['failed', 'deferred'].includes(step.state));
   const buildError = steps.filter(step => ['failed', 'deferred'].includes(step.state))
     .map(step => `${step.label}: ${step.state} — ${redactRemote(step.reason ?? 'retry Update')}`).join('; ') || null;
+  const restartKey = async (dir: string) => JSON.stringify([activation?.instanceId ?? null, await canonicalPath(dir)]);
   for (const repo of repositories) {
-    if ((repo.from && repo.to && repo.from !== repo.to) || (repo.updateFrom && repo.updateFrom !== repo.to))
-      restartNeeded.add(await canonicalPath(repo.dir));
+    // The .retry receipt was claimed only by a replacement that loaded its exact sources. Its workspace build
+    // marker may still name the old revision, but finishing that build is not another source activation.
+    const alreadyLoaded = repo === workspaceRepo && activation && claimed && eligible(claimed.value)
+      && claimed.value.coreHead === core?.to && claimed.value.workspaceHead === repo.to && claimed.value.workspaceFrom === repo.updateFrom;
+    if ((repo.from && repo.to && repo.from !== repo.to) || (!alreadyLoaded && repo.updateFrom && repo.updateFrom !== repo.to))
+      restartNeeded.add(await restartKey(repo.dir));
   }
-  const restartRequired = (await Promise.all(targets.map(target => canonicalPath(target.dir))))
-    .some(dir => restartNeeded.has(dir));
+  const restartRequired = (await Promise.all(targets.map(target => restartKey(target.dir)))).some(key => restartNeeded.has(key));
   const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
   const activationLine = restartRequired
     ? activation && !failed ? 'Restart required: the panel will restart when idle.'

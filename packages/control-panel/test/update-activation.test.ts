@@ -14,7 +14,9 @@ for (const state of ['success', 'stale', 'failed'] as const) test(`workspace con
       if (fail && scope === 'workspace') throw new Error('test build failed');
       built.push(scope!); return [];
     } };
-  await f.core.publish(); await f.workspace.publish();
+  await f.core.publish();
+  if (state === 'stale') git(root, 'commit', '--allow-empty', '-qm', 'already ahead');
+  else await f.workspace.publish();
   const update = await runUpdate(root, f.ctx, deps);
   assert.equal(update.state, 'pending-activation'); assert.equal(update.restartRequired, true);
   assert.match(update.summary, /Workspace plugins finish after restart/);
@@ -23,8 +25,16 @@ for (const state of ['success', 'stale', 'failed'] as const) test(`workspace con
   assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('other-port', 5211), deps), null, 'another panel using the same checkouts cannot resume');
   if (state === 'stale') {
     git(root, 'commit', '--allow-empty', '-qm', 'change the workspace revision');
+    const localHead = f.workspace.head();
     assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('replacement'), deps), null);
     assert.deepEqual(built, ['core']);
+    const retried = await runUpdate(root, f.ctx, { ...deps, activation: origin('replacement') });
+    assert.equal(f.workspace.head(), localHead);
+    assert.equal(retried.restartRequired, false);
+    assert.equal(retried.steps.find(step => step.id === 'workspace-build')?.state, 'completed');
+    assert.deepEqual(built, ['core', 'workspace']);
+    const current = await runUpdate(root, f.ctx, { ...deps, activation: origin('replacement') });
+    assert.equal(current.steps.some(step => step.id === 'workspace-build'), false, 'successful explicit recovery consumes the stale receipt');
     return;
   }
   const resume = await pendingUpdateWorkspace(f.core.checkout, root, origin('replacement'), deps);
@@ -36,8 +46,10 @@ for (const state of ['success', 'stale', 'failed'] as const) test(`workspace con
     assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('third-instance'), deps), null, 'no automatic retry after a genuine failure');
     assert.deepEqual(built, ['core']);
     fail = false;
-    await runUpdate(root, f.ctx, { ...deps, activation: origin('replacement') });
-    assert.ok(built.some(scope => scope === 'workspace' || scope === 'all'));
+    const retried = await runUpdate(root, f.ctx, { ...deps, activation: origin('replacement') });
+    assert.ok(retried.repositories.every(repo => repo.from === repo.to));
+    assert.equal(retried.restartRequired, false, 'finishing an already-activated revision must not queue another restart');
+    assert.deepEqual(built, ['core', 'workspace']);
   } else {
     await resume(f.ctx);
     assert.deepEqual(built, ['core', 'workspace']);
