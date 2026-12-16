@@ -30,6 +30,10 @@ The **Four-PR roadmap**, row 4, specifies:
 
 The placement question is resolved: the one sliders menu belongs in the **lower Settings header**, before the chevron in either layout. There is **no UI KIT tab**; the Theme and its dependent controls are inside **APP**. The translated layout is `Run workflow card (Platform, Dev server)` above `Settings header (tabs in compact view, sliders, chevron)` above `Settings content`. Keep the existing chevron and stacked expanded view. The preset check/Custom indicator belongs to the menu only, never a summary row. A controller schema selector is distinct from Run presets: keep the existing schema control/management within App's controller subgroup, with a specific accessible name and no second Settings-header preset icon.
 
+## Approved visual reference
+
+The approved [interactive UI mockup](mockup/preset-ux.html) is the implementation reference. Match its layout, controls, wording and behavior at desktop and 390 CSS px; compare equivalent screen and interaction states, not the mockup's sample data. The plan and OpenSpec requirements take precedence wherever they conflict with the mockup. Use the existing panel components, stores and admission paths; do not ship the mockup as application code.
+
 ## Goals / Non-Goals
 
 - One view of the current **Run** platform across workflow surfaces, with one saved-working, effective and live boundary. Preserve Build target and Publish destination/release independence, and keep the header Run/Stop action on every workflow surface.
