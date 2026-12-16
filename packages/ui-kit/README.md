@@ -55,6 +55,8 @@ Imperative callers retain chainable `on`; `off(type, handler)` selectively remov
 
 A theme supplies every `visualRoles` entry through geometry/material recipes, plus state colours, typography and icon stroke defaults. Roles include all controls, Board, text/icons, glass edges, feedback cues and dynamic Slider fill. Factories receive readonly visual dimensions and geometry-local orientation, never targets or interaction tuning. The same material class is required for each role so existing animation handles remain compatible. Independently styled roles have separate stable material handles, even when their reference appearance used a shared material. Reusable material handles stay live; temporary material copies and replaced geometry are disposed. Factories must not allocate textures or untracked resources, register input or start work; return only the owned geometry/material being requested.
 
+Themes can set `colors.onCapPressed` to change only the label or icon on a held Button cap. It blends from the existing `onCap` ink with press travel and returns with the cap on release, cancellation or disable. Both inks can include CSS alpha: `transparent` fades the glyph away without changing the theme's overall glyph opacity. Omitting the token leaves the existing ink unchanged. Glass uses dark grey ink on its bright held face; its idle ink is unchanged.
+
 Visuals must fit the original footprint, text allocation and contact plane. Target bounds, poke depth/travel, pinch positions, volume radius, state, animation timing, sounds and layout are not theme options. Explicit consumer options remain authoritative. Board is also available imperatively, with the same options and owned/borrowed-map rules as its React adapter.
 
 ### Built-in styles
