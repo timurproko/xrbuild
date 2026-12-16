@@ -65,10 +65,10 @@ test('only code and readiness events start PR CI; Delivery retains description e
   assert.ok(trigger, 'missing explicit pull_request trigger');
   const types = trigger.match(/types: \[([^\]]+)\]/)?.[1].split(',').map(type => type.trim());
   assert.deepEqual(types, ['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft']);
-  for (const action of ['edited', 'labeled', 'unlabeled']) assert.equal(types.includes(action), false, action);
-  // No title/body input justifies restarting tests. Delivery independently validates the PR description.
+  for (const action of ['edited', 'labeled', 'unlabeled', 'auto_merge_enabled', 'auto_merge_disabled']) assert.equal(types.includes(action), false, action);
+  // Delivery handles description edits and auto-merge changes without restarting app CI.
   assert.doesNotMatch(ci, /pull_request\.(title|body)|GITHUB_EVENT_PATH/);
-  assert.match(delivery, /types: \[opened, synchronize, ready_for_review, converted_to_draft, reopened, edited, closed\]/);
+  assert.match(delivery, /^  pull_request_target:\r?\n    types: \[opened, synchronize, ready_for_review, converted_to_draft, reopened, edited, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
   assert.match(ci, /cancel-in-progress: true/);
   assert.ok(ci.includes("format('ci-pr-{0}', github.event.pull_request.number)"));
 });
