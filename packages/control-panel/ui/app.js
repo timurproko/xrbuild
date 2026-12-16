@@ -1532,7 +1532,7 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
-async function applyAppRunSetting(p, id, value) {
+async function applyAppRunSetting(p, id, value, rangeInput) {
   const held = liveEditsOf(p, 'appSettings'), { edits, startedMs } = held;
   const active = () => projectRunning(p) && state.run.startedMs === startedMs;
   const show = () => {
@@ -1543,8 +1543,8 @@ async function applyAppRunSetting(p, id, value) {
   const ticket = edits.begin({ app: { [id]: value } });
   show();
   state.dirty = false;
-  renderDetailAfterPress(true);
-  // Render the newest edit immediately, but send in gesture order so an older value cannot reach the server last.
+  if (!rangeInput) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
+  // Send in gesture order so an older value cannot reach the server last.
   held.running = (held.running ?? Promise.resolve()).then(async () => {
     if (!active()) return;
     try {
@@ -1555,7 +1555,12 @@ async function applyAppRunSetting(p, id, value) {
       edits.refuse(ticket);
       show();
       toast({ id: `runtime-app-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
-      if (active() && selected()?.id === p.id) renderDetailAfterPress(true);
+      if (active() && selected()?.id === p.id) {
+        if (rangeInput?.isConnected && rangeInput.value === String(value)) {
+          rangeInput.value = String(runOverrides(p)?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings.find(s => s.id === id)?.default);
+          refreshAppSettingRange(rangeInput);
+        } else if (!rangeInput?.isConnected) renderDetailAfterPress(true);
+      }
     }
   });
   await held.running;
@@ -3582,6 +3587,14 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(intent).length ? 'disabled' : ''}>Reset rendering</button></div>`;
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
 }
+const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
+function refreshAppSettingRange(input) {
+  const unit = input.dataset.appSettingRange;
+  if (unit === undefined) return;
+  const text = `${input.value}${unit}`;
+  input.parentElement.querySelector('[data-app-setting-value]').textContent = text;
+  if (unit) input.setAttribute('aria-valuetext', text);
+}
 // Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
 function restoreAppSettingsFields(previous, saved) {
   for (const setting of saved.appSettings ?? []) {
@@ -3595,6 +3608,7 @@ function restoreAppSettingsFields(previous, saved) {
       if (input.checked === optimistic) input.checked = restored;
     } else if (input.value === String(optimistic)) {
       input.defaultValue = input.value = String(restored);
+      refreshAppSettingRange(input);
       const dropdown = input.closest('.dropdown');
       if (dropdown) refreshDropdown(dropdown);
     }
@@ -3615,7 +3629,12 @@ function appSettingsField(p) {
       const error = !disabled && state.fieldErrors[name];
       return renderField(label, `<input type="text" data-app-setting-text name="${name}" aria-label="${label}" title="${esc(title)}" value="${esc(value)}"${setting.maxLength ? ` maxlength="${setting.maxLength}"` : ''}${setting.format === 'url' ? ' inputmode="url"' : ''}${error ? ' aria-invalid="true"' : ''} ${lock}>`, { error });
     }
-    return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" min="${setting.min}" max="${setting.max}" step="${setting.step}" value="${value}" required ${lock}>`);
+    const bounds = `min="${setting.min}" max="${setting.max}" step="${setting.step}"`;
+    if (setting.control === 'slider' && Number.isFinite(setting.min) && Number.isFinite(setting.max) && setting.max > setting.min) {
+      const unit = setting.unit ?? '', shown = esc(`${value}${unit}`), error = !disabled && state.fieldErrors[name];
+      return renderField(label, `<span class="app-setting-range-row"><input type="range" class="xrb-range" data-xrb-range-fill data-app-setting-range="${esc(unit)}" name="${name}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}${error ? ' aria-invalid="true"' : ''} title="${esc(title)}" ${bounds} value="${value}" ${lock}><span data-app-setting-value aria-hidden="true">${shown}</span></span>`, { error });
+    }
+    return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" ${bounds} value="${value}" required ${lock}>`);
   });
   return `<div class="xrb-stack component-settings-group" data-settings-key="app"><h2>App</h2><div class="settings-grid">${controls.join('')}</div></div>`;
 }
@@ -4087,13 +4106,31 @@ function renderDetail(force = false) {
   // A title saves on Enter or blur, never while half typed.
   el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(p, { preset: null })));
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
-    form.addEventListener('input', (event) => {
-      if (event.target.name) state.dirty = true;
-      if (event.target.matches('[data-app-setting-text]') && state.fieldErrors[event.target.name]) {
-        delete state.fieldErrors[event.target.name]; setFieldError(event.target);
+    // A drag started on a running app must not become an idle save if the run ends before change.
+    const rangeRun = new WeakMap();
+    const rangeProject = () => {
+      const current = selected();
+      return current?.id === p.id && current.manifest ? current : null;
+    };
+    const beginRange = event => {
+      if (event.target.matches('[data-app-setting-range]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(p));
+    };
+    form.addEventListener('pointerdown', beginRange);
+    form.addEventListener('input', action(async ({ target: input }) => {
+      if (input.name) state.dirty = true;
+      if (input.matches('[data-app-setting-text], [data-app-setting-range]') && state.fieldErrors[input.name]) {
+        delete state.fieldErrors[input.name]; setFieldError(input);
       }
-    });
+      if (!input.matches('[data-app-setting-range]') || input.disabled) return;
+      const project = rangeProject();
+      if (!project || project.readOnly) return;
+      refreshAppSettingRange(input);
+      const run = appSettingRun(project);
+      if (!rangeRun.has(input)) rangeRun.set(input, run);
+      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), input.name, input);
+    }));
     form.addEventListener('keydown', event => {
+      beginRange(event);
       if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text]')) return;
       event.preventDefault();
       event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
@@ -4112,7 +4149,18 @@ function renderDetail(force = false) {
       const versionProblem = versionInputProblem(p, event.target);
       if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
       if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
-      await saveSettings(p, new FormData(form), event.target.name);
+      const input = event.target;
+      if (input.matches('[data-app-setting-range]')) {
+        const project = rangeProject(), run = rangeRun.get(input);
+        rangeRun.delete(input);
+        if (!project) return;
+        if (run !== undefined && run !== appSettingRun(project)) { state.dirty = false; renderDetailAfterPress(true); return; }
+        if (run != null) return; // Live input already applied.
+        refreshAppSettingRange(input);
+        await saveSettings(project, new FormData(form), input.name, input);
+        return;
+      }
+      await saveSettings(p, new FormData(form), input.name);
     }));
   }
 }
@@ -4301,7 +4349,7 @@ async function saveRenderEdit(p, patch) {
     }
   }
 }
-async function saveSettings(p, form, changedName) {
+async function saveSettings(p, form, changedName, rangeInput) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
@@ -4376,15 +4424,15 @@ async function saveSettings(p, form, changedName) {
     const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
-    if (setting.type === 'text' && value === prior) { state.dirty = false; return; }
+    if ((setting.type === 'text' || rangeInput) && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
-    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value);
+    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, rangeInput);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
     const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
     for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
     state.dirty = false;
-    renderDetailAfterPress(true);
+    if (!rangeInput) renderDetailAfterPress(true);
     await saving;
     return;
   }

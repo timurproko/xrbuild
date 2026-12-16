@@ -8,6 +8,6 @@
 
 ## 2. Bounded numeric App sliders
 
-- [ ] 2.1 Add and document the slider hint and unit in the number declaration; cover accepted and rejected metadata and unchanged numeric validation in focused runtime tests.
-- [ ] 2.2 Render a shared accessible range and synchronized readout for opted-in App numbers. Reuse idle save and run-local edits; cover default number rendering, fixed ranges, step and units, pointer movement, real keyboard arrows, read-only locking, reload, live updates and Stop restoring the saved value in focused panel browser tests.
-- [ ] 2.3 Provide the exact `appSettings` entry for a 0–100 percent master volume in the handoff; do not edit the consuming app.
+- [x] 2.1 Add and document the slider hint and unit in the number declaration; cover accepted and rejected metadata and unchanged numeric validation in focused runtime tests.
+- [x] 2.2 Render a shared accessible range and synchronized readout for opted-in App numbers. Reuse idle save and run-local edits; cover default number rendering, fixed ranges, step and units, pointer movement, real keyboard arrows, read-only locking, reload, live updates and Stop restoring the saved value in focused panel browser tests.
+- [x] 2.3 Provide the exact `appSettings` entry for a 0–100 percent master volume in the handoff; do not edit the consuming app.

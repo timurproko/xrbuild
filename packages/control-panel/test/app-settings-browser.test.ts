@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { ChildProcess } from 'node:child_process';
 import type { RunState } from '../src/host-runner.ts';
+import { HttpError } from '../src/http.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
@@ -65,6 +66,96 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.equal(headset.status, 200);
     await open('launcher');
     await until(`!!${tab} && !document.querySelector('.settings-section-tabs [data-tab="render"]')`, 'Headset App tab is independent of Render');
+  });
+});
+
+test('a bounded App slider reads, steps, saves, and edits only the active run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const settings = [...appSettings,
+    { id: 'masterVolume', label: 'Master volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' },
+    { id: 'fixed', label: 'Fixed', type: 'number', min: 3, max: 3, step: 1, default: 3, control: 'slider' },
+  ];
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: settings }, bundled: { name: 'Locked', appSettings: settings } });
+  const { panel, server, hub } = f.server;
+  const runner = panel.runner as unknown as { s: RunState; state(): RunState };
+  const idle = runner.state();
+  const setRun = (run: RunState) => { runner.s = run; hub.send('run', run); };
+  t.after(() => setRun(idle));
+  let manifestWrites = 0, liveWrites = 0, refuseLive = false;
+  server.on('request', req => {
+    if (req.method === 'PUT' && req.url === '/api/projects/launcher/manifest') manifestWrites++;
+    if (req.method === 'PUT' && req.url === '/api/projects/launcher/runtime-settings') liveWrites++;
+  });
+  const setRunSettings = panel.setRunSettings.bind(panel);
+  panel.setRunSettings = async (project, run, body) => {
+    if (refuseLive) throw new HttpError(409, 'Rejected fixture value');
+    return setRunSettings(project, run, body);
+  };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (check: () => Promise<unknown>, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await check()) return; await sleep(50); }
+      assert.fail(message);
+    };
+    const field = (id: string) => `document.querySelector('[name="appSettings.${id}"]')`;
+    const slider = field('masterVolume'), readout = `${slider}.parentElement.querySelector('[data-app-setting-value]')`;
+    const open = async (id: string) => {
+      const app = `document.querySelector('#projects [data-id="${id}"]')`;
+      await navigate(f.server.url, `!!${app}`);
+      await evaluate(`${app}.click()`);
+      await until(() => evaluate(`!!${slider}`), 'App settings loaded');
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
+    };
+    const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
+    const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
+      const info = { key, code: key, windowsVirtualKeyCode: key === 'ArrowLeft' ? 37 : 39 };
+      await send('Input.dispatchKeyEvent', { ...info, type: 'keyDown' });
+      await send('Input.dispatchKeyEvent', { ...info, type: 'keyUp' });
+    };
+    await open('launcher');
+    assert.deepEqual(await evaluate(`[${slider}.type, ${slider}.min, ${slider}.max, ${slider}.step, ${field('volume')}.type, ${field('fixed')}.type]`),
+      ['range', '0', '100', '1', 'number', 'number']);
+    assert.equal(await see(60), true);
+    const { nodes }: { nodes: { role?: { value: string }; name?: { value: string }; value?: { value: number } }[] } = await send('Accessibility.getFullAXTree');
+    assert.ok(nodes.some(node => node.role?.value === 'slider' && node.name?.value === 'Master volume' && node.value?.value === 60));
+    await evaluate(`${slider}.focus()`);
+    await arrow('ArrowRight');
+    assert.equal(await see(61), true);
+    await arrow('ArrowRight');
+    assert.equal(await see(62), true, 'focus survives repeat keyboard edits');
+    await until(async () => (await f.get()).manifest.appSettingValues?.masterVolume === 62, 'keyboard edit saved as a number');
+
+    await open('launcher');
+    assert.equal(await see(62), true, 'idle slider and readout hydrate from the saved value');
+    const savedWrites = manifestWrites;
+    setRun({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
+    await until(() => evaluate(`!!document.querySelector('[data-run-locked]') && !${slider}.disabled`), 'run does not lock the slider');
+    await evaluate(`${slider}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    const { x, y, width } = await evaluate(`(() => { const r = ${slider}.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, width: r.width }; })()`);
+    assert.equal(await evaluate(`document.elementFromPoint(${x + width * 0.62}, ${y}) === ${slider}`), true, 'the thumb is in the viewport');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(x + width * 0.62), y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(x + width * 0.8), y, button: 'left', buttons: 1 });
+    await until(() => evaluate(`Number(${slider}.value) > 62`), 'the pointer moved the slider');
+    const dragged = await evaluate(`Number(${slider}.value)`);
+    assert.equal(await see(dragged), true);
+    await until(() => Promise.resolve(panel.runtimeSettings('launcher')?.appSettings?.masterVolume === dragged), 'drag reaches the running app before release');
+    const dragWrites = liveWrites;
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(x + width * 0.8), y, button: 'left', clickCount: 1 });
+    assert.equal(await see(dragged), true);
+    assert.equal(liveWrites, dragWrites, 'change does not duplicate the live input');
+    assert.equal(manifestWrites, savedWrites, 'the drag writes no manifest');
+
+    await open('launcher');
+    await until(() => see(dragged), 'live range and readout hydrate during the same run');
+    refuseLive = true;
+    await evaluate(`${slider}.focus()`);
+    await arrow('ArrowLeft');
+    await until(async () => liveWrites > dragWrites && await see(dragged), 'a refused live edit restores the last accepted value and readout');
+    refuseLive = false;
+    setRun(idle);
+    await until(() => see(62), 'Stop restores the saved slider and readout');
+    assert.deepEqual((await f.get()).manifest.appSettingValues, { masterVolume: 62 });
+    await open('bundled:launcher');
+    assert.equal(await evaluate(`${slider}.disabled`), true);
+    assert.equal(await see(60), true);
   });
 });
 
