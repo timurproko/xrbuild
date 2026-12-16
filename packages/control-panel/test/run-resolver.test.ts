@@ -82,3 +82,15 @@ test('unavailable plugin dropdown values are reported without changing the exist
   assert.deepEqual(field.options?.map(o => o.value), ['soft']);
   assert.deepEqual(runView(owned, { manifest, facts: { handsAvailable: true } })!.unavailable, {});
 });
+
+test('native launch and package preserve their different projection defaults and 3D display view', () => {
+  const display = 'stereo-panel';
+  assert.deepEqual(resolveRun({ operation: 'host-runtime', backend: 'native', display, flat: false }),
+    { cameraProjection: 'perspective', external: true, view: undefined });
+  assert.deepEqual(resolveRun({ operation: 'host-runtime', backend: 'native', display, flat: true }),
+    { cameraProjection: 'orthographic', external: true, view: '2d' });
+  assert.deepEqual(resolveRun({ operation: 'host-runtime', backend: 'package', display, run: { flat: false, fullscreen: true } }).config,
+    { displayFallback: 'desktop' });
+  assert.deepEqual(resolveRun({ operation: 'host-runtime', backend: 'package', display, run: { flat: true, fullscreen: true } }).config,
+    { displayFallback: 'desktop', cameraProjection: 'orthographic', view: '2d' });
+});

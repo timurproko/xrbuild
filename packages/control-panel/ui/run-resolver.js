@@ -1,5 +1,5 @@
 // Run resolution consumes facts gathered by callers. Neither the workspace/browser stores nor running app state are read here.
-import { resolveRunSnapshot, runEntryFor } from './run-model.js';
+import { classifyRecord, presetParameters, resolveRunSnapshot, runEntryFor, RunValueError, valuesOfRecord, writeParameter } from './run-model.js';
 
 // A disabled provider unlocks the field, but still counts as external for chips and preset comparison.
 function resolveView({ registry, manifest, preferences, preferenceOverrides, runDefaults, facts = {}, screens = {} }) {
@@ -36,11 +36,61 @@ function resolvePageLaunch({ backend, manifest, preferences, controls, canDev, d
   };
 }
 
+const cameraProjection = flat => flat ? 'orthographic' : 'perspective';
+
+function resolveManagedLaunch({ backend, requested, personal, runDefaults }) {
+  const preview = backend === 'preview';
+  const flat = requested.flat ?? personal?.flat ?? (!preview ? runDefaults?.flat : undefined) ?? false;
+  const desktop = preview || requested.desktop || personal ? {
+    fullscreen: requested.desktop?.fullscreen ?? personal?.fullscreen ?? false,
+    monitor: requested.desktop?.monitor ?? personal?.monitor ?? 0,
+  } : undefined;
+  return { flat, desktop, projection: cameraProjection(flat), debugPreset: requested.debugPreset ?? personal?.debugPreset };
+}
+
+function resolveHostRuntime({ backend, display, flat, run, platformFullscreen, forcedFullscreen }) {
+  const external = display !== 'desktop';
+  if (backend === 'native') return { cameraProjection: cameraProjection(flat), view: flat && external ? '2d' : undefined, external };
+  // Package defaults are carried by the host; write an explicit camera config only for the 2D choice.
+  return {
+    desktopFullscreen: forcedFullscreen === true || (run ? run.fullscreen : platformFullscreen === 'true'),
+    config: {
+      ...(run?.flat ? { cameraProjection: cameraProjection(true), ...(external ? { view: '2d' } : {}) } : {}),
+      ...(external ? { displayFallback: 'desktop' } : {}),
+    },
+  };
+}
+
+function resolveDeliveryManifest({ registry, manifest, run }) {
+  if (!run) return manifest;
+  const found = classifyRecord(registry, run);
+  if (!('entry' in found)) throw new RunValueError(`Run preset ${found.reason}`);
+  if (found.problem) throw new RunValueError(found.problem);
+  const { entry } = found, { declaration, builds } = entry;
+  if (!builds || builds.target !== (manifest.target ?? 'host') || (builds.platform !== undefined && builds.platform !== manifest.platform)) {
+    // Browser preview values, or Desktop values for a non-host target, leave the build's own choices.
+    if (!builds?.platform) return manifest;
+    const name = declaration.platform;
+    const label = name.charAt(0).toUpperCase() + name.slice(1);
+    throw new RunValueError(`A ${label} run preset requires a ${label} build`);
+  }
+  const values = valuesOfRecord(entry, run);
+  let next = manifest;
+  for (const param of presetParameters(declaration)) {
+    if (param.binding && 'preference' in param.binding) continue;
+    next = writeParameter(param, values[param.id], next, { ownerKey: entry.ownerKey, elide: false }).manifest;
+  }
+  return next;
+}
+
 /** Resolve the requested consumer view. The consumer, not a preset or the picker, chooses the operation. */
 export function resolveRun(source) {
   switch (source.operation) {
     case 'view': return resolveView(source);
     case 'page-launch': return resolvePageLaunch(source);
+    case 'managed-launch': return resolveManagedLaunch(source);
+    case 'host-runtime': return resolveHostRuntime(source);
+    case 'delivery-manifest': return resolveDeliveryManifest(source);
     default: throw new TypeError('Unknown Run resolution operation');
   }
 }

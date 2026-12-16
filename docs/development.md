@@ -81,6 +81,12 @@ supplied data and return data and effects. The page consumes them through thin a
 - `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
+`run-resolver.js` is the typed boundary for saved intent, availability by field and effective Run values. The page and
+server supply observations and already-read settings; the resolver does not read or write stores. Native Run, Browser
+preview, Build/Export and Headset Publish project values at their existing read points, keeping their own admission and
+emission rules. `test/run-resolver.test.ts` covers the pure resolution; `test/package-run-parity.test.ts` checks Build,
+Export and the existing queued Build read timing without building an artifact in the queue test.
+
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
 Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
 Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately

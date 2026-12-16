@@ -673,11 +673,16 @@ test('native and browser launches consume saved settings while per-run options r
   let run: any; f.panel.runner.start = async options => { run = options; };
   assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { mode: 'built' })).status, 200);
   assert.equal(run.flat, true); assert.equal(run.mouseEnabled, false);
+  assert.ok(run.hostArgs.includes('--camera-projection=orthographic'));
+  assert.ok(!run.hostArgs.some((arg: string) => arg.startsWith('--view=')), 'desktop needs no external display view override');
   const configFile = run.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice('--config='.length);
   const config = JSON.parse(await fs.readFile(configFile, 'utf8'));
   assert.deepEqual(config.inputs, ['keyboard']); assert.equal(config.plugins.desktop.monitor, 2); assert.equal(config.plugins.desktop.fullscreen, true);
   assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { mode: 'built', flat: false, monitor: 0, fullscreen: false })).status, 200);
   assert.equal(run.flat, false);
+  assert.ok(run.hostArgs.includes('--camera-projection=perspective'));
+  const temporary = JSON.parse(await fs.readFile(configFile, 'utf8'));
+  assert.deepEqual([temporary.plugins.desktop.fullscreen, temporary.plugins.desktop.monitor], [false, 0]);
   assert.equal((await f.request('GET', '/api/projects/bundled%3Anative/run-settings')).json.values.flat, true);
   assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { fullscreen: 'true' })).status, 400);
   assert.equal((await f.request('POST', '/api/projects/bundled%3Aweb/preview', { mode: 'built', monitor: -1 })).status, 400);
@@ -688,6 +693,11 @@ test('native and browser launches consume saved settings while per-run options r
   assert.equal(browser.monitor, 2); assert.equal(browser.fullscreen, true);
   const query = new URL(browser.url).searchParams;
   assert.equal(query.get('app-camera'), 'orthographic'); assert.equal(query.get('app-mouse'), '0');
+  const windowed = await f.request('POST', '/api/projects/bundled%3Aweb/preview', { mode: 'built', flat: false, fullscreen: false, monitor: 0 });
+  assert.equal(windowed.status, 200, windowed.text);
+  assert.deepEqual([browser.fullscreen, browser.monitor, new URL(browser.url).searchParams.get('app-camera')], [false, 0, 'perspective']);
+  const saved = (await f.request('GET', '/api/projects/bundled%3Aweb/run-settings')).json.values;
+  assert.deepEqual([saved.flat, saved.fullscreen, saved.monitor], [true, true, 2]);
   assert.deepEqual(await snapshot(f.core), before);
 });
 

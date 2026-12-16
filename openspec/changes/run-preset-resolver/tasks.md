@@ -7,5 +7,5 @@
 
 ## 2. Current consumer parity
 
-- [ ] 2.1 Route native and Browser preparation and shared Build/Export projections through the resolver. In inert fixtures, assert current launch/preview parameters and Build/Export configuration, bundled personal overrides and unchanged source bytes, plus queued behavior at existing read points.
-- [ ] 2.2 Route Headset Publish through the same resolution boundary. Assert that the selected Build slot, not the current Run platform, determines staged WebXR inputs; check admitted owner versus wrong or unavailable owners and unchanged manifest and publication identity.
+- [x] 2.1 Route native and Browser preparation and shared Build/Export projections through the resolver. In inert fixtures, assert current launch/preview parameters and Build/Export configuration, bundled personal overrides and unchanged source bytes, plus queued behavior at existing read points.
+- [x] 2.2 Route Headset Publish through the same resolution boundary. Assert that the selected Build slot, not the current Run platform, determines staged WebXR inputs; check admitted owner versus wrong or unavailable owners and unchanged manifest and publication identity.
