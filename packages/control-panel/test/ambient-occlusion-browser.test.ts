@@ -55,6 +55,24 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
           for (let i=0;i<120 && !!rt.view.passes !== passes;i++) await new Promise(resolve=>setTimeout(resolve,5));
           if (!!rt.view.passes !== passes) throw new Error('AO render path did not transition');
         };
+        // Use the same materials but start with their AO programs cold. The first Off draw then
+        // compiles the plain version, and cached Full/Half must still use the current eye textures.
+        rt.setStereo(false); rt.view.setEyeSize(160,128); rt.view.applyCanvasSize();
+        const firstCamera = new THREE.OrthographicCamera(-.4,.4,.24,-.24,.01,4); firstCamera.position.z=.6;
+        const firstFrames = [];
+        for (const ambientOcclusion of ['full','off','full','off','half','off','half']) {
+          rt.setRendering({ antialias:'off', ambientOcclusion }); await wait(ambientOcclusion !== 'off');
+          rt.render(scene,firstCamera); firstFrames.push(read());
+        }
+        // Clear only the gray material's shader cache for an independent Half reference.
+        gray.dispose(); rt.render(scene,firstCamera); const coldHalf = read();
+        const changed = (a,b) => a.reduce((count,n,i) => count + (Math.abs(n-b[i])>1 ? 1 : 0),0);
+        const cacheTransition = {
+          fullContact:changed(firstFrames[0],firstFrames[1]), halfContact:changed(firstFrames[4],firstFrames[5]),
+          fullMismatch:changed(firstFrames[0],firstFrames[2]), halfMismatch:changed(coldHalf,firstFrames[4])+changed(coldHalf,firstFrames[6]),
+          offMismatch:changed(firstFrames[1],firstFrames[3])+changed(firstFrames[1],firstFrames[5]),
+        };
+        masks.length = 0;
         for (const stereo of [false,true]) {
           const w = stereo ? 192 : 160, h = 128;
           rt.setStereo(stereo); rt.view.setEyeSize(w,h); rt.view.applyCanvasSize();
@@ -132,13 +150,17 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
         rt.setRendering({ambientOcclusion:'half'}); rt.setRendering({ambientOcclusion:'full'}); rt.setRendering({ambientOcclusion:'off'});
         await new Promise(resolve=>setTimeout(resolve,50)); await wait(false);
         rt.dispose(); r.dispose(); r.forceContextLoss();
-        return {result, errors, authoredFrames, fallback};
+        return {result, errors, authoredFrames, fallback, cacheTransition};
       }` : null }],
     build: { write: false, target: 'es2022', lib: { entry, name: 'aoProbe', formats: ['iife'] }, minify: false },
   });
   await withBrowser(async ({ evaluate }) => {
-    const { result, errors, authoredFrames, fallback } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn aoProbe(); })()`);
+    const { result, errors, authoredFrames, fallback, cacheTransition } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn aoProbe(); })()`);
     assert.deepEqual(errors, []);
+    assert.ok(cacheTransition.fullContact > 30 && cacheTransition.halfContact > 30, JSON.stringify(cacheTransition));
+    assert.equal(cacheTransition.fullMismatch, 0, 'cached Full matches cold Full pixel-for-pixel within rounding');
+    assert.equal(cacheTransition.halfMismatch, 0, 'Half still uses current eye samplers after toggles');
+    assert.equal(cacheTransition.offMismatch, 0, 'Off still matches the authored frame');
     assert.equal(result.length, 4);
     assert.deepEqual(authoredFrames[0].order, ['lower', 'protected', 'hook']);
     assert.deepEqual(fallback, { count: 1, calls: 1, order: ['lower', 'protected', 'hook', 'locked'], restored: true });

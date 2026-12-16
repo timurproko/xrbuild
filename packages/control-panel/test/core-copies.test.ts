@@ -265,6 +265,57 @@ test('Rebuild refuses a conflicting legacy font notice before advancing dependen
   } finally { await f.dispose(); }
 });
 
+test('Rebuild refuses a truncated legacy font without changing pins or overwriting it', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const name = 'helvetiker_bold.typeface.json', dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    const checked = await fs.readFile(path.join(core, 'third_party/fonts/files', name));
+    await fs.mkdir(dir, { recursive: true });
+    const font = path.join(dir, name), truncated = checked.subarray(0, 100);
+    await fs.writeFile(font, truncated);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readFile(font), truncated);
+    assert.deepEqual(await fs.readdir(dir), [name]);
+    const mismatched = Buffer.from(checked); mismatched[10] ^= 1;
+    await fs.writeFile(font, mismatched);
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.deepEqual(await fs.readFile(font), mismatched);
+    // The verified file is accepted and left in place once the conflict is resolved by the owner.
+    await fs.writeFile(font, checked);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.deepEqual(await fs.readFile(font), checked);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild publishes the checked font atomically without replacing a concurrent file', async t => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
+  try {
+    const manifest = path.join(f.dir, 'package.json'), before = await fs.readFile(manifest);
+    const name = 'helvetiker_bold.typeface.json', dir = path.join(f.dir, 'assets/fonts/helvetiker');
+    const font = path.join(dir, name), checked = await fs.readFile(path.join(core, 'third_party/fonts/files', name));
+    const link = fs.link.bind(fs);
+    const publish = t.mock.method(fs, 'link', async (source: string, destination: string) => {
+      if (destination === font) {
+        await assert.rejects(fs.access(font), { code: 'ENOENT' });
+        assert.deepEqual(await fs.readFile(source), checked, 'the temporary file is complete before publishing');
+        await fs.writeFile(font, 'Concurrent author', { flag: 'wx' });
+      }
+      await link(source, destination);
+    });
+    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /without overwriting.*helvetiker_bold/);
+    assert.deepEqual(await fs.readFile(manifest), before);
+    assert.equal(await fs.readFile(font, 'utf8'), 'Concurrent author');
+    publish.mock.restore();
+    await fs.unlink(font);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.deepEqual(await fs.readFile(font), checked);
+    assert.equal((await fs.stat(font)).nlink, 1, 'no staged link survives successful publication');
+  } finally { await f.dispose(); }
+});
+
 test('an app without core copies has none; other file: dependencies are the app\'s own', async () => {
   const f = await app({ three: '0.170.0', mine: 'file:./vendor/mine' });
   try { assert.deepEqual(f.copies, []); assert.deepEqual(await refreshCoreCopies(core, f.root, f.p, () => {}), { refreshed: [], dependenciesChanged: false, backups: [] }); }

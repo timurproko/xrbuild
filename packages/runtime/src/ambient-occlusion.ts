@@ -88,14 +88,18 @@ if (abs(appAOFar - appAOPosition.z) < 0.0007) {
 }
 #include <opaque_fragment>`;
 
+function bindEyeUniforms(table: Record<string, THREE.IUniform>, eye: EyeUniforms): void {
+  table.appAOVisibility = eye.visibility;
+  table.appAODepth = eye.depth;
+}
+
 // Use one shader variant per original material, not one per eye or pass instance. Three caches
 // the uniform references per renderer; point those references at the active eye only during draw.
-function withOcclusionShader(material: SourceMaterial, uniforms: EyeUniforms, restore: (() => void)[]): void {
+function withOcclusionShader(renderer: THREE.WebGLRenderer, material: SourceMaterial, uniforms: EyeUniforms, restore: (() => void)[]): void {
   const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
   const ownsCompile = Object.hasOwn(material, 'onBeforeCompile'), ownsKey = Object.hasOwn(material, 'customProgramCacheKey');
   const shader: typeof compile = (program) => {
-    program.uniforms.appAOVisibility = uniforms.visibility;
-    program.uniforms.appAODepth = uniforms.depth;
+    bindEyeUniforms(program.uniforms, uniforms);
     program.vertexShader = `${varying}\n` + program.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvAppAOClip = gl_Position;');
     program.fragmentShader = `${aoHeader}\n` + program.fragmentShader.replace('#include <opaque_fragment>', shade);
   };
@@ -114,6 +118,15 @@ function withOcclusionShader(material: SourceMaterial, uniforms: EyeUniforms, re
   material.customProgramCacheKey = aoKey;
   material.needsUpdate = true;
   invalidated = true;
+  // r187 stores one uniform table per material, not per cached program. A cold plain
+  // draw (or another shader variant) can replace it. Rebind the existing table before
+  // switching programs; onBeforeCompile covers tables created during this draw.
+  const state = renderer.properties.get(material) as { uniforms?: Record<string, THREE.IUniform>; uniformsList?: unknown };
+  const table = state.uniforms;
+  if (table && (table.appAOVisibility !== uniforms.visibility || table.appAODepth !== uniforms.depth)) {
+    bindEyeUniforms(table, uniforms);
+    state.uniformsList = null;
+  }
 }
 
 function copyDepth(depth: THREE.MeshDepthMaterial, m: SourceMaterial | THREE.MeshBasicMaterial): void {
@@ -252,7 +265,7 @@ export class OpaqueEyeOcclusion {
         const previousVisibility = visibility.value, previousDepth = depth.value;
         visibility.value = this.visibility.texture; depth.value = this.depth;
         restore.push(() => { visibility.value = previousVisibility; depth.value = previousDepth; });
-        for (const material of lit) withOcclusionShader(material, uniforms, restore);
+        for (const material of lit) withOcclusionShader(renderer, material, uniforms, restore);
       }
     } catch (error) {
       this.failed = true;
