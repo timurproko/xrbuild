@@ -8,7 +8,7 @@ import type { IconNode } from './icon.ts';
 import { buttonVisual } from './default-visuals.ts';
 import { play } from './sound.ts';
 import { approach } from './theme.ts';
-import type { ThemeOptions } from './visual-theme.ts';
+import { onCapColor, type ThemeOptions } from './visual-theme.ts';
 
 export interface ButtonOptions extends ThemeOptions {
   title: string;
@@ -33,6 +33,10 @@ export class Button extends Control {
   clicks = 0;
   private readonly cap: THREE.Group;
   private readonly capMaterial: THREE.MeshStandardMaterial;
+  private readonly glyph: ReturnType<typeof buttonVisual>['glyph'];
+  private readonly ink = new THREE.Color();
+  private readonly pressedInk = new THREE.Color();
+  private inkTravel = 0;
   private readonly poke: PokeTarget;
   private readonly cursor = touchCursor();
   private readonly top = REST + CAP_DEPTH;
@@ -46,6 +50,7 @@ export class Button extends Control {
     const visual = buttonVisual(options, w, h, CAP_DEPTH, REST);
     this.cap = visual.cap;
     this.capMaterial = visual.capMaterial;
+    this.glyph = visual.glyph;
     this.add(visual.base, this.cap, this.cursor);
     // The visible outline; the core adds its poke margin (1 cm) around it.
     const inside = pill
@@ -66,6 +71,8 @@ export class Button extends Control {
     // The cap tracks the finger 1:1 (it must never lag behind a fingertip); easing only on the way back.
     const depth = this.enabled ? s.depth : 0;
     this.shown = depth > this.shown ? depth : approach(this.shown, depth, dt);
+    // Hover alone does not tint ink. On release, follow the return even if a finger still touches the cap.
+    this.inkTravel = this.enabled && s.held ? this.shown : Math.min(this.shown, approach(this.inkTravel, 0, dt));
     this.cap.position.z = REST;
     this.cap.scale.z = (CAP_DEPTH - this.shown) / CAP_DEPTH;
     const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver || s.rayOver ? 0.6 : 0) : 0;
@@ -79,6 +86,9 @@ export class Button extends Control {
     const colors = this.theme.colors, pressed = this.poke.state.held;
     this.capMaterial.color.set(colors.cap).lerp(new THREE.Color(colors.accent), pressed ? 0.55 : this.hover * 0.25);
     this.capMaterial.emissive.set(colors.accent).multiplyScalar(pressed ? 0.25 : this.hover * 0.08);
+    if (colors.onCapPressed !== undefined) {
+      this.glyph.setCapInk(this.ink.set(onCapColor(this.theme)).lerp(this.pressedInk.set(colors.onCapPressed), this.inkTravel / TRAVEL));
+    }
     this.fade(0);
   }
 

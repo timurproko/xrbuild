@@ -26,9 +26,14 @@ export interface VisualRecipe {
 }
 export interface UiKitTheme {
   readonly id: string;
-  /** `onCap`: ink for text and icons on control bodies; optional, so existing custom themes stay complete. */
-  /** `selected`: the exact colour of a selected Segmented key; optional, absent blends toward `accent`. */
-  readonly colors: { readonly [K in keyof typeof COLORS]: string } & { readonly onCap?: string; readonly selected?: string };
+  readonly colors: { readonly [K in keyof typeof COLORS]: string } & {
+    /** Ink for text and icons on control bodies. */
+    readonly onCap?: string;
+    /** Button cap ink at full press. Omit to keep the normal ink throughout. */
+    readonly onCapPressed?: string;
+    /** Exact colour of a selected Segmented key; omit to blend toward `accent`. */
+    readonly selected?: string;
+  };
   readonly typography: { readonly family: string; readonly weight: number; readonly color: string };
   readonly icon: { readonly stroke: number; readonly lineCap: CanvasLineCap; readonly lineJoin: CanvasLineJoin };
   readonly visuals: Readonly<Record<VisualRole, VisualRecipe>>;
