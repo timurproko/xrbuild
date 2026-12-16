@@ -1,29 +1,22 @@
 // What the server decides per app beside its portable Run values: the active Run platform and the Debug overlay switch.
 // Local to this workspace, revisioned, and never part of a preset, a manifest or a package.
 import { createHash } from 'node:crypto';
-import { PLATFORM_SLOT_MAPPING } from '../ui/platform-declarations.js';
+import { runPlatformOn } from '../ui/portable-run-adapter.js';
 import { HttpError } from './http.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { portableRunCompanion, type PortableRunAppScope } from './portable-run-store.ts';
 import type { RunPlatform } from './portable-run-values.ts';
 import type { Manifest } from './projects.ts';
 
-/** The shared slot table's identities as Run platforms: the slot Station builds from is Browser's. */
-const SLOT_PLATFORM: Record<string, RunPlatform> = { desktop: 'desktop', alt: 'browser', headset: 'headset' };
 export interface ActiveRunSlot { platform: RunPlatform; revision: string }
 /** What an app without a saved slot runs as, with the manifest values that decided it. */
 export interface RunSlotSeed { platform: RunPlatform; input: string }
 
 const choiceOf = (m: Pick<Manifest, 'target' | 'platform'> | null | undefined) => `${m?.target === 'webxr' ? 'webxr' : 'host'}:${m?.platform ?? ''}`;
-/** The Run platform paired with a Run or Build choice (`target:platform`), or null when the shared table does not map it. */
-export function runPlatformOfChoice(choice: string, surface: 'run' | 'build'): RunPlatform | null {
-  const slot = Object.entries(PLATFORM_SLOT_MAPPING).find(([, row]) => row[surface] === choice)?.[0];
-  return slot ? SLOT_PLATFORM[slot] ?? null : null;
-}
 /** Read-only default from the app's own saved manifest; never from a surface's projection or a browser. */
 export function runSlotSeed(manifest: Pick<Manifest, 'target' | 'platform'> | null | undefined): RunSlotSeed {
   const input = choiceOf(manifest);
-  return { input, platform: runPlatformOfChoice(input, 'run') ?? runPlatformOfChoice(input, 'build') ?? (input.startsWith('webxr:') ? 'browser' : 'desktop') };
+  return { input, platform: runPlatformOn(input, 'run') ?? runPlatformOn(input, 'build') ?? (input.startsWith('webxr:') ? 'browser' : 'desktop') };
 }
 
 const slotFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, 'active-run-slot.json', 'The app\'s Run platform', ['activeRunPlatform'], raw => {

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createPresetStore, PresetStoreError } from './preset-store.mjs';
-import { resolveAppPreset } from './browser/presets.mjs';
+import { overlayDefaults, resolveAppPreset } from './browser/presets.mjs';
 
 const BROWSER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'browser');
 /** Browser modules: the card library and topic client are standalone (the later in-app overlay loads them). */
@@ -36,6 +36,16 @@ export function createDebugTools(context) {
     overlayDirectory() { return BROWSER; },
     async listPresets() { return (await store.read()).document.presets.map(({id,name}) => ({id,name})); },
     async resolvePreset(choice) { return resolveAppPreset((await store.read()).document, choice).preset; },
+    /**
+     * The layouts an app's references name, from one read: in library order, with the shared overlay options and the ids that
+     * name nothing. Without ids: every stored layout. The defaults shown for a missing or damaged library are not stored
+     * layouts, so no reference resolves to them.
+     */
+    async resolveLayouts(ids) {
+      const state = await store.read(), stored = state.revision !== 'missing' && !state.problem ? state.document.presets : [];
+      const layouts = ids ? stored.filter(layout => ids.includes(layout.id)) : stored;
+      return { revision: state.revision, layouts: structuredClone(layouts), overlay: { ...overlayDefaults(state.document) }, missingIds: (ids ?? []).filter(id => !stored.some(layout => layout.id === id)) };
+    },
     status() { return { presets: store.file }; },
     async handle(req, res) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');

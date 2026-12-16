@@ -9,7 +9,8 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { archiveProject, unarchiveProject } from '../src/layout.ts';
 import { checkPortableRunAppScope } from '../src/portable-run-store.ts';
 import { moveProject } from '../src/projects.ts';
-import { readActiveRunSlot, readRunLocalSettings, runPlatformOfChoice, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
+import { runPlatformOn } from '../ui/portable-run-adapter.js';
+import { readActiveRunSlot, readRunLocalSettings, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
 
 const status = (code: number, message?: RegExp) => (error: any) => { assert.equal(error.status, code, error.stack); if (message) assert.match(error.message, message); return true; };
 const STATION = { target: 'host' as const, platform: 'station' };
@@ -34,8 +35,8 @@ test('the first Run platform comes from the app manifest through the shared slot
   const platforms: Array<[object | null, string]> = [[null, 'desktop'], [{}, 'desktop'], [{ target: 'host' }, 'desktop'], [STATION, 'browser'], [{ target: 'webxr' }, 'browser'],
     [{ target: 'webxr', platform: 'headset' }, 'headset'], [{ target: 'host', platform: 'kiosk' }, 'desktop'], [{ target: 'webxr', platform: 'visor' }, 'browser']];
   for (const [manifest, platform] of platforms) assert.equal(runSlotSeed(manifest as any).platform, platform, JSON.stringify(manifest));
-  assert.equal(runPlatformOfChoice('host:station', 'build'), 'browser'); assert.equal(runPlatformOfChoice('host:station', 'run'), null);
-  assert.equal(runPlatformOfChoice('webxr:', 'run'), 'browser'); assert.equal(runPlatformOfChoice('host:kiosk', 'build'), null);
+  assert.equal(runPlatformOn('host:station', 'build'), 'browser'); assert.equal(runPlatformOn('host:station', 'run'), null);
+  assert.equal(runPlatformOn('webxr:', 'run'), 'browser'); assert.equal(runPlatformOn('host:kiosk', 'build'), null);
 });
 test('reading an unsaved slot writes nothing, and a changed default makes that view stale', async t => {
   const f = await fixture(t), dir = await f.app('First/demo', STATION);

@@ -1,5 +1,5 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
-import { validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '@app/runtime/core';
+import { MAX_DEBUG_OVERLAY_CARDS, validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '@app/runtime/core';
 import { validShortcut } from '../ui/shortcut.js';
 import { handProfile, type HandProfile } from '@app/runtime/core';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
@@ -215,7 +215,7 @@ export function portableDebugConfig(value: DebugOverlayConfig): DebugOverlayConf
   const root = value?.module === './app-debug/cards.mjs' ? './app-debug' : './xrb-debug';
   if (!value || value.module !== `${root}/cards.mjs` || value.charts !== `${root}/charts/index.js` || !validShortcut(value.shortcut)) throw new Error('Invalid portable debug configuration');
   const preset = value.preset, overlay = preset?.overlay ?? { position: 'top', opacity: .7, size: 'medium' };
-  if (!Array.isArray(preset?.cards) || preset.cards.length > 64 || !preset.cards.every(validDebugWidget) || new Set(preset.cards.map(widget => typeof widget === 'string' ? widget : widget.id)).size !== preset.cards.length || preset.camera !== undefined && !validCameraOptions(preset.camera) ||
+  if (!Array.isArray(preset?.cards) || preset.cards.length > MAX_DEBUG_OVERLAY_CARDS || !preset.cards.every(validDebugWidget) || new Set(preset.cards.map(widget => typeof widget === 'string' ? widget : widget.id)).size !== preset.cards.length || preset.camera !== undefined && !validCameraOptions(preset.camera) ||
     overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) throw new Error('Invalid portable debug preset');
   if (preset.id !== undefined && (typeof preset.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(preset.id)) || preset.name !== undefined && (typeof preset.name !== 'string' || !preset.name.trim() || preset.name.length > 60 || /[\x00-\x1f\x7f]/.test(preset.name))) throw new Error('Invalid portable debug preset identity');
   return { shortcut: value.shortcut, module: value.module, charts: value.charts, preset: { ...(preset.id !== undefined ? { id: preset.id } : {}), ...(preset.name !== undefined ? { name: preset.name } : {}), cards: structuredClone(preset.cards), ...(preset.camera ? { camera: { ...preset.camera } } : {}), overlay: { position: overlay.position === 'fill' ? 'center' : overlay.position, opacity: overlay.opacity, size: overlay.size, ...(overlay.align !== undefined ? {align:overlay.align} : {}) } } };

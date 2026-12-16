@@ -16,6 +16,8 @@ export function validDebugWidget(value: unknown): value is DebugWidget {
     typeof widget.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(widget.id) && topic(widget.topic) &&
     (widget.width === undefined || widget.width === 'block' || widget.width === 'fill') && (widget.camera === undefined || validCameraOptions(widget.camera));
 }
+/** The most card instances one overlay shows, over all its layouts and with repeated topics counted each time. */
+export const MAX_DEBUG_OVERLAY_CARDS = 64;
 export interface DebugOverlayConfig {
   /** Managed-run shortcut registration without enabling or showing widgets. Not a package snapshot. */
   available?: boolean;
