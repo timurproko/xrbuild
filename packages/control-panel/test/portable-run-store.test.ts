@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withPortableFileIo } from '../src/portable-run-files.ts';
+import { checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
+import { mutatePortableRunLibrary, readPortableRunLibrary } from '../src/portable-run-store.ts';
+
+const LIBRARY = 'config/run/portable-presets.json';
+const BROWSER = { general: { inputs: ['mouse'], fullscreen: false } }, DESKTOP = { general: { display: 'provider:stereo-panel' } };
+const BLOCK = { owner: 'workspace:tracker', schema: 'smoothing', schemaVersion: '1.0.0', values: { enabled: true, steps: 2 } };
+const tracker = (extra = {}) => portablePluginRegistry([checkPortablePluginDeclaration('workspace:tracker', { version: 1, schema: 'smoothing', schemaVersion: '1.0.0', platforms: ['browser', 'desktop', 'headset'],
+  fields: { enabled: { type: 'boolean' }, steps: { type: 'number', min: 1, max: 4, integer: true } }, ...extra })]);
+const status = (code: number, message?: RegExp) => (error: any) => { assert.equal(error.status, code, error.stack); if (message) assert.match(error.message, message); return true; };
+const sharing = (code = 'EPERM') => Object.assign(new Error('in use'), { code });
+const id = (index: number) => `r-00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+
+async function fixture(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'ps' }), core = path.join(root, 'core'), workspace = path.join(root, 'ws'), projects = path.join(root, 'apps');
+  for (const dir of [path.join(core, 'embedded'), workspace, projects]) await fs.mkdir(dir, { recursive: true });
+  const file = path.join(workspace, LIBRARY);
+  const read = () => readPortableRunLibrary(core, workspace);
+  const edit = (platform: any, revision: any, change: any, registry?: any) => mutatePortableRunLibrary(core, workspace, platform, revision, change, registry);
+  const add = async (platform: any, name: string, values: unknown, registry?: any) => edit(platform, (await read()).revision, { action: 'add', name, values }, registry);
+  /** Siblings an operation must clean up. */
+  const leftovers = async (target = file) => (await fs.readdir(path.dirname(target)).catch(() => [])).filter(name => /\.(lock|tmp)$/.test(name));
+  const put = async (target: string, text: string | Buffer) => { await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, text); };
+  return { root, core, workspace, projects, file, read, edit, add, leftovers, put };
+}
+
+// ---- Library ----
+test('a missing library reads as three empty lists and creates nothing, whatever old records exist', async t => {
+  const f = await fixture(t);
+  assert.deepEqual((await f.read()).lists, { browser: [], desktop: [], headset: [] });
+  assert.deepEqual(await fs.readdir(f.workspace), []);
+  const missing = path.join(f.root, 'not', 'yet');
+  assert.deepEqual((await readPortableRunLibrary(f.core, missing)).lists.desktop, []); assert.equal(existsSync(path.dirname(missing)), false);
+  const old = path.join(f.workspace, 'config/run/presets.json'), sentinel = path.join(f.workspace, 'config/other.json');
+  await f.put(old, '{ malformed'); await f.put(sentinel, 'sentinel');
+  assert.deepEqual((await f.read()).lists, { browser: [], desktop: [], headset: [] });
+  assert.equal(existsSync(f.file), false);
+  await f.add('browser', 'Wall', BROWSER);
+  assert.equal(await fs.readFile(old, 'utf8'), '{ malformed'); assert.equal(await fs.readFile(sentinel, 'utf8'), 'sentinel');
+});
+test('each platform has its own ordered list, names and stable ids', async t => {
+  const f = await fixture(t);
+  const one = await f.add('browser', '  Office ', BROWSER), two = await f.add('browser', 'Show', {}), other = await f.add('desktop', 'Office', DESKTOP);
+  assert.equal(one.lists.browser[0].name, 'Office'); assert.match(one.createdId!, /^r-/);
+  await assert.rejects(f.add('browser', 'Office', {}), status(400, /already used/));
+  let state = await f.edit('browser', other.revision, { action: 'reorder', order: [two.createdId, one.createdId] });
+  assert.deepEqual(state.lists.browser.map(preset => preset.name), ['Show', 'Office']);
+  for (const order of [[one.createdId], [one.createdId, one.createdId], [one.createdId, other.createdId], [one.createdId, two.createdId, other.createdId]])
+    await assert.rejects(f.edit('browser', state.revision, { action: 'reorder', order }), status(400));
+  await assert.rejects(f.edit('browser', state.revision, { action: 'rename', id: one.createdId, name: 'Show' }), status(400, /already used/));
+  state = await f.edit('browser', state.revision, { action: 'rename', id: one.createdId, name: 'Desk' });
+  state = await f.edit('browser', state.revision, { action: 'overwrite', id: one.createdId, values: { general: { perspective: false } } });
+  assert.deepEqual(state.lists.browser[1], { id: one.createdId, name: 'Desk', values: { general: { perspective: false } } });
+  for (const change of [{ action: 'rename', id: other.createdId, name: 'X' }, { action: 'overwrite', id: other.createdId, values: {} }, { action: 'delete', id: other.createdId }])
+    await assert.rejects(f.edit('browser', state.revision, change), status(404));
+  assert.deepEqual(state.lists.desktop, other.lists.desktop); assert.deepEqual(state.lists.headset, []);
+  for (const preset of [two, one]) state = await f.edit('browser', state.revision, { action: 'delete', id: preset.createdId });
+  assert.deepEqual(state.lists.browser, []); assert.deepEqual(state.lists.desktop, other.lists.desktop);
+  assert.deepEqual(await f.read(), state);
+  assert.deepEqual(await f.leftovers(), []);
+});
+test('snapshots are detached and bad edits change nothing', async t => {
+  const f = await fixture(t), values = structuredClone(BROWSER), saved = await f.add('browser', 'Wall', values);
+  values.general.inputs.push('hand'); (saved.lists.browser[0].values.general as any).fullscreen = true;
+  assert.deepEqual((await f.read()).lists.browser[0].values, BROWSER);
+  const bytes = await fs.readFile(f.file), preset = saved.createdId;
+  for (const change of [null, {}, { action: 'import' }, { action: 'constructor' }, { action: 'add', name: '', values: {} }, { action: 'add', name: 'a\nb', values: {} }, { action: 'add', name: 'x'.repeat(41), values: {} }, { action: 'add', name: 'X', values: { platform: 'browser' } },
+    { action: 'add', name: 'X' }, { action: 'add', name: 'X', values: {}, id: preset }, { action: 'rename', id: 'r-1', name: 'X' }, { action: 'delete' }, { action: 'reorder', order: 'x' }])
+    await assert.rejects(f.edit('browser', saved.revision, change), status(400), JSON.stringify(change));
+  await assert.rejects(f.edit('visor', saved.revision, { action: 'delete', id: preset }), status(400));
+  await assert.rejects(f.edit('browser', undefined, { action: 'delete', id: preset }), status(400, /revision/));
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+});
+test('a list and the document stay bounded', async t => {
+  const f = await fixture(t), presets = Array.from({ length: 64 }, (_, i) => ({ id: id(i), name: `P${i}`, values: {} as object }));
+  const document = (browser: unknown[]) => JSON.stringify({ version: 1, generation: id(0).slice(2), lists: { browser, desktop: [], headset: [] } });
+  await f.put(f.file, document(presets));
+  await assert.rejects(f.add('browser', 'One more', {}), status(400, /At most 64/));
+  assert.equal((await f.add('headset', 'Room', {})).lists.headset.length, 1, 'other platforms keep their own room');
+  const layouts = Array.from({ length: 64 }, (_, i) => `${'l'.repeat(45)}-${String(i).padStart(2, '0')}`);
+  const desktop = Array.from({ length: 64 }, (_, i) => ({ id: id(100 + i), name: `D${i}`, values: { debug: { layoutIds: layouts } } }));
+  await f.put(f.file, JSON.stringify({ version: 1, generation: id(0).slice(2), lists: { browser: [], desktop, headset: [] } }));
+  let { revision } = await f.read(), refusal: any;
+  for (let i = 0; i < 64 && !refusal; i++) await f.edit('browser', revision, { action: 'add', name: `B${i}`, values: { plugins: widest() } }, widestRegistry()).then(state => { revision = state.revision; }, error => { refusal = error; });
+  assert.ok(status(400, /oversized/)(refusal)); assert.equal((await f.read()).revision, revision, 'the last accepted save stays');
+});
+const WIDE_KEYS = Array.from({ length: 16 }, (_, i) => `${'k'.repeat(30)}-${String.fromCharCode(97 + i)}`);
+const widest = () => Array.from({ length: 6 }, (_, i) => ({ ...BLOCK, schema: `wide${i}`, values: Object.fromEntries(WIDE_KEYS.map(key => [key, 'v'.repeat(32)])) }));
+const widestRegistry = () => portablePluginRegistry(widest().map(({ owner, schema, schemaVersion }) => checkPortablePluginDeclaration(owner, { version: 1, schema, schemaVersion, platforms: ['browser', 'desktop', 'headset'],
+  fields: Object.fromEntries(WIDE_KEYS.map(key => [key, { type: 'enum', options: ['v'.repeat(32)] }])) })));
+test('a saved Headset ray and model choice survives overwriting the inputs', async t => {
+  const f = await fixture(t);
+  let state = await f.add('headset', 'Room', { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } });
+  const preset = state.createdId;
+  for (const inputs of [['hand'], ['controller'], [], ['hand', 'controller']]) {
+    const { general } = (await f.read()).lists.headset[0].values as any;
+    state = await f.edit('headset', state.revision, { action: 'overwrite', id: preset, values: { general: { ...general, inputs } } });
+    assert.deepEqual((await f.read()).lists.headset[0].values, { general: { inputs, handRay: true, controllerModels: 'off' } });
+  }
+});
+
+// ---- Revisions and refused documents ----
+test('stale, missing and externally changed revisions are refused; restored values get a new revision', async t => {
+  const f = await fixture(t), empty = await f.read();
+  const first = await f.add('browser', 'A', BROWSER), preset = first.createdId;
+  await assert.rejects(f.edit('browser', empty.revision, { action: 'add', name: 'B', values: {} }), status(409, /changed/));
+  const renamed = await f.edit('browser', first.revision, { action: 'rename', id: preset, name: 'B' });
+  const restored = await f.edit('browser', renamed.revision, { action: 'rename', id: preset, name: 'A' });
+  assert.deepEqual(restored.lists, first.lists); assert.notEqual(restored.revision, first.revision);
+  await assert.rejects(f.edit('browser', first.revision, { action: 'delete', id: preset }), status(409, /changed/));
+  await fs.appendFile(f.file, ' ');
+  await assert.rejects(f.edit('browser', restored.revision, { action: 'delete', id: preset }), status(409, /changed/));
+  assert.deepEqual((await f.read()).lists, first.lists);
+  const other = path.join(f.root, 'ws2'); await f.put(path.join(other, LIBRARY), await fs.readFile(f.file));
+  assert.notEqual((await readPortableRunLibrary(f.core, other)).revision, (await f.read()).revision, 'a revision belongs to one store');
+});
+test('two writers with one revision commit once', async t => {
+  const f = await fixture(t), { revision } = await f.add('browser', 'A', BROWSER);
+  const results = await Promise.allSettled(['B', 'C'].map(name => f.edit('browser', revision, { action: 'add', name, values: {} })));
+  assert.deepEqual(results.map(result => result.status).sort(), ['fulfilled', 'rejected']);
+  status(409)((results.find(result => result.status === 'rejected') as PromiseRejectedResult).reason);
+  assert.equal((await f.read()).lists.browser.length, 2); assert.deepEqual(await f.leftovers(), []);
+});
+test('corrupt, unsupported, oversized and linked documents are refused and kept', async t => {
+  const f = await fixture(t), good = { version: 1, generation: id(1).slice(2), lists: { browser: [{ id: id(1), name: 'SECRET', values: BROWSER }], desktop: [], headset: [] } };
+  const list = (browser: unknown[]) => JSON.stringify({ ...good, lists: { ...good.lists, browser } }), preset = good.lists.browser[0];
+  await f.put(f.file, JSON.stringify(good)); const { revision } = await f.read();
+  const refused = async (label: string) => {
+    await assert.rejects(f.read(), (error: any) => status(409)(error) && !error.message.includes('SECRET'), label);
+    await assert.rejects(f.edit('browser', revision, { action: 'delete', id: id(1) }), status(409), label);
+  };
+  for (const [label, text] of Object.entries<string | Buffer>({ empty: '', malformed: '{"SECRET"', array: '[]', 'invalid UTF-8': Buffer.concat([Buffer.from(JSON.stringify(good).slice(0, -1)), Buffer.from([0xff, 0x7d])]),
+    version: JSON.stringify({ ...good, version: 2 }), generation: JSON.stringify({ ...good, generation: 'SECRET' }), 'extra key': JSON.stringify({ ...good, SECRET: 1 }), 'missing list': JSON.stringify({ ...good, lists: { browser: [] } }),
+    'old shape': JSON.stringify({ version: 1, presets: [] }), 'duplicate id': list([preset, { ...preset, name: 'B' }]), 'duplicate name': list([preset, { ...preset, id: id(2) }]), 'untrimmed name': list([{ ...preset, name: ' A' }]),
+    'wrong platform field': list([{ ...preset, values: { debug: { layoutIds: [] } } }]), 'too many': list(Array.from({ length: 65 }, (_, i) => ({ id: id(i), name: `P${i}`, values: {} }))), oversized: JSON.stringify(good) + ' '.repeat(256 * 1024) })) {
+    await fs.writeFile(f.file, text); await refused(label);
+    assert.deepEqual(await fs.readFile(f.file), Buffer.from(text), label); assert.deepEqual(await f.leftovers(), [], label);
+  }
+  await fs.writeFile(f.file, JSON.stringify(good));
+  const twin = path.join(f.root, 'twin.json'); await fs.link(f.file, twin); await refused('hard link'); await fs.rm(twin);
+  assert.equal((await f.read()).revision, revision);
+  const run = path.dirname(f.file), outside = path.join(f.root, 'outside');
+  await fs.rename(run, outside); await fs.symlink(outside, run, 'junction'); await refused('linked parent');
+  assert.deepEqual(await fs.readdir(outside), ['portable-presets.json']); assert.equal(await fs.readFile(path.join(outside, 'portable-presets.json'), 'utf8'), JSON.stringify(good));
+  await fs.unlink(run); await fs.mkdir(f.file, { recursive: true }); await refused('directory');
+});
+
+// ---- Locks, interrupted writers and recovery ----
+test('a live writer blocks a competing edit while readers see the previous, then the new document', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), lock = `${f.file}.lock`;
+  let reached!: () => void, release!: () => void;
+  const staged = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const writer = withPortableFileIo({ rename: async (from, to) => { reached(); await gate; await fs.rename(from, to); } }, () => f.edit('browser', before.revision, { action: 'rename', id: before.createdId, name: 'B' }));
+  await staged;
+  const held = await fs.lstat(lock, { bigint: true });
+  await assert.rejects(f.edit('browser', before.revision, { action: 'delete', id: before.createdId }), status(409, /config\/run\/portable-presets\.json\.lock/));
+  assert.equal((await fs.lstat(lock, { bigint: true })).ino, held.ino); assert.equal((await f.read()).revision, before.revision);
+  release();
+  const saved = await writer;
+  assert.deepEqual(await f.read(), saved); assert.equal(saved.lists.browser[0].name, 'B'); assert.deepEqual(await f.leftovers(), []);
+});
+test('a caught failure keeps the committed bytes, cleans up and can be retried at once', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), bytes = await fs.readFile(f.file);
+  const change = { action: 'rename', id: before.createdId, name: 'B' };
+  let delays = 0;
+  await assert.rejects(withPortableFileIo({ platform: 'win32', delay: async () => { delays++; }, rename: async () => { throw Object.assign(new Error('disk'), { code: 'EIO' }); } }, () => f.edit('browser', before.revision, change)), { code: 'EIO' });
+  await assert.rejects(withPortableFileIo({ platform: 'linux', delay: async () => { delays++; }, rename: async () => { throw sharing(); } }, () => f.edit('browser', before.revision, change)), { code: 'EPERM' });
+  assert.equal(delays, 0, 'neither an unrelated error nor another platform is retried');
+  assert.deepEqual(await fs.readFile(f.file), bytes); assert.deepEqual(await f.leftovers(), []);
+  assert.equal((await f.edit('browser', before.revision, change)).lists.browser[0].name, 'B');
+});
+test('a writer that lost its lock neither commits nor removes the next writer\'s lock', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), lock = `${f.file}.lock`, bytes = await fs.readFile(f.file);
+  await assert.rejects(withPortableFileIo({ platform: 'win32', rename: async () => { throw sharing(); }, delay: async () => { await fs.rename(lock, `${lock}.old`); await fs.writeFile(lock, 'next'); } },
+    () => f.edit('browser', before.revision, { action: 'delete', id: before.createdId })), status(409, /lock was removed/));
+  assert.equal(await fs.readFile(lock, 'utf8'), 'next'); assert.deepEqual(await fs.readFile(f.file), bytes);
+});
+test('a dead writer leaves reads working and one exact lock to remove offline', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), bytes = await fs.readFile(f.file);
+  const url = (name: string) => JSON.stringify(new URL(`../src/${name}`, import.meta.url).href);
+  const script = `const [core, workspace, revision, id] = process.argv.slice(1);
+    const { withPortableFileIo } = await import(${url('portable-run-files.ts')}), { mutatePortableRunLibrary } = await import(${url('portable-run-store.ts')});
+    await withPortableFileIo({ rename: async () => process.exit(7) }, () => mutatePortableRunLibrary(core, workspace, 'browser', revision, { action: 'rename', id, name: 'LOST' }));`;
+  const code = await new Promise(resolve => { execFile(process.execPath, ['--input-type=module', '-e', script, f.core, f.workspace, before.revision, before.createdId!], error => resolve((error as any)?.code)); });
+  assert.equal(code, 7);
+  const siblings = await f.leftovers(), orphan = siblings.find(name => name.endsWith('.tmp'))!;
+  assert.equal(siblings.length, 2); assert.ok(siblings.includes('portable-presets.json.lock'));
+  assert.deepEqual(await f.read(), { version: 1, revision: before.revision, lists: before.lists });
+  const change = { action: 'rename', id: before.createdId, name: 'B' };
+  for (let i = 0; i < 2; i++) await assert.rejects(f.edit('browser', before.revision, change), status(409, /stop every panel, worker and other writer of this workspace, then remove exactly config\/run\/portable-presets\.json\.lock and try again/));
+  // The runbook: writers are confirmed stopped (the child exited), the entry is a plain single-link file, and only it is removed.
+  const lock = path.join(path.dirname(f.file), 'portable-presets.json.lock'), entry = await fs.lstat(lock);
+  assert.ok(entry.isFile() && entry.nlink === 1); await fs.unlink(lock);
+  assert.deepEqual(await fs.readFile(f.file), bytes); assert.equal((await f.read()).revision, before.revision);
+  assert.equal((await f.edit('browser', before.revision, change)).lists.browser[0].name, 'B');
+  assert.deepEqual(await f.leftovers(), [orphan], 'the orphan is never promoted'); assert.match(await fs.readFile(path.join(path.dirname(f.file), orphan), 'utf8'), /LOST/);
+});
+
+// ---- Replacement between a reader's path check and its open ----
+test('a reader retries one replacement between its path check and open, from a fresh guard', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER);
+  let opens = 0;
+  const raced = (replace: (open: number) => Promise<void>, closed = async () => {}) => withPortableFileIo({ open: async (file, flags, mode) => {
+    await replace(++opens);
+    const handle = await fs.open(file, flags, mode), close = handle.close.bind(handle);
+    handle.close = async () => { await close(); await closed(); };
+    return handle;
+  } }, f.read);
+  const replace = async (bytes: string | Buffer) => { const next = path.join(f.root, 'next.json'); await fs.writeFile(next, bytes); await fs.rename(next, f.file); };
+  const swap = async (name: string) => replace((await fs.readFile(f.file, 'utf8')).replace(/"name":"[^"]*"/, `"name":"${name}"`));
+  const old = await fs.readFile(f.file), saved = await f.edit('browser', before.revision, { action: 'rename', id: before.createdId, name: 'B' }), next = await fs.readFile(f.file);
+  await replace(old); assert.equal((await f.read()).revision, before.revision);
+  const seen = await raced(async open => { if (open === 1) await replace(next); });
+  assert.deepEqual(seen, saved); assert.equal(opens, 2);
+  opens = 0;
+  await assert.rejects(raced(async open => swap(`S${open}`)), status(409, /changed/)); assert.equal(opens, 2, 'bounded');
+  opens = 0;
+  await assert.rejects(raced(async () => swap('T'), async () => { await fs.rm(f.file); }), status(409, /changed/), 'a document that disappears is not an empty library'); assert.equal(opens, 1);
+  await f.put(f.file, JSON.stringify({ version: 1, generation: id(1).slice(2), lists: before.lists })); opens = 0;
+  await assert.rejects(raced(async () => swap('U'), async () => { await fs.link(f.file, path.join(f.root, 'alias.json')); }), status(409, /unsafe/)); assert.equal(opens, 1, 'the fresh guard refuses before another open');
+});
+test('a file in place of a store directory is refused, not read as empty', async t => {
+  const f = await fixture(t), { revision } = await f.read(), config = path.join(f.workspace, 'config');
+  await fs.writeFile(config, 'sentinel');
+  await assert.rejects(f.read(), status(409, /obstructed/));
+  await assert.rejects(f.edit('browser', revision, { action: 'add', name: 'A', values: {} }), status(409, /obstructed/));
+  assert.equal(await fs.readFile(config, 'utf8'), 'sentinel'); assert.deepEqual(await fs.readdir(f.workspace), ['config']);
+  await assert.rejects(readPortableRunLibrary(f.core, path.join(config, 'below')), status(409), 'nor a workspace that would be created below one');
+});
+
+// ---- Opaque plugin blocks ----
+test('blocks of an unavailable owner survive unrelated edits but cannot be added or changed', async t => {
+  const f = await fixture(t), values = { ...BROWSER, plugins: [BLOCK] };
+  await assert.rejects(f.add('browser', 'A', values), status(400, /owner-unavailable/));
+  await assert.rejects(f.add('browser', 'A', { plugins: [{ ...BLOCK, values: { steps: 9 } }] }, tracker()), status(400, /invalid-values/));
+  const first = await f.add('browser', 'A', values, tracker()), second = await f.add('browser', 'B', {}), preset = first.createdId, other = second.createdId;
+  let state = await f.edit('browser', second.revision, { action: 'rename', id: preset, name: 'C' });
+  state = await f.edit('browser', state.revision, { action: 'reorder', order: [other, preset] });
+  state = await f.edit('browser', state.revision, { action: 'overwrite', id: other, values: BROWSER });
+  state = await f.edit('browser', state.revision, { action: 'overwrite', id: preset, values: { general: { fullscreen: true }, plugins: [BLOCK] } });
+  assert.deepEqual(state.lists.browser[1].values, { general: { fullscreen: true }, plugins: [BLOCK] });
+  const bytes = await fs.readFile(f.file);
+  for (const [target, plugins] of [[preset, [{ ...BLOCK, values: { ...BLOCK.values, steps: 3 } }]], [preset, [BLOCK, { ...BLOCK, schemaVersion: '2.0.0' }]], [other, [BLOCK]]])
+    await assert.rejects(f.edit('browser', state.revision, { action: 'overwrite', id: target, values: { plugins } }), status(400, /owner-unavailable/));
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+  const narrower = tracker({ fields: { enabled: { type: 'boolean' } } });
+  await assert.rejects(f.edit('browser', state.revision, { action: 'overwrite', id: other, values: { plugins: [BLOCK] } }, narrower), status(400, /invalid-values/));
+  state = await f.edit('browser', state.revision, { action: 'overwrite', id: other, values: { plugins: [BLOCK] } }, tracker());
+  state = await f.edit('browser', state.revision, { action: 'overwrite', id: preset, values: {} });
+  assert.deepEqual(state.lists.browser.map(entry => entry.values), [{ plugins: [BLOCK] }, {}], 'leaving a block out removes it');
+});
+
+// ---- Windows sharing failures ----
+test('a reader that briefly blocks the rename delays one commit under the same lock', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), lock = `${f.file}.lock`;
+  const reader = await fs.open(f.file, 'r'), delays: number[] = [], locks = new Set<bigint>();
+  let closed = false, renames = 0;
+  onTeardown(t, async () => { if (!closed) await reader.close(); });
+  const saved = await withPortableFileIo({ platform: 'win32',
+    rename: async (from, to) => { renames++; locks.add((await fs.lstat(lock, { bigint: true })).ino); if (!closed) throw sharing(); await fs.rename(from, to); },
+    delay: async ms => { delays.push(ms); locks.add((await fs.lstat(lock, { bigint: true })).ino); await reader.close(); closed = true; },
+  }, () => f.edit('browser', before.revision, { action: 'rename', id: before.createdId, name: 'B' }));
+  assert.equal(renames, 2); assert.deepEqual(delays, [15]); assert.equal(locks.size, 1);
+  assert.deepEqual(await f.read(), saved); assert.deepEqual(await f.leftovers(), []);
+});
+test('every attempt rechecks the revision and the path', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), change = { action: 'delete', id: before.createdId };
+  let renames = 0;
+  const blocked = (during: () => Promise<void>) => withPortableFileIo({ platform: 'win32', rename: async () => { renames++; throw sharing('EBUSY'); }, delay: during }, () => f.edit('browser', before.revision, change));
+  await assert.rejects(blocked(() => fs.appendFile(f.file, '\n')), status(409, /changed/)); assert.equal(renames, 1);
+  const bytes = await fs.readFile(f.file), { revision } = await f.read(), twin = path.join(f.root, 'twin.json');
+  await assert.rejects(withPortableFileIo({ platform: 'win32', rename: async () => { renames++; throw sharing('EACCES'); }, delay: () => fs.link(f.file, twin) }, () => f.edit('browser', revision, change)), status(409, /unsafe/));
+  assert.equal(renames, 2); assert.deepEqual(await fs.readFile(f.file), bytes); assert.deepEqual(await f.leftovers(), []);
+});
+test('a blocked rename gives up after ten attempts and 675 ms', async t => {
+  const f = await fixture(t), before = await f.add('browser', 'A', BROWSER), bytes = await fs.readFile(f.file), delays: number[] = [];
+  let renames = 0;
+  await assert.rejects(withPortableFileIo({ platform: 'win32', rename: async () => { renames++; throw sharing(); }, delay: async ms => { delays.push(ms); } },
+    () => f.edit('browser', before.revision, { action: 'delete', id: before.createdId })), status(409, /in use/));
+  assert.equal(renames, 10); assert.deepEqual(delays, [15, 30, 45, 60, 75, 90, 105, 120, 135]); assert.equal(delays.reduce((a, b) => a + b), 675);
+  assert.deepEqual(await fs.readFile(f.file), bytes); assert.deepEqual(await f.leftovers(), []);
+});
