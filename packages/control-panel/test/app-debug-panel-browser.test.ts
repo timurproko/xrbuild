@@ -8,7 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { runSettingsClient } from './run-settings.client.ts';
+import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
 
 /** The app's saved Debug choice: whether new runs carry the in-app overlay, and its layouts. */
 async function savedDebug(server: { url: string }, overlay: boolean, layouts: string[] | undefined, message: string) {
@@ -17,7 +17,7 @@ async function savedDebug(server: { url: string }, overlay: boolean, layouts: st
   assert.deepEqual(await read(), { overlay, layouts }, message);
 }
 
-async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
+async function fixture(t: TestContext, mode = 'enabled', realRepo = false, layouts = true) {
   const root = await temporaryDirectory(t, { prefix: 'app-debug' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo);
@@ -31,6 +31,7 @@ async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
       ...(id === 'sample' ? { inputs: ['mouse', 'keyboard', 'hand'], publication: { enabled: true, publisher: 'fixture', slug: id, id: '55555555-5555-4555-8555-555555555555' } } : {}) }));
   }
   if (mode === 'disabled') await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  if (layouts) await storeDebugLayouts(workspace);
   const server = createServer({ repo: realRepo ? REPO : repo, workspace, port: await freePort() });
   if (realRepo) server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.awaitPublicationStatus = true;
@@ -77,8 +78,8 @@ async function saveBoardToDefault(server: Awaited<ReturnType<typeof fixture>>, e
 }
 
 /** A running app as the panel reports it (no host is started): the console's Debug targets it on every page. */
-function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string | null, channelUrl = 'ws://debug-fixture.test/channel') {
-  const run = projectId ? { ...server.panel.runner.state(), projectId, phase: 'running', debugLayoutIds: ['performance'], channelUrl } : { ...server.panel.runner.state(), phase: 'idle' };
+function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string | null, channelUrl = 'ws://debug-fixture.test/channel', debugLayoutIds: string[] = []) {
+  const run = projectId ? { ...server.panel.runner.state(), projectId, phase: 'running', debugLayoutIds, channelUrl } : { ...server.panel.runner.state(), phase: 'idle' };
   (server.panel.runner as any).s = run; server.hub.send('run', run);
   return run;
 }
@@ -159,7 +160,7 @@ test('app Debug header persists across tabs, profiles, reloads and run states; t
     await savedDebug(server, true, ['cameras'], 'the choice is saved for the next runs');
     await navigate(`${server.url}?project=sample`, `${ready} && document.xrbConsole.debug.shownProfile()==='cameras'`);
 
-    fakeRun(server, 'sample');
+    fakeRun(server, 'sample', undefined, ['cameras']);
     await wait(`${cards}===2 && __sockets.length===1 && __sockets[0].sent.length>0`);
     assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras'], 'the Cameras profile subscribes only to its camera widgets');
     await evaluate(`globalThis.__profileNode=document.querySelector('#run-debug-profile [aria-checked="true"]');__profileNode.focus()`);
@@ -172,7 +173,7 @@ test('app Debug header persists across tabs, profiles, reloads and run states; t
     assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]') || !document.querySelector('#run-debug-profile [data-profile]')`), false, 'the profile stays usable');
     assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras', 'off retains the selected profile');
     assert.doesNotMatch(await evaluate(`document.querySelector('#run-card').textContent`), /Debug is off/);
-    assert.deepEqual(server.panel.runner.state().debugLayoutIds, ['performance'], 'page selection does not mutate the frozen overlay');
+    assert.deepEqual(server.panel.runner.state().debugLayoutIds, ['cameras'], 'page selection does not mutate the frozen overlay');
     await pick('performance');
     await wait(`${cards}===4`);
     assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), false, 'a profile picked with the overlay off does not turn it on');
@@ -201,13 +202,12 @@ test('app Debug header persists across tabs, profiles, reloads and run states; t
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, 'an off overlay stays accessible after reload');
 
     const store = await fetch(`${server.url}api/debug/presets`).then(r => r.json());
-    store.document.presets.push({ id: 'empty', name: 'Empty', cards: [] });
-    const saved = await fetch(`${server.url}api/debug/presets`, { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(store) });
-    assert.equal(saved.status, 200);
-    await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#run-debug-profile [data-profile="empty"]')`);
-    await toggle(true); await pick('empty');
-    await savedDebug(server, true, ['empty'], 'choosing another one replaces it');
-    fakeRun(server, 'sample');
+    const made = await fetch(`${server.url}api/debug/presets/create`, { method: 'POST', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision: store.revision, action: 'add', name: 'Empty' }) });
+    assert.equal(made.status, 200); const empty = (await made.json()).createdId;
+    await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#run-debug-profile [data-profile="${empty}"]')`);
+    await toggle(true); await pick(empty);
+    await savedDebug(server, true, [empty], 'choosing another one replaces it');
+    fakeRun(server, 'sample', undefined, [empty]);
     await wait(`document.querySelector('#run-debug-empty').textContent==='No widgets added.'`);
     fakeRun(server, null);
     await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
@@ -220,7 +220,7 @@ test('app Debug header persists across tabs, profiles, reloads and run states; t
     assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /^(No debug yet\.|Debug widgets show while the app runs on Desktop\.)$/);
     await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
     await wait(`document.querySelector('.run-debug-controls')?.dataset.project==='sample' && !document.querySelector('#run-card').hidden`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'empty', 'supported apps restore their saved profile');
+    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), empty, 'supported apps restore their saved profile');
     assert.deepEqual(await evaluate(`__errors`), []);
   });
   assert.equal(server.panel.jobs.list().length, 0, 'viewing and profile changes start no jobs');
@@ -989,4 +989,20 @@ for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden whe
     assert.match(await evaluate(`document.querySelector('#run-warning').textContent`), /Host needs attention/);
   });
   assert.equal(server.panel.jobs.list().length, 0);
+});
+
+test('the first Debug choice stores the shown built-in profiles and names the stored one', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t, 'enabled', false, false), library = async () => (await fetch(server.url + 'api/debug/presets')).json();
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(20); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.selected','sample');` });
+    await navigate(server.url, `!!document.querySelector('#run-debug-profile [data-profile="cameras"]') && !!document.querySelector('#settings-debug-overlay')`);
+    assert.equal((await library()).stored, false, 'showing Debug stores nothing');
+    await evaluate(`document.querySelector('#run-debug-profile [data-profile="cameras"]').click()`);
+    await wait(`/^l-/.test(document.querySelector('#run-debug-profile [aria-checked="true"]')?.dataset.profile)`);
+    const stored = await library(), cameras = stored.document.presets.find((p: any) => p.name === 'Cameras').id; assert.equal(stored.stored, true); assert.match(cameras, /^l-[0-9a-f]{32}-[0-9a-z]{12}$/);
+    await savedDebug(server, false, [cameras], 'the app names the stored layout');
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .app-debug-card').length>0`);
+    assert.equal((await library()).revision, stored.revision, 'the Debug page shows the same library');
+  });
 });

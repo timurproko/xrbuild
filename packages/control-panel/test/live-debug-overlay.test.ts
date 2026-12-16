@@ -1,9 +1,12 @@
 import test from 'node:test';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
+import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
 import { DebugOverlay, overlayColumns, type DebugOverlayConfig, type OverlayMount } from '@app/runtime/core';
 import { liveOverlayEndpoint, watchLiveOverlay, liveOverlayPresets } from '@app/runtime/testing';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -89,7 +92,8 @@ test('managed overlay selection is run-scoped, revisioned and cannot mutate anot
   server.panel.runner.state=()=>run;
   server.panel.componentSettingsScope=params=>params.get('project')===run.projectId&&params.get('run')==='secret';
   t.after(()=>{server.panel.runner.state=original});
-  const select=async(overrides:Record<string,unknown>={})=>fetch(base+'/api/debug/overlay',{method:'POST',headers:{Origin:base,'content-type':'application/json'},body:JSON.stringify({projectId:'sample',channelUrl:channel,startedMs:123,preset:'cameras',...overrides})});
+  await storeDebugLayouts(root);
+  const select=async(overrides:Record<string,unknown>={})=>fetch(base+'/api/debug/overlay',{method:'POST',headers:{Origin:base,'content-type':'application/json'},body:JSON.stringify({projectId:'sample',channelUrl:channel,startedMs:123,layoutIds:['cameras'],...overrides})});
   assert.equal((await select({projectId:'other'})).status,409);
   assert.equal((await select({startedMs:122})).status,409);
   const good=await select();assert.equal(good.status,200);
@@ -103,8 +107,45 @@ test('managed overlay selection is run-scoped, revisioned and cannot mutate anot
   assert.equal((await(await fetch(url)).json()).config.preset.id,'cameras','reading a local toolbar preset does not mutate the panel override');
   assert.equal((await fetch(url+'&preset=missing')).status,404);
   assert.equal((await fetch(url.replace(encodeURIComponent(channel),encodeURIComponent('ws://127.0.0.1:1/')))).status,404);
-  assert.equal((await select({preset:'none'})).status,200);assert.equal((await(await fetch(url)).json()).config,null);
+  assert.equal((await select({layoutIds:[]})).status,200);assert.equal((await(await fetch(url)).json()).config,null);
   run={...run,startedMs:124};assert.deepEqual(await(await fetch(url)).json(),{revision:0});
   assert.equal((await select()).status,409);
   assert.equal(server.panel.jobs.list().length,0);
+});
+
+test('several layouts reach a running app together; too many cards change nothing, and what was saved is what the next run uses', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'live-layouts' }), core = path.join(root, 'core'), workspace = path.join(root, 'user'), port = await freePort();
+  const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
+  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture'); await fs.cp(path.join(REPO, 'embedded/plugins/debug'), path.join(core, 'embedded/plugins/debug'), { recursive: true });
+  for (const id of ['sample', 'other']) { await write(path.join(workspace, 'projects/unsorted', id, 'xrb-project.json'), JSON.stringify({ name: id, kind: 'app', entry: 'dist', inputs: [] })); await write(path.join(workspace, 'projects/unsorted', id, 'dist/index.html'), '<html><head></head><body></body></html>'); }
+  const layout = (id: string, count: number) => ({ id, name: id, cards: Array.from({ length: count }, (_, index) => ({ id: `w${index}`, topic: 'core.frame' })) });
+  await storeDebugLayouts(workspace, [layout('half', 32), layout('rest', 32), layout('much', 33), layout('many', 33)]);
+  const server = createServer({ repo: core, workspace, port }), panel = server.panel as any, configs: any[] = [];
+  panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  const launch = async (request: any) => { configs.push(JSON.parse(await fs.readFile(request.hostArgs.find((a: string) => a.startsWith('--config=')).slice(9), 'utf8'))); panel.runner.s = { ...panel.runner.s, phase: 'running', projectId: request.projectId, debugLayoutIds: request.debugLayoutIds, channelUrl: channel, startedMs: Date.now() + configs.length, pid: null }; };
+  panel.runner.start = launch; const stop = () => { panel.runner.s = { ...panel.runner.s, phase: 'idle', projectId: null, startedMs: null, channelUrl: null }; panel.runner.emit('state', panel.runner.state()); };
+  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); onTeardown(t, async () => { stop(); await server.close(); });
+  const client = runSettingsClient(server.url), second = runSettingsClient(server.url);
+  await client.choose('sample', { debug: { layoutIds: ['half'] } }); await client.overlay('sample', true); const before = await client.view('sample');
+  assert.equal((await client.act('sample', 'run', { mode: 'built' })).status, 200); assert.equal(configs[0].debug.preset.cards.length, 32);
+  panel.componentSettingsScope = (params: URLSearchParams) => params.get('project') === panel.runner.state().projectId && params.get('run') === 'secret';
+  const live = (layoutIds: unknown, more: object = {}) => client.request('POST', '/api/debug/overlay', { projectId: 'sample', channelUrl: channel, startedMs: panel.runner.state().startedMs, layoutIds, ...more });
+  const applied: Array<DebugOverlayConfig | null> = [], page = `http://127.0.0.1:5173/?app-panel=${encodeURIComponent(server.url)}&app-project=sample&app-hand-profile-run=secret`;
+  const unwatch = watchLiveOverlay({ href: page, channelUrl: channel, intervalMs: 5, apply: next => { applied.push(next); } }); t.after(unwatch);
+  const until = async (count: number) => { for (let i = 0; i < 200 && applied.length < count; i++) await pause(); assert.equal(applied.length, count); };
+  assert.equal((await live(['rest', 'half'])).status, 200); await until(1); assert.deepEqual([applied[0]!.preset.cards.length, (applied[0]!.preset.cards[0] as any).id, (applied[0]!.preset.cards[63] as any).id], [64, 'half.w0', 'rest.w31']);
+  const url = new URL('/api/debug/overlay?project=sample&run=secret&channel=' + encodeURIComponent(channel), server.url), current = async () => (await fetch(url)).json(), good = await current();
+  for (const [ids, count] of [[['half', 'much'], 65], [['much', 'many'], 66]] as const) { const refused = await live(ids); assert.equal(refused.status, 409); assert.deepEqual(refused.json.details, { reason: 'debug-card-limit', count, limit: 64 }); assert.deepEqual(await current(), good, 'the last overlay stays'); }
+  for (const bad of ['half', ['half', 'half'], ['Bad Id'], [3], Array.from({ length: 65 }, (_, index) => `x${index}`)]) assert.equal((await live(bad)).status, 400);
+  assert.equal((await live(['half'], { projectId: 'other' })).status, 409); await pause(30); assert.equal(applied.length, 1);
+  assert.equal((await live(['much'])).status, 200); await until(2); assert.equal(applied[1]!.preset.cards.length, 33); assert.equal((await live([])).status, 200); await until(3); assert.equal(applied[2], null);
+  assert.deepEqual(await second.view('sample'), before, 'a running app\'s changes are saved nowhere');
+  // An edit still on its way when the run ends reaches neither the ended run nor the next one.
+  const composed = panel.debugTools.composed.bind(panel.debugTools), startedMs = panel.runner.state().startedMs; let release!: () => void, asked!: () => void; const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { asked = resolve; });
+  panel.debugTools.composed = async (...args: unknown[]) => { asked(); await gate; return composed(...args); };
+  const late = live(['half']); await reached; stop(); assert.equal((await client.act('sample', 'run', { mode: 'built' })).status, 200); release(); assert.equal((await late).status, 409); panel.debugTools.composed = composed;
+  assert.notEqual(panel.runner.state().startedMs, startedMs); assert.deepEqual(await current(), { revision: 0 }); assert.equal(configs[1].debug.preset.cards.length, 32, 'the next run shows the saved overlay again');
+  // Switched off while idle by one client: off for every client and the next run, with the layouts kept.
+  stop(); await second.overlay('sample', false); assert.deepEqual([(await client.view('sample')).debugOverlayEnabled, (await client.view('sample')).values.debug.layoutIds], [false, ['half']]);
+  assert.equal((await client.act('sample', 'run', { mode: 'built' })).status, 200); assert.equal(configs[2].debug.available, false);
 });

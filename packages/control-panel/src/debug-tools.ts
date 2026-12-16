@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DebugOverlayConfig } from '@app/runtime/core';
+import { composeDebugLayouts } from './debug-layouts.ts';
 import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
 import { readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
 import { validShortcut } from '../ui/shortcut.js';
@@ -93,6 +94,12 @@ export class DebugTools {
   /** The overlay a panel-owned run shows; without a preset only the shortcut is registered, so a layout can be chosen mid-run. */
   managedConfig(state: Pick<DebugOperationState, 'shortcut'>, preset: DebugOverlayConfig['preset'] | null, panelUrl: string): DebugOverlayConfig {
     return { ...(preset ? {} : { available: false }), shortcut: state.shortcut, module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset ?? { cards: [] }) };
+  }
+  /** Several layouts as one overlay for a running app; null when none of them exists. */
+  async composed(layoutIds: readonly string[], panelUrl: string): Promise<DebugOverlayConfig | null> {
+    const state = await this.operationState();
+    const preset = state && composeDebugLayouts(state.layouts.filter(layout => layoutIds.includes(layout.id)), state.overlay);
+    return state && preset ? this.managedConfig(state, preset, panelUrl) : null;
   }
   /** The same overlay for delivery, with the files it needs offline. */
   async portableConfig(state: Pick<DebugOperationState, 'shortcut'>, preset: DebugOverlayConfig['preset']) {

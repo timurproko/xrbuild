@@ -42,7 +42,7 @@ export function createDebugTools(context) {
      * layouts, so no reference resolves to them.
      */
     async resolveLayouts(ids) {
-      const state = await store.read(), stored = state.revision !== 'missing' && !state.problem ? state.document.presets : [];
+      const state = await store.read(), stored = state.stored ? state.document.presets : [];
       const layouts = ids ? stored.filter(layout => ids.includes(layout.id)) : stored;
       return { revision: state.revision, layouts: structuredClone(layouts), overlay: { ...overlayDefaults(state.document) }, missingIds: (ids ?? []).filter(id => !stored.some(layout => layout.id === id)) };
     },
@@ -65,10 +65,10 @@ export function createDebugTools(context) {
           if (method === 'PUT') { const value = await body(req); send(res, 200, await store.write(value.document, value.revision)); return true; }
           res.writeHead(405).end(); return true;
         }
-        if (url.pathname === '/api/debug/presets/reset') {
+        const action = { '/api/debug/presets/reset': value => store.reset(value.revision), '/api/debug/presets/initialize': value => store.initialize(value.revision), '/api/debug/presets/create': value => store.create(value) }[url.pathname];
+        if (action) {
           if (method !== 'POST') { res.writeHead(405).end(); return true; }
-          const value = await body(req);
-          send(res, 200, await store.reset(value.revision)); return true;
+          send(res, 200, await action(await body(req) ?? {})); return true;
         }
       } catch (error) {
         const status = error instanceof PresetStoreError ? error.status : error?.code === 'invalid-presets' ? 400 : 500;

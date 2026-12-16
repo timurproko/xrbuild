@@ -426,11 +426,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
       };
       if (method === 'POST') {
-        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; preset: string }>(req);
-        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || typeof body.preset !== 'string' || body.preset.length > 48 || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'preset'].includes(key))) throw new HttpError(400, 'Invalid live Debug selection');
+        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
+        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
+          || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
         if (!matches(body)) throw new HttpError(409, 'The selected app run has changed');
         const binding = { ...body, pid: current().pid };
-        const config = await debugTools.resolve(body.preset, url.origin) ?? null;
+        // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
+        const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
         if (!matches(binding)) throw new HttpError(409, 'The selected app run has changed');
         liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
         return sendJson(res, 200, { revision: liveDebugOverlay.revision });

@@ -1,43 +1,10 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test, { type TestContext } from 'node:test';
-import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { mutateHandPresets, readHandPresetsState, writeHandPresetState } from '../src/hands-presets-state.ts';
-import { freePort } from '../src/host-runner.ts';
-import { createServer } from '../src/server.ts';
-import { runSettingsClient } from './run-settings.client.ts';
-
-const barrier = () => { let open!: () => void; const opened = new Promise<void>(resolve => { open = resolve; }); return { open, opened }; };
-async function fixture(t: TestContext) {
-  const root = await temporaryDirectory(t, { prefix: 'run-api' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
-  const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert host; start intercepted');
-  const app = async (id: string, extra: object = {}) => {
-    const dir = path.join(workspace, 'projects/unsorted', id);
-    await write(path.join(dir, 'xrb-project.json'), { name: id, kind: 'app', entry: 'dist', ...extra }); await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>fixture</body></html>');
-  };
-  await app('desk', { inputs: ['mouse', 'keyboard'] }); await app('page', { target: 'webxr', inputs: ['mouse', 'keyboard'] }); await app('glasses', { target: 'webxr', platform: 'headset', inputs: ['hand'] });
-  const port = await freePort(), server = createServer({ repo: core, workspace, port }), panel = server.panel as any;
-  const trackers = { native: true };
-  panel.nativeProviders = async () => ({ providers: trackers.native ? [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'inert' }] : [], rejected: [], error: null });
-  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
-  const idle = () => { panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); };
-  onTeardown(t, async () => { idle(); await server.close(); });
-  const started: any[] = [], opened: any[] = [], start = panel.runner.start.bind(panel.runner);
-  panel.runner.start = async (request: any) => { const file = request.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9); started.push({ request, config: JSON.parse(await fs.readFile(file, 'utf8')) }); panel.runner.s = { ...panel.runner.s, phase: 'running', projectId: request.projectId, startedMs: started.length }; };
-  panel.launchBrowser = async (url: string, _port: number, placement: unknown, fullscreen: boolean) => { opened.push({ url, placement, fullscreen }); return { once() {}, on() {}, exitCode: null, pid: 1 }; };
-  const tracker = async (name: string, id: string, size: number) => {
-    const list = await mutateHandPresets(core, workspace, 'add', undefined, { name, revision: (await readHandPresetsState(core, workspace)).revision });
-    await writeHandPresetState(core, workspace, list.selected, list.revision, () => ({ provider: { owner: 'core', id }, sizeFactor: size })); return list.selected;
-  };
-  const client = runSettingsClient(`http://127.0.0.1:${port}`);
-  const hold = () => { const gate = barrier(); return { gate, job: panel.jobs.start('web-build', 'desk', 'rebuild: desk', () => gate.opened) }; };
-  const done = async (id: number) => panel.jobs.wait(panel.jobs.get(id));
-  return { core, workspace, server, panel, client, started, opened, start, trackers, tracker, idle, hold, done };
-}
-const flag = (request: any, name: string) => request.hostArgs.find((arg: string) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+import test from 'node:test';
+import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
+import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
+import { storeDebugLayouts } from './run-settings.client.ts';
 
 test('a queued Run starts with what was shown when it was pressed, whatever is edited or deleted while it waits', async t => {
   const f = await fixture(t), hands = await f.tracker('Near', 'simulated', .8);
@@ -69,6 +36,21 @@ test('what a waiting Run needs is checked again and never replaced; a failed or 
   const fails = barrier(), broken = f.panel.jobs.start('web-build', 'desk', 'rebuild: desk', async () => { await fails.opened; throw new Error('fixture build'); });
   queued = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(queued.status, 202); fails.open(); await f.panel.jobs.wait(broken);
   ended = await f.done(queued.json.id); assert.equal(ended.state, 'failed'); assert.equal(f.started.length, 0);
+});
+test('a deleted Debug layout stays missing for the app and its presets, whatever takes its name; an admitted Run keeps its cards', async t => {
+  const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
+  await f.client.choose('desk', { debug: { layoutIds: ['lab', 'cameras'] } }); const preset = await f.client.addPreset('desk', 'desktop', 'Lab run', { debug: { layoutIds: ['lab', 'cameras'] } }); await f.client.overlay('desk', true);
+  const config = path.join(f.workspace, 'config'), stores = async () => Object.fromEntries(await Promise.all((await fs.readdir(config, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile() && !entry.parentPath.includes(path.join('plugins', 'debug'))).map(async entry => { const file = path.join(entry.parentPath, entry.name); return [file, await fs.readFile(file, 'utf8')]; })));
+  const before = await stores(); assert.equal(Object.values(before).filter(text => text.includes('"lab"')).length, 2, 'the app and the preset library both name it');
+  const { gate, job } = f.hold(), queued = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(queued.status, 202, JSON.stringify(queued.json));
+  const call = async (method: string, route: string, body?: object) => { const reply = await f.client.request(method, '/api/debug/presets' + route, body); assert.equal(reply.status, 200, JSON.stringify(reply.json)); return reply.json; };
+  let library = await call('GET', ''); library = await call('PUT', '', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => !['lab', 'cameras'].includes(p.id)) } });
+  library = await call('POST', '/create', { revision: library.revision, action: 'add', name: 'Lab' }); library = await call('POST', '/reset', { revision: library.revision });
+  assert.deepEqual(library.document.presets.map((p: any) => p.name).sort(), ['Cameras', 'Lab', 'Performance', 'System']); assert.ok(!library.document.presets.some((p: any) => ['lab', 'cameras'].includes(p.id)));
+  assert.deepEqual(await stores(), before, 'deleting and creating layouts writes no Run settings'); const view = await f.client.view('desk'); assert.deepEqual(view.values.debug.layoutIds, ['cameras', 'lab']); assert.deepEqual(view.presets.find((p: any) => p.id === preset).values.debug.layoutIds, ['cameras', 'lab']);
+  gate.open(); await f.panel.jobs.wait(job); const run = await f.done(queued.json.id); assert.equal(run.state, 'done', run.error);
+  assert.deepEqual(f.started[0].request.debugLayoutIds, ['cameras', 'lab']); assert.deepEqual(f.started[0].config.debug.preset.cards.at(-1), { id: 'lab.core.session', topic: 'core.session' });
+  f.idle(); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[1].request.debugLayoutIds, []); assert.equal(f.started[1].config.debug.available, false, 'the new layouts of the same names are not used');
 });
 test('an action without the current receipt, with values of its own or on another platform starts nothing', async t => {
   const f = await fixture(t), { receipt } = await f.client.view('desk'), post = (id: string, action: string, body: unknown) => f.client.request('POST', `/api/projects/${id}/${action}`, body);

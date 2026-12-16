@@ -107,7 +107,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await open();await evaluate(`document.querySelector('.debug-presets-menu [data-preset-reset]').click()`);await wait(`document.querySelector('.debug-presets-menu').hidden && !document.querySelector('[data-presets-button]').disabled`);
     const stored=await fetch(app.url+'api/debug/presets').then(r=>r.json());
     assert.ok(stored.document.presets.some(p=>p.id===id&&p.name==='Renamed board'),'reset retains authored presets');
-    assert.ok(stored.document.presets.some(p=>p.id==='performance'));
+    assert.deepEqual(stored.document.presets.filter(p=>p.name==='Performance').length,1);
     await navigate(app.url+'hands/',`!!document.querySelector('[data-presets-button]') && !!document.querySelector('[data-field="sizeFactor"]')?.value&&!document.querySelector('[data-page-pending]')`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-store]')`);
     assert.equal(await evaluate(`document.querySelectorAll('.hands-presets-menu [data-preset-id]').length`),0,'like Debug, Hands lists only added presets');

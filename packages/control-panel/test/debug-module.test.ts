@@ -18,11 +18,8 @@ async function panel(t: TestContext, disabled: boolean, run: (base: string, root
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try { await run(`http://127.0.0.1:${port}`, root); } finally { await app.close(); }
 }
-test('per-app run overrides validate preset identities independently of the provider', () => {
-  assert.deepEqual(validateRunOverrides({ debugPreset: 'cameras' }), { debugPreset: 'cameras' });
-  assert.deepEqual(validateRunOverrides({ debugPreset: 'none' }), { debugPreset: 'none' });
-  assert.throws(() => validateRunOverrides({ debugPreset: 'Bad Id' }), /unsupported/);
-  assert.throws(() => validateRunOverrides({ debugPreset: 3 }), /unsupported/);
+test('a Debug layout is no personal run setting any more: the app\'s Run settings hold it', () => {
+  for (const debugPreset of ['cameras', 'none', 'Bad Id', 3]) assert.throws(() => validateRunOverrides({ debugPreset }), /unsupported/);
 });
 test('Debug page, menu entry, modules and workspace presets with the plugin enabled', async t => {
   const items = navigationItems('http://127.0.0.1:5180', [{ id: 'debug', label: 'Debug', url: 'http://127.0.0.1:5180/debug/' }], 'debug');
@@ -55,6 +52,10 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     const put = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) });
     assert.equal(put.status, 200);
     const again = await fetch(base + '/api/debug/presets').then(r => r.json());
+    assert.match((await put.json()).ids.performance, /^l-/); assert.equal(again.stored, true);
+    const post = (route: string, body: object) => fetch(base + '/api/debug/presets/' + route, { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await post('create', { revision: first.revision, action: 'add', name: 'Late' })).status, 409); assert.equal((await post('create', { revision: again.revision, action: 'add' })).status, 400);
+    assert.equal((await (await post('initialize', { revision: again.revision })).json()).revision, again.revision);
     assert.deepEqual(again.document.presets[0].cards, ['core.session', 'core.frame']);
     assert.ok(await fs.stat(path.join(root, 'config', 'plugins', 'debug', 'presets.json')));
     const stale = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) }); assert.equal(stale.status, 409);

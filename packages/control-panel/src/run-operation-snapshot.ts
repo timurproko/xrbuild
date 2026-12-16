@@ -51,7 +51,9 @@ interface RunIntent {
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** The app's own defaults that a Run setting falls back to, and the target they belong to. */
 const authoredDefaults = ({ project, manifest: m }: { project: Project; manifest: Manifest }) => [m.target, m.platform, m.display, m.input, m.inputs, m.platformSettings, m.plugins?.desktop, m.cursor, m.cursorScale,
-  m.rendering, m.renderingPreset, m.renderingDefaults, m.headset, project.runDefaults].map(value => value ?? null);
+  m.rendering, m.renderingPreset, m.renderingDefaults, m.headset,
+  // A bundled app has none until its working copy exists; without a choice in them they say the same as none.
+  project.runDefaults?.flat || null, project.runDefaults?.cameraView || null].map(value => value ?? null);
 
 const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 

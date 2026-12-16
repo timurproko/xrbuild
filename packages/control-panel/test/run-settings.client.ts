@@ -1,4 +1,16 @@
 // A page's side of the app's Run settings, for tests that start something through the server: read the view, then act with its receipt.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { REPO } from '../src/env.ts';
+
+/**
+ * Stores the built-in Debug layouts under their old names, as a workspace from before ids were issued has them: `performance`,
+ * `cameras`, `everything`, then `more`.
+ */
+export async function storeDebugLayouts(workspace: string, more: object[] = []): Promise<void> {
+  const { defaultPresets } = await import(new URL(`file:///${path.join(REPO, 'embedded/plugins/debug/browser/presets.mjs').replaceAll('\\', '/')}`).href), document = defaultPresets(), file = path.join(workspace, 'config/plugins/debug/presets.json');
+  await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify({ ...document, version: 1, presets: [...document.presets, ...more] }));
+}
 export interface RunReply { status: number; json: any }
 /** In a page: the app's saved Run settings have been read, so a press shows and saves at once. */
 export const runSettingsRead = (id: string) => `performance.getEntriesByType('resource').some(e => e.name.endsWith('/projects/${encodeURIComponent(id)}/portable-run') && e.responseEnd > 0)`;
