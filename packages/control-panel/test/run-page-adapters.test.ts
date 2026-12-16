@@ -41,7 +41,7 @@ test('Run dispatch reads Perspective polarity and an untouchable fullscreen fall
 });
 
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
-  const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: true, runDefaults: options.runDefaults };
+  const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: options.entryExists ?? true, canDev: options.canDev, runDefaults: options.runDefaults };
   const trace: any[] = [], prefs = new Map<string, string>(Object.entries(options.prefs ?? {}));
   let pending: any, settle!: () => void, reject!: (e: Error) => void;
   const saving = new Promise<void>((yes, no) => { settle = yes; reject = no; });
@@ -80,6 +80,21 @@ for (const row of [
   if (row.name.startsWith('disabled')) f.plugins.disabled = [{ role: 'display', name: 'sr-display' }];
   assert.deepEqual(f.api.currentRunValues(f.p), row.expected);
   assert.deepEqual(f.trace, [], 'ordinary reads never write');
+});
+
+test('an unbuilt app forces Dev server without reporting a missing or explicitly off choice as saved on', () => {
+  for (const saved of [undefined, false]) {
+    const prefs = saved === undefined ? {} : { 'panel.dev.pref-id': '0' };
+    const f = fixture({ kind: 'app' }, { entryExists: false, canDev: true, prefs });
+    const view = f.api.projectRunView(f.p);
+    assert.equal(view.saved.dev, saved);
+    assert.equal(Object.hasOwn(view.saved, 'dev'), saved !== undefined);
+    assert.equal(view.snapshot.effective.dev, true);
+    assert.equal(view.forced.dev, true);
+    assert.deepEqual(f.trace, [], 'resolving the forced value never writes the preference');
+    f.p.entryExists = true;
+    assert.equal(f.api.projectRunView(f.p).snapshot.effective.dev, false);
+  }
 });
 
 test('literal selected-preset suffixes and current/legacy preference precedence, copying only the selected legacy alias', () => {

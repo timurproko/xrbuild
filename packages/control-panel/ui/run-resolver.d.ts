@@ -7,10 +7,12 @@ export interface ResolvedRunView extends ResolvedRunSnapshot {
   /** Presets, summary and effective values omit field-only facts. */
   valueFacts: Record<string, unknown>;
 }
-export interface RunViewSource extends Omit<RunSnapshotSource, 'manifest' | 'ownerKey'> {
+export interface RunViewSource extends Omit<RunSnapshotSource, 'manifest' | 'ownerKey' | 'fieldFacts'> {
   operation: 'view';
   registry: RunRegistry;
   manifest: object | null | undefined;
+  /** Omit a list while discovery is pending; an empty list is a loaded result. */
+  screens?: { monitors?: ReadonlyArray<{ index: number }>; providers?: ReadonlyArray<{ name: string; role?: string; builtin?: boolean }> };
 }
 interface SwitchObservation { checked: boolean; inverted?: boolean }
 export interface PageLaunchSource {

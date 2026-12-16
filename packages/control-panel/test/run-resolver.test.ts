@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pageRunRegistry, runFieldViews, runView } from '../ui/run-page-model.js';
 import { resolveRun } from '../ui/run-resolver.js';
+import { checkedExtension, EXTENSION_RUN, extensionPlatform } from './fixtures/run-declaration-extension.ts';
 
 const registry = pageRunRegistry(null);
 
@@ -35,6 +36,7 @@ test('Desktop 3D preserves Perspective polarity and forced versus saved fullscre
   assert.deepEqual(resolveRun({ ...launch, controls: { flat: perspective } }), { flat: false, fullscreen: true, monitor: 2, mode: 'dev' });
   assert.equal(resolveRun({ ...launch, controls: { flat: { ...perspective, checked: false } } }).flat, true);
   const disabled = runView(registry, { ...source, facts: { displayUnavailable: true } })!;
+  assert.deepEqual(disabled.unavailable, { display: ['stereo-panel'] });
   assert.equal(disabled.snapshot.effective.fullscreen, true, 'summary still counts the external display');
   assert.equal(runFieldViews(disabled).find(field => field.id === 'fullscreen')?.value, false, 'field shows the saved choice');
   assert.deepEqual(resolveRun({ ...launch, displayDisabled: true, controls: {} }), { flat: false, fullscreen: false, monitor: 0, mode: 'dev' });
@@ -48,4 +50,35 @@ test('Browser keeps unavailable Hands saved but excludes it from offered and eff
   assert.deepEqual(view.snapshot.effective.inputs, ['mouse']);
   assert.deepEqual(view.unavailable, { inputs: ['hand'] });
   assert.deepEqual(manifest.inputs, ['hand', 'mouse']);
+});
+
+test('monitor and provider availability are reported per field without replacing the selected values', () => {
+  const manifest = { plugins: { desktop: { monitor: 2 } } };
+  assert.deepEqual(runView(registry, { manifest })!.unavailable, {}, 'pending monitors are not yet missing');
+  const screens = { monitors: [{ index: 0 }], providers: [] };
+  for (const target of ['host', 'webxr']) {
+    const view = runView(registry, { manifest: { ...manifest, target }, screens })!;
+    assert.deepEqual(view.unavailable, { display: ['desktop:2'] });
+    assert.deepEqual(view.snapshot.effective.display, { display: 'desktop', monitor: 2 });
+  }
+  const view = runView(registry, { manifest: { display: 'stereo-panel' }, screens })!;
+  assert.deepEqual(view.unavailable, { display: ['stereo-panel'] });
+  assert.deepEqual(view.snapshot.effective.display, { display: 'stereo-panel', monitor: 0 });
+});
+
+test('unavailable plugin dropdown values are reported without changing the existing projection', () => {
+  const parameters = EXTENSION_RUN.parameters.map(p => p.id !== 'pulseStyle' ? p : { ...p,
+    options: p.options!.map(o => o.value !== 'vivid' ? o : { ...o, availableWhen: { equals: [{ fact: 'handsAvailable' }, true] } }),
+  });
+  const declaration = checkedExtension({ ...EXTENSION_RUN, parameters });
+  const owned = pageRunRegistry({ platformRuns: { lantern: declaration }, platformRunOwners: { lantern: { runPlatform: extensionPlatform, builds: { target: 'host', platform: 'lantern' } } } });
+  const manifest = { platform: 'lantern', plugins: { lantern: { run: { pulseEnabled: true, pulseStyle: 'vivid' } } } };
+  const unavailable = runView(owned, { manifest, facts: { handsAvailable: false } })!;
+  assert.deepEqual(unavailable.unavailable, { pulseStyle: ['vivid'] });
+  assert.equal(unavailable.saved.pulseStyle, 'vivid');
+  assert.equal(unavailable.snapshot.effective.pulseStyle, 'vivid', 'dropdown runtime projection is unchanged');
+  const field = runFieldViews(unavailable).find(p => p.id === 'pulseStyle')!;
+  assert.equal(field.value, 'vivid');
+  assert.deepEqual(field.options?.map(o => o.value), ['soft']);
+  assert.deepEqual(runView(owned, { manifest, facts: { handsAvailable: true } })!.unavailable, {});
 });

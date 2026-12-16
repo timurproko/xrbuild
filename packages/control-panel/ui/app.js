@@ -3133,18 +3133,19 @@ function runFacts(p, m = p.manifest) {
 }
 /** The app's Run preferences saved in this browser, for each preference its declaration binds. */
 function runPreferences(p, declaration) {
-  const preferences = Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
-  // Launch: an app with no build yet runs from source on the first click instead of failing with "run Build first".
-  if ('dev' in preferences && !p.entryExists) preferences.dev = true;
-  return preferences;
+  return Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
 }
 /** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
 function projectRunView(p, m = p?.manifest) {
   if (!p || !m) return null;
   const registry = panelRunRegistry(), facts = runFacts(p, m);
-  const probe = runView(registry, { manifest: m, facts });
-  if (!probe) return null;
-  return runView(registry, { manifest: m, preferences: runPreferences(p, probe.entry.declaration), runDefaults: p.runDefaults ?? null, facts });
+  const entry = runEntryFor(registry, m);
+  if (!entry) return null;
+  const preferences = runPreferences(p, entry.declaration);
+  // An unbuilt app starts from source. Keep that override separate from the saved Dev switch.
+  const preferenceOverrides = 'dev' in preferences && !p.entryExists ? { dev: true } : undefined;
+  const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
+  return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 /** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
 const runningValues = () => ({ flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev' });

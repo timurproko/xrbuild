@@ -415,11 +415,14 @@ export function runSnapshot(declaration, source = {}) {
 /** Saved intent, compatibility snapshot, and differences introduced by availability and force rules. */
 export function resolveRunSnapshot(declaration, source = {}) {
   // A plugin's own values live under its logical key, which admission bound to the declaration's platform name.
-  const facts = source.facts ?? {}, saved = {}, stored = {}, read = { ...source, ownerKey: source.ownerKey ?? declaration.platform };
+  const facts = source.facts ?? {}, saved = {}, stored = {}, forced = {}, read = { ...source, ownerKey: source.ownerKey ?? declaration.platform };
   for (const p of declaration.parameters) {
     const state = readParameterState(p, read);
     if (state.saved !== undefined) saved[p.id] = clone(state.saved);
-    stored[p.id] = state.value;
+    const preference = p.binding?.preference;
+    const override = preference ? source.preferenceOverrides?.[preference] : undefined;
+    stored[p.id] = override ?? state.value;
+    if (override !== undefined && override !== state.value) forced[p.id] = override;
   }
   const context = { values: stored, facts: valueFacts(declaration, stored, facts), capabilities: declaration.capabilities };
   const values = { ...stored }, unavailable = {};
@@ -431,8 +434,16 @@ export function resolveRunSnapshot(declaration, source = {}) {
     values[p.id] = stored[p.id].filter(v => !hidden.has(v));
   }
   const effective = effectiveValues(declaration, values, facts);
-  const forced = Object.fromEntries(declaration.parameters.filter(p => p.forced && !sameParameterValue(p, values[p.id], effective[p.id]))
-    .map(p => [p.id, effective[p.id]]));
+  const fieldFacts = source.fieldFacts ?? facts;
+  const fieldValues = source.fieldFacts ? effectiveValues(declaration, values, fieldFacts) : effective;
+  const fieldContext = { values: fieldValues, facts: valueFacts(declaration, fieldValues, fieldFacts), capabilities: declaration.capabilities };
+  for (const p of declaration.parameters) {
+    if (p.forced && !sameParameterValue(p, values[p.id], effective[p.id])) forced[p.id] = effective[p.id];
+    if (p.control !== 'dropdown' || !p.options?.some(o => o.availableWhen)) continue;
+    const projection = PROJECTIONS[p.binding?.projection ?? p.record?.projection];
+    const selected = projection ? projection.optionOf(stored[p.id]) : stored[p.id];
+    if (p.options.some(o => o.value === selected && !offered(o, fieldContext))) unavailable[p.id] = [selected];
+  }
   return { saved, snapshot: { stored, values, effective }, unavailable, forced };
 }
 

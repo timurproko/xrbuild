@@ -2,11 +2,24 @@
 import { resolveRunSnapshot, runEntryFor } from './run-model.js';
 
 // A disabled provider unlocks the field, but still counts as external for chips and preset comparison.
-function resolveView({ registry, manifest, preferences, runDefaults, facts = {} }) {
+function resolveView({ registry, manifest, preferences, preferenceOverrides, runDefaults, facts = {}, screens = {} }) {
   const entry = manifest ? runEntryFor(registry, manifest) : null;
   if (!entry) return null;
-  const { displayUnavailable: _fieldOnly, ...valueFacts } = facts;
-  return { entry, facts, valueFacts, ...resolveRunSnapshot(entry.declaration, { manifest, preferences, runDefaults, ownerKey: entry.ownerKey, facts: valueFacts }) };
+  const { displayUnavailable, ...valueFacts } = facts;
+  const resolved = resolveRunSnapshot(entry.declaration, {
+    manifest, preferences, preferenceOverrides, runDefaults, ownerKey: entry.ownerKey, facts: valueFacts, fieldFacts: facts,
+  });
+  for (const field of entry.declaration.parameters) {
+    if (!['display-monitor', 'monitor'].includes(field.binding?.projection)) continue;
+    const { display, monitor } = resolved.snapshot.stored[field.id];
+    if (display !== 'desktop') {
+      if (displayUnavailable || (screens.providers && !screens.providers.some(p => p.role === 'display' && !p.builtin && p.name === display)))
+        resolved.unavailable[field.id] = [display];
+    } else if (screens.monitors && !(screens.monitors.length ? screens.monitors.some(p => p.index === monitor) : monitor === 0)) {
+      resolved.unavailable[field.id] = [`desktop:${monitor}`];
+    }
+  }
+  return { entry, facts, valueFacts, ...resolved };
 }
 
 const switchValue = (control, fallback) => control ? control.checked !== (control.inverted === true) : fallback;
