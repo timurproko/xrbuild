@@ -123,7 +123,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await evaluate(`${last}.scrollIntoView({ block: 'end' })`);
     assert.equal(await evaluate(lastVisible), true, 'the final project fits at a 300px viewport height');
     await evaluate(`document.querySelector('#new-project').scrollIntoView({ block: 'nearest' })`);
-    assert.equal((await footer()).visible, true, 'the list can also reveal New project on a short viewport');
+    assert.equal((await footer()).visible, true, 'page scrolling can reveal New project on a short viewport');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
     assert.deepEqual(await measure('#plugin-nav'), grouped);
@@ -146,7 +146,7 @@ test('a wrapped project remains fully reachable and the footer repins when the w
   for (const id of ids) {
     const dir = path.join(workspace, 'projects', 'apps', id);
     await fs.mkdir(dir, { recursive: true });
-    const name = id === ids.at(-1) ? 'Collaborative Review Prototype for the Immersive Research Lab' : id;
+    const name = id === ids.at(-2) ? 'Collaborative Review Prototype for the Immersive Research Lab' : id;
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name, kind: 'app', entry: 'dist' }));
   }
   await fs.writeFile(path.join(workspace, 'xrb-panel.json'), JSON.stringify({ sections: [{ name: 'Apps', items: ids }] }));
@@ -164,11 +164,11 @@ test('a wrapped project remains fully reachable and the footer repins when the w
     await navigate(panel.url, `!!document.querySelector('#projects .nav-list > #new-project')`);
     const result = await evaluate(`(() => {
       const list = document.querySelector('#projects .nav-list');
-      const last = list.querySelector('[data-id="${ids.at(-1)}"]');
-      last.scrollIntoView({ block: 'end' });
-      const row = last.getBoundingClientRect(), port = list.getBoundingClientRect(), x = row.left + row.width / 2;
+      const wrapped = list.querySelector('[data-id="${ids.at(-2)}"]');
+      wrapped.scrollIntoView({ block: 'end' });
+      const row = wrapped.getBoundingClientRect(), port = list.getBoundingClientRect(), x = row.left + row.width / 2;
       return { extraHeight: row.height - list.querySelector('.proj').getBoundingClientRect().height,
-        visible: row.top >= port.top && row.bottom <= port.bottom + 1 && [row.top + 2, row.bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === last),
+        visible: row.top >= port.top && row.bottom <= port.bottom + 1 && [row.top + 2, row.bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === wrapped),
         addIsLast: list.lastElementChild.id === 'new-project' };
     })()`);
     assert.ok(result.extraHeight > 30, 'the regression uses an actual wrapped row');
@@ -178,8 +178,21 @@ test('a wrapped project remains fully reachable and the footer repins when the w
     await resize(650);
     await wait(`!!document.querySelector('#projects > .xrb-sidebar-list-footer > #new-project')`);
     assert.equal(await evaluate(`document.activeElement.id`), 'new-project', 'repinning keeps focus on the same button');
-    await resize(330);
-    await wait(`!!document.querySelector('#projects .nav-list > #new-project')`);
-    assert.equal(await evaluate(`document.activeElement.id`), 'new-project', 'unpinning keeps focus on the same button');
+    await evaluate(`scrollTo(0, 0); document.querySelector('#projects .nav-list').scrollTop = 0`);
+    await resize(240);
+    await wait(`(() => {
+      const button = document.querySelector('#projects .nav-list > #new-project');
+      if (!button) return false;
+      const {x, y, width, height} = button.getBoundingClientRect();
+      return document.activeElement === button && document.elementFromPoint(x + width / 2, y + height / 2) === button;
+    })()`);
+    assert.deepEqual(await evaluate(`(() => {
+      const card = document.querySelector('#projects'), list = card.querySelector('.nav-list');
+      const last = list.querySelector('[data-id="${ids.at(-1)}"]');
+      last.scrollIntoView({ block: 'end' });
+      const {top, bottom, left, width} = last.getBoundingClientRect(), x = left + width / 2;
+      return { cap: getComputedStyle(card).maxHeight, listScroll: list.scrollTop, pageScrolled: scrollY > 0,
+        rowVisible: [top + 2, bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === last) };
+    })()`), { cap: 'none', listScroll: 0, pageScrolled: true, rowVisible: true }, 'a very short viewport scrolls the page, not a capped sidebar, and reveals both edges of the last row');
   });
 });

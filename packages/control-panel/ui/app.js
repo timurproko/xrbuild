@@ -756,32 +756,40 @@ function wireInventoryDrag(nav) {
 let projectFooterObserver;
 function watchProjectFooter(nav, list, footer) {
   const button = footer.firstElementChild;
+  const gauge = document.createElement('span');
+  gauge.className = 'project-sidebar-cap';
+  gauge.setAttribute('aria-hidden', 'true');
+  nav.append(gauge);
   const rows = [...list.querySelectorAll('.proj, .xrb-sidebar-list-empty, .unregistered')];
   const headings = [...list.querySelectorAll('.xrb-sidebar-list-label')];
   const tallest = elements => elements.reduce((height, element) => Math.max(height, element.getBoundingClientRect().height), 0);
   const fit = () => {
-    // The pinned and inline layouts have the same natural card height. Compute the pinned scrollport
-    // from the card and button, not from the current scrollport (which gains height in inline mode).
-    const inset = parseFloat(getComputedStyle(nav).getPropertyValue('--card-inline'));
-    const listTop = list.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
-    const available = nav.clientHeight - listTop - inset - button.getBoundingClientRect().height;
+    // The gauge measures the pinned height cap even when the sidebar is in normal page flow.
+    const style = getComputedStyle(nav);
+    const layout = list.getBoundingClientRect().top - nav.getBoundingClientRect().top
+      + parseFloat(style.borderBottomWidth) + parseFloat(style.getPropertyValue('--card-inline'));
+    const available = gauge.getBoundingClientRect().height - layout - button.getBoundingClientRect().height;
     const pin = available >= tallest(rows) + tallest(headings);
     if (pin === footer.isConnected) return;
-    const scroll = list.scrollTop, focused = document.activeElement === button;
-    if (pin) { nav.append(footer); footer.append(button); }
+    const focused = document.activeElement === button;
+    nav.toggleAttribute('data-project-footer-inline', !pin);
+    if (pin) { list.after(footer); footer.append(button); }
     else { list.append(button); footer.remove(); }
-    list.scrollTop = scroll;
-    if (focused && document.activeElement !== button) button.focus({ preventScroll: true });
+    if (focused) {
+      if (document.activeElement !== button) button.focus({ preventScroll: true });
+      if (!pin) button.scrollIntoView({ block: 'nearest' });
+    }
   };
   fit();
   projectFooterObserver = new ResizeObserver(fit);
-  for (const element of [nav, list, button, ...rows, ...headings]) projectFooterObserver.observe(element);
+  for (const element of [nav, gauge, button, ...rows, ...headings]) projectFooterObserver.observe(element);
 }
 
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
   projectFooterObserver?.disconnect();
   const nav = $('#projects');
+  nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
@@ -2136,7 +2144,7 @@ const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m
 const handPresetStatus = new Map();
 function currentHandPresetBadge(id, projectId) {
   const value = handPresetStatus.get(id)?.value, run = state.run, live = value?.live;
-  const matches = live && run?.phase === 'running' && run.projectId === projectId && run.handPresetId === id && run.capture?.epoch === live.runEpoch;
+  const matches = live && (run?.phase === 'running' || run?.phase === 'stopping') && run.projectId === projectId && run.handPresetId === id && run.capture?.epoch === live.runEpoch;
   return handPresetBadge(matches ? live.readiness : value?.readiness, run, projectId, id);
 }
 function readHandPresetStatus(snapshot) {

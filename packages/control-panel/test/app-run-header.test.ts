@@ -38,9 +38,9 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
-test('a restart never reports a refused or unreachable panel, nor erases the loaded plugins',async()=>{
+test('network failures do not erase the loaded plugins',async()=>{
+  // Restart error routing is exercised by launch-blockers.test.ts and update-activation-browser.test.ts.
   const app=await fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8');
-  assert.match(app,/if \(isPanelUnavailable\(e\) && document\.querySelector\('\[data-xrb-restart-dialog\]\[open\]'\)\) return;/);
   assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
 });
 

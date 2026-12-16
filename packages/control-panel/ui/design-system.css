@@ -117,7 +117,7 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-status[data-tone="live"] { color: var(--ok); }
 .xrb-run-status:is([data-tone="busy"], [data-tone="stopping"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
 .xrb-run-status[data-tone="err"] { color: var(--err); }
-.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
+.xrb-workspace-sidebar { --xrb-sidebar-cap: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: var(--xrb-sidebar-cap); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
 /* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
 .xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }

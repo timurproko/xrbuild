@@ -1,13 +1,8 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: The project list has one even gap
+### Requirement: The Apps creation action stays reachable beside long project lists
 
-The project sidebar SHALL keep one gap, the card's inline inset, from the tab line to the first item, on both sides of the cards and below the last item, identically in the Active and Archive tabs. Where New project is present, it SHALL keep its existing styling and spacing in a footer below the scrollable list.
-
-#### Scenario: Active and Archive match
-
-- **WHEN** the user switches between Active and Archive
-- **THEN** the space above the first item, beside the cards and below the last card or New project is the same in both
+Where New project is present, the Apps sidebar SHALL keep its existing styling, spacing and keyboard order. It SHALL pin the action in a footer only if its tallest project row and sticky heading can fit together in the remaining scrollport. Otherwise, the action SHALL stay at the end of the uncapped sidebar and the page SHALL scroll the entire list.
 
 #### Scenario: Projects overflow the sidebar
 
@@ -18,10 +13,8 @@ The project sidebar SHALL keep one gap, the card's inline inset, from the tab li
 #### Scenario: Pinning would obscure a full project row
 
 - **WHEN** the tallest project row and sticky heading cannot fit together above a pinned New project action
-- **THEN** New project is the final item in the scrolling list instead of taking away space from the rows
-- **AND** the action pins again when the measured space is sufficient
-
-## ADDED Requirements
+- **THEN** the page scrolls to reveal the full rows and New project at the end of the sidebar without a nested height cap
+- **AND** a focused New project button stays visible and focused when it moves into the list, and the action pins again when the measured space is sufficient
 
 ### Requirement: Interrupted panel requests distinguish restart from disconnection
 
@@ -62,3 +55,8 @@ The Apps Hands preset chip SHALL reflect tracker status from the selected app's 
 
 - **WHEN** the current tracker is still starting, waiting for frames, unavailable, needs setup or fails
 - **THEN** the chip uses the corresponding starting or error state rather than a green Running chip
+
+#### Scenario: A failed live mesh persists while the app stops
+
+- **WHEN** the matching tracker is still reporting frames while the app is stopping and its live mesh still reports a failure
+- **THEN** the preset chip stays Failed without granting access to the live Hands editor

@@ -168,10 +168,10 @@ test('changing live mesh updates the owning app’s pill without changing saved 
   };
   const savedChoice = (await configure(fixture.presetId, true)).choice;
   const epoch = fixture.begin('example', fixture.presetId, savedChoice);
-  let enabled = true;
+  let enabled = true, failed = false;
   (fixture.app.panel as any).meshRun = {
     configure: (active: unknown) => { enabled = !!active; }, stop: async () => {},
-    state: () => ({ phase: enabled ? 'Preparing' : 'Ready', progress: enabled ? 0.4 : null, owner: enabled ? mesh.owner : null, id: enabled ? mesh.id : null }),
+    state: () => ({ phase: enabled ? failed ? 'Failed' : 'Preparing' : 'Ready', progress: enabled && !failed ? 0.4 : null, owner: enabled ? mesh.owner : null, id: enabled ? mesh.id : null }),
   };
   fixture.report('running');
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -202,6 +202,20 @@ test('changing live mesh updates the owning app’s pill without changing saved 
     await wait('Preparing 40%');
     await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
     await wait('Ready', 'other');
+    failed = true;
+    fixture.report('running', 20);
+    await evaluate(`document.querySelector('#projects [data-id="example"]').click()`);
+    await wait('Failed');
+    fixture.stopping();
+    fixture.report('running', 20);
+    assert.equal((await get(fixture.presetId)).liveMesh.delivery.phase, 'Failed', 'the saved-preset read retains the matching live diagnostic while stopping');
+    assert.equal((await fixture.request('/api/hands/runtime')).presetId, null, 'the live editor is no longer available');
+    assert.equal((await fetch(new URL(`${route}?presetId=run:${epoch}`, fixture.app.url))).status, 409, 'the run editor cannot read or edit its override after Stop');
+    await wait('Failed');
+    assert.equal(await evaluate(`document.querySelector('#run-state').textContent.trim()`), 'Stopping');
+    assert.equal(await evaluate(`${pill}.classList.contains('err')`), true);
+    fixture.stop();
+    await wait('Ready');
     assert.equal(await evaluate('window.meshStatusDocument'), true);
   });
 });
