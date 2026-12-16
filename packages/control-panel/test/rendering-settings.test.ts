@@ -3,56 +3,72 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
+import { matchingQuality, patchRenderIntent, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const app = read('../ui/app.js');
 
-test('an app manifest may store its rendering choice; anything else is refused by field', () => {
+test('manifest validation keeps preset intent, app defaults and overrides distinct', () => {
   const base = { name: 'Demo', kind: 'app' };
-  assert.deepEqual(validateManifest({ ...base, rendering: { antialias: 'msaa-4', renderScale: 1.5 } }, '/p'), []);
-  assert.deepEqual(validateManifest(base, '/p'), [], 'unset: the runtime defaults, existing apps unchanged');
-  assert.deepEqual(validateManifest({ ...base, rendering: { antialias: 'ssaa', renderScale: 3 } }, '/p').map((e) => e.field), ['rendering.antialias', 'rendering.renderScale']);
-  assert.deepEqual(validateManifest({ ...base, rendering: 'fxaa' }, '/p').map((e) => e.field), ['rendering']);
+  assert.deepEqual(validateManifest(base, '/p'), []);
+  assert.deepEqual(validateManifest({ ...base, renderingPreset: 'high', renderingDefaults: { antialias: 'msaa-4' }, rendering: { antialias: 'auto', renderScale: 1.5 } }, '/p'), []);
+  assert.deepEqual(validateManifest({ ...base, rendering: { antialias: 'ssaa', renderScale: 3 } }, '/p').map(e => e.field), ['rendering.antialias', 'rendering.renderScale']);
+  assert.deepEqual(validateManifest({ ...base, rendering: 'fxaa', renderingPreset: 'custom', renderingDefaults: { ambientOcclusion: 'unknown' } }, '/p').map(e => e.field), ['rendering', 'renderingDefaults.ambientOcclusion', 'renderingPreset']);
 });
 
-test('Settings > Render offers exactly the runtime\'s choices with the design-system dropdowns', () => {
-  const choices = /const ANTIALIAS_CHOICES = (\[.*?\]);\n/.exec(app)?.[1];
-  assert.ok(choices);
-  assert.deepEqual(JSON.parse(choices.replace(/'/g, '"')), ANTIALIAS_MODES.map((mode) => [mode, ANTIALIAS_LABELS[mode]]));
-  const scales = JSON.parse(/const RENDER_SCALE_CHOICES = (\[.*?\]);/.exec(app)![1]);
-  const expected: number[] = [];
-  for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max + 1e-9; value += RENDER_SCALE.step) expected.push(value);
-  assert.deepEqual(scales, expected);
-  assert.match(app, /<h2>Render<\/h2>/);
-  assert.match(app, /choose\('Anti-aliasing', 'antialias'/);
-  assert.match(app, /choose\('Render scale', 'renderScale'/);
-  assert.match(app, /choose\('Quality', 'quality'/);
-  assert.match(app, /choose\('Ambient Occlusion', 'ambientOcclusion'/);
-  const dropdown = (name: string) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);\\n`).exec(app)![1].replace(/'/g, '"'));
-  assert.deepEqual(dropdown('QUALITY_CHOICES').map(([key]: string[]) => key), QUALITY_PRESETS);
-  assert.deepEqual(dropdown('AO_CHOICES').map(([key]: string[]) => key), AMBIENT_OCCLUSION_MODES);
-  for (const [key, { renderScale, ambientOcclusion }] of Object.entries(RENDER_PROFILES)) {
-    assert.ok(app.includes(`${key}: { scale: '${renderScale * 100}%', ao: '${ambientOcclusion[0].toUpperCase() + ambientOcclusion.slice(1)}' }`));
+test('the panel choices and complete recipes agree with the runtime', () => {
+  const app = read('../ui/app.js');
+  const list = (name: string) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);\\n`).exec(app)![1].replace(/'/g, '"'));
+  assert.deepEqual(list('ANTIALIAS_CHOICES'), ANTIALIAS_MODES.map(mode => [mode, ANTIALIAS_LABELS[mode]]));
+  const values: number[] = [];
+  for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max; value += RENDER_SCALE.step) values.push(value);
+  assert.deepEqual(list('RENDER_SCALE_CHOICES'), values);
+  assert.deepEqual(list('QUALITY_CHOICES').map(([key]: string[]) => key), QUALITY_PRESETS);
+  assert.deepEqual(list('AO_CHOICES').map(([key]: string[]) => key), AMBIENT_OCCLUSION_MODES);
+  for (const key of QUALITY_PRESETS) {
+    assert.equal(RENDER_RECIPES[key].renderScale, RENDER_PROFILES[key].renderScale);
+    assert.equal(RENDER_RECIPES[key].ambientOcclusion, RENDER_PROFILES[key].ambientOcclusion);
   }
-  // Headset apps draw through WebXR and have no Render section; a bundled app's is locked.
+  assert.doesNotMatch(app, /App default|usually Off|usually 100%|Preset \(\$/);
   assert.match(app, /if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return '';/);
-  assert.match(app, /const locked = !!p\.readOnly/);
-  // Saved only when different from the defaults, so an untouched app keeps no rendering field.
-  assert.match(app, /key === 'antialias' && value === 'auto'\) delete rendering\[key\]/);
-  assert.match(app, /rendering: Object\.keys\(rendering\)\.length \? rendering : undefined/);
 });
 
-test('every run and package carries the app\'s rendering choice', () => {
+test('runs and deliveries project the preset into existing runtime inputs', () => {
   const panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), server = read('../src/server.ts');
-  // Browser preview and native built runs: launch parameters; native dev runs: the runner adds them to the dev URL.
-  assert.match(panel, /for \(const \[key, value\] of renderingLaunchParameters\(m\.rendering\)\) url\.searchParams\.set\(key, value\);/);
-  assert.match(panel, /renderingLaunchParameters\(m\.rendering\)\.map\(\(\[key, value\]\) => `&\$\{key\}=\$\{encodeURIComponent\(value\)\}`\)/);
-  const nativeRequest = /await this\.runner\.start\(\{([\s\S]*?)\n\s*\}\);/.exec(panel.slice(panel.indexOf('private async runNative(')))?.[1];
-  assert.ok(nativeRequest);
-  assert.match(nativeRequest, /\.\.\.\(m\.rendering \? \{ rendering: m\.rendering \} : \{\}\)/);
-  assert.match(runner, /for \(const \[key, value\] of renderingLaunchParameters\(req\.rendering\)\) devUrl\.searchParams\.set\(key, value\);/);
-  // Packages and publications stamp the page; the panel's built preview page is stamped too.
-  assert.equal(panel.match(/\.\.\.\(m\.rendering \? \{ rendering: m\.rendering \} : \{\}\)/g)?.length, 3);
-  assert.match(staging, /if \(options\.rendering\) document = renderingDocument\(document, options\.rendering\);/);
-  assert.match(server, /html = renderingDocument\(html, usable\(p\)\.rendering\);/);
+  assert.equal(panel.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
+  assert.equal(panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length, 2);
+  assert.match(panel, /rendering: renderForRuntime\(m\)/);
+  assert.match(runner, /renderingLaunchParameters\(req\.rendering\)/);
+  assert.match(staging, /renderingDocument\(document, options\.rendering\)/);
+  assert.match(server, /renderingDocument\(html, renderForRuntime\(usable\(p\)\)\)/);
+});
+
+test('observations distinguish unknown settings, authored choices and legacy scale', () => {
+  assert.deepEqual(renderValues({}, {}), {});
+  assert.equal(matchingQuality(renderValues({}, {})), '');
+  assert.deepEqual(renderValues({}, {}, { authored: {}, legacyScale: .8 }), { antialias: 'auto', ambientOcclusion: 'off', renderScale: .8 });
+  assert.deepEqual(renderValues({}, { quality: 'medium' }, { authored: { ambientOcclusion: 'off', antialias: 'msaa-2' }, legacyScale: .8 }),
+    { ambientOcclusion: 'off', antialias: 'msaa-2', renderScale: 1, quality: 'medium' });
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: 'high' }), '', 'the matching tuple cannot mask the actual profile');
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: undefined }), 'low', 'a match without an applied profile can still be displayed');
+});
+
+test('complete presets stay sparse, and clearing a field follows later app and preset changes', () => {
+  const manifest = { name: 'Viewer', renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } as const;
+  assert.equal(matchingQuality(renderValues(manifest, {})), 'medium');
+  let intent = patchRenderIntent(manifest, {}, { antialias: 'auto' });
+  assert.deepEqual(intent, { antialias: 'auto' });
+  intent = patchRenderIntent(manifest, intent, { antialias: 'msaa-2' });
+  assert.deepEqual(intent, {});
+  assert.equal(renderValues({ ...manifest, renderingDefaults: { antialias: 'off' } }, intent).antialias, 'off');
+  intent = patchRenderIntent(manifest, intent, { preset: 'medium' });
+  assert.deepEqual(intent, { preset: 'medium' });
+  intent = patchRenderIntent(manifest, intent, { ambientOcclusion: 'off' });
+  assert.equal(matchingQuality(renderValues(manifest, intent)), '');
+  intent = patchRenderIntent(manifest, intent, { ambientOcclusion: 'half' });
+  assert.deepEqual(intent, { preset: 'medium' });
+  intent = patchRenderIntent(manifest, intent, { preset: 'high' });
+  const stored = withRenderIntent(manifest, intent);
+  assert.deepEqual(renderIntent(stored), { preset: 'high' });
+  assert.deepEqual(renderForRuntime(stored), RENDER_RECIPES.high);
+  assert.deepEqual(withRenderIntent(stored, patchRenderIntent(stored, intent, { preset: null })), manifest);
 });

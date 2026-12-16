@@ -61,6 +61,7 @@ import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
+import { renderForRuntime } from '../ui/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -317,6 +318,15 @@ export async function describeProject(projects: string, p: Project, panel: Panel
   };
 }
 
+function managedAppOrigin(value: string | undefined): string | null {
+  if (value === 'https://app.local') return value;
+  try {
+    const origin = new URL(value ?? '');
+    if (origin.origin === value && origin.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)) return origin.origin;
+  } catch { /* not a local app */ }
+  return null;
+}
+
 export function createServer(opts: ServerOptions = {}): PanelServer {
   const core = opts.repo ?? opts.panel?.repo ?? REPO;
   const workspace = opts.workspace ?? opts.panel?.workspace ?? WORKSPACE;
@@ -378,9 +388,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    const reject = checkRequest(method, req.headers, port);
-    if (reject) throw new HttpError(403, reject);
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+    const report = method === 'POST' && url.pathname === '/api/app-rendering';
+    const reject = checkRequest(report ? 'GET' : method, req.headers, port);
+    if (reject) throw new HttpError(403, reject);
+    if (report) {
+      const origin = managedAppOrigin(req.headers.origin);
+      if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'Origin');
+    }
     const parts = url.pathname.split('/').filter(Boolean);
     if (closing || panel.restartPending && !['/api/ping', '/api/restart'].includes(url.pathname)) {
       res.setHeader('connection', 'close');
@@ -539,7 +556,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, usable(p).rendering);
+        html = renderingDocument(html, renderForRuntime(usable(p)));
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
         res.end(previewNoticesDocument(html)); return;
@@ -698,6 +715,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, cursor);
+    }
+    // Reports from managed apps are scoped observations, not settings writes.
+    if (report) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      const raw = await readBody(req, 1024);
+      let body: unknown;
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid rendering baseline'); }
+      panel.reportRenderingBaseline(url.searchParams, body);
+      res.writeHead(204, { 'cache-control': 'no-store' }); res.end(); return;
     }
     // The Render settings a running app reads live, behind the same run scope as its cursor.
     if (is('GET', 'app-rendering')) {
