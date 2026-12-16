@@ -1,0 +1,99 @@
+# Debug module delta
+
+## ADDED Requirements
+
+### Requirement: An operation resolves the selected Debug layouts together
+
+An app's portable runtime intent SHALL carry layout references, not enablement, cards or Debug topic bindings. Admission SHALL read the separate app overlay switch and resolve the selection from one revision of the retained Debug library. Unsupported targets SHALL omit the overlay. An empty selection or Off SHALL NOT resolve a default overlay.
+
+#### Scenario: Several layouts selected
+- **WHEN** a supported hosted operation admits an enabled selection with multiple layouts
+- **THEN** it uses the selected layouts in deterministic library order, preserving each layout's card order and independent card settings
+- **AND** the retained library's overlay options and shortcut are kept, and an edit after admission does not change the snapshot
+
+#### Scenario: Selected layout deleted
+- **WHEN** a layout is deleted from the Debug library
+- **THEN** it no longer participates in effective selections, without choosing a different layout in its place or changing an already admitted snapshot
+- **AND** if none remain, the overlay is off and its switch is disabled
+
+#### Scenario: Browser and Headset
+- **WHEN** a Browser or Headset operation is admitted
+- **THEN** it does not load or ship native overlay configuration or assets
+
+## MODIFIED Requirements
+
+### Requirement: Each app selects a debug preset
+
+The app's existing supported Debug controls SHALL use the current platform's layout selection and enablement. New or empty selections SHALL start Off. An authorized running-app edit SHALL update the current run only without changing overlay visibility or saving the selection. Unsupported Debug SHALL stay hidden and packages SHALL remain independent.
+
+#### Scenario: Fresh app preferences
+- **WHEN** an app has no explicit Debug selection
+- **THEN** the header switch is off and disabled, launch requests no overlay and the person can choose a supported layout using the existing control
+
+#### Scenario: No duplicate app Settings controls
+- **WHEN** the person opens settings or changes app Debug controls
+- **THEN** the controls stay in their existing surfaces without a second layout chooser, unrelated settings remain intact and enabling uses the remembered selection
+
+#### Scenario: App with its own preset
+- **WHEN** an app selects Cameras, enables the overlay and starts
+- **THEN** its Debug card shows Cameras cards with live data
+
+#### Scenario: App set to None
+- **WHEN** the Debug switch is off
+- **THEN** the card shows only Debug is off., has no widgets and watches no app topics
+
+#### Scenario: Re-enable Debug
+- **WHEN** the switch is turned on after choosing a layout and turning Debug off
+- **THEN** the previous remaining layout selection returns without a global-default fallback
+
+#### Scenario: Matching profile lists
+- **WHEN** the app layout choices and the Debug library list are opened
+- **THEN** the named options follow the same persisted order without a separate Default or None item in the app list
+
+#### Scenario: Stable compact profile control
+- **WHEN** the person chooses layouts of different label lengths
+- **THEN** the compact control retains its width and viewport constraints
+
+#### Scenario: Switch input modality
+- **WHEN** the switch is toggled by pointer or keyboard
+- **THEN** pointer activation has no focus ring and keyboard activation retains focus indication
+
+#### Scenario: Selected preset was deleted
+- **WHEN** an app's chosen layout no longer exists
+- **THEN** it is removed from effective layout selection without reselecting a default, with an empty result left off
+
+#### Scenario: Debug unavailable
+- **WHEN** Debug is unavailable or unsupported for the selected app
+- **THEN** the entire Debug block is hidden without hiding independent run warnings or errors
+
+#### Scenario: App stopped or another workflow tab selected
+- **WHEN** supported Debug is available and the app is stopped or changes workflow tab
+- **THEN** the existing card and controls remain available and widgets show their no-data state
+
+#### Scenario: Uncluttered header
+- **WHEN** the app Debug card is shown
+- **THEN** its layout control keeps an accessible name without a visible Profile label or Open Debug link
+
+#### Scenario: Widget headings
+- **WHEN** widgets render in the app panel, Debug page or hosted overlay
+- **THEN** titles do not repeat source-group subtitles and the Debug library retains its groups
+
+#### Scenario: Change profile while running
+- **WHEN** the person explicitly changes an authorized running app's Debug selection
+- **THEN** only that run's overlay changes and keeps its visibility; Stop discards the change without affecting future launches or packages
+
+#### Scenario: Another app is running
+- **WHEN** a person selects an app other than the running app
+- **THEN** its cards and controls belong to that selected app and show no other app's live data
+
+### Requirement: Packages carry the app's debug preset
+
+A supported hosted package SHALL freeze the admitted enabled layouts and required card library, with a shortcut that works without the panel. A disabled or empty selection SHALL ship no debug config or card library. An online host SHALL not inject local overlay code or app assets into the published page.
+
+#### Scenario: Packaged app with a preset
+- **WHEN** an app using Performance is packaged for local hosted execution
+- **THEN** its shortcut shows the frozen Performance cards without the panel
+
+#### Scenario: Packaged app set to None
+- **WHEN** Debug is Off or has no layouts at Build admission
+- **THEN** the package holds no debug files and the shortcut does nothing
