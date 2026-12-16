@@ -12,7 +12,7 @@ export interface RunViewSource extends Omit<RunSnapshotSource, 'manifest' | 'own
   registry: RunRegistry;
   manifest: object | null | undefined;
   /** Omit a list while discovery is pending; an empty list is a loaded result. */
-  screens?: { monitors?: ReadonlyArray<{ index: number }>; providers?: ReadonlyArray<{ name: string; role?: string; builtin?: boolean }> };
+  screens?: { monitor?: { option: string; label?: string }; monitors?: ReadonlyArray<{ index: number; option?: string }>; providers?: ReadonlyArray<{ name: string; role?: string; builtin?: boolean }> };
 }
 interface SwitchObservation { checked: boolean; inverted?: boolean }
 export interface PageLaunchSource {

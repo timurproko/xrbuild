@@ -9,8 +9,7 @@ import { createPlatformAdapters } from './platform-adapters.js';
 import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
-import { resolveRun } from './run-resolver.js';
-import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
+import { presetRecord } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -24,10 +23,14 @@ import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithS
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
-import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
+import { mountRunPresets } from './run-presets.js';
+import { createRunSettings, runFieldValues, runGroupValues } from './run-settings-state.js';
+import { RUN_SLOTS, applicableValues, deliveryChoice, projectPortableValues, runPlatformOn, runPlatformSeed } from './portable-run-adapter.js';
+import { runPlatformChoice, surfacePlatformChoice } from './platform-state.js';
+import { emptySaveState, enqueueEdits, overlayManifest } from './settings-save-state.js';
 import { handBuildReason } from './hand-package-support.js';
 import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
-import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
+import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import { isPanelNetworkError, PanelNetworkError } from './panel-availability.js';
@@ -134,16 +137,16 @@ const settingsWriter = new SettingsWriter({
   saved: (id, result) => {
     for (const list of [state.projects, state.archived]) {
       const index = list.findIndex((project) => project.id === id);
-      if (index >= 0) list[index] = { ...result, manifest: settingsWriter.overlay(id, result.manifest) };
+      if (index >= 0) list[index] = presentProject(result);
     }
   },
-  rolledBack: (id, manifest, error) => {
+  rolledBack: (id, _manifest, error) => {
     const previous = selected()?.id === id ? selected().manifest : null;
-    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id) project.manifest = structuredClone(manifest);
+    representProject(id);
     const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
     if (selected()?.id === id) {
       if (appErrors.length) {
-        restoreAppSettingsFields(previous, manifest);
+        restoreAppSettingsFields(previous, selected().manifest);
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
       } else {
@@ -156,6 +159,31 @@ const settingsWriter = new SettingsWriter({
   },
   changed: (id) => { if (selected()?.id === id) renderSettingsStatus(); },
 });
+
+/**
+ * Each app's Run settings as the panel saves them: its Run platform, that platform's values and presets, and the receipt an
+ * action presents (run-settings-state.js). Read for the selected app, and again whenever the panel says they changed.
+ */
+const shownRunSettings = new Map();
+const runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: (id) => {
+  const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null]);
+  if (shownRunSettings.get(id) === key) return;
+  shownRunSettings.set(id, key);
+  representProject(id);
+  if (selected()?.id === id) { renderDetailAfterPress(false); renderRun(); }
+  document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
+} });
+/** Reads an app's Run settings once; a failure is kept, and an action that needs them says it. */
+const ensureRunSettings = (p) => { if (p?.manifest?.kind === 'app' && !runSettings.view(p.id) && !runSettings.problem(p.id)) void runSettings.ensure(p.id).catch(() => {}); };
+/** Runs an action on exactly the Run settings shown. The panel refuses it when they changed since; then the new ones show. */
+async function withRunReceipt(id, send) {
+  await platformFlow.settled(id);
+  try { return await send(await runSettings.receipt(id)); }
+  catch (error) {
+    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') await runSettings.reload(id).catch(() => {});
+    throw error;
+  }
+}
 
 /** Version fields whose save is taking noticeable time: a redraw meanwhile keeps their spinner. */
 const busyFields = new Set();
@@ -572,20 +600,8 @@ async function loadProjectsOnce() {
     setPublicationJobView(project.id, job.id, publication, status, target);
     restoredProjects.add(project.id);
   }
-  const retainPublicationEdit = (project) => {
-    const pending = state.savingPublication.get(project.id) ?? state.publicationJobViews.get(project.id);
-    if (project.manifest) project = { ...project, manifest: settingsWriter.overlay(project.id, project.manifest) };
-    project = retainPlatformPreview(project);
-    if (!pending || !project.manifest) return project;
-    const publisher = pending.publication.publisher;
-    const status = pending.status ?? project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
-    return { ...project,
-      manifest: { ...project.manifest, publication: structuredClone(pending.publication) },
-      publication: { ...project.publication, status },
-    };
-  };
-  state.projects = r.projects.map(retainPublicationEdit);
-  state.archived = (r.archived ?? []).map(retainPublicationEdit);
+  state.projects = r.projects.map((project) => presentProject(project));
+  state.archived = (r.archived ?? []).map((project) => presentProject(project));
   state.projectProblems = r.problems ?? [];
   // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
   platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
@@ -604,6 +620,10 @@ async function loadProjectsOnce() {
       localStorage.setItem('panel.selected', next.id);
     } else localStorage.removeItem('panel.selected');
   }
+  // The selected app's Run settings arrive with it, so its first render already shows them.
+  const shown = selected();
+  if (shown?.manifest?.kind === 'app') await runSettings.reload(shown.id).catch(() => {});
+  if (sequence !== projectsLoadSequence) return;
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
   renderRun();
@@ -627,7 +647,15 @@ const loadRemoteUpdates = async () => {
   if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
   renderUpdate();
 };
-const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
+/** The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now. */
+const loadMonitors = async () => {
+  try { state.monitors = ((await api('GET', '/api/monitors')).monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` })); }
+  finally { state.monitorsLoaded = true; state.monitorsAt = Date.now(); }
+};
+// A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
+const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors().then(() => renderDetail()).catch(() => {}); };
+setInterval(refreshMonitors, 60_000);
+document.addEventListener('visibilitychange', refreshMonitors);
 /*
  * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
  * pending component rebuild finishes and while the panel starts: the last good answer shows every platform tab at once
@@ -649,6 +677,7 @@ const loadPlugins = async () => {
   state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
   state.pluginsLoaded = true;
   if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
+  for (const { id } of allProjects()) representProject(id);
   renderDetail();
   renderHost();
   // Settings reads none of this inventory: redrawing it here would drop the focus or open dropdown of whoever is using it.
@@ -1139,7 +1168,7 @@ $('#icon-menu').addEventListener('click', action(async (e) => {
   if (color === 'blue') delete m.iconColor;  // blue is the default
   else m.iconColor = color;
   delete m.iconShape;
-  await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+  await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
   await loadProjects();
   // Keep the palette open so the generated icon behind it acts as a live preview while cycling.
   menu.querySelectorAll('[data-icon-color]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.iconColor === color)));
@@ -1272,9 +1301,7 @@ $('#display-menu').addEventListener('click', action(async (e) => {
   closeMenu();
   await loadMonitors();
   if (!p || selected()?.id !== p.id) return renderDetail(false);
-  const fallback = refreshedDesktopDisplay(p.manifest, state.monitors);
-  // The Display field's choice of the connected primary monitor, saved as choosing it in the field saves it.
-  if (fallback) { await editRunParameter(p, { type: 'hidden', name: menu.dataset.field, value: fallback, dataset: { runParam: menu.dataset.param } }); return; }
+  // A screen that is gone stays chosen, shown as not available, until the person chooses another one.
   renderDetail(false);
 }));
 
@@ -1368,7 +1395,7 @@ function startRename(id) {
       if (save && name && name !== p.manifest.name) {
         const m = structuredClone(p.manifest);
         m.name = name;
-        await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+        await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
       }
     } catch (e) {
       report(e);
@@ -1670,35 +1697,29 @@ const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'previe
 const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
 
 /**
- * Starts an app with its Develop choices: the Develop controls when they are on screen, otherwise the same
- * remembered choices they would show, so the header Run works from every tab.
+ * Starts an app on its saved Run settings, from every tab alike. Only how it is started (Dev server, hand timeline) is the
+ * page's own.
  */
-function startProjectRun(p, handTimeline = false) {
-  const m = p.manifest;
-  if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
-  // A DOM switch is an observation, not necessarily the value (Perspective's knob is inverted).
-  const observe = id => { const box = $(`#act-${id}`); return box ? { checked: box.checked, inverted: box.hasAttribute('data-run-inverted') } : undefined; };
-  const dev = !!p.canDev && (!p.entryExists || devMode(p));
-  const devControl = p.canDev ? observe('dev') : undefined;
-  const flat = flatMode(p), flatControl = observe('flat');
-  const preview = isHeadset(m), displayDisabled = !preview && displayProviderOff(m);
-  const debugPreset = preview ? null : resolvedDebug(p)?.id ?? 'none';
-  const fullscreen = (preview || displayDisabled || (m?.display ?? 'desktop') === 'desktop') && fullscreenMode(p);
-  const launch = resolveRun({ operation: 'page-launch', backend: preview ? 'preview' : 'native', manifest: m,
-    preferences: { dev, flat, fullscreen }, controls: { dev: devControl, flat: flatControl, fullscreen: observe('fullscreen') }, canDev: p.canDev, displayDisabled });
-  if (preview) {
+async function startProjectRun(p, handTimeline = false) {
+  await platformFlow.settled(p.id);
+  const { platform } = await runSettings.ensure(p.id);
+  if (platform === 'headset') throw new Error('Running on a headset is not supported yet. Build a package instead.');
+  // The Run tab's own platform and values, whichever tab this is started from.
+  const run = presentProject(p.served ?? p, 'display'), flat = flatMode(run);
+  const mode = p.canDev && (!p.entryExists || devMode(run)) ? 'dev' : 'built';
+  if (platform === 'browser') {
     const token = crypto.randomUUID();
-    return startManagedRun(p, launch.mode, launch.flat, async () => {
-      const started = await api('POST', `${projectUrl(p.id)}/preview`, { ...launch, token });
+    return startManagedRun(p, mode, flat, async () => {
+      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/preview`, { receipt, mode, token }));
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
     });
   }
-  return startManagedRun(p, launch.mode, launch.flat, () => api('POST', `${projectUrl(p.id)}/run`, {
-    ...launch, ...(debugPreset ? { debugPreset } : {}), ...(handTimeline === true ? { handTimeline: true } : {}),
+  return startManagedRun(p, mode, flat, () => withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/run`, {
+    receipt, mode, ...(handTimeline === true ? { handTimeline: true } : {}),
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
-  }));
+  })));
 }
 
 /** Whether a project is built for a WebXR headset (manifest `target`; unset = the host). */
@@ -1910,22 +1931,13 @@ async function selectControllerSchema(p, id) {
   form.set('controllerMapping', id);
   await saveSettings(p, form, 'controllerMapping');
 }
-async function saveAppHandPreset(projectId, storeId) {
-  const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
-  if (!p?.manifest || p.manifest.handPreset === id) return;
-  if (p.readOnly) {
-    const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
-    await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: id } });
-    await loadProjects(); return;
-  }
-  const previous = p.manifest, saving = settingsWriter.enqueue(p.id, previous, { ...structuredClone(previous), handPreset: id });
-  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
-  renderDetail(true);
-  await saving; await loadProjects();
+/** The app's Hands preset. Only a preset of the Hands list can be chosen: Custom values are saved as a preset first. */
+async function saveAppHandPreset(projectId, presetId, name = '') {
+  return saveRunChoice(projectId, () => runSettings.edit(projectId, (view) => runGroupValues(view.values, 'hands', { presetId })), { name });
 }
 async function openHandsAdjust(presetId, presetName) {
   // The same rule as the Hands page: an edit here never changes a saved preset. The first one copies the app's preset
-  // into the Custom values, which the app then uses; Save preset… in this dialog's presets menu is the only overwrite.
+  // into Custom values, shown here; the app uses them once Save preset… in this dialog's presets menu made them a preset.
   const projectId = selected()?.id;
   if (!document.querySelector('link[data-hands-css]')) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
@@ -1951,7 +1963,7 @@ async function openHandsAdjust(presetId, presetName) {
     // values or the workspace's Custom values.
     const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
-    // The server moved this edit to the app's own Custom values: the app follows them, and every tab reloads them.
+    // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
     if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
     return data;
   };
@@ -1960,9 +1972,9 @@ async function openHandsAdjust(presetId, presetName) {
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
-  async function usePreset(id, name) {
+  async function usePreset(id, name, { save = true } = {}) {
     // The dialog shows the chosen values at once; the app's choice saves alongside.
-    const saving = saveAppHandPreset(projectId, id);
+    const saving = save ? saveAppHandPreset(projectId, id) : null;
     presetId = id;
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
@@ -1973,7 +1985,7 @@ async function openHandsAdjust(presetId, presetName) {
   async function followCustom(custom) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { await queue.catch(() => {}); await usePreset(custom, 'Custom'); } catch (error) { report(error); } finally { following = false; }
+    try { await queue.catch(() => {}); await usePreset(custom, 'Custom', { save: false }); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
@@ -2045,9 +2057,9 @@ async function openHandsAdjust(presetId, presetName) {
         if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
         if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
         if (operation === 'delete') {
-          // Deleting the app's preset keeps its values: they become the app's own Custom values, and the app stays on them.
+          // Deleting the app's preset keeps its values here as Custom; the app's choice stays and shows as not available.
           const deleted = await presetApi('DELETE', `/${args.id}`, { revision, app: projectId, ...(args.id === presetId ? { keepValues: true } : {}) });
-          if (args.id === presetId) await usePreset(deleted.kept ?? 'default', 'Custom');
+          if (args.id === presetId) await usePreset(deleted.kept ?? 'default', 'Custom', { save: false });
           return listed();
         }
         if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision, app: projectId }); await usePreset(args.id, name(args.id)); return listed(); }
@@ -2200,10 +2212,8 @@ setInterval(() => {
   if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
-/** The app's Hands preset as runs resolve it: its own while it exists (Custom reads Default), else the first named one, else Default. */
+/** The Hands preset whose facts Settings shows: the app's own while it exists, else the first named one, else Default. */
 function appHandPresetId(p, m) {
-  if (m.handPreset === 'custom') return 'default';
-  if (p.handCustomPreset && m.handPreset === p.handCustomPreset) return m.handPreset;
   const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
@@ -2496,19 +2506,10 @@ function reportPublicationFailure(job) {
   toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
-/** Publish's Run platform is not its Build slot: snapshot that slot without changing the saved platform. */
+/** A Headset app publishes its Headset Run values, whatever platform Publish shows. */
 async function publicationRunRequest(p) {
-  const choice = slotChoice(p, 'build') ?? (isPackagedHeadset(p.manifest) ? platformChoiceOf(p.manifest) : null);
-  if (!choice) return {};
-  const manifest = settingsManifestFor(p.manifest, choice);
-  if (!isPackagedHeadset(manifest)) return {};
-  const projected = { ...p, manifest }, view = projectRunView(projected);
-  if (!view) throw new Error('Headset Run settings are unavailable; enable its platform before publishing.');
-  const run = presetRecord(view.entry, view.snapshot.effective);
-  const key = runPresetKey(projected);
-  if (key && localStorage.getItem(key)) await runPresets.ensure();
-  const preset = appRunPreset(projected);
-  return { ...(preset ? { runPreset: preset.id } : {}), run };
+  const { platform } = await runSettings.ensure(p.id);
+  return platform === 'headset' ? { run: currentRunValues(presentProject(p.served ?? p, 'build')) } : {};
 }
 
 async function startPublicationJob(p, operation, body) {
@@ -2744,9 +2745,9 @@ async function startSourceExport(p) {
   const pending = settingsWriter.entry(p.id);
   await pending?.running;
   if (pending?.error) throw pending.error;
-  // Export packages what RUN shows, as Build does: the app's Run preset, or Custom (the current Run values).
-  const current = allProjects().find((project) => project.id === p.id) ?? p, runPreset = appRunPreset(current);
-  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
+  // Export packages what RUN shows, as Build does.
+  const current = allProjects().find((project) => project.id === p.id) ?? p;
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { run: currentRunValues(current) });
   showProgressDialog('source', job);
 }
 
@@ -3065,53 +3066,137 @@ const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const surfaceKey = () => 'panel.surface';
 /**
  * Run and Build share one selected platform per project, by slot of the shared slot table (platform-declarations.js):
- * each surface shows the slot's own platform. It replaces the two per-surface choices, which are only read (the Run
- * tab's first) until the slot is first chosen; old data is never rewritten. Selection, saves, Run pins and the slot
- * order are decided by platform-state.js; platform-adapters.js performs their effects through this page's IO.
+ * each surface shows the slot's own platform. The panel keeps the slot with the app; only choosing a platform saves one.
+ * Selection, saves, Run pins and the slot order are decided by platform-state.js; platform-adapters.js performs their
+ * effects through this page's IO.
  */
 const projectById = (id) => allProjects().find((project) => project.id === id) ?? null;
 /** What the selection decisions know of a project: its platform, each surface's offered platforms and tab facts. */
 function platformFacts(p) {
   const m = p.manifest, display = choicesForSurface(p, 'display');
-  return { id: p.id, preferenceId: preferenceId(p), kind: m?.kind, current: platformChoiceOf(m), options: { display, build: choicesForSurface(p, 'build') },
+  return { id: p.id, kind: m?.kind, current: platformChoiceOf(m), options: { display, build: choicesForSurface(p, 'build') },
     publishShown: publishTabShown(p), componentsPending: !!componentsPending(p),
     // Launch only: a packaged WebXR platform does not run here, and Publish never takes one (it shows the app as it runs).
     packagedHeadset: isPackagedHeadset(m), headsetChoices: display.filter(headsetChoice) };
 }
 const platformFailure = (error) => error instanceof ApiError
-  ? { status: error.status, needsConfirm: !!error.data?.details?.needsConfirm, ...(error.status === 400 && error.data?.fields ? { fields: error.data.fields } : {}) } : {};
+  ? { status: error.status, needsConfirm: !!error.slot || !!error.data?.details?.needsConfirm, ...(error.status === 400 && error.data?.fields ? { fields: error.data.fields } : {}) } : {};
+/**
+ * The app as Settings shows it, from what the panel served: on the platform the tab's slot selects, with that platform's saved
+ * Run values over the app's own and the edits still being saved on top. `served` stays what the panel saved, and every whole
+ * write starts from it. `surface` is the tab (else the one open).
+ */
+function presentProject(served, surface = null) {
+  if (!served.manifest) return { ...served, served };
+  let project = { ...served, served, runChoices: {}, runShown: false, manifest: settingsWriter.overlay(served.id, served.manifest) };
+  const own = project.manifest, view = runSettings.view(served.id), choice = shownPlatformChoice(project, view, surface ?? platformFlow.surface(project));
+  if (choice && choice !== platformChoiceOf(own)) {
+    const { next, target, packaging } = platformChoiceManifest(project, own, choice);
+    project = { ...project, manifest: next, packaging, publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
+  }
+  const shown = platformChoiceOf(project.manifest);
+  if (view && runPlatformSeed(shown) === view.platform) {
+    const values = applicableValues(view.platform, shown, view.values, appInputs(project.manifest).includes('hand'));
+    const { manifest, flat, fullscreen } = projectPortableValues(view.platform, project.manifest, values, { displayNames: (state.plugins?.providers ?? []).filter((provider) => provider.role === 'display').map((provider) => provider.name) });
+    project = { ...project, manifest, runChoices: { flat, fullscreen }, runShown: true };
+  }
+  const pending = state.savingPublication.get(project.id) ?? state.publicationJobViews.get(project.id);
+  if (!pending) return project;
+  const status = pending.status ?? project.publicationDestinations?.[pending.publication.publisher]?.status ?? project.publication?.status ?? null;
+  return { ...project, manifest: { ...project.manifest, publication: structuredClone(pending.publication) }, publication: { ...project.publication, status } };
+}
+/** The platform a tab shows: the slot's there; null keeps the app's own (no slot known, Build locked, a platform outside the slots). */
+function shownPlatformChoice(p, view, surface) {
+  // Which platforms a tab offers is the plugins' answer; until it is here, each app keeps its own.
+  if (!state.plugins) return null;
+  const facts = platformFacts(p), slot = platformFlow.slot(p.id), mapping = platformSlotMapping(), pending = platformFlow.pendingChoice(p.id);
+  // A platform outside the shared slots has no other tab to show on; every other press shows by its slot, on each tab.
+  if (pending && !runPlatformOn(pending, 'run', mapping) && !runPlatformOn(pending, 'build', mapping)) return pending;
+  if (!slot || surface === 'build' && facts.componentsPending) return null;
+  if (surface === 'publish') {
+    const choice = mapping[slot]?.publish;
+    return facts.options.display.includes(choice) && !headsetChoice(choice) ? choice : runPlatformChoice(facts, slot, surface, mapping);
+  }
+  if (surface === 'build' && view && slot === RUN_SLOTS[view.platform] && deliveryChoice(p.manifest, view.platform) === facts.current) return null;
+  const own = mapping[slot]?.[surface === 'display' ? 'run' : surface];
+  if (own && !facts.options[surface]?.includes(own)) {
+    // A platform of its own (a plugin's, outside the shared slots) shows as itself where its slot's platform is not offered.
+    if (view && facts.options[surface]?.includes(facts.current) && runPlatformSeed(facts.current) === view.platform) return null;
+    // Run never shows another platform than the one it starts: one no plugin offers now stays selected and says so.
+    if (surface === 'display') return own;
+  }
+  return surfacePlatformChoice(facts, slot, surface, mapping);
+}
+/** Shows every copy of an app the page holds afresh, from what the panel served for it. */
+function representProject(id) {
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project.served) Object.assign(project, presentProject(project.served));
+}
+/** The app's saved manifest with the changes made to the shown one: what Run shows of other settings is never written into it. */
+const savedManifest = (p, next) => !p.served ? next
+  : overlayManifest(enqueueEdits(emptySaveState(p.manifest), p.manifest, next), settingsWriter.overlay(p.id, p.served.manifest));
+/** The Run platform a Build press replaced, to put back if its manifest is then refused. */
+const replacedRunPlatforms = new Map();
+/** Saves the app's Run platform. Another page's newer choice is never overwritten: it shows instead. */
+async function saveRunPlatform(projectId, surface, choice) {
+  const platform = runPlatformOn(choice, surface === 'display' ? 'run' : surface, platformSlotMapping()), saved = (await runSettings.ensure(projectId)).platform;
+  if (platform === saved || !platform && surface === 'build') return;
+  try {
+    if (!platform) throw new Error('Choose this platform on Build: Run starts apps on Desktop or Browser.');
+    await runSettings.platform(projectId, platform);
+  }
+  catch (error) {
+    toast({ id: `platform-save-${projectId}`, title: 'Not saved', message: error.message, tone: 'err' });
+    throw Object.assign(error, { slot: true });
+  }
+  if (!replacedRunPlatforms.has(projectId)) replacedRunPlatforms.set(projectId, saved);
+}
+/** The second half of a Build press, the app's build target. Refused for good, the Run platform goes back too. */
+async function saveBuildPlatform(projectId, write, { retried = false } = {}) {
+  try { await write(); replacedRunPlatforms.delete(projectId); }
+  catch (error) {
+    const rebases = !retried && error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm;
+    const previous = replacedRunPlatforms.get(projectId);
+    if (previous && !rebases) await runSettings.platform(projectId, previous).catch(() => {});
+    throw error;
+  }
+}
 /** One platform write: after any field write of the app, onto the saved manifest; the projects reload before it settles. */
-async function writePlatformChoice(projectId, choice) {
+async function writePlatformChoice(projectId, surface, choice) {
   // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
   // write must finish before this whole-manifest write reads its base and starts.
   while (settingsWriter.entry(projectId)?.running) await settingsWriter.entry(projectId).running;
   if (settingsWriter.entry(projectId)?.error) throw settingsWriter.entry(projectId).error;
-  const current = await api('GET', projectUrl(projectId));
-  const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
-  await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  replacedRunPlatforms.delete(projectId);
+  await saveRunPlatform(projectId, surface, choice);
+  // Run's platform is the app's Run setting alone; Build's is also what the app is made for.
+  if (surface === 'build') await saveBuildPlatform(projectId, async () => {
+    const current = await api('GET', projectUrl(projectId));
+    if (platformChoiceOf(current.manifest) === choice) return;
+    const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
+    await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  });
   state.fieldErrors = {};
   await loadProjects();
 }
 /** A write refused as stale (409): the choice is written again onto the latest manifest. */
-async function rebasePlatformWrite(projectId, choice) {
-  await rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice);
+async function rebasePlatformWrite(projectId, surface, choice) {
+  await saveRunPlatform(projectId, surface, choice);
+  if (surface === 'build') await saveBuildPlatform(projectId, () => rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice), { retried: true });
   state.fieldErrors = {};
   state.dirty = false;
   await loadProjects();
 }
-const renderPlatformChange = (id, animate) => { if (selected()?.id !== id) return; if (animate) animateDetailHeights(() => renderDetail(true)); else renderDetail(true); };
+const renderPlatformChange = (id, animate) => { representProject(id); if (selected()?.id !== id) return; if (animate) animateDetailHeights(() => renderDetail(true)); else renderDetail(true); };
 const platformFlow = createPlatformAdapters({
-  storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value), remove: (key) => localStorage.removeItem(key) },
-  mapping: () => platformSlotMapping(), project: projectById, preferenceId, facts: platformFacts,
+  storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value) },
+  slot: (id) => RUN_SLOTS[runSettings.view(id)?.platform] ?? null,
+  mapping: () => platformSlotMapping(), project: projectById, facts: platformFacts,
   run: () => state.run, jobs: () => [...state.jobs.values()],
   render: renderPlatformChange,
-  preview: (p, choice) => previewPlatformChoice(p, choice),
-  snapshot: (p) => ({ project: p, manifest: p.manifest, packaging: p.packaging, publication: p.publication }),
-  restore: (base) => {
-    if (selected() !== base.project) return;
-    Object.assign(base.project, { manifest: base.manifest, packaging: base.packaging, publication: base.publication });
-    renderDetail(true);
-  },
+  preview: (p) => { state.dirty = false; representProject(p.id); if (selected()?.id === p.id) animateDetailHeights(() => renderDetail(true)); },
+  present: (p) => representProject(p.id),
+  snapshot: (p) => ({ project: p }),
+  restore: ({ project }) => renderPlatformChange(project.id, false),
   writeChoice: writePlatformChoice, rebaseChoice: rebasePlatformWrite, failure: platformFailure,
   reloadProjects: async () => { state.dirty = false; await loadProjects(); },
   fieldErrors: (fields) => { state.fieldErrors = Object.fromEntries(fields.map((field) => [field.field, field.message])); showFieldErrors(); },
@@ -3143,10 +3228,6 @@ const releaseRunSurfacePins = () => platformFlow.releasePins();
 /** The surface shown: a Run pin's, else the stored tab where it still fits the app's platform, else the platform's own. */
 const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
-  // An untouched Headset app can be the default Build choice without a stored slot yet. Remember that existing
-  // choice before Publish moves its manifest to the Run platform, so reload/publication cannot lose it.
-  if (surface === 'publish' && isPackagedHeadset(p.manifest) && !slotChoice(p, 'build'))
-    await choosePlatform(p, 'build', platformChoiceOf(p.manifest));
   await platformFlow.switchSurface(p, surface);
   // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
   if (surface === 'publish' && projectSurface(p) === 'publish' && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
@@ -3157,18 +3238,14 @@ async function selectProjectSurface(p, surface) {
     }
   }
 }
-/** Run toggles are app-level so Desktop and standalone WebXR never disagree. */
-const appRunPreferenceKeys = (name, p) => runPreferenceKeys(name, { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
-/**
- * A Run preference saved in this browser (true/false), or undefined when none is: the app's Run declaration then gives
- * its default. An older per-app or per-platform key is read once and kept under the app-level key.
- */
-const appRunOption = (name, p) => {
-  const keys = appRunPreferenceKeys(name, p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
+/** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */
+const devPreferenceKeys = (p) => runPreferenceKeys('dev', { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
+/** The Dev server choice saved in this browser (an older key is read once and kept under the app's), or undefined. */
+function devPreference(p) {
+  const keys = devPreferenceKeys(p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
   if (resolved.copy) localStorage.setItem(resolved.copy.key, resolved.copy.value);
   return resolved.value;
-};
-const setAppRunOption = (name, p, on) => localStorage.setItem(appRunPreferenceKeys(name, p)[0], on ? '1' : '0');
+}
 /** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
 const runPreference = (name, p) => {
   const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
@@ -3176,7 +3253,6 @@ const runPreference = (name, p) => {
 };
 const devMode = (p) => runPreference('dev', p);
 const flatMode = (p) => runPreference('flat', p);
-const fullscreenMode = (p) => runPreference('fullscreen', p);
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
 
@@ -3201,9 +3277,15 @@ function runFacts(p, m = p.manifest) {
     surface: { display: 'run', build: 'build', publish: 'publish' }[projectSurface(p)] ?? 'run',
   };
 }
-/** The app's Run preferences saved in this browser, for each preference its declaration binds. */
-function runPreferences(p, declaration) {
-  return Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
+/** The choices a Run declaration binds outside the manifest: the app's saved ones, and this browser's Dev server. */
+const runPreferences = (p, declaration) => Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, name === 'dev' ? devPreference(p) : p.runChoices?.[name]]));
+/** The app's saved screen as the Display field names it: a connected one by its option, else the label it was chosen with. */
+function pickedMonitor(p) {
+  const view = p.runShown ? runSettings.view(p.id) : null, slot = view?.values.general?.monitor;
+  if (view?.pendingMonitor) return { option: view.pendingMonitor };
+  if (!slot || slot === 'primary') return { option: 'primary' };
+  const screen = state.monitors.find((candidate) => candidate.slots?.includes(slot));
+  return screen ? { option: screen.option } : { option: slot, label: view.monitor?.label ?? 'Selected monitor' };
 }
 /** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
 function projectRunView(p, m = p?.manifest) {
@@ -3214,7 +3296,7 @@ function projectRunView(p, m = p?.manifest) {
   const preferences = runPreferences(p, entry.declaration);
   // An unbuilt app starts from source. Keep that override separate from the saved Dev switch.
   const preferenceOverrides = 'dev' in preferences && !p.entryExists ? { dev: true } : undefined;
-  const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
+  const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 /** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
@@ -3240,6 +3322,8 @@ function holdRunValue(name, value) {
 function settleRunValues(run) { if (pendingRunValues.get('flat')?.value === !!run?.flat) pendingRunValues.delete('flat'); }
 const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f.options.map((option) => option.value),
   optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
+  // A screen that cannot be told from another one is shown, but cannot be chosen.
+  disabledOptions: f.options.map((option) => option.value).filter((value) => value.startsWith('desktop:unidentified-')),
   disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
 const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
@@ -3267,14 +3351,12 @@ function runParameterHtml(p, { dialog = false } = {}) {
   const view = projectRunView(p);
   if (!view) return { row: '', fields: '' };
   const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
-  const sources = runOptionSources(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
+  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
   const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
   const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
   const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
   return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
 }
-/** Launch backend: whether the running view channel takes a live value now (the host's while this app runs; the browser preview's always). */
-const runLiveChannel = (p) => isHeadset(p.manifest) || projectRunning(p);
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 function followRunningView(p, preference, input) {
   if (preference.name !== 'flat') return;
@@ -3288,81 +3370,99 @@ function followRunningView(p, preference, input) {
   });
 }
 /**
- * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): written through the app's declaration
- * (run-page-model.js), then kept as every setting is. A browser preference is stored at once; a manifest value is shown
- * at once and saved by the shared writer (a switch in the background; a dropdown with its spinner).
+ * One change of an app's saved Run settings: shown at once, saved in order with the ones before it. A refused one goes back to
+ * what is saved, with the reason. `name` is the field whose dropdown shows the save. Resolves to whether it was saved.
+ */
+async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
+  const p = projectById(id);
+  if (!p?.manifest) throw new Error('The app is no longer listed');
+  if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
+  if (!runSettings.view(id)) await runSettings.ensure(id);
+  if (!projectById(id)?.runShown) {
+    // The platform just chosen is still being saved: the change belongs to it, so it waits for that.
+    const shown = platformChoiceOf(p.manifest);
+    await platformFlow.settled(id);
+    if (platformChoiceOf(projectById(id)?.manifest ?? {}) !== shown) throw new Error('The platform was not changed. Make the change again.');
+  }
+  if (!projectById(id)?.runShown) throw new Error('These settings belong to another platform than the app runs on. Choose the platform on Run first.');
+  state.dirty = false;
+  const saving = write();
+  renderDetailAfterPress(true); after();
+  const owner = () => name ? document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`) : null;
+  const busy = name ? setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150) : null;
+  const ended = () => { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); };
+  try { await saving; ended(); }
+  catch (error) {
+    ended();
+    if (error.data?.details?.reason === 'monitor-handle') await loadMonitors().catch(() => {});
+    if (selected()?.id === id) { renderDetail(true); for (const dropdown of document.querySelectorAll('#settings .dropdown')) refreshDropdown(dropdown); }
+    document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
+    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
+    return false;
+  }
+  after();
+  return true;
+}
+/**
+ * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): read through the app's declaration
+ * (run-page-model.js), then saved as the app's Run choice. While the app runs, its view switch changes that run only.
  */
 async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
-  const p = allProjects().find((candidate) => candidate.id === project.id) ?? project, view = projectRunView(p);
+  const p = projectById(project.id) ?? project, view = projectRunView(p);
   if (!view) return;
   const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null });
   if (!edit) return;
-  const effects = runEditEffects(edit, { dialog, liveChannel: runLiveChannel(p) });
-  if (effects.kind === 'preference') {
-    // A change while the app runs is temporary: it reaches that run only and is never saved, so the switch shows its
-    // pre-run value again when the run ends. Idle, it is the app's saved Run choice.
-    if (!effects.live) setAppRunOption(edit.preference.name, p, edit.preference.value);
-    // A value the running host will report back is held first, so this very render already shows it.
-    if (effects.live && edit.preference.name === 'flat' && !isHeadset(p.manifest)) holdRunValue('flat', !!edit.preference.value);
+  const effects = runEditEffects(edit, { dialog, liveChannel: projectRunning(p) });
+  if (edit.preference?.name === 'dev') {
+    if (!effects.live) localStorage.setItem(devPreferenceKeys(p)[0], edit.preference.value ? '1' : '0');
     if (effects.render) renderDetail(true);
-    if (effects.live) followRunningView(p, edit.preference, input);
+    after();
+    return;
+  }
+  if (effects.live) {
+    // A change while the app runs reaches that run only, so the switch shows its saved value again when the run ends. A
+    // value the running host will report back is held first, so this very render already shows it.
+    if (edit.preference.name === 'flat' && !isHeadset(p.manifest)) holdRunValue('flat', !!edit.preference.value);
+    if (effects.render) renderDetail(true);
+    followRunningView(p, edit.preference, input);
     after();
     return;
   }
   if (projectRunning(p)) return;
-  if (!effects.await) { saveRunSwitch(p, () => edit.manifest); after(); return; }
-  const previous = p.manifest, name = input.name;
-  const saving = settingsWriter.enqueue(p.id, previous, edit.manifest, { rollbackOnError: effects.rollback });
-  p.manifest = settingsWriter.overlay(p.id, previous);
-  // Every copy of the project the page holds shows the value at once, so no redraw while it saves shows the earlier one.
-  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === p.id && copy !== p) copy.manifest = settingsWriter.overlay(p.id, copy.manifest);
-  state.dirty = false;
-  // Show the choice at once (conditional fields and sections follow it); the saved manifest refreshes it after the write.
-  renderDetailAfterPress(true);
-  after();
-  // The spinner represents this write only, not subsequent project-catalogue refreshes.
-  const owner = () => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`);
-  const busy = setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150);
-  try { await saving; } finally { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); }
-  await loadProjects();
-  renderSettingsStatus();
-  after();
+  if (!sharedRun(p)) {
+    // The platform's own declared field: a value of the app's manifest, shown at once and saved like its other settings.
+    const saving = settingsWriter.enqueue(p.id, p.served?.manifest ?? p.manifest, savedManifest(p, edit.manifest), { rollbackOnError: true });
+    representProject(p.id); state.dirty = false;
+    renderDetailAfterPress(true); after();
+    await saving; await loadProjects();
+    after();
+    return;
+  }
+  const { id, optionSource } = edit.param, screen = optionSource && input.value.startsWith('desktop:') ? input.value.slice('desktop:'.length) : null;
+  await saveRunChoice(p.id, () => screen ? runSettings.monitor(p.id, screen) : runSettings.edit(p.id, (saved) => runFieldValues(saved, id, edit.value)),
+    { name: input.type === 'checkbox' ? '' : input.name, after });
 }
 
-// Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
-// Build packages from one, or from the current Run values.
-const runPresets = runPresetStore();
-/** The selected platform's checked owner supplies its preset-list identity. No declaration means no list. */
-const runPresetKey = (p) => { const entry = runEntryFor(panelRunRegistry(), p?.manifest); return entry ? selectedPresetKey(preferenceId(p), entry) : null; };
+/**
+ * Whether the fields Run shows are the saved Run settings of Desktop, Browser or Headset. A platform a plugin declares with
+ * its own fields keeps those in the app's manifest, and has no Run presets.
+ */
+function sharedRun(p) {
+  const entry = runEntryFor(panelRunRegistry(), p.manifest);
+  return !!entry && (entry.runPlatform.startsWith('core:') || !!runPlatformOn(platformChoiceOf(p.manifest), 'build'));
+}
+
+// Run presets: each platform's named values, kept by the panel. Applying one copies its values to the app; only Save preset
+// writes one. Run, Build and Publish use the values the app shows.
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
-/** What Run starts the app with now; a 3D display always runs fullscreen. */
+/** The Run values a package is made with, until its request carries the receipt. */
 function currentRunValues(p) {
   const view = projectRunView(p);
   return view ? presetRecord(view.entry, view.snapshot.effective) : null;
 }
-/** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
-async function applyRunValues(id, values) {
-  const p = allProjects().find((project) => project.id === id);
-  if (!p?.manifest) throw new Error('The app is no longer listed');
-  if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  const registry = panelRunRegistry(), entry = runEntryFor(registry, p.manifest);
-  if (!entry) throw new Error('Choose a Run preset for the selected platform');
-  const previousManifest = p.manifest;
-  let patch;
-  try {
-    // Ownership refusal precedes projectRunView's preference reads (which may copy a legacy alias).
-    const preset = presetValues(registry, entry, values), view = projectRunView(p);
-    patch = applyPresetValues(entry, preset, { manifest: previousManifest, facts: view.valueFacts, runDefaults: p.runDefaults });
-  } catch (error) { throw new Error(error.message); }
-  for (const [name, on] of Object.entries(patch.preferences)) setAppRunOption(name, p, on);
-  const saving = settingsWriter.enqueue(p.id, previousManifest, patch.manifest);
-  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
-  renderDetail(true);
-  await saving; await loadProjects();
-}
 /** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
 function syncRunPresets(el, p, shown) {
-  if (!shown || !projectRunView(p)) { runPresetMenu?.close(); return; }
+  if (!shown || !sharedRun(p)) { runPresetMenu?.close(); return; }
   runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
   if (runPresetFor !== p.id) {
     runPresetMenu?.dispose(); runPresetFor = p.id;
@@ -3370,39 +3470,18 @@ function syncRunPresets(el, p, shown) {
   } else runPresetMenu.refresh();
   el.querySelector('.project-workflow-tabs .hero-actions')?.prepend(runPresetSlot);
 }
-/** One Run preset state per app, shown by the Run tab's icon, the RUN section and the Run dialog: the preset last chosen while
- * the app's values still match it, else null (Custom: the current values). Build packages exactly this. */
+/** The preset the app's values equal, or null (Custom), as the panel matched them. */
 function appRunPreset(p) {
-  const context = runPresetContext(p), key = runPresetKey(p);
-  return context && key ? selectedRunPreset({ ...context, presets: runPresets.get()?.presets ?? [], chosen: localStorage.getItem(key) ?? '' }) : null;
-}
-/** The preset model receives the actual owner and values, never a shape-derived platform guess. */
-function runPresetContext(p) {
-  const view = projectRunView(p);
-  return view ? { registry: panelRunRegistry(), entry: view.entry, values: view.snapshot.effective, facts: view.valueFacts } : null;
+  const choice = p.runShown && sharedRun(p) ? runSettings.view(p.id)?.choice : null;
+  return choice?.kind === 'preset' ? choice : null;
 }
 /** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
-function runPresetOptions(projectId, after = () => {}) {
-  const project = () => allProjects().find((candidate) => candidate.id === projectId);
-  return {
-    store: runPresets, onError: report, registry: panelRunRegistry, runDefaults: () => project()?.runDefaults,
-    context: () => runPresetContext(project()),
-    chosen: () => { const key = runPresetKey(project()); return key ? localStorage.getItem(key) ?? '' : ''; },
-    choose: (id) => { const key = runPresetKey(project()); if (key) { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } queueMicrotask(() => { renderDetail(true); after(); }); },
-    apply: (values) => applyRunValues(projectId, values).then(after),
-  };
-}
-/** Choose a Run preset for the app (applies its values) or Custom (keeps the values, drops the preset). */
+const runPresetOptions = (projectId, after = () => {}) => ({ projectId, settings: runSettings, onError: report, after,
+  locked: () => { const p = projectById(projectId); return !!p && projectRunning(p); } });
+/** Choose a Run preset for the app: its values become the app's. Custom keeps the values as they are. */
 async function chooseRunPreset(projectId, id) {
-  const p = allProjects().find((candidate) => candidate.id === projectId);
-  if (!p) return;
-  const key = runPresetKey(p);
-  if (!key) throw new Error('Choose a Run preset for the selected platform');
-  if (!id || id === 'custom') { localStorage.removeItem(key); renderDetail(true); return; }
-  const preset = runPresets.get()?.presets.find((candidate) => candidate.id === id);
-  if (!preset) throw new Error('Run preset is missing');
-  localStorage.setItem(key, id);
-  await applyRunValues(projectId, runValues(preset, panelRunRegistry()));
+  if (!id || id === 'custom') { renderDetail(true); return; }
+  await saveRunChoice(projectId, () => runSettings.apply(projectId, id), { name: 'runPreset' });
 }
 /** Summary policy is model-owned; this adapter only reads cached provider names and keeps returned names for later. */
 function runSummaryChips(p) {
@@ -3412,7 +3491,7 @@ function runSummaryChips(p) {
   for (const display of runSummaryDisplays(view)) {
     try { const label = localStorage.getItem(`panel.displayLabel.${display}`); if (label !== null) known[display] = label; } catch { /* this view only */ }
   }
-  const summary = runSummary(view, { monitors: state.monitors, providers: state.plugins?.providers ?? [], known });
+  const summary = runSummary(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], known });
   for (const { display, label } of summary.remember) {
     try { localStorage.setItem(`panel.displayLabel.${display}`, label); } catch { /* this view only */ }
   }
@@ -3421,14 +3500,11 @@ function runSummaryChips(p) {
 /** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
  * the Hands preset's Ready chip; the gear opens the Run dialog. */
 function runSettingsField(p) {
-  const store = runPresets.get();
-  if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
-  const context = runPresetContext(p);
-  if (!context) return '';
-  const preset = appRunPreset(p), presets = platformPresets(context.registry, context.entry, store?.presets ?? []);
+  if (!projectRunView(p)) return '';
+  const saved = p.runShown && sharedRun(p) ? runSettings.view(p.id) : null, preset = appRunPreset(p), presets = saved?.presets ?? [];
   const tags = runSummaryChips(p);
   const chips = `<span class="status-chips run-chips" aria-label="Run values">${tags.map((chip) => `<span class="state neutral">${esc(chip)}</span>`).join('')}${moreChipHtml()}</span>`;
-  const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
+  const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: runSettings.view(p.id) || runSettings.problem(p.id) ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
 }
@@ -3549,7 +3625,6 @@ const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
-const pendingRenderEdits = new Map();
 const FOLLOW_RENDERING = '~follow';
 const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 /** Saved Render choices; while running the same controls apply to that run only. */
@@ -3558,7 +3633,9 @@ function renderingSettingsField(p, { divider = false } = {}) {
   if (m?.kind !== 'app' || isHeadset(m)) return '';
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   const live = runOverrides(p);
-  const intent = live?.rendering ?? pendingRenderEdits.get(p.id)?.intent ?? renderIntent(m);
+  const intent = live?.rendering ?? renderIntent(m);
+  // What was chosen here, over the app's own: only that can be cleared again.
+  const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   const { antialias, renderScale, ambientOcclusion } = values;
   const match = matchingQuality(values);
@@ -3568,7 +3645,7 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const selectedQuality = match && !complete ? `~match:${match}` : match;
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
   const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => {
-    const follow = key !== 'quality' && Object.hasOwn(intent, key);
+    const follow = key !== 'quality' && Object.hasOwn(chosen, key);
     const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
     return field(label, `rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {
@@ -3585,7 +3662,7 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
-  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(intent).length ? 'disabled' : ''}>Reset rendering</button></div>`;
+  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(chosen).length ? 'disabled' : ''}>Reset rendering</button></div>`;
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
@@ -3684,10 +3761,12 @@ function openRunAdjust(projectId) {
     // Conditional fields follow the same optimistic snapshot as Run, then the completed write.
     await editRunParameter(p, event.target, { dialog: true, after: render });
   }));
-  menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
+  if (sharedRun(project())) menu = mountRunPresets(dialog.querySelector('.run-adjust-presets'), runPresetOptions(projectId, render));
   const rolledBack = event => { if (event.detail.id === projectId) { render(); for (const owner of form.querySelectorAll('.dropdown')) refreshDropdown(owner); } };
+  const shown = event => { if (event.detail.id === projectId && !form.querySelector('[aria-expanded="true"]')) render(); };
   document.addEventListener('run-settings-rolled-back', rolledBack);
-  const close = () => { document.removeEventListener('run-settings-rolled-back', rolledBack); menu?.dispose(); dialog.remove(); };
+  document.addEventListener('run-settings-shown', shown);
+  const close = () => { document.removeEventListener('run-settings-rolled-back', rolledBack); document.removeEventListener('run-settings-shown', shown); menu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   render();
@@ -3783,6 +3862,7 @@ function renderDetail(force = false) {
     return;
   }
   state.dirty = false;
+  ensureRunSettings(p);
   const el = $('#detail');
   const toolsMenu = $('#project-tools-menu');
   const toolsHadFocus = document.activeElement === $('#project-tools');
@@ -3861,12 +3941,12 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
-  // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
-  // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
-  const ownCustom = !!p.handCustomPreset && m.handPreset === p.handCustomPreset;
-  const appPreset = m.handPreset === 'custom' || ownCustom || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
-  const presetId = appPreset === 'custom' ? 'default' : appPreset;
-  const presetChoices = appPreset === 'custom' || ownCustom ? [{ id: appPreset, name: 'Custom' }, ...presets] : presets;
+  // An unset choice follows the list's first preset; a chosen one that was deleted stays chosen and says so.
+  // `default` and `custom`, which an app may still hold from before, are no preset of the list: they read as unset.
+  const chosenPreset = ['default', 'custom'].includes(m.handPreset) ? undefined : m.handPreset;
+  const missingPreset = !!chosenPreset && !presets.some(p => p.id === chosenPreset);
+  const appPreset = chosenPreset ?? presets[0]?.id ?? '', presetId = missingPreset ? '' : appPreset;
+  const presetChoices = presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
@@ -3875,10 +3955,10 @@ function renderDetail(force = false) {
   // tab conditions over the app's stored Run values, the page's facts and the platform's declared capabilities.
   const features = runSettingsFeatures(projectRunView(sp, sm), { capabilities: platformCapabilities(sm, state.plugins) });
   const usesHands = features.includes('hands');
-  if (usesHands) refreshHandPresetStatus(presetId);
+  if (usesHands && presetId) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId, p.id)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: { ...Object.fromEntries(presetChoices.map(p => [p.id, p.name])), ...(missingPreset ? { [appPreset]: 'Deleted preset (not available)' } : {}) }, raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? `<span class="status-chips">${presetStatusHtml(presetId, p.id)}${moreChipHtml()}${handsInUseHtml()}</span>` : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). DEBUG shows where
   // the selected platform declares the overlay (platform-declarations.js) and the Debug module is installed.
   const debugApplies = features.includes('debug');
@@ -3988,9 +4068,8 @@ function renderDetail(force = false) {
       for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
-      // Build packages what RUN shows: the app's Run preset, or Custom (the current Run values).
-      const runPreset = appRunPreset(current);
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
+      // Build packages what RUN shows.
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', run: currentRunValues(current) });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -4195,31 +4274,6 @@ function platformChoiceManifest(p, previous, choice) {
   return { next, target, packaging };
 }
 
-/** The platform a project is still saving (the newest click wins), or null. */
-const pendingPlatformChoice = (id) => platformFlow.pendingChoice(id);
-
-/**
- * A project list read while a platform save is in flight still holds the old platform. Keep showing the chosen one,
- * as the click's own preview does, so a background reload cannot flip the selector back until the save lands.
- */
-function retainPlatformPreview(project) {
-  const choice = pendingPlatformChoice(project.id);
-  if (!choice || !project.manifest || platformChoiceOf(project.manifest) === choice) return project;
-  const { next, target, packaging } = platformChoiceManifest(project, project.manifest, choice);
-  return { ...project, manifest: next, packaging,
-    publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
-}
-
-function previewPlatformChoice(p, choice) {
-  const { next, target, packaging } = platformChoiceManifest(p, p.manifest, choice);
-  state.dirty = false;
-  p.manifest = next;
-  p.packaging = packaging;
-  if (target === 'webxr' && !next.platform) p.publication = p.publicationStandalone ?? p.publication;
-  animateDetailHeights(() => renderDetail(true));
-  return next;
-}
-
 /**
  * Runs a re-render of the project view and eases each card from its old height to its new one, so fields that a
  * platform switch adds or removes (Display, Input, Publish) open and collapse instead of jumping.
@@ -4274,18 +4328,6 @@ async function saveEmbed(p, platform, checked) {
   await loadProjects();
 }
 
-/**
- * A Run switch saved to the manifest behaves like every other switch (Debug Overlay, Fullscreen, 2D): it shows its new
- * state and summary chips at once, stays usable, and every press counts. The shared writer queues the saves in order and
- * a failed one rolls back with Not saved; no press waits for, or is undone by, an earlier save.
- */
-function saveRunSwitch(p, change) {
-  const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
-  const previous = project.manifest;
-  settingsWriter.enqueue(project.id, previous, change(previous), { rollbackOnError: true }).catch(() => { /* rolled back with Not saved */ });
-  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
-  renderDetail(true);
-}
 const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
 
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
@@ -4345,23 +4387,12 @@ const closeButtonField = (m) => renderField('<span id="settings-close-button-lab
 async function saveRenderEdit(p, patch) {
   if (p.readOnly) { renderDetail(true); return; }
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
-  const previous = pendingRenderEdits.get(p.id), base = previous?.intent ?? renderIntent(p.manifest);
-  const edit = { intent: patchRenderIntent(p.manifest, base, patch) };
-  pendingRenderEdits.set(p.id, edit);
-  state.dirty = false;
-  renderDetailAfterPress(true);
-  edit.request = (previous?.request ?? Promise.resolve()).catch(() => {}).then(async () => {
-    await settingsWriter.entry(p.id)?.running;
-    await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch);
-  });
-  try { await edit.request; }
-  finally {
-    if (pendingRenderEdits.get(p.id) === edit) {
-      try { await loadProjects(); }
-      finally { if (pendingRenderEdits.get(p.id) === edit) pendingRenderEdits.delete(p.id); }
-      renderDetailAfterPress(true);
-    }
-  }
+  // A complete profile replaces every Render choice; with nothing chosen the app's own apply again.
+  await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => {
+    if (!Object.hasOwn(patch, 'preset')) return runGroupValues(values, 'render', patch);
+    const { render: _, ...rest } = values;
+    return patch.preset ? { ...rest, render: { preset: patch.preset } } : rest;
+  }));
 }
 async function saveSettings(p, form, changedName, rangeInput) {
   const get = (k) => String(form.get(k) ?? '').trim();
@@ -4375,13 +4406,8 @@ async function saveSettings(p, form, changedName, rangeInput) {
   }
   let m = structuredClone(p.manifest);
   if (changedName === 'handPreset') {
-    if (projectRunning(p)) return;
-    if (p.readOnly) {
-      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
-      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: get('handPreset') } });
-      await loadProjects(); return;
-    }
-    m.handPreset = get('handPreset');
+    if (projectRunning(p) || !get('handPreset')) return;
+    await saveAppHandPreset(p.id, get('handPreset'), 'handPreset'); return;
   }
   if (changedName === 'closeButton') {
     // Debug > Close button: unset until first switched; then true or an explicit false, so turning it off also overrides an
@@ -4406,8 +4432,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
     m.controllerMapping = id;
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
-    // The app's cursor style and scale, for its runs and packages; a bundled app keeps them as personal choices. They are
-    // the one choice that stays live during a run: saved at once, and the running app reads them within a second.
+    // The app's cursor style and scale, for its runs and packages. They stay live during a run, and then change that run only.
     // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
     const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
     if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
@@ -4417,15 +4442,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
     const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
     // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
     if (projectRunning(p)) { await applyRunOverride(p, 'cursor', changedName === 'cursorScale' ? { cursorScale: scale } : { cursor }); return; }
-    // Show the choice at once, as every setting does; the saved project refreshes it after the write.
-    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, ...choice };
-    p.manifest = { ...p.manifest, ...choice };
-    state.dirty = false;
-    renderDetailAfterPress(true);
-    // After any manifest write already under way for this app, so the two never overlap.
-    await settingsWriter.entry(p.id)?.running;
-    await api('PUT', `${projectUrl(p.id)}/app-cursor`, choice);
-    await loadProjects(); return;
+    await saveRunChoice(p.id, () => runSettings.edit(p.id, (view) => runGroupValues(view.values, 'mouse', choice))); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
@@ -4542,7 +4559,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
   const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
   const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
     state.dirty = false;
     clearPublicationSave();
@@ -4574,7 +4591,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
       if (yes) {
         try {
           if (editingPublication) await rebasePublicationSettings(p, m.publication, ['publication-route']);
-          else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
+          else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
           state.dirty = false;
         } finally {
           clearPublicationSave();
@@ -4709,7 +4726,7 @@ $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.co
 // ---- Debug ---------------------------------------------------------------------------------
 // The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
 // selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
-activity.debug.configure({ selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true) });
+activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true) });
 async function loadDebug() {
   await activity.debug.load();
   renderRun();
@@ -6162,11 +6179,13 @@ function connect() {
   // The panel's background check still pushes in an isolated development snapshot; its own answer (devSnapshot) wins.
   on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
-  on('run-presets-changed', () => runPresets.reload().then(() => { if (selected()?.manifest) renderDetail(true); }).catch(report));
+  // The app's Run settings, or a library every app's settings refer to, changed here or in another page.
+  on('run-settings-changed', ({ projectId }) => { if (!projectId) void runSettings.reloadAll(); else if (runSettings.view(projectId)) void runSettings.reload(projectId).catch(() => {}); });
   on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
-  on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
+  on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
+    void runSettings.reloadAll();
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear(); state.publicationEffects.clear();
     loadNavigation().catch(report);
     loadPlugins().catch(report);

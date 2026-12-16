@@ -15,6 +15,9 @@ function resolveView({ registry, manifest, preferences, preferenceOverrides, run
     if (display !== 'desktop') {
       if (displayUnavailable || (screens.providers && !screens.providers.some(p => p.role === 'display' && !p.builtin && p.name === display)))
         resolved.unavailable[field.id] = [display];
+    } else if (screens.monitor) {
+      // The saved screen, named by its picker option: 'primary' always is one.
+      if (screens.monitors && screens.monitor.option !== 'primary' && !screens.monitors.some(p => p.option === screens.monitor.option)) resolved.unavailable[field.id] = [`desktop:${screens.monitor.option}`];
     } else if (screens.monitors && !(screens.monitors.length ? screens.monitors.some(p => p.index === monitor) : monitor === 0)) {
       resolved.unavailable[field.id] = [`desktop:${monitor}`];
     }

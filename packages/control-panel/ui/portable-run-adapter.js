@@ -12,6 +12,29 @@ export const runPlatformChoiceOn = (platform, surface = 'run', mapping = PLATFOR
 export function runPlatformOn(choice, surface = 'run', mapping = PLATFORM_SLOT_MAPPING) {
   return Object.keys(RUN_SLOTS).find(platform => runPlatformChoiceOn(platform, surface, mapping) === choice) ?? null;
 }
+/** The Run platform an app starts on before one is chosen: that of the platform it was made for. */
+export const runPlatformSeed = choice => runPlatformOn(choice, 'run') ?? runPlatformOn(choice, 'build') ?? (choice.startsWith('webxr:') ? 'browser' : 'desktop');
+/** The choice whose authored settings a Run platform starts from; a platform outside the shared slots keeps its own. */
+export function runSettingsChoice(manifest, platform) {
+  const own = platformChoiceOf(manifest);
+  return !runPlatformOn(own, 'run') && !runPlatformOn(own, 'build') && runPlatformSeed(own) === platform ? own : runPlatformChoiceOn(platform, 'run');
+}
+/** What Build and Export make from a Run platform. */
+export function deliveryChoice(manifest, platform) {
+  const own = runSettingsChoice(manifest, platform);
+  return own === runPlatformChoiceOn(platform, 'run') ? runPlatformChoiceOn(platform, 'build') : own;
+}
+/**
+ * The values another target than the Run platform's own takes: those that mean the same there. Browser's window, screen and
+ * Hand belong to the browser; a native platform built from it keeps its own (`takesHand`: whether that platform takes Hand).
+ */
+export function applicableValues(platform, target, values, takesHand) {
+  if (platform !== 'browser' || !target.startsWith('host:')) return values;
+  const { general, mouse, hands, render } = values;
+  const inputs = general?.inputs && [...general.inputs.filter(input => input !== 'hand'), ...(takesHand ? ['hand'] : [])];
+  const shared = { ...(inputs ? { inputs } : {}), ...(general?.perspective !== undefined ? { perspective: general.perspective } : {}) };
+  return { ...(Object.keys(shared).length ? { general: shared } : {}), ...(mouse ? { mouse } : {}), ...(hands ? { hands } : {}), ...(render ? { render } : {}) };
+}
 /** The app's manifest as another platform choice sees it: a copy, with that choice's own authored settings. */
 export function manifestOn(manifest, choice) {
   return platformChoiceOf(manifest) === choice ? { ...manifest } : switchRunSettings(manifest, selectPlatform(manifest, choice), choice);

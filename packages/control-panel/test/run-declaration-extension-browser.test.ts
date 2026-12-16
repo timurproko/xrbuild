@@ -7,7 +7,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { checkedExtension, EXTENSION_RUN, extensionPlatform } from './fixtures/run-declaration-extension.ts';
 
 // Real public-contract discovery; only the declaration contributes these parameters. No injected packager or API data.
-test('a public declaration extends Run fields, preset persistence, Custom and chips through real discovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('a public declaration extends Run fields and chips through real discovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   const dir = path.join(f.workspace, 'plugins/run-extension');
   await fs.mkdir(dir, { recursive: true });
@@ -63,46 +63,15 @@ test('a public declaration extends Run fields, preset persistence, Custom and ch
     await setStyle('vivid');
     assert.deepEqual(await chips(), ['Vivid', 'Pulse enabled']);
 
-    // Run's preset adjustment modal uses the same fields. Save preset is the shared name/destination dialog above it.
-    await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
-    await until(`!!document.querySelector('.run-adjust-dialog [name="lanternDialogPulseStyle"]')`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-adjust-dialog [data-run-param]')].map(e=>[e.dataset.runParam,e.type==='checkbox'?e.checked:e.value])`), [['pulseStyle', 'vivid'], ['pulseEnabled', true]]);
-    assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [name="lanternDialogPulseStyle"]').closest('label').textContent.trim().startsWith('Pulse style')`), true);
-    await evaluate(`document.querySelector('.run-adjust-dialog [data-presets-button]').click()`);
-    await until(`!!document.querySelector('.run-adjust-dialog [data-preset-store]')`);
-    await evaluate(`document.querySelector('.run-adjust-dialog [data-preset-store]').click()`);
-    await until(`!!document.querySelector('[data-preset-save-name]')`);
-    assert.equal(await evaluate(`document.querySelector('.xrb-preset-save h3').textContent`), 'Save preset');
-    await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Evening';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
-    await until(`fetch('/api/run/presets').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Evening'))`);
-    await until(`!document.querySelector('.run-adjust-dialog [data-presets-button]').disabled`);
-    const store = (await f.request('GET', '/api/run/presets')).json;
-    const preset = store.presets.find((p: any) => p.name === 'Evening');
-    assert.deepEqual(preset, { id: preset.id, name: 'Evening', runPlatform: extensionPlatform, parameters: { pulseStyle: 'vivid', pulseEnabled: true } });
-    const disk = JSON.parse(await fs.readFile(path.join(f.workspace, 'config/run/presets.json'), 'utf8'));
-    assert.deepEqual(disk.presets, [preset], 'the actual workspace store owns both values');
-    await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+    // Such a platform has no Run presets: those belong to Desktop, Browser and Headset. Its fields are the app's own settings.
+    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').closest('.dropdown').dataset.options`), 'custom');
+    assert.equal(await evaluate(`!!document.querySelector('.run-presets [data-presets-button]')`), false);
     await load();
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]')?.value===${JSON.stringify(preset.id)}`);
-    assert.deepEqual(await values(), { on: true, style: 'vivid' });
-    assert.deepEqual(await chips(), ['Vivid', 'Pulse enabled']);
-
-    const apply = async () => {
-      await evaluate(`(()=>{const input=document.querySelector('.run-settings-group [name="runPreset"]');input.value=${JSON.stringify(preset.id)};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await savedValues(true, 'vivid');
-      await until(`document.querySelector('.run-settings-group [name="runPreset"]')?.value===${JSON.stringify(preset.id)} && document.querySelector('[name="lanternPulseStyle"]')?.value==='vivid'`);
-      assert.deepEqual(await values(), { on: true, style: 'vivid' });
-      assert.deepEqual(await chips(), ['Vivid', 'Pulse enabled']);
-    };
-    await setStyle('soft');
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='custom'`);
-    await apply();
+    assert.deepEqual(await values(), { on: true, style: 'vivid' }, 'its values survive a reload');
     await evaluate(`document.querySelector('#act-lantern-pulseEnabled').click()`);
     await savedValues(false, 'vivid');
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value==='custom'`);
     assert.deepEqual(await values(), { on: false, style: null });
     assert.deepEqual(await chips(), [], 'no false switch chip or hidden dropdown chip');
-    await apply();
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(f.workspace, 'config/run/presets.json'), 'utf8')).presets, [preset], 'editing/applying does not rewrite the saved preset');
+    assert.deepEqual((await f.request('GET', '/api/projects/launcher/portable-run')).json.values, {}, 'nothing of it enters the Run settings');
   });
 });

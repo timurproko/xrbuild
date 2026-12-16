@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRunSettings, runFieldValues, runGroupValues } from '../ui/run-settings-state.js';
+
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+/** The panel as the page sees it: one app, every answer given by the test. */
+function world(values: any = {}) {
+  let revision = 1;
+  const saved: any = { platform: 'desktop', values };
+  const view = () => ({ ...structuredClone(saved), receipt: { platform: saved.platform, revision: `r${revision}` }, workingRevision: `w${revision}`, slotRevision: `s${revision}`, localRevision: `l${revision}`, libraryRevision: 'lib1' });
+  const open: any[] = [], redraws: string[] = [];
+  const settings = createRunSettings({ route: (id: string) => `/api/projects/${id}`, changed: (id: string) => { redraws.push(id); },
+    request: (method: string, route: string, body?: any) => method === 'GET' ? Promise.resolve(view()) : new Promise((resolve, reject) => open.push({ method, route, body, resolve, reject })) });
+  return { settings, open, saved, redraws, view,
+    elsewhere(next: any) { Object.assign(saved, next); revision++; },
+    async accept() { const { body, route, resolve } = open.shift(); revision++; if (route.endsWith('active-run-slot')) { saved.platform = body.platform; resolve({ platform: body.platform }); } else { if (body.values) saved.values = body.values; resolve(view()); } await flush(); return body; },
+    async refuse(status = 409) { open.shift().reject(Object.assign(new Error('refused'), { status })); await flush(); } };
+}
+const fullscreen = (value: boolean) => (view: any) => runFieldValues(view, 'fullscreen', value);
+
+test('edits show at once, are written one at a time over the newest revision, and the receipt waits for them', async () => {
+  const w = world(); await w.settings.ensure('a');
+  void w.settings.edit('a', fullscreen(true)); void w.settings.edit('a', view => runFieldValues(view, 'flat', true));
+  assert.deepEqual(w.settings.view('a').values, { general: { fullscreen: true, perspective: false } });
+  let receipt: any = null; void w.settings.receipt('a').then((r: any) => { receipt = r; });
+  await flush(); assert.equal(w.open.length, 1); assert.equal(receipt, null);
+  assert.equal((await w.accept()).revision, 'w1');
+  assert.equal(receipt, null);
+  assert.deepEqual(await w.accept(), { action: 'write', platform: 'desktop', revision: 'w2', values: { general: { fullscreen: true, perspective: false } } });
+  assert.deepEqual(receipt, { platform: 'desktop', revision: 'r3' });
+});
+
+test('a stale edit goes back to what another page saved, and later edits start from that', async () => {
+  const w = world(); await w.settings.ensure('a');
+  const edit = assert.rejects(w.settings.edit('a', fullscreen(true)), /refused/);
+  await flush(); w.elsewhere({ values: { general: { inputs: ['mouse'] } } }); await w.refuse(); await edit;
+  assert.deepEqual(w.settings.view('a').values, { general: { inputs: ['mouse'] } });
+  assert.equal(w.settings.saving('a'), false);
+  void w.settings.edit('a', fullscreen(false)); await flush();
+  assert.deepEqual((await w.accept()).values, { general: { inputs: ['mouse'], fullscreen: false } });
+});
+
+test('an edit of one platform is never written to the platform chosen before it was saved', async () => {
+  const w = world({ general: { fullscreen: true } }); await w.settings.ensure('a');
+  void w.settings.platform('a', 'browser');
+  const edit = assert.rejects(w.settings.edit('a', fullscreen(false)), /platform changed/);
+  await flush(); w.saved.values = {}; await w.accept(); await edit;
+  assert.equal(w.open.length, 0); assert.equal(w.settings.view('a').platform, 'browser'); assert.deepEqual(w.settings.view('a').values, {});
+});
+
+test('a reload during a save waits for it, so an older answer never replaces a newer one', async () => {
+  const w = world(); await w.settings.ensure('a');
+  void w.settings.edit('a', fullscreen(true)); void w.settings.reload('a'); await flush();
+  assert.equal(w.settings.view('a').values.general.fullscreen, true);
+  await w.accept(); await flush();
+  assert.deepEqual(w.settings.view('a').receipt, { platform: 'desktop', revision: 'r2' });
+});
+
+test('presets are applied by id with both revisions, never by value', async () => {
+  const w = world(); await w.settings.ensure('a');
+  void w.settings.apply('a', 'p-1'); await flush();
+  assert.deepEqual(w.open[0].body, { action: 'apply', platform: 'desktop', revision: 'w1', presetId: 'p-1', libraryRevision: 'lib1' });
+});
+
+test('headset inputs keep the hidden ray and model choices, and one field never writes another', () => {
+  let view: any = { platform: 'headset', values: { general: { handRay: false, controllerModels: 'realistic' } } };
+  const step = (...inputs: string[]) => { view = { ...view, values: runFieldValues(view, 'inputs', inputs) }; return view.values.general; };
+  assert.deepEqual(step('hand'), { handRay: false, controllerModels: 'realistic', inputs: ['hand'] });
+  assert.deepEqual(step('controller', 'hand').inputs, ['hand', 'controller']);
+  assert.deepEqual(step('controller').inputs, ['controller']);
+  assert.deepEqual(step(), { handRay: false, controllerModels: 'realistic', inputs: [] });
+  assert.deepEqual(step('hand', 'controller'), { handRay: false, controllerModels: 'realistic', inputs: ['hand', 'controller'] });
+  assert.deepEqual(runGroupValues({ render: { antialias: 'off', renderScale: 2 } } as any, 'render', { antialias: null }), { render: { renderScale: 2 } });
+  assert.deepEqual(runGroupValues({ render: { antialias: 'off' } } as any, 'render', { antialias: null }), {});
+});

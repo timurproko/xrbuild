@@ -2,14 +2,6 @@
 const labelOf = (name) => name.length <= 2 ? name.toUpperCase() : name[0].toUpperCase() + name.slice(1);
 const valueOf = (target, name = '') => `${target}:${name}`;
 
-export function refreshedDesktopDisplay(manifest, monitors) {
-  const desktop = !manifest.display || manifest.display === 'desktop';
-  const monitor = Math.max(0, Number(manifest.plugins?.desktop?.monitor) || 0);
-  if (!desktop || !monitors.length || monitors.some((item) => item.index === monitor)) return null;
-  const fallback = monitors.find((item) => item.primary) ?? monitors[0];
-  return `desktop:${fallback.index}`;
-}
-
 export function platformChoices(manifest, plugins = {}, surface = 'all') {
   plugins ??= {}; // Not loaded yet, or unavailable while the panel restarts.
   const disabled = new Set((plugins.disabled ?? []).filter((p) => p.role === 'platform').map((p) => p.name));

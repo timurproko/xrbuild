@@ -535,23 +535,25 @@ export function settingsTabSelection(tabs, remembered) {
 /**
  * The Display choices: each monitor, and next to the screen an enabled display provider names (or the one secondary
  * screen, when there is one provider and one such screen), named as the system names it; providers no screen claims
- * follow. A saved choice that is not offered stays readable: a disconnected monitor is kept as a choice, a missing
- * provider shows its id as unavailable. `monitorsOnly` (Browser) offers monitors only.
+ * follow. A saved choice that is not offered stays selected and readable as not available. `monitorsOnly` (Browser) offers
+ * monitors only. `monitor` is the app's saved screen by its picker option (`option`, with the label it was chosen with);
+ * a monitor's own `option` is what choosing it sends.
  * @param {{ value: { display: string, monitor: number }, monitors?: Array<{ index: number, name: string, primary?: boolean }>, providers?: Array<{ name: string, role?: string, builtin?: boolean, screenName?: string, displayMode?: string }>, disabled?: string[], monitorsOnly?: boolean, loaded?: boolean }} input
  * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean, valueLabel?: string }}
  */
-export function displayOptions({ value, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
-  const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
+export function displayOptions({ value, monitor: picked, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
+  const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true, ...(picked ? { option: 'primary' } : {}) }];
+  const optionOf = screen => `desktop:${screen.option ?? screen.index}`;
   const secondary = screens.filter(screen => !screen.primary), off = new Set(disabled);
   const usable = monitorsOnly ? [] : providers.filter(p => p.role === 'display' && !p.builtin && !off.has(p.name));
   const matches = (provider, screen) => provider.screenName
     ? screen.name.toLowerCase().startsWith(provider.screenName.toLowerCase())
     : usable.length === 1 && secondary.length === 1 && secondary[0].index === screen.index;
-  const monitor = `desktop:${monitorOf(value?.monitor)}`;
-  const current = monitorsOnly || !value?.display || value.display === 'desktop' ? monitor : off.has(value.display) ? 'desktop:0' : value.display;
+  const monitor = `desktop:${picked?.option ?? monitorOf(value?.monitor)}`;
+  const current = monitorsOnly || !value?.display || value.display === 'desktop' ? monitor : value.display;
   const values = [], labels = {};
   for (const screen of screens) {
-    const paired = usable.filter(provider => matches(provider, screen)), option = `desktop:${screen.index}`;
+    const paired = usable.filter(provider => matches(provider, screen)), option = optionOf(screen);
     values.push(option);
     labels[option] = paired.some(provider => provider.displayMode === '3D') ? `${screen.name} (2D)` : screen.name;
     for (const provider of paired) {
@@ -566,11 +568,11 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
     labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
   }
   if (!values.includes(current)) {
-    labels[current] = current.startsWith('desktop:') ? `${screens.find(screen => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)` : `${current} (unavailable)`;
-    if (current.startsWith('desktop:')) values.push(current);
+    const missing = providers.find(p => p.role === 'display' && p.name === current);
+    labels[current] = `${current.startsWith('desktop:') ? picked?.label ?? 'Selected monitor' : missing?.screenName ?? current}${loaded ? ' (not available)' : ''}`;
   }
   const options = values.map(v => ({ value: v, label: labels[v] }));
-  // A missing provider is shown by its label but never offered: `valueLabel` carries it beside the options.
+  // A missing screen or provider is shown by its label but never offered: `valueLabel` carries it beside the options.
   return { options, value: current, refreshing: !loaded, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
 }
 
@@ -581,7 +583,11 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
  * is the name to keep for that.
  * @returns {{ label: string, remember: { display: string, label: string } | null }}
  */
-export function displayChipLabel(value, { monitors = [], providers = [], known = {} } = {}) {
+export function displayChipLabel(value, { monitor: picked, monitors = [], providers = [], known = {} } = {}) {
+  if (value.display === 'desktop' && picked) {
+    const screen = monitors.find(candidate => candidate.option === picked.option);
+    return { label: screen?.name ?? (picked.option === 'primary' ? 'Primary monitor' : `${picked.label ?? 'Selected monitor'}${monitors.length ? ' (not available)' : ''}`), remember: null };
+  }
   if (value.display === 'desktop') {
     const monitor = Number(value.monitor) || 0;
     return { label: monitors.find(screen => screen.index === monitor)?.name ?? (monitor ? `Monitor ${monitor + 1}` : 'Primary monitor'), remember: null };

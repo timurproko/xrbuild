@@ -29,45 +29,45 @@ test('explicit-save Settings cards show a right-aligned Not saved label until sa
   });
 });
 
-test('first embedded and rapid ordinary input edits persist without a reload modal; conflicts show a toast with Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('first and rapid ordinary edits persist without a reload modal; conflicts show a toast with Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'settings-save' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  const dir = path.join(core, 'embedded/projects/core/demo');
-  await fs.mkdir(path.join(dir, 'dist'), { recursive: true }); await fs.mkdir(workspace);
-  await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+  const dir = path.join(workspace, 'projects/unsorted/demo');
+  await fs.mkdir(path.join(dir, 'dist'), { recursive: true }); await fs.mkdir(core);
+  await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', display: 'desktop', appSettings: [{ id: 'note', label: 'Note', type: 'text', default: '', maxLength: 40 }] }));
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<html>demo</html>');
   const panel = createServer({ repo: core, workspace, port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(Number(new URL(panel.url).port), '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
-  const current = async () => (await (await fetch(`${panel.url}api/projects/bundled%3Ademo`)).json()) as any;
+  const current = async () => (await (await fetch(`${panel.url}api/projects/demo`)).json()) as any;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
-    await navigate(panel.url, `!!document.querySelector('#settings [name="inputs"]')`);
+    await navigate(panel.url, `!!document.querySelector('[name="appSettings.note"]')`);
     const initialRunTop = await evaluate(`document.querySelector('#run-dock .xrb-run-button').getBoundingClientRect().top`);
-    await evaluate(`window.originalFetch=fetch;window.saves=0;window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest')){saves++;if(saves===1)await new Promise(r=>window.finishFirstSave=r);}return originalFetch(...args)};window.editInputs=value=>{const input=document.querySelector('#settings [name="inputs"]');input.value=JSON.stringify(value);input.dispatchEvent(new Event('change',{bubbles:true}));};editInputs(['mouse']);`);
+    await evaluate(`window.originalFetch=fetch;window.saves=0;window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest')){saves++;if(saves===1)await new Promise(r=>window.finishFirstSave=r);}return originalFetch(...args)};window.editNote=value=>{const input=document.querySelector('[name="appSettings.note"]');input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));};editNote('mouse');`);
     await until(`saves===1`);
     assert.equal(await evaluate(`!!document.querySelector('[data-settings-status]')`), false, 'pending saves have no status element');
     assert.equal(await evaluate(`document.querySelector('#run-dock .xrb-run-button').getBoundingClientRect().top`), initialRunTop, 'pending save does not move Run');
-    await evaluate(`editInputs(['mouse','keyboard']);finishFirstSave()`);
+    await evaluate(`editNote('mouse, keyboard');finishFirstSave()`);
     await until(`saves>=2&&!document.querySelector('[data-settings-status]')?.textContent.includes('Saving')`);
-    for (let i = 0; i < 100 && (await current()).manifest.inputs.length !== 2; i++) await sleep(50);
-    assert.deepEqual((await current()).manifest.inputs, ['mouse', 'keyboard']);
+    for (let i = 0; i < 100 && (await current()).manifest.appSettingValues?.note !== 'mouse, keyboard'; i++) await sleep(50);
+    assert.deepEqual((await current()).manifest.appSettingValues.note, 'mouse, keyboard');
     assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
     const described = await current();
     const working = path.resolve(workspace, described.dir);
     const manifestFile = path.join(working, 'xrb-project.json');
     let manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
     await fs.writeFile(manifestFile, JSON.stringify({ ...manifest, name: 'External name' }));
-    await evaluate(`editInputs(['keyboard'])`);
+    await evaluate(`editNote('keyboard')`);
     await until(`!document.querySelector('[data-settings-status]')?.textContent.includes('Saving')`);
-    for (let i = 0; i < 100 && (await current()).manifest.inputs.length !== 1; i++) await sleep(50);
-    assert.equal((await current()).manifest.name, 'External name'); assert.deepEqual((await current()).manifest.inputs, ['keyboard']);
-    await navigate(panel.url, `!!document.querySelector('#settings [name="inputs"]')`);
+    for (let i = 0; i < 100 && (await current()).manifest.appSettingValues?.note !== 'keyboard'; i++) await sleep(50);
+    assert.equal((await current()).manifest.name, 'External name'); assert.deepEqual((await current()).manifest.appSettingValues.note, 'keyboard');
+    await navigate(panel.url, `!!document.querySelector('[name="appSettings.note"]')`);
     assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
     manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-    await fs.writeFile(manifestFile, JSON.stringify({ ...manifest, inputs: ['mouse'] }));
+    await fs.writeFile(manifestFile, JSON.stringify({ ...manifest, appSettingValues: { note: 'other' } }));
     const beforeFailure = await evaluate(`document.querySelector('#run-dock .xrb-run-button').getBoundingClientRect().top`);
-    await evaluate(`const input=document.querySelector('#settings [name="inputs"]');input.value='[]';input.dispatchEvent(new Event('change',{bubbles:true}))`);
+    await evaluate(`const input=document.querySelector('[name="appSettings.note"]');input.value='mine';input.dispatchEvent(new Event('change',{bubbles:true}))`);
     // A failed save is a toast with one Retry action, never an inline row beside Run.
     await until(`[...document.querySelectorAll('.xrb-toast')].some(t=>/Not saved/.test(t.textContent)&&/another editor/.test(t.textContent))`);
     assert.equal(await evaluate(`document.querySelector('#run-dock .xrb-run-button').getBoundingClientRect().top`), beforeFailure, 'failure feedback does not move Run');
@@ -75,12 +75,12 @@ test('first embedded and rapid ordinary input edits persist without a reload mod
     assert.deepEqual(await evaluate(`[...document.querySelector('.xrb-toast[data-tone="err"] .xrb-toast-actions').querySelectorAll('button')].map(b=>b.textContent)`), ['Retry']);
     await evaluate(`window.runCalls=0;const beforeFetch=fetch;window.fetch=(input,options)=>{if(new URL(input,location.href).pathname.endsWith('/run')){runCalls++;return Promise.resolve(Response.json({error:'Fixture blocked'},{status:409}));}return beforeFetch(input,options);};document.querySelector('#run-dock .xrb-run-button').click()`);
     await sleep(100);assert.equal(await evaluate('runCalls'),0,'failed settings never launch stale saved choices');
-    assert.deepEqual((await current()).manifest.inputs, ['mouse']);
+    assert.deepEqual((await current()).manifest.appSettingValues.note, 'other');
     assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
     await evaluate(`document.querySelector('.xrb-toast[data-tone="err"] .xrb-toast-actions button').click()`);
-    for (let i = 0; i < 100 && (await current()).manifest.inputs.length; i++) await sleep(50);
-    assert.deepEqual((await current()).manifest.inputs, []);
-    await navigate(panel.url, `!!document.querySelector('#settings [name="inputs"]')`);
+    for (let i = 0; i < 100 && (await current()).manifest.appSettingValues?.note !== 'mine'; i++) await sleep(50);
+    assert.deepEqual((await current()).manifest.appSettingValues.note, 'mine');
+    await navigate(panel.url, `!!document.querySelector('[name="appSettings.note"]')`);
     assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
   });
 });

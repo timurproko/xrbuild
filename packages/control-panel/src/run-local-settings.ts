@@ -1,7 +1,7 @@
 // What the server decides per app beside its portable Run values: the active Run platform and the Debug overlay switch.
 // Local to this workspace, revisioned, and never part of a preset, a manifest or a package.
 import { createHash } from 'node:crypto';
-import { runPlatformOn } from '../ui/portable-run-adapter.js';
+import { runPlatformSeed } from '../ui/portable-run-adapter.js';
 import { HttpError } from './http.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { portableRunCompanion, type PortableRunAppScope } from './portable-run-store.ts';
@@ -16,7 +16,7 @@ const choiceOf = (m: Pick<Manifest, 'target' | 'platform'> | null | undefined) =
 /** Read-only default from the app's own saved manifest; never from a surface's projection or a browser. */
 export function runSlotSeed(manifest: Pick<Manifest, 'target' | 'platform'> | null | undefined): RunSlotSeed {
   const input = choiceOf(manifest);
-  return { input, platform: runPlatformOn(input, 'run') ?? runPlatformOn(input, 'build') ?? (input.startsWith('webxr:') ? 'browser' : 'desktop') };
+  return { input, platform: runPlatformSeed(input) };
 }
 
 const slotFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, 'active-run-slot.json', 'The app\'s Run platform', ['activeRunPlatform'], raw => {

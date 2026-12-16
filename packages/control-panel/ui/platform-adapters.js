@@ -3,15 +3,16 @@
 // adapter only feeds events, performs the effects they return through the page's `io`, and feeds each completion back
 // bound to the write or order generation that started it, so a late answer never settles a newer write.
 import {
-  SURFACE_KEY, createPlatformOrder, createPlatformSaves, createPlatformSelection, legacySurfaceChoiceKey,
-  platformOrderReducer, platformSaveReducer, platformSelectionReducer, platformSlotKey,
+  SURFACE_KEY, createPlatformOrder, createPlatformSaves, createPlatformSelection,
+  platformOrderReducer, platformSaveReducer, platformSelectionReducer,
   projectSurface as surfaceShown, slotChoice as storedSlotChoice,
 } from './platform-state.js';
 
 /**
- * io: storage {get,set,remove}; mapping(); project(id); preferenceId(project); facts(project); run(); jobs();
+ * io: storage {get,set}; slot(id): the saved shared slot, or null; mapping(); project(id); facts(project); run(); jobs();
  * render(projectId, animate); preview(project, choice); snapshot(project) -> base; restore(base);
- * writeChoice(projectId, choice) and rebaseChoice(projectId, choice) (each resolves after the projects reload);
+ * present(project, choice): shows a platform without saving it; writeChoice(projectId, surface, choice) and
+ * rebaseChoice(projectId, surface, choice) (each resolves after the projects reload);
  * failure(error) -> { status?, needsConfirm?, fields? }; reloadProjects(); fieldErrors(fields); refreshPackageSetup(id);
  * layout() / setLayout(layout); syncOrder(); organizationRevision(revision); toast(toast);
  * writeOrder({ slots, revision }) and readOrder() (promises of the saved order).
@@ -23,11 +24,10 @@ export function createPlatformAdapters(io) {
   const nextRequest = () => ++ids;
 
   /** The stored keys the selection decisions read for a project, as a snapshot. */
-  const storageOf = (p) => {
-    const id = io.preferenceId(p);
-    const keys = [platformSlotKey(id), legacySurfaceChoiceKey('display', id), legacySurfaceChoiceKey('build', id), SURFACE_KEY, `panel.surface.${p.id}`];
-    return Object.fromEntries(keys.map(key => [key, io.storage.get(key)]));
-  };
+  const storageOf = (p) => Object.fromEntries([SURFACE_KEY, `panel.surface.${p.id}`].map(key => [key, io.storage.get(key)]));
+  /** The slot a press chose while it saves, else the saved one. */
+  const pressedSlots = new Map();
+  const slotOf = (id) => pressedSlots.has(id) ? pressedSlots.get(id) : io.slot(id);
   const runPin = (id) => selection.pins[id] ?? null;
   const pinContext = () => ({ run: io.run(), jobs: io.jobs(),
     projects: Object.fromEntries(Object.keys(selection.pins).flatMap(id => { const p = io.project(id); return p?.manifest ? [[id, io.facts(p)]] : []; })) });
@@ -38,18 +38,19 @@ export function createPlatformAdapters(io) {
    */
   async function select(event, context = {}, { animate = false } = {}) {
     const project = event.projectId ? io.project(event.projectId) : null;
-    const { state: next, effects } = platformSelectionReducer(selection, event, { storage: project ? storageOf(project) : {}, mapping: io.mapping(), ...context });
+    const { state: next, effects } = platformSelectionReducer(selection, event, { storage: project ? storageOf(project) : {}, slot: project ? slotOf(project.id) : null, mapping: io.mapping(), ...context });
     selection = next;
     const started = [];
     let raised = null;
     for (const effect of effects) {
       if (effect.type === 'storage-set') io.storage.set(effect.key, effect.value);
-      else if (effect.type === 'storage-remove') io.storage.remove(effect.key);
+      else if (effect.type === 'slot') pressedSlots.set(effect.projectId, effect.slot);
+      else if (effect.type === 'present-platform') { const p = io.project(effect.projectId); if (p) io.present(p, effect.choice); }
       else if (effect.type === 'render') io.render(effect.projectId, animate);
       else if (effect.type === 'raise') raised = effect.error;
       else if (effect.type === 'save-platform') started.push(new Promise((resolve, reject) => {
         requests.set(effect.request, { resolve, reject, animate });
-        void save({ type: 'save-request', projectId: effect.projectId, choice: effect.choice, request: effect.request });
+        void save({ type: 'save-request', projectId: effect.projectId, surface: effect.surface, choice: effect.choice, request: effect.request });
       }));
     }
     if (raised) throw raised;
@@ -72,6 +73,8 @@ export function createPlatformAdapters(io) {
     try {
       for (const effect of effects) await saveEffect(effect, effects);
     } finally {
+      // Once nothing saves, the slot is whatever is saved, also when another page changes it later.
+      if (!saving(id)) pressedSlots.delete(id);
       if (!saving(id) && idle.has(id)) { idle.get(id).resolve(); idle.delete(id); }
     }
   }
@@ -94,9 +97,9 @@ export function createPlatformAdapters(io) {
         if (effects.some(other => other.type === 'write-platform' && other.projectId === p.id)) bases.set(p.id, io.snapshot(p));
         io.preview(p, effect.choice); return;
       case 'write-platform':
-        perform(effect.projectId, () => io.writeChoice(effect.projectId, effect.choice), { type: 'save-written', projectId: effect.projectId }, 'save-failed'); return;
+        perform(effect.projectId, () => io.writeChoice(effect.projectId, effect.surface, effect.choice), { type: 'save-written', projectId: effect.projectId }, 'save-failed'); return;
       case 'rebase-platform':
-        perform(effect.projectId, () => io.rebaseChoice(effect.projectId, effect.choice), { type: 'rebase-settled', projectId: effect.projectId }, 'rebase-settled'); return;
+        perform(effect.projectId, () => io.rebaseChoice(effect.projectId, effect.surface, effect.choice), { type: 'rebase-settled', projectId: effect.projectId }, 'rebase-settled'); return;
       case 'settle': {
         const waiter = requests.get(effect.request);
         requests.delete(effect.request);
@@ -145,16 +148,15 @@ export function createPlatformAdapters(io) {
 
   return {
     /** Choose a platform on a surface: the shared slot follows at once; a refused or failed save puts it back. */
-    press: (p, surface, choice) => select({ type: 'platform-press', projectId: p.id, preferenceId: io.preferenceId(p), surface, choice, request: nextRequest() }),
-    switchSurface: (p, surface) => select({ type: 'surface-switch', projectId: p.id, surface, request: nextRequest() }, { project: io.facts(p) }, { animate: true }),
+    press: (p, surface, choice) => select({ type: 'platform-press', projectId: p.id, surface, choice, request: nextRequest() }),
+    switchSurface: (p, surface) => select({ type: 'surface-switch', projectId: p.id, surface }, { project: io.facts(p) }, { animate: true }),
     /**
-     * A Run press: from Build or Publish a pin keeps the tab while Run's platform saves and the run starts. `start` runs
-     * once every platform save of the app has landed (the run reads the saved platform); the pin is then released
-     * unless the run holds it, also when a save or the start failed.
+     * A Run press: from Build or Publish a pin keeps the tab for the length of the run. `start` runs once every platform
+     * save of the app has landed; the pin is then released unless the run holds it, also when a save or the start failed.
      */
     async runPress(p, start) {
       const pin = nextRequest();
-      const pressed = select({ type: 'run-press', projectId: p.id, pin, request: nextRequest() }, { project: io.facts(p) });
+      const pressed = select({ type: 'run-press', projectId: p.id, pin }, { project: io.facts(p) });
       const held = runPin(p.id)?.id === pin;
       try {
         await pressed;
@@ -167,8 +169,10 @@ export function createPlatformAdapters(io) {
     releasePins: () => select({ type: 'release-pins' }, pinContext()),
     pinned: () => Object.keys(selection.pins).length > 0,
     runPin,
-    surface: (p) => surfaceShown(io.facts(p), storageOf(p), runPin(p.id)),
-    slotChoice: (p, surface) => storedSlotChoice(storageOf(p), io.preferenceId(p), surface, io.mapping()),
+    surface: (p) => surfaceShown(io.facts(p), storageOf(p), runPin(p.id), slotOf(p.id), io.mapping()),
+    /** The shared slot shown for an app: the one a press chose while it saves, else the saved one. */
+    slot: slotOf,
+    slotChoice: (p, surface) => storedSlotChoice(slotOf(p.id), surface, io.mapping()),
     saving,
     settled,
     /** The platform a project is still saving (the newest press wins), or null. */

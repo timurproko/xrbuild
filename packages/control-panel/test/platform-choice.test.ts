@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
+import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 
 const plugins = {
   providers: [{ role: 'platform', name: 'station' }, { role: 'display', name: 'stereo-panel' }],
@@ -9,15 +9,6 @@ const plugins = {
   standaloneTargets: ['webxr'],
   disabled: [],
 };
-
-test('display refresh replaces only a disconnected desktop monitor with the primary or first available monitor', () => {
-  const monitors = [{ index: 3, name: 'Secondary', primary: false }, { index: 0, name: 'Primary', primary: true }];
-  assert.equal(refreshedDesktopDisplay({ display: 'desktop', plugins: { desktop: { monitor: 7 } } }, monitors), 'desktop:0');
-  assert.equal(refreshedDesktopDisplay({ display: 'desktop', plugins: { desktop: { monitor: 3 } } }, monitors), null);
-  assert.equal(refreshedDesktopDisplay({ display: 'stereo-panel', plugins: { desktop: { monitor: 7 } } }, monitors), null);
-  assert.equal(refreshedDesktopDisplay({ display: 'desktop', plugins: { desktop: { monitor: 7 } } }, []), null);
-  assert.equal(refreshedDesktopDisplay({ display: 'desktop', plugins: { desktop: { monitor: 7 } } }, [{ index: 5, primary: false }]), 'desktop:5');
-});
 
 test('Platform offers standalone browser and desktop plus target-aware providers and packagers', () => {
   const choices = platformChoices({ kind: 'app' }, plugins);

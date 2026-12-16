@@ -1,5 +1,7 @@
 // A page's side of the app's Run settings, for tests that start something through the server: read the view, then act with its receipt.
 export interface RunReply { status: number; json: any }
+/** In a page: the app's saved Run settings have been read, so a press shows and saves at once. */
+export const runSettingsRead = (id: string) => `performance.getEntriesByType('resource').some(e => e.name.endsWith('/projects/${encodeURIComponent(id)}/portable-run') && e.responseEnd > 0)`;
 export function runSettingsClient(url: string) {
   const origin = new URL(url).origin;
   const request = async (method: string, route: string, body?: unknown): Promise<RunReply> => {
@@ -18,6 +20,13 @@ export function runSettingsClient(url: string) {
     },
     /** Replace the app's whole saved choice on its current platform. */
     choose: async (id: string, values: object) => { const { platform, workingRevision } = await view(id); return ok('PUT', at(id, 'portable-run'), { action: 'write', platform, revision: workingRevision, values }); },
+    /** The named presets of the app's current platform, in menu order. */
+    presets: async (id: string) => (await view(id)).presets as Array<{ id: string; name: string; values: any }>,
+    /** Adds a preset to any platform's list; `id` is an app to read the library's revision through. */
+    addPreset: async (id: string, platform: string, name: string, values: object): Promise<string> => {
+      const { libraryRevision: revision } = await view(id);
+      return (await ok('PUT', '/api/portable-presets', { platform, revision, edit: { action: 'add', name, values } })).createdId;
+    },
     platform: async (id: string, platform: string) => ok('PUT', at(id, 'active-run-slot'), { platform, revision: (await view(id)).slotRevision }),
     overlay: async (id: string, enabled: boolean) => ok('PUT', at(id, 'portable-run/overlay'), { enabled, revision: (await view(id)).localRevision }),
   };

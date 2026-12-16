@@ -2,8 +2,8 @@
 // expect-error directive below must stay an error: an unused one fails the compile.
 import type { PlatformNormalWrite, PlatformRebaseWrite, PlatformSavesState, PlatformWrite, RequestId } from '../../ui/platform-state.js';
 
-const normal: PlatformNormalWrite = { choice: 'host:', requests: ['p1'], queued: null, rebasing: null };
-const rebase: PlatformRebaseWrite = { choice: 'host:', requests: ['p1'], queued: { choice: 'webxr:', requests: ['p3'] }, rebasing: 'webxr:', carried: ['p2'] };
+const normal: PlatformNormalWrite = { surface: 'display', choice: 'host:', requests: ['p1'], queued: null, rebasing: null };
+const rebase: PlatformRebaseWrite = { surface: 'display', choice: 'host:', requests: ['p1'], queued: { surface: 'display', choice: 'webxr:', requests: ['p3'] }, rebasing: 'webxr:', carried: ['p2'] };
 export const writes: PlatformSavesState = { writes: { a: normal, b: rebase } };
 
 /** The rebase's carried receipts are reachable once `rebasing` narrows the write. */
@@ -15,9 +15,9 @@ export function settledByRebase(write: PlatformWrite): readonly RequestId[] {
 }
 
 // @ts-expect-error a rebase write carries its receipts
-export const missingCarried: PlatformRebaseWrite = { choice: 'host:', requests: [], queued: null, rebasing: 'webxr:' };
+export const missingCarried: PlatformRebaseWrite = { surface: 'display', choice: 'host:', requests: [], queued: null, rebasing: 'webxr:' };
 // @ts-expect-error a write that is not rebasing carries nothing
-export const strayCarried: PlatformWrite = { choice: 'host:', requests: [], queued: null, rebasing: null, carried: ['p2'] };
+export const strayCarried: PlatformWrite = { surface: 'display', choice: 'host:', requests: [], queued: null, rebasing: null, carried: ['p2'] };
 export function unnarrowed(write: PlatformWrite): readonly RequestId[] {
   // @ts-expect-error carried is only known after narrowing to a rebase
   const carried: readonly RequestId[] = write.carried;

@@ -200,9 +200,14 @@ test('Display offers monitors and display providers as the system names them', (
   assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 } }), ['desktop:0', ['desktop:0=Primary monitor'], false]);
   assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr] }), ['sr-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'sr-display=Studio 3D panel (3D)'], false]);
   assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr], monitorsOnly: true }), ['desktop:1', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'Browser: monitors only');
-  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 0 }, monitors, providers: [sr], disabled: ['sr-display'] }), ['desktop:0', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'a disabled provider is not offered and shows as the desktop');
-  assert.deepEqual(list({ value: { display: 'desktop', monitor: 3 }, monitors, loaded: false }), ['desktop:3', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel', 'desktop:3=Missing monitor (desktop)'], true]);
+  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 0 }, monitors, providers: [sr], disabled: ['sr-display'] }), ['sr-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'a disabled provider stays selected and is not offered');
+  assert.deepEqual(list({ value: { display: 'desktop', monitor: 3 }, monitors, loaded: false }), ['desktop:3', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], true]);
   assert.deepEqual(list({ value: { display: 'gone-display', monitor: 0 }, monitors }), ['gone-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false]);
+  // Screens chosen on this page are named by what the panel gave them; the saved one that is gone keeps its name.
+  const named = monitors.map(screen => ({ ...screen, option: screen.primary ? 'primary' : 'handle-1' }));
+  assert.deepEqual(list({ value: { display: 'desktop' }, monitor: { option: 'handle-1' }, monitors: named }), ['desktop:handle-1', ['desktop:primary=Office monitor', 'desktop:handle-1=Studio 3D panel'], false]);
+  const gone = displayOptions({ value: { display: 'desktop' }, monitor: { option: 'slot:gone', label: 'Wall' }, monitors: named });
+  assert.deepEqual([gone.value, gone.valueLabel, gone.options.length], ['desktop:slot:gone', 'Wall (not available)', 2]);
   const lone = { name: 'looking-glass', role: 'display', displayMode: '3D' };
   assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 }, monitors, providers: [lone, { name: 'builtin', role: 'display', builtin: true }] })[1],
     ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'looking-glass=Studio 3D panel (3D)'], 'one provider and one secondary screen pair up');

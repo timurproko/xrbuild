@@ -3,7 +3,7 @@
 // saves nothing; a device, provider or library that is gone refuses the operation instead of being replaced.
 import { createHash } from 'node:crypto';
 import { handAvailability } from '../ui/hand-availability.js';
-import { effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runPlatformOn } from '../ui/portable-run-adapter.js';
+import { applicableValues, deliveryChoice, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/portable-run-adapter.js';
 import { platformChoiceOf, selectPlatform } from '../ui/platform-choice.js';
 import type { RunRegistry } from '../ui/run-model.js';
 import { composeDebugLayouts, type DebugOperationState } from './debug-layouts.ts';
@@ -53,16 +53,6 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const authoredDefaults = ({ project, manifest: m }: { project: Project; manifest: Manifest }) => [m.target, m.platform, m.display, m.input, m.inputs, m.platformSettings, m.plugins?.desktop, m.cursor, m.cursorScale,
   m.rendering, m.renderingPreset, m.renderingDefaults, m.headset, project.runDefaults].map(value => value ?? null);
 
-/** The choice whose authored settings a Run platform starts from; a platform outside the shared slots keeps its own. */
-function settingsChoice(m: Manifest, platform: RunPlatform): string {
-  const own = platformChoiceOf(m);
-  return !runPlatformOn(own, 'run') && !runPlatformOn(own, 'build') && runSlotSeed(m).platform === platform ? own : runPlatformChoiceOn(platform, 'run')!;
-}
-/** What Build and Export make from a Run platform. */
-export function deliveryChoice(m: Manifest, platform: RunPlatform): string {
-  const own = settingsChoice(m, platform);
-  return own === runPlatformChoiceOn(platform, 'run') ? runPlatformChoiceOn(platform, 'build')! : own;
-}
 const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 
 async function readOnce(sources: RunOperationSources): Promise<RunIntent> {
@@ -74,7 +64,7 @@ async function readOnce(sources: RunOperationSources): Promise<RunIntent> {
   const host = values as PortableRunValuesByPlatform['desktop'];
   let hands: OperationHands | null | undefined, debug: DebugOperationState | null = null, binding: MonitorBinding | undefined;
   if (platform !== 'headset') {
-    const delivered = [settingsChoice(manifest, platform), deliveryChoice(manifest, platform)].map(choice => manifestOn(manifest, choice));
+    const delivered = [runSettingsChoice(manifest, platform), deliveryChoice(manifest, platform)].map(choice => manifestOn(manifest, choice));
     if (host.general?.inputs?.includes('hand') || delivered.some(takesHand)) {
       hands = await resolveOperationHands(core, workspace, host.hands?.presetId);
       // A missing preset stays missing whatever else its library holds.
@@ -138,26 +128,15 @@ const unavailable = (label: string, reason: string, field: string) => new HttpEr
 
 /** Where an operation executes: a native host, or a browser page. */
 const runsNative = (operation: RunOperation, target: string) => operation === 'native-run' || (operation === 'build' || operation === 'export') && target.startsWith('host:');
-/**
- * The values another target than the Run platform's own takes: those that mean the same there. Browser's window, screen and
- * Hand belong to the browser; a native platform built from it keeps its own.
- */
-function applicable(platform: RunPlatform, target: string, values: PortableRunValues, own: Manifest): PortableRunValues {
-  if (platform !== 'browser' || !target.startsWith('host:')) return values;
-  const { general, mouse, hands, render } = values as PortableRunValuesByPlatform['browser'];
-  const inputs = general?.inputs && [...general.inputs.filter(input => input !== 'hand'), ...(takesHand(own) ? ['hand' as const] : [])];
-  const shared = { ...(inputs ? { inputs } : {}), ...(general?.perspective !== undefined ? { perspective: general.perspective } : {}) };
-  return { ...(Object.keys(shared).length ? { general: shared } : {}), ...(mouse ? { mouse } : {}), ...(hands ? { hands } : {}), ...(render ? { render } : {}) };
-}
 function targetOf(intent: Pick<RunIntent, 'manifest' | 'platform'>, operation: RunOperation): string {
   if (operation === 'build' || operation === 'export') return deliveryChoice(intent.manifest, intent.platform);
   if (operation === 'publish') return intent.platform === 'headset' ? runPlatformChoiceOn('headset', 'publish')! : 'webxr:';
-  return settingsChoice(intent.manifest, intent.platform);
+  return runSettingsChoice(intent.manifest, intent.platform);
 }
 function projected(m: Manifest, platform: RunPlatform, operation: RunOperation, target: string, values: PortableRunValues, displayNames: readonly string[]) {
   // A web publication of a host app keeps the app's own settings; only the page's target changes.
-  const own = manifestOn(m, operation === 'publish' && platform !== 'headset' ? settingsChoice(m, platform) : target);
-  const result = projectPortableValues(platform, own, applicable(platform, target, values, own), { displayNames });
+  const own = manifestOn(m, operation === 'publish' && platform !== 'headset' ? runSettingsChoice(m, platform) : target);
+  const result = projectPortableValues(platform, own, applicableValues(platform, target, values, takesHand(own)), { displayNames });
   return operation === 'publish' && platform !== 'headset' ? { ...result, manifest: selectPlatform(result.manifest, target) } : result;
 }
 
@@ -238,7 +217,7 @@ export interface RunSettingsView {
 }
 export async function readRunIntentView(sources: RunOperationSources): Promise<RunSettingsView> {
   const intent = await readRunIntent(sources), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
-  const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, settingsChoice(intent.manifest, platform)), selection = selectionOf(own);
+  const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
   await resolveOperation(sources, intent, platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }
   });

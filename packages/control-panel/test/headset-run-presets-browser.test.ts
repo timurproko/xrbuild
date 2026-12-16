@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { headsetRunValues } from '../ui/headset-inputs.js';
+import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
 test('Headset Run configures shared presets, Build starts with RUN and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const f = await componentSettingsFixture(t);
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
+  const saved = async () => (await client.view('launcher')).values;
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
   f.server.panel.publishers = { found: [], problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
@@ -20,7 +21,9 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
   const panel = f.server.panel as any;
   const preparation = panel.preparationNeeded;
   panel.preparationNeeded = async () => { preparations++; throw new Error('Headset launch must not prepare anything'); };
-  const refused = await f.request('POST', '/api/projects/launcher/preview', { mode: 'built', token: crypto.randomUUID(), flat: false });
+  await client.platform('launcher', 'headset');
+  await client.choose('launcher', { general: { inputs: ['controller'], handRay: true, controllerModels: 'simple' } });
+  const refused = await client.act('launcher', 'preview', { mode: 'built', token: crypto.randomUUID() });
   assert.equal(refused.status, 409); assert.match(refused.json.error, /not supported yet/); assert.equal(preparations, 0);
   panel.preparationNeeded = preparation;
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -51,7 +54,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), original);
     };
     // The minimal core has no runtime plugin metadata; declare Browser's capability in this browser fixture only.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.__manifestWrites=0;window.fetch=async(...args)=>{const write=args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest');if(write)window.__manifestWrites++;let response;try{response=await originalFetch(...args);}finally{if(write)window.__manifestWrites--;}if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.__manifestWrites=0;window.fetch=async(...args)=>{const write=args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run');if(write)window.__manifestWrites++;let response;try{response=await originalFetch(...args);}finally{if(write)window.__manifestWrites--;}if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     await until(`!!document.querySelector('#settings [name="headsetInputs"]')`);
@@ -59,7 +62,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), false);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['controller']);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]')`), false, 'Hand ray is hidden while Hands is off');
-    assert.equal((await f.get()).manifest.headset.handRay, true, 'the hidden ray value is preserved');
+    assert.equal((await saved()).general.handRay, true, 'the hidden ray value is preserved');
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple');
     await evaluate(`document.querySelector('[name="headsetControllerModels"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>e.textContent.trim())`), ['Off', 'Realistic', 'Simple ray']);
@@ -77,14 +80,14 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await assertMultiAnchored('#settings [name="headsetInputs"]');
     for (const mode of ['off', 'simple']) {
       await evaluate(`(()=>{const input=document.querySelector('[name="headsetControllerModels"]');input.value='${mode}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset.controllerModels==='${mode}')`);
+      await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.controllerModels==='${mode}')`);
     }
     assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
     assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /not supported yet/);
-    const beforeClick = (await f.get()).manifest.headset;
+    const beforeClick = await saved();
     await evaluate(`document.querySelector('#run-dock button').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
-    assert.deepEqual((await f.get()).manifest.headset, beforeClick, 'the refused Play changes no headset setting');
-    assert.deepEqual(headsetRunValues((await f.get()).manifest).headset, headsetRunValues({ headset: legacy }).headset, 'the edits above leave the legacy choices in effect');
+    assert.deepEqual(await saved(), beforeClick, 'the refused Play changes no headset setting');
+    assert.deepEqual((await f.get()).manifest.headset, legacy, 'no Run choice changed the app itself');
     assert.equal(panel.jobs.list().some((job: any) => ['run', 'preview-run'].includes(job.kind)), false);
     const platformGeometry = () => evaluate(`(()=>{const e=document.querySelector('#settings .platform-options'),r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,segments:[...e.children].map(c=>c.getBoundingClientRect().width)};})()`);
     const runGeometry = await platformGeometry();
@@ -112,16 +115,13 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.equal(await evaluate(`document.querySelector('[name="runPreset"]').value`), 'custom');
     assert.match(await evaluate(`document.querySelector('.run-chips').textContent`), /Controllers.*Simple ray/);
     assert.equal(await evaluate(`document.querySelector('.run-chips').textContent.includes('Hand ray')`), false, 'no inactive ray summary');
-    const store = (await f.request('GET', '/api/run/presets')).json;
-    const values = headsetRunValues({ headset: { hands: true, controllers: true, handRay: true, controllerModels: 'off' } });
-    const preset = (await f.request('POST', '/api/run/presets', { name: 'Headset proof', values, revision: store.revision })).json;
-    await until(`document.querySelector('[name="runPreset"]')?.closest('.dropdown').dataset.options.includes('${preset.id}')`);
-    await evaluate(`(()=>{const input=document.querySelector('[name="runPreset"]');input.value='${preset.id}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await until(`document.querySelector('[name="runPreset"]').value==='${preset.id}' && document.querySelector('.run-chips').textContent.includes('Hands, Controllers')`);
-    for (let i = 0; i < 100 && (await f.get()).manifest.headset.controllerModels !== 'off'; i++) await sleep(50);
-    assert.deepEqual((await f.get()).manifest.headset, values.headset);
-    const resolved = await panel.packageRunInputs((await f.get()).manifest, { runPreset: preset.id });
-    assert.deepEqual(resolved.m.headset, values.headset, 'the selected preset reaches actual package input resolution');
+    const values = { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } };
+    const preset = await client.addPreset('launcher', 'headset', 'Headset proof', values);
+    await until(`document.querySelector('[name="runPreset"]')?.closest('.dropdown').dataset.options.includes('${preset}')`);
+    await evaluate(`(()=>{const input=document.querySelector('[name="runPreset"]');input.value='${preset}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await until(`document.querySelector('[name="runPreset"]').value==='${preset}' && document.querySelector('.run-chips').textContent.includes('Hands, Controllers')`);
+    for (let i = 0; i < 100 && (await saved()).general.controllerModels !== 'off'; i++) await sleep(50);
+    assert.deepEqual(await saved(), values, 'the preset\'s values are the app\'s now');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`!!document.querySelector('[name="headsetInputs"]')`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
@@ -136,11 +136,11 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
     for (const checked of [false, true]) {
       await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').click()`);
-      await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>(p.manifest.headset?.handRay===true)===${checked})`);
+      await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>(p.values.general?.handRay===true)===${checked})`);
     }
     const setInputs = async (inputs: string[]) => {
       await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(inputs))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>(p.manifest.headset?.hands!==false)===${inputs.includes('hand')}&&(p.manifest.headset?.controllers!==false)===${inputs.includes('controller')})`);
+      await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.inputs.join()==='${inputs.join()}')`);
     };
     for (const inputs of [['hand'], ['controller'], [], ['hand','controller']]) {
       await setInputs(inputs);
@@ -151,8 +151,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"]')`), inputs.includes('controller'), 'mapping tabs follow Controllers');
       const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
       assert.deepEqual(chips, [...(inputs.length?[inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')]:[]), ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
-      const saved = (await f.get()).manifest.headset;
-      assert.equal(saved.handRay, true); assert.equal(saved.controllerModels, 'off', 'hidden preferences remain saved');
+      assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');
       if (inputs.length === 1 && inputs[0] === 'hand') {
         await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
         assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
@@ -162,15 +161,15 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
         // The anchoring check above toggles every Input option: let its queued saves finish so the held write is this change's.
         for (let quiet = 0, i = 0; quiet < 8 && i < 200; i++) { quiet = await evaluate(`window.__manifestWrites===0`) ? quiet + 1 : 0; await sleep(50); }
         await until(`window.__manifestWrites===0`);
-        await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
+        await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
         try {
-          assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the manifest write finishes');
+          assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the write finishes');
           await until(`typeof window.__releaseModalWrite==='function'`);
-          assert.equal((await f.get()).manifest.headset.controllers, false, 'the server write is still deliberately held');
+          assert.deepEqual((await saved()).general.inputs, ['hand'], 'the server write is still deliberately held');
           await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite()`);
-          await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset?.controllers!==false)`);
+          await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.inputs.includes('controller'))`);
           await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand"]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-          await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.headset?.controllers===false)`);
+          await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>!p.values.general.inputs.includes('controller'))`);
         } finally { await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite?.();window.fetch=window.__modalFetch`); }
         await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
       }
@@ -178,7 +177,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
     assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
-    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>!p.manifest.target&&!p.manifest.platform)`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.platform==='desktop')`);
     await assertMultiAnchored('#settings [name="inputs"]');
     assert.equal(await evaluate(`!!document.querySelector('#act-dev')`), true, 'Dev server remains on Run when the app declares it');
     await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
@@ -187,10 +186,11 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
     await evaluate(`document.querySelector('[data-choice="webxr:"]').click()`);
     await until(`document.querySelector('[data-choice="webxr:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
-    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&!p.manifest.platform)`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.platform==='browser')`);
     await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
     await until(`document.querySelector('[name="headsetInputs"]') && document.querySelector('#run-dock button').disabled`);
-    await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.target==='webxr'&&p.manifest.platform==='headset')`);
-    assert.deepEqual(headsetRunValues((await f.get()).manifest).headset, values.headset, 'platform switches do not lose headset settings');
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.platform==='headset')`);
+    assert.deepEqual(await saved(), values, 'platform switches do not lose headset settings');
+    assert.deepEqual((await f.get()).manifest.headset, legacy);
   });
 });

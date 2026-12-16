@@ -80,7 +80,9 @@ export function runFeatureTabs(declaration: Readonly<CheckedRunDeclarationV1>, c
 export function settingsTabSelection(tabs: readonly string[], remembered: string | null | undefined): { active: string | null; remember: string | null };
 export interface DisplayScreen { index: number; name: string; primary?: boolean }
 export interface DisplayProvider { name: string; role?: string; builtin?: boolean; screenName?: string; displayMode?: string }
-export function displayOptions(input: { value: { display?: string; monitor?: number } | null; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean }):
+/** The app's saved screen by its picker option; `label` names it while it is not connected. */
+export interface PickedMonitor { option: string; label?: string }
+export function displayOptions(input: { value: { display?: string; monitor?: number } | null; monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean }):
   { options: Array<{ value: string; label: string }>; value: string; refreshing: boolean; valueLabel?: string };
-export function displayChipLabel(value: { display: string; monitor?: number }, context?: { monitors?: DisplayScreen[]; providers?: DisplayProvider[]; known?: Record<string, string> }):
+export function displayChipLabel(value: { display: string; monitor?: number }, context?: { monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; known?: Record<string, string> }):
   { label: string; remember: { display: string; label: string } | null };

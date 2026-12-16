@@ -43,7 +43,8 @@ test('source refresh treats preset references as personal choices without weaken
 });
 
 test('Apps lists exactly the Hands presets, resolves legacy defaults without writes and locks selection during a run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const f = await componentSettingsFixture(t);
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
+  const saved = async (id: string) => (await client.view(id)).values.hands?.presetId;
   let list = (await f.request('GET', '/api/hands/presets')).json;
   const ids: string[] = [];
   for (const name of ['First', 'Mesh A', 'Mesh B']) {
@@ -53,9 +54,6 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
   const expected = listedPresets(list).presets, first = ids[2], chosen = ids[1];
   const legacy = await f.get('launcher');
   assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...legacy.manifest, handPreset: 'default' }, mtimeMs: legacy.manifestMtimeMs })).status, 200);
-  let embedded = await f.get('bundled:launcher');
-  assert.equal((await f.request('PUT', '/api/projects/bundled%3Alauncher/run-settings', { revision: embedded.runSettings.revision, overrides: { handPreset: 'default' } })).status, 200);
-  embedded = await f.get('bundled:launcher');
   const projectBytes = (dir: string) => Promise.all(['app.json', 'xrb-project.json'].map(name => fs.readFile(`${dir}/${name}`, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; })));
   const sourceBytes = await projectBytes(f.source);
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -75,31 +73,33 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
     }
     await show('plain', first);
     await evaluate(`{const f=document.querySelector('[name="handPreset"]');f.value='${chosen}';f.dispatchEvent(new Event('change',{bubbles:true}))}`);
-    for (let i = 0; i < 100 && (await f.get('plain')).manifest.handPreset !== chosen; i++) await sleep(50);
-    assert.equal((await f.get('plain')).manifest.handPreset, chosen, 'an actual selection saves its stable preset id');
+    for (let i = 0; i < 100 && await saved('plain') !== chosen; i++) await sleep(50);
+    assert.equal(await saved('plain'), chosen, 'an actual selection saves its stable preset id');
     await show('plain', chosen);
     (f.server.panel.runner as any).s = { ...f.server.panel.runner.state(), projectId: 'plain', phase: 'running' };
     f.server.hub.send('run', f.server.panel.runner.state());
     await wait(`document.querySelector('[name="handPreset"]').parentElement.querySelector('.dropdown-btn').disabled`);
     (f.server.panel.runner as any).s.phase = 'idle'; f.server.hub.send('run', f.server.panel.runner.state());
     await show('bundled:launcher', first);
-    assert.equal((await f.get('bundled:launcher')).runSettings.revision, embedded.runSettings.revision, 'displaying a legacy personal override never rewrites it');
+    assert.equal(await saved('bundled:launcher'), undefined, 'showing the first preset saves no choice');
     await evaluate(`{const f=document.querySelector('[name="handPreset"]');f.value='${chosen}';f.dispatchEvent(new Event('change',{bubbles:true}))}`);
-    for (let i = 0; i < 100 && (await f.get('bundled:launcher')).manifest.handPreset !== chosen; i++) await sleep(50);
-    assert.equal((await f.get('bundled:launcher')).manifest.handPreset, chosen);
+    for (let i = 0; i < 100 && await saved('bundled:launcher') !== chosen; i++) await sleep(50);
+    assert.equal(await saved('bundled:launcher'), chosen);
     assert.deepEqual(await projectBytes(f.source), sourceBytes, 'embedded source stays untouched');
     list = (await f.request('GET', '/api/hands/presets')).json;
     list = (await f.request('DELETE', `/api/hands/presets/${chosen}`, { revision: list.revision })).json;
     const plainDir = `${f.workspace}/projects/unsorted/plain`, savedBytes = await projectBytes(plainDir);
-    await show('plain', first);
-    assert.equal((await f.get('plain')).manifest.handPreset, chosen, 'deleted references use the first visible preset without rewriting');
+    await show('plain', chosen);
+    assert.match(await evaluate(`document.querySelector('[name="handPreset"]').closest('.dropdown').querySelector('.dropdown-btn').textContent`), /\(not available\)/, 'a deleted preset stays chosen and says so');
+    assert.equal(await saved('plain'), chosen, 'and is never replaced by another one');
     assert.deepEqual(await projectBytes(plainDir), savedBytes);
     for (const { id } of listedPresets(list).presets) list = (await f.request('DELETE', `/api/hands/presets/${id}`, { revision: list.revision })).json;
-    await show('plain', '');
+    await show('plain', chosen);
     assert.deepEqual((await f.get('plain')).handPresets, []);
     assert.equal(await evaluate(`document.querySelector('[name="handPreset"]').closest('.dropdown').dataset.options`), '');
     assert.equal(await evaluate(`document.querySelector('[name="handPreset"]').parentElement.querySelector('.dropdown-btn').disabled`), true);
-    assert.equal(await evaluate(`document.querySelector('[name="handPreset"]').parentElement.textContent.includes('No presets')`), true);
+    await client.choose('plain', {});
+    await wait(`document.querySelector('[name="handPreset"]').parentElement.textContent.includes('No presets')`);
     assert.deepEqual(await projectBytes(plainDir), savedBytes);
   });
 });
