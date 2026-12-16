@@ -44,7 +44,7 @@ test('pages end the same distance above the status bar as their top padding: Han
       assert.ok(tops,`${route}: both the page and the sidebar show a scrollbar`);
       assert.equal(tops.page,tops.header+tops.start+tops.inset,`${route}: the page scrollbar starts where the content starts, below the header`);
       assert.ok(Math.abs(tops.side-(tops.area+16+tops.inset))<=1,`${route}: the sidebar scrollbar starts 16px below its tab header (else its card top), like the console's below its tab line`);
-      assert.ok(Math.abs(tops.cardEnd-1-16-tops.inset-tops.sideEnd)<=1,`${route}: and ends the same inset above its content area's bottom`);
+      assert.ok(Math.abs(Math.min(tops.cardEnd-1-16, tops.listEnd)-tops.inset-tops.sideEnd)<=1,`${route}: and ends inside the scrollable area above its footer`);
     }
   });
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');

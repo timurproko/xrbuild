@@ -13,6 +13,7 @@ import { mountPanelExtensions } from './panel-extensions.js';
 import { iconSvg, openFloating } from './design-system.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
+import { toast } from './toast.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -164,7 +165,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   let updateFailed = false;
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
-  let closed = false;
+  let closed = false, reconnecting = null;
+  const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
   /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
   let rebuilding = false;
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
@@ -191,6 +193,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   /** Re-reads the blockers from the console's jobs and run state (called as they change). */
   const syncBlocked = () => {
+    if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
@@ -232,6 +235,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** The panel stopped: show Session closed (again, when it already is). */
   const closeSession = () => {
     if (!source) return;
+    clearConnectionNotice();
     if (!closed) {
       closed = true; doc.xrbSessionClosed = true;
       syncVisible(); paintMore();
@@ -269,10 +273,16 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
         const [ping, state] = await readSession('/api/ping', 5000);
         if (busy() || closed) return;
         if (state?.preparing === true) { void follow(state); return; }
-        if (ping?.app === 'xrb-control-panel') { activation?.ping(ping); return; }
+        if (ping?.app === 'xrb-control-panel') { clearConnectionNotice(); activation?.ping(ping); return; }
       }
       if (!activation?.lost()) closeSession();
     } finally { checking = false; }
+  };
+  // Failed page requests share one notice and the existing connectivity check; do not retry the original action.
+  const connectionLost = () => {
+    if (closed || busy() || !source) return;
+    reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0, dismissible: false }, doc);
+    void checkLost();
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
   // A page that is leaving (a reload or a navigation) drops its own stream: that is not the panel going away.
@@ -294,6 +304,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
     if (panel) {
+      clearConnectionNotice();
       activation?.ping({ app: 'xrb-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     }
@@ -321,8 +332,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure, syncBlocked, closeSession,
+  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */

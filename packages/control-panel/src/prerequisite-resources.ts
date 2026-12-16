@@ -136,10 +136,15 @@ import { digest, plainPath } from './package-content.ts';
 // design-system.css: 1050 -> 1102 markers, sidebar selectors and existing spacing references only;
 // style.css: 72 -> 66, removing old sidebar selectors and using the shared stripe inset. No visible text,
 // setup script or native input changes. Only these two reviewed stylesheet pins change.
+// Apps' creation footer adds shared sidebar inset/spacing rules and a cap token (1102 -> 1118 markers),
+// plus product-only fallback selectors and two existing scroll-margin tokens (66 -> 69). The setup bundle's
+// only changed input is scrollbars.js: its track stops above the footer (61 -> 62, .xrb-sidebar-list-footer).
+// Exact output reviewed against the old pins; these additions are internal selectors and tokens only.
+// No setup template, visible labels, authoring transport, or native inputs changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['5625db6030073904bc5778cb991aea9c5059206a038b6da0341ced04625a7e29', 61, 'bb036edc8aa205d29e176bd9b3248e68537ce5b49451870d57b1e667519ab551'],
-  'design-system.css': ['2cb44997169633588b2495c0100944ed0767f32d1c0992b9251e8dc4482a37cb', 1102, 'b8fca8d080f6fb60c5b74061e465e3b60b71e493b3597dfce1a780a7a8f77c55'],
-  'style.css': ['cfe42af10b1e88eece54f3587b61a8fd75f0fa82b3c461ef55ad508970ed58ed', 66, '7714d11ac52c5e98da8507b606018f7a4b6c41c628ca0cbfb3177ded6458fb31'],
+  'setup.mjs': ['cfb2db28e7722574c6355680b09285e5f00a5fd15021eed3b62016e916f723dd', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
+  'design-system.css': ['f3edf5c171bb80ea5ed6023f5d43d16e1f42874c84db59d53922b179d15307bb', 1118, '2d4bb2703fe3ebb671448307e572cddc4754963a9646f23796036a940ca18bd9'],
+  'style.css': ['c60ebc867f553413df3295c03113120299985041a75fa5aba88c7a85164fb9f1', 69, '6a9731d1f448178334d6ef74762d7bbe460060e893b6a65d79f41bfef2085d41'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

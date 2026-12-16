@@ -1248,7 +1248,8 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       assert.equal(previewed.devScript, 'dev');
       assert.equal(previewed.mode, 'dev');
       assert.equal(new URL(launched.url).pathname, '/fullscreen-preview.html');
-      assert.equal(new URL(launched.url).searchParams.get('target'), dev.json.url);
+      assert.equal(new URL(launched.url).searchParams.has('target'), false);
+      assert.equal(new URL(launched.url).hash.slice(1), dev.json.url);
     } finally {
       previewRunner.startPreview = originalStartPreview;
       panel.panel.ensureInstalled = originalEnsureInstalled;

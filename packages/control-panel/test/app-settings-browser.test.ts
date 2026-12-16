@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { ChildProcess } from 'node:child_process';
 import type { RunState } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -116,6 +120,53 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
     assert.equal(runner.state().phase, 'idle');
     assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
   });
+});
+
+test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const names = ['one', 'two', 'three'];
+  const appSettings = names.map(id => ({ id, label: id, type: 'text', default: '', maxLength: 400 }));
+  const values = Object.fromEntries(names.map(id => [id, '界'.repeat(400)]));
+  assert.equal(JSON.stringify(values).length, 1230);
+  const f = await componentSettingsFixture(t, { launcher: { target: 'webxr', scripts: { dev: 'fixture' }, inputs: ['mouse'], appSettings } });
+  const saved = await f.get();
+  const write = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...saved.manifest, appSettingValues: values }, mtimeMs: saved.manifestMtimeMs });
+  assert.equal(write.status, 200, JSON.stringify(write.json));
+  assert.deepEqual((await f.get()).manifest.appSettingValues, values);
+
+  const origin = new URL(f.server.url).origin;
+  const dev = createServer((_req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(`<script>parent.postMessage({kind:'preview-settings', settings:JSON.parse(new URL(location.href).searchParams.get('app-settings'))},${JSON.stringify(origin)});</script>`);
+  });
+  dev.listen(0, '127.0.0.1');
+  await once(dev, 'listening');
+  const devUrl = `http://127.0.0.1:${(dev.address() as AddressInfo).port}/?present=1#entry`;
+  try {
+    // Substitute the child-process handoff, not preview admission, URL generation or the browser iframe.
+    let opened = '';
+    f.server.panel.ensureInstalled = async () => {};
+    f.server.panel.runner.startPreview = async (_options, mode, launch) => { assert.equal(mode, 'dev'); await launch(devUrl); };
+    f.server.panel.launchBrowser = async url => { opened = url; return {} as ChildProcess; };
+    const launch = await f.request('POST', '/api/projects/launcher/preview', { mode: 'dev', token: 'unicode-preview-token' });
+    assert.equal(launch.status, 200, JSON.stringify(launch.json));
+    assert.ok(opened);
+    const response = await fetch(opened);
+    await response.body?.cancel();
+    assert.equal(response.status, 200, 'the real panel must serve the generated preview wrapper');
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('message', event => {
+        if (event.origin === ${JSON.stringify(new URL(devUrl).origin)} && event.source === document.querySelector('#preview')?.contentWindow && event.data?.kind === 'preview-settings') window.received = event.data.settings;
+      });` });
+      await navigate(opened, '!!window.received');
+      assert.deepEqual(await evaluate('window.received'), values);
+      assert.equal(await evaluate('document.querySelector("#preview").src'), launch.json.url, 'the inner query and fragment survive the wrapper');
+      const wrapper = new URL(opened);
+      wrapper.searchParams.set('case', 'invalid-target'); // Force a new document instead of a fragment-only navigation.
+      wrapper.hash = 'https://remote.example/app';
+      await navigate(wrapper.href, `document.body?.textContent === 'Invalid preview address.'`);
+      assert.equal(await evaluate(`!!document.querySelector('#preview')`), false);
+    });
+  } finally { await new Promise<void>(resolve => dev.close(() => resolve())); }
 });
 
 test('text App inputs commit once on blur or Enter, preserve spaces and reject an invalid URL', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

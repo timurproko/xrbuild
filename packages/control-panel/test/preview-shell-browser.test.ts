@@ -18,8 +18,9 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
     const project = path.join(workspace, 'projects/Apps', id), dist = path.join(project, 'dist');
     await fs.mkdir(dist, { recursive: true });
     await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: id, kind: 'app', entry: 'dist', target: 'webxr' }));
-    for (const module of ['app-shell', 'launch-context', 'return-overlay', 'cursor-style']) {
-      const source = stripTypeScriptTypes(await fs.readFile(path.join(root, 'packages/sdk/src', `${module}.ts`), 'utf8')).replaceAll('.ts\'', '.js\'');
+    // Copy the standalone runtime's browser modules, not the SDK's package re-exports.
+    for (const module of ['app-shell', 'launch-context', 'launch-parameters', 'return-overlay', 'cursor-style']) {
+      const source = stripTypeScriptTypes(await fs.readFile(new URL(`./${module}.ts`, import.meta.resolve('@app/runtime/core')), 'utf8')).replaceAll('.ts\'', '.js\'');
       await fs.writeFile(path.join(dist, `${module}.js`), source);
     }
     await fs.writeFile(path.join(dist, 'index.html'), `<script type="module">import {installAppShell} from './app-shell.js'; installAppShell({host:null,projection:()=> 'orthographic',returnToLauncher:()=>false});window.ready=true;</script>`);
@@ -59,7 +60,8 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
         type: 'app-preview-close', route: launcher.searchParams.get('app-preview-route'), token: launcher.searchParams.get('app-preview-token'), session: launcher.searchParams.get('app-preview-session'),
       };
       const wrapper = new URL('fullscreen-preview.html', panel.url);
-      for (const [key, value] of Object.entries({ target: launcher.href, route: scope.route, token: scope.token, session: scope.session })) wrapper.searchParams.set(key, value!);
+      for (const [key, value] of Object.entries({ route: scope.route, token: scope.token, session: scope.session })) wrapper.searchParams.set(key, value!);
+      wrapper.hash = launcher.href;
       await navigate(wrapper.href, '!!document.querySelector("#preview")?.contentWindow?.ready');
       await evaluate(`window.scope=${JSON.stringify(scope)};dispatchEvent(new MessageEvent('message',{data:scope,source:window,origin:location.origin}))`);
       await sleep(100); assert.equal(panel.panel.runner.state().phase, 'running', 'foreign source is rejected');

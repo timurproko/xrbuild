@@ -117,7 +117,7 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-status[data-tone="live"] { color: var(--ok); }
 .xrb-run-status:is([data-tone="busy"], [data-tone="stopping"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
 .xrb-run-status[data-tone="err"] { color: var(--err); }
-.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
+.xrb-workspace-sidebar { --xrb-sidebar-cap: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: var(--xrb-sidebar-cap); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
 /* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
 .xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
@@ -160,6 +160,12 @@ body.xrb-console-open .xrb-status-bar::before { display: none; }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list):not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: var(--card-inline); }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list) > :is(.xrb-workspace-sidebar-heading, .nav-tabs) { margin-bottom: var(--card-inline); }
 .xrb-workspace-sidebar > .xrb-sidebar-list { gap: var(--xrb-sidebar-list-gap); padding-bottom: var(--card-inline); }
+/* A footer is outside the scrollport; the list's existing bottom fade still indicates more rows. */
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list-footer) { padding-bottom: var(--card-inline); }
+.xrb-workspace-sidebar > .xrb-sidebar-list:has(+ .xrb-sidebar-list-footer) { padding-bottom: var(--xrb-card-gap); scroll-padding-bottom: 16px; }
+.xrb-workspace-sidebar > .xrb-sidebar-list:has(> .xrb-sidebar-list-empty:last-child):has(+ .xrb-sidebar-list-footer) { padding-bottom: var(--xrb-space-stack); }
+.xrb-sidebar-list-footer { flex: none; }
+.xrb-sidebar-list-footer > button.xrb-add-action { display: block; margin: 0; }
 .xrb-sidebar-list > *, .xrb-sidebar-list-items > * { flex: none; }
 .xrb-sidebar-list > * + .xrb-sidebar-list-section { margin-top: calc(var(--xrb-space-section) - var(--xrb-sidebar-list-gap)); }
 .xrb-sidebar-list-section { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }

@@ -41,7 +41,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
       const sections = [...list.querySelectorAll('.xrb-sidebar-list-section')];
       const [a, b] = sections, label = a?.querySelector('.xrb-sidebar-list-label'), text = label?.firstElementChild;
       const items = [...(a ?? list).querySelectorAll('.xrb-sidebar-list-item')], [first, second] = items;
-      const footer = list.querySelector('.xrb-add-action'), last = list.lastElementChild;
+      const footer = nav.querySelector('.xrb-add-action'), last = footer ?? list.lastElementChild;
       const start = list.previousElementSibling ? box(list.previousElementSibling).bottom : shell.top + border('Top');
       return { top: round(box(list.firstElementChild).top-start), bottom: round(shell.bottom-border('Bottom')-box(last).bottom),
         left: round(box(first).left-shell.left-border('Left')), right: round(shell.right-border('Right')-box(first).right),
@@ -49,7 +49,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
         labelGap: label ? round(box(first).top-box(text).bottom) : null,
         itemGap: second ? round(box(second).top-box(first).bottom) : null,
         groupGap: b ? round(box(b).top-box(a).bottom) : null,
-        addGap: footer ? round(box(footer).top-box(footer.previousElementSibling).bottom) : null,
+        addGap: footer ? round(box(footer).top-box(list.lastElementChild).bottom) : null,
         emptyWidth: a ? round(box(list.querySelector('.xrb-sidebar-list-empty') ?? first).width-box(first).width) : 0 };
     })()`);
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 12, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
@@ -59,8 +59,15 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
     assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
     await evaluate(`document.querySelector('[data-view="archive"]').click()`);
-    await until(`!document.querySelector('#projects[data-xrb-height-animating]')`);
+    await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await until(`(() => {
+      const nav = document.querySelector('#projects'), row = nav.querySelector('.proj');
+      const style = getComputedStyle(nav);
+      return !nav.hasAttribute('data-xrb-height-animating') && row?.textContent.includes('Old sample')
+        && Math.round(nav.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth)) === parseFloat(style.getPropertyValue('--card-inline'));
+    })()`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
+    assert.equal(await evaluate(`!!document.querySelector('#projects .xrb-add-action')`), false, 'Archive does not gain a creation action');
     await evaluate(`document.querySelector('#search-open').click()`);
     const search = (value: string) => evaluate(`{const input=document.querySelector('.xrb-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await search('no such project');
@@ -71,9 +78,52 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal(await evaluate(`${projectRow}.getAttribute('aria-current')`), 'true');
     await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('[data-view="projects"]').getAttribute('aria-selected')`), 'true');
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 330, deviceScaleFactor: 1, mobile: false });
-    await until(`{const list=document.querySelector('#projects .xrb-sidebar-list');list.scrollHeight>list.clientHeight}`);
-    assert.equal(await evaluate(`{const list=document.querySelector('#projects .xrb-sidebar-list');list.scrollTop=25;const label=list.querySelector('h2');list.scrollTop===25&&label.getBoundingClientRect().top===list.getBoundingClientRect().top}`), true, 'the bounded list scrolls and pins the section heading');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: 1, mobile: false });
+    const list = `document.querySelector('#projects .xrb-sidebar-list')`;
+    await until(`${list}.scrollHeight > ${list}.clientHeight`);
+    const footer = () => evaluate(`(() => {
+      const button = document.querySelector('#new-project'), card = button.closest('#projects');
+      const {x, y, width, height, bottom} = button.getBoundingClientRect();
+      const style = getComputedStyle(card);
+      return { y, inset: Math.round(card.getBoundingClientRect().bottom - bottom - parseFloat(style.borderBottomWidth)),
+        visible: document.elementFromPoint(x + width / 2, y + height / 2) === button };
+    })()`);
+    const top = await footer();
+    assert.equal(top.visible, true, 'New project is visible before scrolling');
+    assert.equal(top.inset, 18);
+    const fade = `parseFloat(getComputedStyle(${list}).getPropertyValue('--xrb-fade-bottom'))`;
+    await until(`${fade} > 0`);
+    await until(`(() => {
+      const list = ${list}, bar = document.querySelector('.xrb-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
+      return !!bar && bar.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
+    })()`);
+    assert.equal(await evaluate(`{const list=${list};list.scrollTop=25;const label=list.querySelector('h2');list.scrollTop===25&&label.getBoundingClientRect().top===list.getBoundingClientRect().top}`), true, 'the bounded list scrolls and pins the section heading');
+    const last = `[...${list}.querySelectorAll('.proj')].at(-1)`;
+    const lastVisible = `(() => {
+      const port = ${list}.getBoundingClientRect(), project = ${last}, row = project.getBoundingClientRect();
+      const x = row.left + row.width / 2;
+      return row.top >= port.top && row.bottom <= port.bottom + 1 && row.bottom <= document.querySelector('#new-project').getBoundingClientRect().top
+        && [row.top + 2, row.bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === project);
+    })()`;
+    await evaluate(`${list}.scrollTop = ${list}.scrollHeight`);
+    await until(`${fade} === 0`);
+    assert.deepEqual(await footer(), top, 'New project stays pinned after scrolling');
+    await evaluate(`${last}.scrollIntoView({ block: 'end' })`);
+    assert.equal(await evaluate(lastVisible), true, 'the final project can scroll fully above the footer');
+    await evaluate(`${last}.focus()`);
+    const tab = async (modifiers = 0) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers });
+    };
+    await tab();
+    assert.equal(await evaluate(`document.activeElement.id`), 'new-project');
+    await tab(8);
+    assert.equal(await evaluate(`document.activeElement.dataset.id`), 'shape');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 300, deviceScaleFactor: 1, mobile: false });
+    await until(`!!document.querySelector('#projects .nav-list > #new-project')`);
+    await evaluate(`${last}.scrollIntoView({ block: 'end' })`);
+    assert.equal(await evaluate(lastVisible), true, 'the final project fits at a 300px viewport height');
+    await evaluate(`document.querySelector('#new-project').scrollIntoView({ block: 'nearest' })`);
+    assert.equal((await footer()).visible, true, 'page scrolling can reveal New project on a short viewport');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
     assert.deepEqual(await measure('#plugin-nav'), grouped);
@@ -87,5 +137,62 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.deepEqual(await measure('#states'), grouped);
     await evaluate(`document.querySelector('#states [data-state="message"]').click()`);
     await until(`document.querySelector('#states [data-state="message"]').getAttribute('aria-pressed')==='true' && new URLSearchParams(location.search).get('state')==='message'`);
+  });
+});
+
+test('a wrapped project remains fully reachable and the footer repins when the window grows', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'wrapped-sidebar' });
+  const ids = Array.from({ length: 14 }, (_, i) => `sample-${i + 1}`);
+  for (const id of ids) {
+    const dir = path.join(workspace, 'projects', 'apps', id);
+    await fs.mkdir(dir, { recursive: true });
+    const name = id === ids.at(-2) ? 'Collaborative Review Prototype for the Immersive Research Lab' : id;
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name, kind: 'app', entry: 'dist' }));
+  }
+  await fs.writeFile(path.join(workspace, 'xrb-panel.json'), JSON.stringify({ sections: [{ name: 'Apps', items: ids }] }));
+  const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  onTeardown(t, () => panel.close());
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const resize = (height: number) => send('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
+    const wait = async (condition: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
+      assert.fail(condition);
+    };
+    await resize(330);
+    await navigate(panel.url, `!!document.querySelector('#projects .nav-list > #new-project')`);
+    const result = await evaluate(`(() => {
+      const list = document.querySelector('#projects .nav-list');
+      const wrapped = list.querySelector('[data-id="${ids.at(-2)}"]');
+      wrapped.scrollIntoView({ block: 'end' });
+      const row = wrapped.getBoundingClientRect(), port = list.getBoundingClientRect(), x = row.left + row.width / 2;
+      return { extraHeight: row.height - list.querySelector('.proj').getBoundingClientRect().height,
+        visible: row.top >= port.top && row.bottom <= port.bottom + 1 && [row.top + 2, row.bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === wrapped),
+        addIsLast: list.lastElementChild.id === 'new-project' };
+    })()`);
+    assert.ok(result.extraHeight > 30, 'the regression uses an actual wrapped row');
+    assert.equal(result.visible, true, 'both edges of the wrapped row are below the sticky heading and visible');
+    assert.equal(result.addIsLast, true);
+    await evaluate(`document.querySelector('#new-project').focus()`);
+    await resize(650);
+    await wait(`!!document.querySelector('#projects > .xrb-sidebar-list-footer > #new-project')`);
+    assert.equal(await evaluate(`document.activeElement.id`), 'new-project', 'repinning keeps focus on the same button');
+    await evaluate(`scrollTo(0, 0); document.querySelector('#projects .nav-list').scrollTop = 0`);
+    await resize(240);
+    await wait(`(() => {
+      const button = document.querySelector('#projects .nav-list > #new-project');
+      if (!button) return false;
+      const {x, y, width, height} = button.getBoundingClientRect();
+      return document.activeElement === button && document.elementFromPoint(x + width / 2, y + height / 2) === button;
+    })()`);
+    assert.deepEqual(await evaluate(`(() => {
+      const card = document.querySelector('#projects'), list = card.querySelector('.nav-list');
+      const last = list.querySelector('[data-id="${ids.at(-1)}"]');
+      last.scrollIntoView({ block: 'end' });
+      const {top, bottom, left, width} = last.getBoundingClientRect(), x = left + width / 2;
+      return { cap: getComputedStyle(card).maxHeight, listScroll: list.scrollTop, pageScrolled: scrollY > 0,
+        rowVisible: [top + 2, bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === last) };
+    })()`), { cap: 'none', listScroll: 0, pageScrolled: true, rowVisible: true }, 'a very short viewport scrolls the page, not a capped sidebar, and reveals both edges of the last row');
   });
 });
