@@ -21,9 +21,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(server, /readGlobalSettings|saveGlobalSettings|settings-changed/);
   assert.doesNotMatch(panel, /XRB_DISTRIBUTION_CHANNEL|XRB_CAMERA_PROJECTION|appBuildContext/);
   assert.match(panel, /appEnv\(\)[\s\S]*XRB_CORE: this\.repo/);
-  assert.match(panel, /--camera-projection=\$\{flat \? 'orthographic' : 'perspective'\}/);
-  assert.match(panel, /switchView: selection\.display !== 'desktop'/);
-  assert.match(panel, /flat && selection\.display !== 'desktop' \? \['--view=2d'\]/);
+  assert.match(panel, /resolveRun\(\{ operation: 'host-runtime', backend: 'native', display: selection\.display, flat \}\)/);
+  assert.match(panel, /--camera-projection=\$\{runtime\.cameraProjection\}/);
+  assert.match(panel, /switchView: runtime\.external/);
+  assert.match(panel, /runtime\.view \? \[`--view=\$\{runtime\.view\}`\]/);
   assert.match(panel, /async preview\(p: Project, mode: RunMode[\s\S]*runner\.startPreview[\s\S]*case 'preview'/);
 
   // Exact key/alias precedence and copy timing execute in run-page-adapters and run-page-model tests.
@@ -79,7 +80,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /viewSwitchable: started && !!run\.channelUrl && \(!run\.switchView \|\| !!run\.switchable\)/);
   assert.match(declarations, /Camera projection is perspective when on and orthographic \(flat\) when off\./);
   assert.match(app, /previewPath[\s\S]*app-preview-projection/);
-  assert.match(panel, /const projection = flat \? 'orthographic' : 'perspective'[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
+  assert.match(panel, /projection \} = resolveRun\(\{ operation: 'managed-launch', backend: 'preview',[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
   assert.match(app, /signalPreviewProjection\(p, preference\.value\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
@@ -92,9 +93,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
   // Run's one Start/Stop is the header's: disabled while the run starts or stops.
   assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*btn\.disabled = pending \|\|/);
-  assert.match(app, /startManagedRun\(p, mode, flat[\s\S]*projectUrl\(p\.id\)\}\/preview`[\s\S]*startManagedRun\(p, mode, flat[\s\S]*projectUrl\(p\.id\)\}\/run`/);
+  assert.match(app, /resolveRun\(\{ operation: 'page-launch'[\s\S]*startManagedRun\(p, launch\.mode, launch\.flat[\s\S]*projectUrl\(p\.id\)\}\/preview`, \{ \.\.\.launch, token \}[\s\S]*startManagedRun\(p, launch\.mode, launch\.flat[\s\S]*projectUrl\(p\.id\)\}\/run`/);
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
-  assert.match(app, /const monitor = Math\.max[\s\S]*projectUrl\(p\.id\)\}\/preview`[\s\S]*mode, flat, fullscreen, monitor/);
   assert.match(panel, /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
   assert.match(fullscreenHtml, /iframe[^>]+xr-spatial-tracking/);
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);

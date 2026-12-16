@@ -8,6 +8,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
+import { readProject } from '../src/projects.ts';
+import { mutateRunPresets, readRunPresets } from '../src/run-presets-state.ts';
+import { recordOf } from '../ui/run-model.js';
+import { resolveRun } from '../ui/run-resolver.js';
 
 type Recorded = { config: any; plugins: string[]; selection: any };
 
@@ -73,4 +77,50 @@ test('Build and Export package the same run configuration from the same Run pres
     assert.equal(host.cursor, (c.app as { cursor?: string }).cursor, `${c.name}: the app's cursor is packaged`);
     assert.equal(host.cursorScale, (c.app as { cursorScale?: number }).cursorScale, `${c.name}: the app's cursor scale is packaged`);
   }
+});
+
+test('Build queued behind a host rebuild still reads the selected Run values at start', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'queued-run' });
+  const dir = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(dir, { recursive: true });
+  const manifest = { name: 'Sample', kind: 'app', inputs: ['mouse'] };
+  const file = path.join(dir, 'app.json'), bytes = JSON.stringify(manifest);
+  await fs.writeFile(file, bytes);
+  const project = (await readProject(dir, 'sample', 'unsorted'))!;
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  onTeardown(t, () => server.close());
+  const panel = server.panel as any;
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  // Exercise the real queue and package resolver without building an artifact.
+  const captures: unknown[] = [];
+  panel.preparePackageBuild = async (p: typeof project, body: object) => {
+    const { config } = await panel.packageRunInputs(p.manifest, body);
+    return { work: async () => { captures.push([config.plugins.desktop.monitor, config.plugins.desktop.fullscreen, config.cameraProjection]); } };
+  };
+  const registry = server.panel.runRegistry();
+  const current = (fullscreen: boolean, monitor: number) => {
+    const view = resolveRun({ operation: 'view', registry, manifest: { ...manifest, plugins: { desktop: { monitor } } }, preferences: { fullscreen, flat: fullscreen } })!;
+    return recordOf(view.entry, view.snapshot.effective);
+  };
+  const initial = await readRunPresets(REPO, workspace, registry);
+  const added = await mutateRunPresets(REPO, workspace, 'add', undefined, { name: 'Desktop work', values: current(false, 0), revision: initial.revision }, registry);
+  await panel.remoteUpdates.pause();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate);
+  let job: Awaited<ReturnType<typeof server.panel.packageBuild>> | undefined;
+  try {
+    assert.equal(rebuild.state, 'running');
+    job = await server.panel.packageBuild(project, { runPreset: added.id, run: current(false, 0) });
+    assert.equal(job.state, 'queued');
+    assert.deepEqual(captures, []);
+    await mutateRunPresets(REPO, workspace, 'overwrite', added.id, { values: current(true, 3), revision: added.revision }, registry);
+  } finally {
+    release();
+    await panel.jobs.wait(rebuild);
+    if (job) await panel.jobs.wait(job);
+  }
+  assert.equal(job?.state, 'done', job?.error);
+  assert.deepEqual(captures, [[3, true, 'orthographic']]);
+  assert.equal(await fs.readFile(file, 'utf8'), bytes, 'resolution did not persist the projected settings');
 });

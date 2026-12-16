@@ -40,9 +40,23 @@ export function effectiveValues(declaration: Readonly<CheckedRunDeclarationV1>, 
 export function sameValues(declaration: Readonly<CheckedRunDeclarationV1>, a: RunValues, b: RunValues, facts?: Record<string, unknown>): boolean;
 
 export function runEntryFor(registry: RunRegistry, manifest: { target?: string; platform?: string } | null | undefined): Readonly<RunRegistryEntry> | null;
-export interface RunSnapshotSource extends RunValueSource { facts?: Record<string, unknown> }
-/** `stored`: as saved; `values`: as the platform runs them (unoffered options left out); `effective`: forced values applied. */
-export function runSnapshot(declaration: Readonly<CheckedRunDeclarationV1>, source?: RunSnapshotSource): { stored: RunValues; values: RunValues; effective: RunValues };
+export interface RunSnapshotSource extends RunValueSource {
+  facts?: Record<string, unknown>;
+  fieldFacts?: Record<string, unknown>;
+  /** Runtime preference overrides are not saved intent. */
+  preferenceOverrides?: Record<string, boolean>;
+}
+/** `stored` includes defaults; `values` leaves out unoffered choices; `effective` also applies force rules. */
+export interface RunSnapshot { stored: RunValues; values: RunValues; effective: RunValues }
+export interface ResolvedRunSnapshot {
+  /** Sparse, explicit intent per parameter, before interpreting defaults or compound values. */
+  saved: RunValues;
+  snapshot: RunSnapshot;
+  unavailable: Record<string, string[]>;
+  forced: RunValues;
+}
+export function runSnapshot(declaration: Readonly<CheckedRunDeclarationV1>, source?: RunSnapshotSource): RunSnapshot;
+export function resolveRunSnapshot(declaration: Readonly<CheckedRunDeclarationV1>, source?: RunSnapshotSource): ResolvedRunSnapshot;
 export interface RunOptionSource { options: Array<{ value: string; label: string }>; value?: string; refreshing?: boolean; valueLabel?: string }
 export interface RunFieldDescriptor {
   id: string; label: string; control: 'dropdown' | 'multi-select' | 'switch';

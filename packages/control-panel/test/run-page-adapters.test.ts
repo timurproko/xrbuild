@@ -6,6 +6,7 @@ import test from 'node:test';
 import * as pageModel from '../ui/run-page-model.js';
 import * as presetModel from '../ui/run-preset-model.js';
 import * as runModel from '../ui/run-model.js';
+import { resolveRun } from '../ui/run-resolver.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runValues, sameRunValues, runPresetKind } from '../ui/run-presets.js';
 import { headsetRunValues } from '../ui/headset-inputs.js';
@@ -24,8 +25,23 @@ const seams = between('/** Run toggles', '/** Launch backend: what the running a
   between('const autoCursorFor =', '/**\n * The cursor itself');
 const models = { ...pageModel, ...presetModel, ...runModel, runValues, sameRunValues, runPresetKind, headsetRunValues };
 
+test('Run dispatch reads Perspective polarity and an untouchable fullscreen fallback without changing either switch', async () => {
+  const switches = Object.freeze({ '#act-flat': Object.freeze({ checked: true, hasAttribute: (name: string) => name === 'data-run-inverted' }),
+    '#act-dev': Object.freeze({ checked: true, hasAttribute: () => false }) });
+  const requests: unknown[] = [];
+  const io = { resolveRun, $: (id: keyof typeof switches) => switches[id], isPackagedHeadset: () => false,
+    isHeadset: () => false, displayProviderOff: () => false, flatMode: () => true, devMode: () => false, fullscreenMode: () => false,
+    resolvedDebug: () => ({ id: 'performance' }), runPin: () => null, projectUrl: (id: string) => `/projects/${id}`,
+    startManagedRun: (_p: unknown, mode: string, flat: boolean, start: () => Promise<unknown>) => { requests.push([mode, flat]); return start(); },
+    api: (...request: unknown[]) => { requests.push(request); } };
+  const start = new Function('io', `const {${Object.keys(io)}}=io; ${between('function startProjectRun(', '/** Whether a project is built for a WebXR headset')}
+    return startProjectRun;`)(io);
+  await start({ id: 'app-id', canDev: true, entryExists: true, manifest: { display: 'stereo-panel' } });
+  assert.deepEqual(requests, [['dev', false], ['POST', '/projects/app-id/run', { mode: 'dev', flat: false, fullscreen: true, monitor: 0, debugPreset: 'performance' }]]);
+});
+
 function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
-  const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: true, runDefaults: options.runDefaults };
+  const p: any = { id: 'app-id', manifest: structuredClone(manifest), entryExists: options.entryExists ?? true, canDev: options.canDev, runDefaults: options.runDefaults };
   const trace: any[] = [], prefs = new Map<string, string>(Object.entries(options.prefs ?? {}));
   let pending: any, settle!: () => void, reject!: (e: Error) => void;
   const saving = new Promise<void>((yes, no) => { settle = yes; reject = no; });
@@ -64,6 +80,21 @@ for (const row of [
   if (row.name.startsWith('disabled')) f.plugins.disabled = [{ role: 'display', name: 'sr-display' }];
   assert.deepEqual(f.api.currentRunValues(f.p), row.expected);
   assert.deepEqual(f.trace, [], 'ordinary reads never write');
+});
+
+test('an unbuilt app forces Dev server without reporting a missing or explicitly off choice as saved on', () => {
+  for (const saved of [undefined, false]) {
+    const prefs = saved === undefined ? {} : { 'panel.dev.pref-id': '0' };
+    const f = fixture({ kind: 'app' }, { entryExists: false, canDev: true, prefs });
+    const view = f.api.projectRunView(f.p);
+    assert.equal(view.saved.dev, saved);
+    assert.equal(Object.hasOwn(view.saved, 'dev'), saved !== undefined);
+    assert.equal(view.snapshot.effective.dev, true);
+    assert.equal(view.forced.dev, true);
+    assert.deepEqual(f.trace, [], 'resolving the forced value never writes the preference');
+    f.p.entryExists = true;
+    assert.equal(f.api.projectRunView(f.p).snapshot.effective.dev, false);
+  }
 });
 
 test('literal selected-preset suffixes and current/legacy preference precedence, copying only the selected legacy alias', () => {

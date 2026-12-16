@@ -3,7 +3,8 @@
 // observations (manifest, preferences, facts, monitors, providers) are supplied; no DOM, storage, network or clock.
 // Platform knowledge lives only in declarations; the page renders these answers with its existing widgets.
 import { BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS } from './platform-declarations.js';
-import { displayChipLabel, displayOptions, runChipObservations, runEntryFor, runFeatureTabs, runFields, runProjection, runRegistry, runSnapshot, writeParameter } from './run-model.js';
+import { displayChipLabel, displayOptions, runChipObservations, runFeatureTabs, runFields, runProjection, runRegistry, writeParameter } from './run-model.js';
+import { resolveRun } from './run-resolver.js';
 import { runParameterTags } from './run-parameter-summary.js';
 
 /**
@@ -37,24 +38,9 @@ export function runPreferenceRead(keys, saved) {
   return { value: index < 0 ? undefined : saved[index] === '1', copy: index > 0 ? { key: keys[0], value: saved[index] } : null };
 }
 
-/**
- * Facts only field evaluation sees. A saved display whose provider is disabled unlocks the Fullscreen switch, which
- * shows the saved choice; what Run starts, its chips and Custom comparison still count that display as fullscreen.
- */
-const FIELD_ONLY_FACTS = new Set(['displayUnavailable']);
-
-/**
- * One project's Run view: its registered declaration (null when its platform declares nothing), the facts its fields
- * judge, the facts its values judge and the snapshot of its values (stored, as run, effective).
- * @param {object} registry
- * @param {{ manifest: object | null | undefined, preferences?: Record<string, boolean | undefined>, runDefaults?: Record<string, boolean> | null, facts?: Record<string, unknown> }} source
- */
-export function runView(registry, { manifest, preferences = {}, runDefaults = null, facts = {} }) {
-  const entry = manifest ? runEntryFor(registry, manifest) : null;
-  if (!entry) return null;
-  const valueFacts = Object.fromEntries(Object.entries(facts).filter(([name]) => !FIELD_ONLY_FACTS.has(name)));
-  const snapshot = runSnapshot(entry.declaration, { manifest, preferences, runDefaults, ownerKey: entry.ownerKey, facts: valueFacts });
-  return { entry, facts, valueFacts, snapshot };
+/** One project's declared view, or null when its platform declares nothing. */
+export function runView(registry, source) {
+  return resolveRun({ operation: 'view', registry, ...source });
 }
 
 /** Registered option sources: Display's monitors and display providers (Desktop), or monitors only (Browser). */

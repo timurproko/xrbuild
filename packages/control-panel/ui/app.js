@@ -9,6 +9,7 @@ import { createPlatformAdapters } from './platform-adapters.js';
 import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
+import { resolveRun } from './run-resolver.js';
 import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
@@ -1669,28 +1670,26 @@ const queuedRunButton = (job) => `<button id="act-run" class="action-button prim
 function startProjectRun(p, handTimeline = false) {
   const m = p.manifest;
   if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
-  // A switch's value, not its knob: an inverted switch (Perspective, on while the app is not flat) is on while its
-  // value is off, so Run reads it inverted and starts with exactly the value the switch shows.
-  const checked = (id, fallback) => { const box = $(`#${id}`); return box ? (box.hasAttribute('data-run-inverted') ? !box.checked : box.checked) : fallback; };
-  const mode = p.canDev && checked('act-dev', !p.entryExists || devMode(p)) ? 'dev' : 'built';
-  const flat = checked('act-flat', flatMode(p));
-  if (isHeadset(m)) {
-    const fullscreen = checked('act-fullscreen', fullscreenMode(p));
-    const monitor = Math.max(0, Number(m?.plugins?.desktop?.monitor) || 0);
+  // A DOM switch is an observation, not necessarily the value (Perspective's knob is inverted).
+  const observe = id => { const box = $(`#act-${id}`); return box ? { checked: box.checked, inverted: box.hasAttribute('data-run-inverted') } : undefined; };
+  const dev = !!p.canDev && (!p.entryExists || devMode(p));
+  const devControl = p.canDev ? observe('dev') : undefined;
+  const flat = flatMode(p), flatControl = observe('flat');
+  const preview = isHeadset(m), displayDisabled = !preview && displayProviderOff(m);
+  const debugPreset = preview ? null : resolvedDebug(p)?.id ?? 'none';
+  const fullscreen = (preview || displayDisabled || (m?.display ?? 'desktop') === 'desktop') && fullscreenMode(p);
+  const launch = resolveRun({ operation: 'page-launch', backend: preview ? 'preview' : 'native', manifest: m,
+    preferences: { dev, flat, fullscreen }, controls: { dev: devControl, flat: flatControl, fullscreen: observe('fullscreen') }, canDev: p.canDev, displayDisabled });
+  if (preview) {
     const token = crypto.randomUUID();
-    return startManagedRun(p, mode, flat, async () => {
-      const started = await api('POST', `${projectUrl(p.id)}/preview`, { mode, flat, fullscreen, monitor, token });
+    return startManagedRun(p, launch.mode, launch.flat, async () => {
+      const started = await api('POST', `${projectUrl(p.id)}/preview`, { ...launch, token });
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
     });
   }
-  const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === m?.display);
-  const desktop = displayDisabled || (m?.display ?? 'desktop') === 'desktop';
-  const debugPreset = resolvedDebug(p)?.id ?? 'none';
-  const fullscreen = checked('act-fullscreen', desktop ? fullscreenMode(p) : true);
-  const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
-  return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
-    mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}), ...(handTimeline === true ? { handTimeline: true } : {}),
+  return startManagedRun(p, launch.mode, launch.flat, () => api('POST', `${projectUrl(p.id)}/run`, {
+    ...launch, ...(debugPreset ? { debugPreset } : {}), ...(handTimeline === true ? { handTimeline: true } : {}),
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   }));
@@ -3198,18 +3197,19 @@ function runFacts(p, m = p.manifest) {
 }
 /** The app's Run preferences saved in this browser, for each preference its declaration binds. */
 function runPreferences(p, declaration) {
-  const preferences = Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
-  // Launch: an app with no build yet runs from source on the first click instead of failing with "run Build first".
-  if ('dev' in preferences && !p.entryExists) preferences.dev = true;
-  return preferences;
+  return Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, appRunOption(name, p)]));
 }
 /** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
 function projectRunView(p, m = p?.manifest) {
   if (!p || !m) return null;
   const registry = panelRunRegistry(), facts = runFacts(p, m);
-  const probe = runView(registry, { manifest: m, facts });
-  if (!probe) return null;
-  return runView(registry, { manifest: m, preferences: runPreferences(p, probe.entry.declaration), runDefaults: p.runDefaults ?? null, facts });
+  const entry = runEntryFor(registry, m);
+  if (!entry) return null;
+  const preferences = runPreferences(p, entry.declaration);
+  // An unbuilt app starts from source. Keep that override separate from the saved Dev switch.
+  const preferenceOverrides = 'dev' in preferences && !p.entryExists ? { dev: true } : undefined;
+  const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
+  return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 /** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
 const runningValues = () => ({ flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev' });

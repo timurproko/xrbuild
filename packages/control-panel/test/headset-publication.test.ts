@@ -9,6 +9,7 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readProject, type Manifest } from '../src/projects.ts';
 import { writeBuildReceipt, receiptMatchesOutput } from '../src/publication.ts';
+import type { PublicationIdentity } from '../src/publishers.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { mutateRunPresets, readRunPresets } from '../src/run-presets-state.ts';
 import { mutateControllerMappings, readControllerMappings } from '../src/controller-mappings-state.ts';
@@ -41,10 +42,10 @@ async function fixture(t: test.TestContext, versioned = false) {
   await write(mappings, { version: 2, schemas: [{ id: mappingId, name: 'Custom', owner: 'sample', bindings: { left: { trigger: 'fire' }, right: { squeeze: 'grab' } } }] });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  const captures: Array<{ html: string; page: Record<string, any>; files: string[]; app: string }> = [];
-  const publish = async (options: any) => {
+  const captures: Array<{ html: string; page: Record<string, any>; files: string[]; app: string; identity: PublicationIdentity }> = [];
+  const publish = async (options: { app: string; publication: PublicationIdentity; version?: string }) => {
     const html = await fs.readFile(path.join(options.app, 'index.html'), 'utf8');
-    captures.push({ html, page: globals(html), files: await fs.readdir(options.app, { recursive: true }), app: options.app });
+    captures.push({ html, page: globals(html), files: await fs.readdir(options.app, { recursive: true }), app: options.app, identity: options.publication });
     return { url: 'https://example.test/apps/sample/', ...(versioned ? { releaseId: 'rel-1', version: options.version } : {}) };
   };
   const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
@@ -84,6 +85,7 @@ for (const versioned of [false, true]) test(`actual ${versioned ? 'versioned' : 
   ]) {
     const run = custom(expected), published = await f.publishPage({ run });
     assert.equal(published.job.operation, versioned ? 'update' : 'publish');
+    assert.deepEqual(published.identity, { id: '11111111-1111-4111-8111-111111111111', slug: 'sample' });
     assert.deepEqual(published.page.__APP_XR_INPUTS__, expected);
     assert.equal(published.page.__APP_HAND_POLICY__, expected.hands ? 'webxr' : 'off');
     assert.equal(headsetInputs(published.page.__APP_HAND_POLICY__, published.page.__APP_XR_INPUTS__).handRay, expected.hands && expected.handRay);

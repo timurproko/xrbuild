@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ui = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui');
-const ROOTS = ['run-model.js', 'run-preset-model.js', 'platform-state.js', 'settings-save-state.js', 'run-parameter-summary.js', 'platform-order.js'];
+const ROOTS = ['run-model.js', 'run-resolver.js', 'run-preset-model.js', 'platform-state.js', 'settings-save-state.js', 'run-parameter-summary.js', 'platform-order.js'];
 const FORBIDDEN = /\b(document|window|localStorage|sessionStorage|navigator|fetch|XMLHttpRequest|EventSource|BroadcastChannel|setTimeout|setInterval|requestAnimationFrame|Date\.now|Math\.random|crypto|process|require)\b/;
 const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1').replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, "''");
 

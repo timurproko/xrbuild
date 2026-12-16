@@ -80,6 +80,7 @@ import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { classifyRecord } from '../ui/run-model.js';
+import { resolveRun } from '../ui/run-resolver.js';
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
@@ -2222,12 +2223,14 @@ ${target.identity.slug}`;
     const run = await this.packageRun(body);
     let m = own;
     if (run) {
-      const found = classifyRecord(this.runRegistry(), run.values), entry = 'entry' in found ? found.entry : null;
-      const build = entry?.builds, packager = build?.platform ? packagerFor(this.packagers, build.platform)?.packager : undefined;
+      const registry = this.runRegistry(), found = classifyRecord(registry, run.values);
+      const build = 'entry' in found ? found.entry.builds : null;
+      const packager = build?.platform ? packagerFor(this.packagers, build.platform)?.packager : undefined;
       if (!build?.platform || build.target !== 'webxr' || !packager || !publishedOnly(packager))
         throw new HttpError(400, 'Publication Run values require an available published Headset platform');
       const choice = `${build.target}:${build.platform}`;
-      m = withPackageRun(switchRunSettings(own, selectPlatform(own, choice), choice), run.values, this.runRegistry());
+      // Project onto the checked Build owner on a copy, then use the same binding resolver as Build/Export.
+      m = withPackageRun(switchRunSettings(own, selectPlatform(own, choice), choice), run.values, registry);
     }
     const unconfigured = publisherUnconfigured(publisher);
     if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
@@ -2535,14 +2538,12 @@ ${target.identity.slug}`;
     const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && found?.standalone) delete config.plugins[packaging.platform];
-    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as its Run values say
-    // (a request from an older page without them keeps the platform's own choice); its other settings are kept.
-    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
-      fullscreen: found?.fullscreen === true || (run ? run.values.fullscreen : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true') };
-    // 2D starts the package in the orthographic camera (and in 2D on a 3D display), as Run does. A 3D display that is
-    // missing on the target machine falls back to the desktop display instead of stopping the app.
-    if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
-      ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
+    if (config) {
+      const runtime = resolveRun({ operation: 'host-runtime', backend: 'package', display: selection.display, run: run?.values,
+        forcedFullscreen: found?.fullscreen, platformFullscreen: m.plugins?.[packaging.platform]?.fullscreen });
+      if (selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined), fullscreen: runtime.desktopFullscreen };
+      Object.assign(config, runtime.config);
+    }
     // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
     if (config && isCursorStyle(appCursor.cursor)) Object.assign(config, { cursor: appCursor.cursor });
     if (config && isCursorScale(appCursor.cursorScale)) Object.assign(config, { cursorScale: appCursor.cursorScale });
@@ -3014,8 +3015,8 @@ ${target.identity.slug}`;
   private async preparePreview(p: Project, mode: RunMode, flat: boolean | undefined, token: string, options: { fullscreen?: boolean; monitor?: number; clientPort: number }): Promise<string> {
     const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
     if (settings) p = withRunSettings(p, settings);
-    flat ??= settings?.values.flat ?? false;
-    const browser = { ...options, fullscreen: options.fullscreen ?? settings?.values.fullscreen ?? false, monitor: options.monitor ?? settings?.values.monitor ?? 0 };
+    const { flat: launchFlat, desktop: browser, projection } = resolveRun({ operation: 'managed-launch', backend: 'preview',
+      requested: { flat, desktop: options }, personal: settings?.values });
     const m = this.manifestOf(p);
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
@@ -3030,7 +3031,6 @@ ${target.identity.slug}`;
     // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
     const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     const session = randomUUID();
-    const projection = flat ? 'orthographic' : 'perspective';
     const selection = await this.effectiveSelection(m, 'webxr');
     const mouseEnabled = selection.inputs?.includes('mouse') ?? true;
     this.activeHandSource = selection.handSource;
@@ -3045,7 +3045,7 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: launchFlat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3064,14 +3064,14 @@ ${target.identity.slug}`;
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
-        if (!devUrl) return this.launchBrowser(href, browser.clientPort, browser.monitor, browser.fullscreen);
+        if (!devUrl) return this.launchBrowser(href, options.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
         wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
-        return this.launchBrowser(wrapper.href, browser.clientPort, browser.monitor, browser.fullscreen);
+        return this.launchBrowser(wrapper.href, options.clientPort, browser.monitor, browser.fullscreen);
       });
     } catch (e) {
       if (this.previewProjection?.token === token) { this.previewProjection = null; this.setLiveHands(null); }
@@ -3113,8 +3113,9 @@ ${target.identity.slug}`;
         } else if (mode === 'dev' || p.workingRoot) p = await this.prepareProject(p);
         await this.prepareCatalogIcons(p, prepared);
         const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
-        const screen = desktop || settings ? { fullscreen: desktop?.fullscreen ?? settings?.values.fullscreen ?? false, monitor: desktop?.monitor ?? settings?.values.monitor ?? 0 } : undefined;
-        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, flat ?? settings?.values.flat ?? p.runDefaults?.flat ?? false, cameraView ?? false, screen, debugPreset ?? settings?.values.debugPreset, handTimeline);  // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
+        const run = resolveRun({ operation: 'managed-launch', backend: 'native', requested: { flat, desktop, debugPreset }, personal: settings?.values, runDefaults: p.runDefaults });
+        // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
+        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, run.flat, cameraView ?? false, run.desktop, run.debugPreset, handTimeline);
       }, release => this.holdProjectRun(release));
     }
     finally { this.preparingNativeRun = false; }
@@ -3151,6 +3152,7 @@ ${target.identity.slug}`;
     if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
     const selection = await this.effectiveSelection(m, 'native');
+    const runtime = resolveRun({ operation: 'host-runtime', backend: 'native', display: selection.display, flat });
     const debug = await this.debugTools.nativeConfig(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
     this.activeHandSource = selection.handSource;
     const chosen = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
@@ -3202,9 +3204,9 @@ ${target.identity.slug}`;
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
-        hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
+        hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
       });
       // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
       this.meshRun?.appStarted();

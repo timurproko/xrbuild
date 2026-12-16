@@ -7,7 +7,8 @@ import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import type { Manifest, HeadsetInputs } from './projects.ts';
 import { runRegistryOf, type RunRegistry } from './run-declarations.ts';
-import { classifyRecord, recordOf, valuesOfRecord, writeParameter, presetParameters, RunValueError } from '../ui/run-model.js';
+import { classifyRecord, recordOf, valuesOfRecord, RunValueError } from '../ui/run-model.js';
+import { resolveRun } from '../ui/run-resolver.js';
 
 /**
  * A preset's stored values. Built-in kinds keep their existing shape (`platform: 'browser'` marks Browser, `headset` marks
@@ -51,26 +52,8 @@ export function runPresetValues(value: unknown, registry: RunRegistry = BUILTIN_
  * (Desktop's for host builds, a platform's own for its builds). Browser preview values never change a package.
  */
 export function withRunPresetValues(m: Manifest, run: RunPresetValues | undefined, registry: RunRegistry = BUILTIN_REGISTRY): Manifest {
-  if (!run) return m;
-  const found = classifyRecord(registry, run);
-  if (!('entry' in found)) throw new HttpError(400, `Run preset ${found.reason}`);
-  if (found.problem) throw new HttpError(400, found.problem);
-  const { entry } = found, declaration = entry.declaration, platform = declaration.platform;
-  const target = m.target ?? 'host', b = entry.builds;
-  if (!b || b.target !== target || (b.platform !== undefined && b.platform !== m.platform)) {
-    // Values of a platform-less kind (Browser's preview, Desktop's for another target) leave the build's own choices.
-    if (!b?.platform) return m;
-    const label = platform.charAt(0).toUpperCase() + platform.slice(1);
-    throw new HttpError(400, `A ${label} run preset requires a ${label} build`);
-  }
-  let values;
-  try { values = valuesOfRecord(entry, run as Record<string, unknown>); } catch (e) { return refused(e); }
-  let next: Manifest = m;
-  for (const param of presetParameters(declaration)) {
-    if (param.binding && 'preference' in param.binding) continue;  // a browser preference, read by its consumer from the values
-    next = writeParameter(param, values[param.id], next, { ownerKey: entry.ownerKey, elide: false }).manifest;
-  }
-  return next;
+  try { return resolveRun({ operation: 'delivery-manifest', registry, manifest: m, run }); }
+  catch (e) { return refused(e); }
 }
 /** Every stored preset: checked by its owner's declaration, or kept as stored when its platform is unavailable. */
 function validate(raw: unknown, registry: RunRegistry): Omit<RunPresetsState, 'revision'> {
