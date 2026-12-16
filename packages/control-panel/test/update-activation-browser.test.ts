@@ -147,12 +147,24 @@ test('Apps reloads after Update with a selected broken manifest and missing host
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       window.panelErrors = [];
       addEventListener('error', event => { if (event.message) window.panelErrors.push(event.message); });
-      document.addEventListener('xrb-events', event => event.detail.addEventListener('status', status => {
-        if (status.data === 'null') window.sawNullStatus = true;
-      }));` });
+      document.addEventListener('xrb-events', event => {
+        window.appsEvents = event.detail;
+        event.detail.addEventListener('status', status => {
+          if (status.data === 'null') window.sawNullStatus = true;
+        });
+      });
+      if (sessionStorage.getItem('test-hold-debug')) {
+        const realFetch = window.fetch;
+        const debugReady = new Promise(resolve => { window.releaseDebug = resolve; });
+        window.fetch = async (url, init) => {
+          if (new URL(url, location.href).pathname === '/api/debug') await debugReady;
+          return realFetch(url, init);
+        };
+      }` });
     await navigate(f.url, `!!${caption}`);
     // Leave the old page on the healthy app; the new document restores the persisted selection.
     await evaluate(`window.__updateOldDocument = true;
+      sessionStorage.setItem('test-hold-debug', '1');
       localStorage.setItem('panel.selected', 'invalid');
       localStorage.setItem('panel.platformSlot.invalid', 'desktop');
       localStorage.setItem('panel.appSettingsTab', 'app');`);
@@ -162,6 +174,9 @@ test('Apps reloads after Update with a selected broken manifest and missing host
     assert.match(await evaluate(`${detail}.querySelector('.errors').textContent`), /manifest must be a JSON object/);
     assert.equal(await evaluate(`${control}.hidden`), true);
 
+    // The dashboard can finish before the Apps EventSource connects while Debug is still loading.
+    await evaluate('window.releaseDebug()');
+    await until(() => evaluate('window.appsEvents?.readyState === EventSource.OPEN'), 'replacement Apps event stream is open');
     f.replacement()!.hub.send('status', null);
     await until(() => evaluate('window.sawNullStatus'), 'null host status delivered on the replacement stream');
     assert.deepEqual(await evaluate('window.panelErrors'), []);

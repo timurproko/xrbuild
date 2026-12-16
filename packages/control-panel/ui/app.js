@@ -3667,18 +3667,22 @@ function vscodeLink(workspaceRelative) {
 }
 
 function renderDetail(force = false) {
-  // Live events re-render the view; never throw away settings the developer is editing.
-  if (state.dirty && !force) return;
+  const p = selected();
+  // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
+  if (state.dirty && !force) {
+    if (!p?.manifest) syncRunDock(p);
+    return;
+  }
   // Nor cut a card height animation short (a platform save's own refresh arrives mid-animation): render after it.
   const animating = (state.detailAnimationUntil ?? 0) - performance.now();
   if (!force && animating > 0) {
+    if (!p?.manifest) syncRunDock(p);
     clearTimeout(state.detailRenderTimer);
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
   state.dirty = false;
   const el = $('#detail');
-  const p = selected();
   const toolsMenu = $('#project-tools-menu');
   const toolsHadFocus = document.activeElement === $('#project-tools');
   if (!toolsMenu.hidden && (!p || toolsMenu.dataset.project !== p.id)) closeMenu();
@@ -6133,7 +6137,7 @@ function syncRunDock(p) {
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
   btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : 'Start';
   btn.dataset.tooltip = btn.title;
-  btn.disabled = pending || (!running && (busy || !available || unsupported));
+  btn.disabled = pending || (!running && (busy || !runnable || !available || unsupported));
   // Pause holds a native run's frame loop; browser previews have no host channel to pause.
   setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
@@ -6153,13 +6157,14 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
+  if (p.manifest?.kind !== 'app') return;
   // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is: a pin
   // holds the tab while Run's platform saves and the run starts (platform-state.js decides whether one is needed). A
   // platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so it starts
   // only when every save has landed.
   return platformFlow.runPress(p, () => {
     const current = selected();
-    if (current?.id !== p.id) return;
+    if (current?.id !== p.id || current.manifest?.kind !== 'app') return;
     return startProjectRun(current);
   });
 }));
