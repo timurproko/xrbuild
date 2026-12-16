@@ -73,6 +73,8 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
   const settings = [...appSettings,
     { id: 'masterVolume', label: 'Master volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' },
     { id: 'fixed', label: 'Fixed', type: 'number', min: 3, max: 3, step: 1, default: 3, control: 'slider' },
+    { id: 'oneStep', label: 'No second value', type: 'number', min: 0, max: 1, step: 2, default: 0, control: 'slider' },
+    { id: 'fraction', label: 'Fraction', type: 'number', min: 0.1, max: 0.3, step: 0.2, default: 0.3, control: 'slider' },
   ];
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: settings }, bundled: { name: 'Locked', appSettings: settings } });
   const { panel, server, hub } = f.server;
@@ -126,20 +128,47 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await open('launcher');
     assert.equal(await see(62), true, 'idle slider and readout hydrate from the saved value');
     const savedWrites = manifestWrites;
+    // Hold the real initial hydration snapshot until a live pointer edit has already reached the server.
+    await evaluate(`(() => {
+      const realFetch = window.fetch;
+      const gate = new Promise(resolve => { window.releaseSliderHydration = resolve; });
+      window.fetch = async (url, init) => {
+        const response = await realFetch(url, init);
+        if (url !== '/api/projects/launcher/runtime-settings' || init?.method !== 'GET') return response;
+        window.fetch = realFetch;
+        const data = await response.json();
+        window.sliderHydrationWaiting = true;
+        await gate;
+        return { ok: response.ok, status: response.status, json: async () => data };
+      };
+    })()`);
     setRun({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
-    await until(() => evaluate(`!!document.querySelector('[data-run-locked]') && !${slider}.disabled`), 'run does not lock the slider');
+    await until(() => evaluate(`window.sliderHydrationWaiting && !!document.querySelector('[data-run-locked]') && !${slider}.disabled`), 'run is active and initial hydration is waiting');
     await evaluate(`${slider}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
     const { x, y, width } = await evaluate(`(() => { const r = ${slider}.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, width: r.width }; })()`);
     assert.equal(await evaluate(`document.elementFromPoint(${x + width * 0.62}, ${y}) === ${slider}`), true, 'the thumb is in the viewport');
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(x + width * 0.62), y, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(x + width * 0.8), y, button: 'left', buttons: 1 });
     await until(() => evaluate(`Number(${slider}.value) > 62`), 'the pointer moved the slider');
+    const beforeHydration = await evaluate(`Number(${slider}.value)`);
+    await until(async () => panel.runtimeSettings('launcher')?.appSettings?.masterVolume === beforeHydration, 'the first move reaches the app');
+    await evaluate(`(async () => {
+      window.capturedVolumeSlider = ${slider};
+      window.releaseSliderHydration();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    assert.equal(await evaluate(`window.capturedVolumeSlider === ${slider}`), true, 'hydration must not replace the input during capture');
+    const endX = Math.round(x + width * 0.93);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: endX, y, button: 'left', buttons: 1 });
+    await until(() => evaluate(`Number(${slider}.value) > ${beforeHydration}`), 'the same gesture keeps moving the slider after hydration');
     const dragged = await evaluate(`Number(${slider}.value)`);
     assert.equal(await see(dragged), true);
-    await until(() => Promise.resolve(panel.runtimeSettings('launcher')?.appSettings?.masterVolume === dragged), 'drag reaches the running app before release');
+    await until(async () => panel.runtimeSettings('launcher')?.appSettings?.masterVolume === dragged, 'post-hydration move reaches the app before release');
     const dragWrites = liveWrites;
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(x + width * 0.8), y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y, button: 'left', clickCount: 1 });
+    await until(() => evaluate(`window.capturedVolumeSlider !== ${slider}`), 'the deferred hydration redraw runs after release');
     assert.equal(await see(dragged), true);
+    assert.deepEqual(await evaluate(`[${field('oneStep')}.type, ${field('fraction')}.type, ${field('fraction')}.value]`), ['number', 'range', '0.3'], 'range requires a reachable second value, including exact decimal steps');
     assert.equal(liveWrites, dragWrites, 'change does not duplicate the live input');
     assert.equal(manifestWrites, savedWrites, 'the drag writes no manifest');
 

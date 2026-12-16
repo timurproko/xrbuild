@@ -1624,7 +1624,8 @@ async function hydrateRunOverrides() {
     // An edit made here meanwhile is newer than what the server reported: it stays on top.
     const local = state.runtime?.[projectId]?.startedMs === startedMs ? state.runtime[projectId].values : {};
     state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(values ?? {}), ...local } } };
-    if (selected()?.id === projectId) renderDetail();
+    // A redraw would replace a native slider and end any pointer gesture it has in flight.
+    if (selected()?.id === projectId) renderDetailAfterPress();
   } catch { hydratingRuns.delete(key); }
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
@@ -3614,6 +3615,19 @@ function restoreAppSettingsFields(previous, saved) {
     }
   }
 }
+function hasAppSettingSlider(setting) {
+  const { control, min, max, step } = setting;
+  if (control !== 'slider' || !Number.isFinite(min) || !Number.isFinite(max) || max <= min || !Number.isFinite(step) || step <= 0) return false;
+  // Use the range input's native decimal step rules rather than comparing binary floats (e.g. 0.1 + 0.2).
+  const probe = document.createElement('input');
+  probe.type = 'range';
+  probe.min = String(min);
+  probe.max = String(max);
+  probe.step = String(step);
+  probe.value = probe.min;
+  probe.stepUp();
+  return probe.valueAsNumber > min;
+}
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;
   if (!settings?.length) return '';
@@ -3630,7 +3644,7 @@ function appSettingsField(p) {
       return renderField(label, `<input type="text" data-app-setting-text name="${name}" aria-label="${label}" title="${esc(title)}" value="${esc(value)}"${setting.maxLength ? ` maxlength="${setting.maxLength}"` : ''}${setting.format === 'url' ? ' inputmode="url"' : ''}${error ? ' aria-invalid="true"' : ''} ${lock}>`, { error });
     }
     const bounds = `min="${setting.min}" max="${setting.max}" step="${setting.step}"`;
-    if (setting.control === 'slider' && Number.isFinite(setting.min) && Number.isFinite(setting.max) && setting.max > setting.min) {
+    if (hasAppSettingSlider(setting)) {
       const unit = setting.unit ?? '', shown = esc(`${value}${unit}`), error = !disabled && state.fieldErrors[name];
       return renderField(label, `<span class="app-setting-range-row"><input type="range" class="xrb-range" data-xrb-range-fill data-app-setting-range="${esc(unit)}" name="${name}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}${error ? ' aria-invalid="true"' : ''} title="${esc(title)}" ${bounds} value="${value}" ${lock}><span data-app-setting-value aria-hidden="true">${shown}</span></span>`, { error });
     }
