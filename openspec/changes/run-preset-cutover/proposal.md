@@ -6,9 +6,9 @@ Run currently launches from page controls and personal defaults, while Build, Ex
 
 ## What Changes
 
-- Run (native and Browser preview), Publish, Build and Export resolve the current Run platform's matching preset or its checked Custom working values. Capture one immutable settings snapshot before admitting the operation; recheck current capability/ownership, not the latest preset values, before consuming it.
+- Run (native and Browser preview), Publish, Build and Export resolve the current Run platform's matching preset or its checked Custom working values. Use a server-owned active Run slot, then capture one immutable settings snapshot bound to the displayed reference revisions; recheck capability/ownership without swapping preset values.
 - **BREAKING:** Retire the old Run preset library and only the superseded per-app preset selections, without importing them. Keep project manifests, other app settings, standalone Hands and Debug libraries and all existing artifacts intact.
-- Resolve references to one Hands preset and the selected Debug layouts at admission. Keep unavailable selections visible and block managed Run with a specific reason. Bind explicit monitor choices locally and verify the same target at window placement, with no fallback. Enforce the shared 64-card Debug overlay limit; keep authorized live changes temporary.
+- Resolve references to one Hands preset and the selected Debug layouts at admission. Keep unavailable selections visible and block managed Run with a specific reason. Bind explicit monitor choices locally and verify the same target at window placement, with no fallback. Enforce the shared 64-card Debug overlay limit, prevent deleted layout IDs from being reused, and keep authorized live changes temporary.
 - Keep publication and package identities, route, target, version, Embed and signing independent. Headset settings reach the actual published page; building its launcher does not update that page. Export continues to apply its own portable boundary.
 - Do not move or redesign Run/Settings controls, remove chips, duplicate the preset menu or introduce the Debug multi-select UI here. Those belong to the next PR.
 

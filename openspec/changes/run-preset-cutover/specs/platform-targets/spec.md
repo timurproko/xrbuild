@@ -33,8 +33,12 @@ Each admitted operation SHALL use one immutable snapshot of the accepted working
 - **WHEN** the presented settings revision no longer describes the selected app and platform at admission
 - **THEN** the panel refuses that stale request and asks to reload the settings, without launching or enqueuing a job
 
+#### Scenario: Referenced library changes before admission
+- **WHEN** applicable Hands preset contents or ordering, the selected base profile, Debug layout contents/membership or the applied shortcut changes after settings are shown but before the action is admitted
+- **THEN** the action refuses with reload guidance even if the portable preset and working-copy documents are unchanged
+
 #### Scenario: Settings change after admission
-- **WHEN** an accepted operation waits for a build, tool preparation or another job and a named preset, Custom value, Hands profile or Debug layout is edited or deleted
+- **WHEN** an accepted operation waits for a build, tool preparation or another job and a named preset, Custom value, Hands profile, Debug layout or applicable shortcut is edited or deleted
 - **THEN** that operation still uses its accepted settings and resolved reference values, and a later operation uses the later state
 
 #### Scenario: Capability removed while queued
@@ -81,11 +85,44 @@ Choosing a non-default screen in the existing Desktop or Browser picker SHALL bi
 - **WHEN** the admitted target remains verifiably the same but its enumeration index changes
 - **THEN** placement follows that verified target, not its old index
 
+#### Scenario: Host started but placement not confirmed
+- **WHEN** a managed native host has spawned for an explicit slot but has not reported its verified window placement
+- **THEN** Run remains starting until its own confirmation or bounded failure; a late refusal is reported as a launch failure with the selected monitor's reason, not a successful Run
+
+#### Scenario: Stop before native placement confirmation
+- **WHEN** Stop cancels a starting native host before placement is acknowledged
+- **THEN** the attempt shuts down without becoming running, and a late acknowledgement cannot revive it or affect a replacement run
+
 #### Scenario: Local values do not ship
 - **WHEN** Build, Publish or Export uses a preset containing an explicit monitor slot
 - **THEN** the slot, its device binding and its current index are absent from staged and final delivery; the destination may use its independent checked display policy
 
 ## MODIFIED Requirements
+
+### Requirement: Run and Build share the selected platform slot
+
+The server SHALL keep one app-scoped revisioned active Run platform independent of surface presentation and the Build target. Existing Run/Build pairing SHALL map Desktop to Desktop, Headset to Headset and Browser to Station. Only an explicit platform selection SHALL update the slot; surface changes, applying presets and delivery SHALL NOT rewrite it.
+
+#### Scenario: Switch surface after choosing a platform
+- **WHEN** the person selects Headset on Run, or Station on Build, and switches surface
+- **THEN** the paired surface immediately uses Headset or Browser respectively, with its applicable fields, tabs, chips and presets
+- **AND** reload and a second client see the same server-owned slot
+
+#### Scenario: A surface does not offer the slot's platform
+- **WHEN** another surface cannot show the saved platform's controls
+- **THEN** its presentation does not replace the authoritative slot; returning restores the same slot and settings
+
+#### Scenario: Saving the platform fails
+- **WHEN** two clients try to change a slot from the same revision or a platform save is refused
+- **THEN** at most one save commits, and failed views roll back to the latest acknowledged slot without starting a stale operation
+
+#### Scenario: Browser settings with a Station target
+- **WHEN** the active Run slot is Browser and the paired Build target is Station, including after reload
+- **THEN** Build and Export admit Browser intent and validate their delivery projection independently, rather than choosing Desktop from the target
+
+#### Scenario: Headset slot on Publish
+- **WHEN** Headset is the saved active Run platform and an action switches to Publish or publishes from a second client
+- **THEN** the admitted settings are Headset's and appear on the staged and served page without a temporary Browser choice replacing them
 
 ### Requirement: Headset input settings
 

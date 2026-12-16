@@ -16,6 +16,10 @@ An app's portable runtime intent SHALL carry layout references, not enablement, 
 - **THEN** it no longer participates in effective selections, without choosing a different layout in its place or changing an already admitted snapshot
 - **AND** if none remain, the overlay is off and its switch is disabled
 
+#### Scenario: Composed camera widgets preserve inherited choices
+- **WHEN** two selected layouts use legacy camera widgets with different layout-level camera settings
+- **THEN** each composed widget retains its own inherited setting, and an explicit widget setting still wins
+
 #### Scenario: Browser and Headset
 - **WHEN** a Browser or Headset operation is admitted
 - **THEN** it does not load or ship native overlay configuration or assets
@@ -40,6 +44,22 @@ Managed launch, authorized live update and hosted delivery SHALL enforce the sam
 #### Scenario: Explicit correction
 - **WHEN** the person chooses fewer layouts, removes enough cards in the library, or explicitly turns Debug off
 - **THEN** the next attempt can use the corrected selection or proceed with Debug Off without erasing the selection; live corrections affect only that run
+
+### Requirement: Debug layout identities are not reused
+
+Debug layout identities SHALL survive rename, reorder and overwrite of an existing layout. Deleting a layout SHALL permanently retire its identity across supported library operations. Creating or recreating a layout, including an absent built-in through Reset, SHALL use a new identity and SHALL NOT reactivate a missing reference in either portable Run store.
+
+#### Scenario: Delete and add a same-name layout
+- **WHEN** a selected layout is deleted, then another layout is added with the same name and different cards
+- **THEN** the new record has a different identity, an untouched app working copy and named Run preset do not resolve it, and an already admitted operation still has the old snapshot
+
+#### Scenario: Reset existing and deleted built-ins
+- **WHEN** a built-in was deleted and the library is reset
+- **THEN** the restored template has a new identity, retained built-ins keep theirs, and a reference to the deleted identity still resolves to nothing after reload
+
+#### Scenario: Stale or forged document reintroduces an identity
+- **WHEN** a client attempts to reintroduce a deleted ID through a library write
+- **THEN** the store refuses without replacing the committed library or returning that ID to use
 
 ## MODIFIED Requirements
 

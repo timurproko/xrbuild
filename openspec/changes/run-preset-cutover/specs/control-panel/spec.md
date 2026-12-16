@@ -20,6 +20,23 @@ Workflow actions SHALL wait for owned pending platform and working-copy saves an
 
 ## MODIFIED Requirements
 
+### Requirement: Debug overlay app setting
+
+The existing DEBUG section SHALL have one Overlay switch saved in revisioned app settings shared by panel clients. An idle edit SHALL affect later supported launches and builds. An authorized running edit SHALL affect only that run and be discarded on Stop; console widgets SHALL remain independent. Browser, Headset or an unavailable Debug module SHALL hide the section.
+
+#### Scenario: Overlay off
+- **WHEN** an app with saved Overlay On is running and the person turns Overlay off
+- **THEN** only the running app drops its overlay and the console keeps its widgets
+- **AND** after Stop the saved On is restored, and the next Run and supported Build still use it
+
+#### Scenario: Where it shows
+- **WHEN** Browser or Headset is selected or Debug is unavailable
+- **THEN** Settings shows no DEBUG section
+
+#### Scenario: Overlay off while idle
+- **WHEN** the person explicitly saves Off while the app is idle
+- **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
+
 ### Requirement: Workspace Run presets
 
 The panel SHALL use the separate platform-scoped workspace library and app working copy in existing Run controls. Custom SHALL mean no matching normalized preset on that platform, using previous choice only as a tie-breaker before stable order. Edits SHALL NOT change a named preset until explicit Save. Deleting the last preset SHALL be allowed without losing the app's working values.
