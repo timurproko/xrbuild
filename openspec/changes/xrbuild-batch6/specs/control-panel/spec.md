@@ -14,3 +14,21 @@ The project sidebar SHALL keep one gap, the card's inline inset, from the tab li
 - **WHEN** the project list is taller than the available space and New project is present
 - **THEN** New project stays visible at the bottom of the card while the list scrolls, with a subtle separator or fade when list content continues below its visible area
 - **AND** the final project can be fully scrolled into view above New project, and the action follows the list controls in keyboard order
+
+## ADDED Requirements
+
+### Requirement: Interrupted panel requests distinguish restart from disconnection
+
+The control panel SHALL suppress generic errors for lost network responses and explicit restart refusals during an announced restart. Unexpected network loss SHALL display a clear reconnecting notice instead of raw browser fetch errors; the notice SHALL clear after the connection returns or an expected restart takes over. Failed writes SHALL NOT be replayed automatically.
+
+#### Scenario: An Update restart interrupts an in-flight read
+
+- **GIVEN** Update announced that the panel is restarting to apply changes
+- **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
+- **THEN** the restart notice remains the only connectivity feedback and the page reloads when the replacement panel is ready
+
+#### Scenario: An API request loses its connection outside a restart
+
+- **WHEN** a panel API request loses its network connection without an expected restart
+- **THEN** the panel shows that it cannot be reached and is reconnecting, without a generic error modal or raw browser error
+- **AND** the notice clears when the panel answers again

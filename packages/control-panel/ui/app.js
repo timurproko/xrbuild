@@ -769,9 +769,10 @@ function renderProjects() {
     nav.querySelector('#projects-retry').addEventListener('click', action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
     return;
   }
-  let body;
+  let body, add = '';
   if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
-    body = sidebarEmpty('No project yet.') + sidebarAdd('+ New project', { id: 'empty-projects' });
+    body = sidebarEmpty('No project yet.');
+    add = sidebarAdd('+ New project', { id: 'empty-projects' });
   } else if (searching) {
     // Every word must appear in the name or the id; live projects first, then archived ones.
     const words = query.split(/\s+/);
@@ -797,9 +798,9 @@ function renderProjects() {
     body = secs.map((s) => sidebarSection(s.items.length ? s.items.map(item).join('') : sidebarEmpty('Drag projects here.'), {
       heading: s.name, sectionAttrs: { class: 'sec', 'data-sec': s.index },
       headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '' },
-    })).join('') + sidebarAdd('+ New project', { id: 'new-project' }) +
-      (state.unregistered.length ? sidebarSection(state.unregistered.map((id) =>
-        `<div class="unregistered row">${esc(id)}<span class="spacer"></span><button class="small" data-create="${esc(id)}">Create manifest</button></div>`).join(''), { heading: 'Without manifest' }) : '');
+    })).join('') + (state.unregistered.length ? sidebarSection(state.unregistered.map((id) =>
+      `<div class="unregistered row">${esc(id)}<span class="spacer"></span><button class="small" data-create="${esc(id)}">Create manifest</button></div>`).join(''), { heading: 'Without manifest' }) : '');
+    add = sidebarAdd('+ New project', { id: 'new-project' });
   }
   // Projects | Archive tabs in the column's heading row; the list scrolls under them.
   const tab = (view, label, count) => `<button type="button" role="tab" class="xrb-tab" data-view="${view}" aria-selected="${state.view === view}">${label} <span class="xrb-tab-count">${count}</span></button>`;
@@ -816,7 +817,7 @@ function renderProjects() {
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
-  nav.innerHTML = head + sidebarList(warnings + body);
+  nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   keepProjectIcons(nav);
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));

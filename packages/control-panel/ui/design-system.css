@@ -160,6 +160,12 @@ body.xrb-console-open .xrb-status-bar::before { display: none; }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list):not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: var(--card-inline); }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list) > :is(.xrb-workspace-sidebar-heading, .nav-tabs) { margin-bottom: var(--card-inline); }
 .xrb-workspace-sidebar > .xrb-sidebar-list { gap: var(--xrb-sidebar-list-gap); padding-bottom: var(--card-inline); }
+/* A footer is outside the scrollport; the list's existing bottom fade still indicates more rows. */
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list-footer) { padding-bottom: var(--card-inline); }
+.xrb-workspace-sidebar > .xrb-sidebar-list:has(+ .xrb-sidebar-list-footer) { padding-bottom: var(--xrb-card-gap); scroll-padding-bottom: 16px; }
+.xrb-workspace-sidebar > .xrb-sidebar-list:has(> .xrb-sidebar-list-empty:last-child):has(+ .xrb-sidebar-list-footer) { padding-bottom: var(--xrb-space-stack); }
+.xrb-sidebar-list-footer { flex: none; }
+.xrb-sidebar-list-footer > button.xrb-add-action { display: block; margin: 0; }
 .xrb-sidebar-list > *, .xrb-sidebar-list-items > * { flex: none; }
 .xrb-sidebar-list > * + .xrb-sidebar-list-section { margin-top: calc(var(--xrb-space-section) - var(--xrb-sidebar-list-gap)); }
 .xrb-sidebar-list-section { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }

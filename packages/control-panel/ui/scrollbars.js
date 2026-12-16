@@ -158,7 +158,9 @@ export function installOverlayScrollbars(doc = document) {
       if (panel && panel !== element) {
         const card = panel.getBoundingClientRect(),own = element.getBoundingClientRect();
         const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .xrb-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
-        area = {top:(heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16,bottom:card.bottom - panel.clientTop - 16};
+        const bottom = card.bottom - panel.clientTop - 16;
+        area = {top:(heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16,
+          bottom: element.nextElementSibling?.matches('.xrb-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
       }
       for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
         const style = win.getComputedStyle(parent),clip = parent.getBoundingClientRect();
