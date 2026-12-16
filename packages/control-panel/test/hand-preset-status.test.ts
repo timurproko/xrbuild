@@ -8,7 +8,7 @@ import { handPresetBadge, handPresetReadiness } from '../ui/hand-preset-status.j
 import { handPresetStatusFixture } from './hand-preset-status.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-const run = { projectId: 'example', handPresetId: 'p-example', phase: 'running', status: { handState: 'running' } };
+const run = { projectId: 'example', handPresetId: 'p-example', phase: 'running', status: { handState: 'running', handsHz: 20 } };
 const badge = (snapshot: unknown, current: Omit<typeof run, 'status'> & { status: typeof run.status | null } = run) => handPresetBadge(handPresetReadiness(snapshot), current, 'example', 'p-example');
 const mesh = { owner: 'workspace:surface', id: 'surface', label: 'Surface', available: true };
 const withMesh = { choice: { selected: mesh }, plugins: [mesh], running: true };
@@ -17,12 +17,16 @@ const applied = { ...withMesh, delivery: { ...mesh, phase: 'Ready', requestedGen
 test('only the matching run’s provider can turn Ready into green Running', () => {
   assert.deepEqual(badge({ choice: { selected: null } }), { label: 'Running', tone: 'ok', tip: 'Hand tracking is running for this app' });
   for (const other of [
-    { ...run, status: null }, { ...run, status: { handState: 'off' } }, { ...run, status: { handState: 'starting' } },
-    { ...run, phase: 'stopping' }, { ...run, phase: 'idle' }, { ...run, projectId: 'other' }, { ...run, handPresetId: 'p-other' },
+    { ...run, status: null }, { ...run, status: { handState: 'off', handsHz: 0 } },
+    { ...run, phase: 'idle' }, { ...run, projectId: 'other' }, { ...run, handPresetId: 'p-other' },
   ]) {
     assert.deepEqual(badge({}, other), { label: 'Ready', tone: 'neutral', tip: 'Hand tracking is ready for this preset' });
   }
-  assert.equal(badge(applied, { ...run, status: { handState: 'off' } }).label, 'Ready', 'applied mesh does not prove acquisition');
+  assert.equal(badge(applied, { ...run, status: { handState: 'off', handsHz: 0 } }).label, 'Ready', 'applied mesh does not prove acquisition');
+  assert.equal(badge({}, { ...run, phase: 'stopping' }).label, 'Running', 'the matching tracker is still delivering frames');
+  for (const [handState, label] of [['running', 'Starting'], ['starting', 'Starting'], ['needs-setup', 'Prerequisite'], ['device-missing', 'Unavailable'], ['failed', 'Failed']]) {
+    assert.equal(badge({}, { ...run, status: { handState, handsHz: 0 } }).label, label);
+  }
   assert.equal(badge(applied).label, 'Running');
 });
 
@@ -68,7 +72,7 @@ test('Apps and managed Hands follow the native provider across live transitions'
     await evaluate(`window.appDocument = true`);
     const oldRun = fixture.begin();
     fixture.report('starting');
-    await wait(`document.querySelector('#run-state')?.textContent.trim() === 'Running' && ${badgeIs('Ready', 'neutral')}`);
+    await wait(`document.querySelector('#run-state')?.textContent.trim() === 'Running' && ${badgeIs('Starting', 'busy')}`);
     fixture.report('running');
     await wait(badgeIs('Running', 'ok'));
     assert.equal(await evaluate(`!!document.querySelector('[data-hands-in-use]')`), false);
@@ -104,6 +108,42 @@ test('Apps and managed Hands follow the native provider across live transitions'
     fixture.report('running');
     await wait(`${skeleton}?.textContent === 'Running'`);
     await navigate(fixture.app.url, badgeIs('Running', 'ok'));
+  });
+});
+
+test('Apps Hands shows Running during stop only while the matching tracker reports frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const fixture = await handPresetStatusFixture(await temporaryDirectory(t, { prefix: 'tracker-stopping' }));
+  onTeardown(t, fixture.close);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const pill = `document.querySelector('[data-hands-preset-status][data-hands-project="example"]')`;
+    const badge = (label: string, tone: string) => `${pill}?.textContent === '${label}' && ${pill}.classList.contains('${tone}')`;
+    const wait = async (condition: string) => {
+      for (let i = 0; i < 120; i++) { if (await evaluate(condition)) return; await sleep(50); }
+      assert.fail(condition);
+    };
+    await navigate(fixture.app.url, `!!document.querySelector('#projects [data-id="example"]')`);
+    await evaluate(`document.querySelector('#projects [data-id="example"]').click(); window.trackerDocument = true`);
+    await wait(badge('Ready', 'neutral'));
+    fixture.begin();
+    fixture.report('running', 20);
+    await wait(badge('Running', 'ok'));
+    fixture.stopping();
+    fixture.report('running', 20);
+    await wait(`document.querySelector('#run-state')?.textContent.trim() === 'Stopping'`);
+    assert.equal(await evaluate(badge('Running', 'ok')), true, 'the tracker still delivers frames while the app stops');
+    fixture.stop();
+    await wait(badge('Ready', 'neutral'));
+
+    fixture.begin();
+    fixture.report('running', 0);
+    await wait(badge('Starting', 'busy'));
+    fixture.report('failed');
+    await wait(badge('Failed', 'err'));
+    fixture.report('running', 20);
+    await wait(badge('Running', 'ok'));
+    fixture.report('off');
+    await wait(badge('Ready', 'neutral'));
+    assert.equal(await evaluate('window.trackerDocument'), true, 'status changes did not reload the page');
   });
 });
 

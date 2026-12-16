@@ -15,5 +15,5 @@
 
 ## 4. Reflect live tracker activity in the Apps Hands preset chip
 
-- [ ] 4.1 Use the matching tracker state and frame rate, keeping existing preset or mesh diagnostics and resetting when the run stops.
-- [ ] 4.2 Cover status transitions in a disposable browser panel with injected tracker reports and no device.
+- [x] 4.1 Use the matching tracker state and frame rate, keeping existing preset or mesh diagnostics and resetting when the run stops.
+- [x] 4.2 Cover status transitions in a disposable browser panel with injected tracker reports and no device.
