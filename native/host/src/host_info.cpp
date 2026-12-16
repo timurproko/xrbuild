@@ -54,10 +54,9 @@ class ShellHandler : public CefV8Handler {
   CefRefPtr<CefFrame> frame_;
   std::string url_, nonce_;
   double timelineDeadline_;
-  uint32_t sent_ = 0;
+  handtimeline::PageQuota quota_;
   void timeline(const CefV8ValueList& values) {
-    constexpr uint32_t maxRecords = 32768;
-    if (values.size() != 6 || sent_ > maxRecords || channel::hostTimeMs() >= timelineDeadline_) return;
+    if (values.size() != 6 || quota_.exhausted() || channel::hostTimeMs() >= timelineDeadline_) return;
     // Only numeric fields enter IPC. Cap even a page that calls the bridge directly.
     double n[6]{};
     for (size_t i = 0; i < values.size(); ++i) {
@@ -68,7 +67,7 @@ class ShellHandler : public CefV8Handler {
     auto message = CefProcessMessage::Create("app-hand-timeline");
     auto args = message->GetArgumentList();
     args->SetString(0, url_); args->SetString(1, nonce_);
-    if (sent_++ < maxRecords) {
+    if (quota_.next() == handtimeline::PageQuota::data) {
       for (size_t i = 0; i < values.size(); ++i) args->SetDouble(i + 2, n[i]);
     }
     frame_->SendProcessMessage(PID_BROWSER, message);

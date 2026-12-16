@@ -1031,7 +1031,7 @@ export class Runtime {
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
     const liveTargetMs = xr ? now : now + this.displayLatencyMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
-    const trace = this.timeline?.sample(liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
+    const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
     this.currentHands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
     const handSampleMs = replayHands ? replayHands.source.inputTime : liveTargetMs;
     this.reportCorrection();

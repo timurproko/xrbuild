@@ -286,7 +286,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.2\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.3\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -1056,6 +1056,12 @@ static void testHandTimeline() {
   EXPECT(events.size() == 2 && buffer.drops(present) == 1);
   EXPECT(events.size() == 2 && events[1].b == events[0].a && !events[1].c);
   EXPECT(!buffer.active());
+  PageQuota quota;
+  for (uint32_t i = 0; i < PageQuota::maxRecords; ++i) EXPECT(quota.next() == PageQuota::data);
+  EXPECT(quota.next() == PageQuota::unknownTail);
+  for (int i = 0; i < 9; ++i) EXPECT(quota.next() == PageQuota::discard);
+  buffer.losePageTail();
+  EXPECT(buffer.pageTailUnknown() && buffer.drops(pageIpc) == 0);
   PresentMatches matches;
   matches.present(12, 1); matches.present(13, 3);  // attempt 2 failed
   EXPECT(matches.take(11) == 0 && matches.take(12) == 1 && matches.take(12) == 0);

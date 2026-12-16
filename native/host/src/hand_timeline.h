@@ -32,6 +32,8 @@ class Buffer {
   explicit Buffer(size_t max = capacity) : max_(max) { records_.reserve(max); }
   bool active() const { return active_.load(std::memory_order_relaxed); }
   void drop(Kind kind) { ++drops_[kind]; }
+  void losePageTail() { pageTailUnknown_ = true; }
+  bool pageTailUnknown() const { return pageTailUnknown_.load(); }
   void put(Event e) noexcept {
     if (!active()) return;
     if (!std::isfinite(e.at) || !std::isfinite(e.end) || e.at < 0 || e.end < 0) { drop(e.kind); return; }
@@ -48,11 +50,22 @@ class Buffer {
   }
   uint32_t drops(Kind kind) const { return drops_[kind].load(); }
  private:
-  std::atomic<bool> active_{true};
+  std::atomic<bool> active_{true}, pageTailUnknown_{false};
   std::mutex gate_;
   std::array<std::atomic<uint32_t>, limit> drops_{};
   size_t max_;
   std::vector<Event> records_;
+};
+
+// Send just one overflow notification; the number of unreported page events is unknown.
+class PageQuota {
+ public:
+  enum Result { data, unknownTail, discard };
+  bool exhausted() const { return sent_ > maxRecords; }
+  Result next() { return exhausted() ? discard : sent_++ < maxRecords ? data : unknownTail; }
+  static constexpr uint32_t maxRecords = 32768;
+ private:
+  uint32_t sent_ = 0;
 };
 
 inline void providerTiming(Buffer& buffer, uint32_t source, const XrbHandTimingV1& e) noexcept {
@@ -210,7 +223,7 @@ class Trace {
       out.imbue(std::locale::classic());
       out << std::setprecision(17) << "{\"version\":1,\"drawToPaint\":false,\"startQpcMs\":" << start << ",\"endQpcMs\":" << end << ",\"drops\":[";
       for (uint32_t i = 1; i < limit; ++i) out << (i == 1 ? "" : ",") << buffer->drops(static_cast<Kind>(i));
-      out << "],\"events\":[\n";
+      out << "],\"pageTailUnknown\":" << (buffer->pageTailUnknown() ? "true" : "false") << ",\"events\":[\n";
       bool first = true;
       for (const Event& e : records) {
         if (control.cancel) return;

@@ -18,13 +18,13 @@ export function handTimeline(host: HostInfo | null) {
   return {
     active: () => now() < deadline,
     admit(seq: number) { emit(Stage.Admit, seq, 0, 0, now()); },
-    sample(targetPageMs: number, directEvidenceAvailable: boolean) {
+    sample(targetPageMs: number | null, directEvidenceAvailable: boolean) {
       const id = ++drawSequence;
       // Bracket the renderer's native QPC call with page time. A slow or invalid
       // bracket cannot give a reliable target on the common host clock.
       const before = performance.now(), at = now(), after = performance.now();
       const uncertaintyUs = Math.ceil((after - before) * 500);
-      const target = uncertaintyUs >= 0 && uncertaintyUs <= 1000 ? Math.max(at + targetPageMs - (before + after) / 2, 0) : 0;
+      const target = targetPageMs !== null && uncertaintyUs >= 0 && uncertaintyUs <= 1000 ? Math.max(at + targetPageMs - (before + after) / 2, 0) : 0;
       const anchors = new Map<number, boolean>(), previous = new Set<number>();
       let omitted = 0;
       const observe: HandObservationSink = (anchor, direct, recursive) => {

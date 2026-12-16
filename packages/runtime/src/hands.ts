@@ -131,7 +131,7 @@ export function restoreHandBoneLengths(points: Vec3[], reference: readonly Vec3[
 /** IDs for the current anchor and direct previous raw input, not recursive filter ancestry. */
 export type HandObservationSink = (anchor: number, previousRaw: number, recursive: boolean) => void;
 interface Track {
-  observation?: { anchor: number; previous: number; recursive: boolean };
+  observation?: { anchor: number; previous: number; filtered: boolean; velocityHistory: boolean };
   correction?: { policy: HandCaptureCorrection['policy']; held: readonly boolean[] };
   id: number;
   handedness: number;
@@ -223,7 +223,8 @@ export class HandInput {
       const windowUpdated = correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window' && this.updateWindowVelocity(track, raw, capturePageMs);
       if (observation !== undefined) {
         const previous = windowUpdated ? track.observation?.anchor ?? 0 : 0;
-        track.observation = { anchor: observation, previous, recursive: !isNew && (!!smoothing || windowUpdated) };
+        const velocityHistory = windowUpdated && !!track.observation?.previous;
+        track.observation = { anchor: observation, previous, filtered: !isNew && !!smoothing, velocityHistory };
       } else if (track.observation) delete track.observation;
       track.handedness = wire.handedness;
       track.captureTime = capturePageMs;
@@ -268,7 +269,7 @@ export class HandInput {
       }
       if (observe && t.observation) {
         const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && t.lastSeen >= this.newestCapture && displayPageMs > t.captureTime;
-        observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.recursive);
+        observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.filtered || (usesVelocity && t.observation.velocityHistory));
       }
       out.push(this.view(t, displayPageMs));
     }

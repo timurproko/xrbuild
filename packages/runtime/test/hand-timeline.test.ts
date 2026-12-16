@@ -38,6 +38,16 @@ test('moving sample identifies its anchor and direct previous raw input, not ful
   assert.deepEqual(observed, [], 'an untraced/retired input cannot inherit old provenance');
 });
 
+test('unfiltered, unpredicted pose does not report unused recursive velocity state', () => {
+  const input = new HandInput({ smoothing: false, prediction: false });
+  input.push(frame(10, 0), 100, undefined, 10);
+  input.push(frame(15, .02), 120, undefined, 15);
+  const observed: unknown[] = [];
+  const [pose] = input.sample(130, (...ids) => observed.push(ids));
+  assert.deepEqual(pose.keypoints, pose.rawKeypoints);
+  assert.deepEqual(observed, [[15, 0, false]]);
+});
+
 test('default-off SDK and admitted samples emit only clock readings and IDs', () => {
   const events: number[][] = [];
   const hostNow = () => performance.now() + 1000;
@@ -57,4 +67,10 @@ test('default-off SDK and admitted samples emit only clock readings and IDs', ()
   assert.equal(events[2][2], 4);
   assert.equal(events[2][1], events[3][1]);
   assert.ok(events.every(values => values.every(Number.isFinite)));
+  events.length = 0;
+  const replayDraw = trace.sample(null, false);
+  assert.equal(replayDraw.observe, undefined);
+  replayDraw.drawn(replayDraw.drawBegin());
+  assert.deepEqual(events.map(values => values[0]), [13, 12]);
+  assert.equal(events[0][5], 0, 'an unavailable replay target is not mapped to the live clock');
 });
