@@ -5,6 +5,7 @@ import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
 import { useKitFont, watchKitText } from './kit-font.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
+import { tintCapGlyph } from './cap-ink.ts';
 
 export interface LabelOptions extends ThemeOptions {
   /** font size in metres */
@@ -58,8 +59,10 @@ export class Label extends THREE.Object3D {
   private readonly unwatch: () => void;
 
   private readonly options: LabelOptions;
-  constructor(text: string, options: LabelOptions = {}) {
+  private readonly buttonCap: boolean;
+  constructor(text: string, options: LabelOptions = {}, buttonCap = false) {
     super();
+    this.buttonCap = buttonCap;
     this.userData.ambientOcclusion = false;
     this.options = options;
     this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, lineHeight: 1.3, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
@@ -71,7 +74,8 @@ export class Label extends THREE.Object3D {
     registerVisualStyle(this, { prepare: theme => ({ commit: () => {
       const weight = this.options.weight ?? theme.typography.weight;
       const color = this.explicitColor ?? (this.options.tone === 'onCap' ? onCapColor(theme) : this.options.tone === 'muted' ? theme.colors.muted : theme.typography.color);
-      const redraw = this.theme.typography.family !== theme.typography.family || this.o.weight !== weight || this.color !== color;
+      const maskChanged = this.buttonCap && (this.theme.colors.onCapPressed !== undefined) !== (theme.colors.onCapPressed !== undefined);
+      const redraw = maskChanged || this.theme.typography.family !== theme.typography.family || this.o.weight !== weight || this.color !== color;
       this.theme = theme; this.o.weight = weight;
       if (redraw) this.draw(this.text, color, true);
     }, discard() {} }) });
@@ -112,7 +116,7 @@ export class Label extends THREE.Object3D {
     this.canvas.width = Math.ceil(width);
     this.canvas.height = Math.ceil(lineH * lines.length);
     ctx.font = font;  // resizing the canvas resets the context
-    ctx.fillStyle = color;
+    ctx.fillStyle = this.buttonCap && this.theme.colors.onCapPressed !== undefined ? '#ffffff' : color;
     ctx.textBaseline = 'middle';
     ctx.textAlign = this.o.align;
     const x = this.o.align === 'left' ? 4 : this.o.align === 'right' ? this.canvas.width - 4 : this.canvas.width / 2;
@@ -129,6 +133,9 @@ export class Label extends THREE.Object3D {
     this.mesh.scale.set(this.canvas.width * m, this.canvas.height * m, 1);
     this.mesh.position.x = this.o.align === 'left' ? this.mesh.scale.x / 2 : this.o.align === 'right' ? -this.mesh.scale.x / 2 : 0;
   }
+
+  /** @internal Button animates the colour and coverage of the white glyph mask. */
+  setCapInk(ink: THREE.Color, alpha?: number): void { tintCapGlyph(this.mesh, ink, alpha); }
 
   set opacity(v: number) {
     setVisualComposition(this, { opacity: v });

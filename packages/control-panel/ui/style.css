@@ -456,6 +456,9 @@ dialog.ask .log { max-height: 200px; }
 .cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
 .cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
 .cursor-scale-row > .xrb-number-control { min-width: 0; }
+.app-setting-range-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--xrb-space-stack); min-height: var(--xrb-select-h); }
+.app-setting-range-row > [data-app-setting-value] { grid-column: 2; grid-row: 1; min-inline-size: 4ch; text-align: end; color: var(--fg); font-variant-numeric: tabular-nums; }
+.app-setting-range-row > .field-error { grid-column: 1 / -1; }
 
 /* Controllers use the Settings header's shared presets menu, directly before its chevron. */
 .settings-owner-heading > .controller-presets { display: flex; flex: none; margin-left: auto; font-size: .82rem; letter-spacing: normal; text-transform: none; }

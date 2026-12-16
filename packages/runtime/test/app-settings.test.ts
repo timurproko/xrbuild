@@ -28,6 +28,22 @@ test('validates bounded declarations and typed override maps without coercion', 
   }
 });
 
+test('number slider metadata is optional and does not change validation or transmitted values', () => {
+  const slider = { ...declaration[2], control: 'slider', unit: '%' } as const;
+  assert.deepEqual(appSettingDeclarationErrors([slider]), []);
+  assert.deepEqual(appSettingDeclarationErrors([{ ...slider, unit: ' dB' }]), []);
+  assert.deepEqual(appSettingDeclarationErrors([{ ...slider, unit: undefined }]), []);
+  for (const [extra, field] of [[{ control: 'range' }, 'control'], [{ unit: 5 }, 'unit'], [{ unit: ' ' }, 'unit'],
+    [{ unit: '\n%' }, 'unit'], [{ unit: 'x'.repeat(17) }, 'unit'], [{ unit: 'x\u2028y' }, 'unit']] as const)
+    assert.equal(appSettingDeclarationErrors([{ ...slider, ...extra }])[0]?.field, `appSettings.0.${field}`);
+  assert.ok(appSettingDeclarationErrors([{ ...slider, min: undefined }]).length);
+  assert.ok(appSettingDeclarationErrors([{ ...declaration[1], control: 'slider' }]).length);
+  assert.deepEqual(appSettingValueErrors([slider], { volume: 0.7 }), []);
+  for (const volume of [0.71, 1.1, '70%']) assert.equal(appSettingValueErrors([slider], { volume }).length, 1);
+  assert.equal(connectAppSettings([slider], { href: 'https://example.test/' }).get('volume'), 0.5);
+  assert.deepEqual(appSettingsLaunchParameters({ volume: 0.7 }), [['app-settings', '{"volume":0.7}']]);
+});
+
 test('text declarations validate exact single-line strings, positive bounds and absolute web URLs', () => {
   const plain = { id: 'plain', label: 'Text', type: 'text', default: '', maxLength: 8 } as const;
   const url = { id: 'learnMore', label: 'Learn more URL', type: 'text', format: 'url', default: 'https://example.test/' } as const;

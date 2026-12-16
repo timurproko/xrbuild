@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { IconNode } from 'lucide';
 import { VisualResources } from './resources.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
+import { tintCapGlyph } from './cap-ink.ts';
 
 export type { IconNode } from 'lucide';
 
@@ -30,8 +31,10 @@ export class Icon extends THREE.Object3D {
   private readonly resources = new VisualResources();
 
   private readonly options: IconOptions;
-  constructor(icon: IconNode, options: IconOptions = {}) {
+  private readonly buttonCap: boolean;
+  constructor(icon: IconNode, options: IconOptions = {}, buttonCap = false) {
     super();
+    this.buttonCap = buttonCap;
     this.options = options;
     const given = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));  // an undefined option must not override a default
     this.o = { size: 0.022, color: '#30363f', stroke: 2.1, ...given };
@@ -59,6 +62,9 @@ export class Icon extends THREE.Object3D {
 
   dispose(): void { this.resources.dispose(); this.removeFromParent(); }
 
+  /** @internal Button animates the colour and coverage of the white glyph mask. */
+  setCapInk(ink: THREE.Color, alpha?: number): void { tintCapGlyph(this.mesh, ink, alpha); }
+
   set(icon: IconNode, color = this.o.color): void {
     this.icon = icon; this.color = color;
     const c = this.canvas;
@@ -67,7 +73,7 @@ export class Icon extends THREE.Object3D {
     ctx.clearRect(0, 0, PX, PX);
     ctx.save();
     ctx.scale(PX / 24, PX / 24);
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = this.buttonCap && this.theme.colors.onCapPressed !== undefined ? '#ffffff' : color;
     ctx.lineWidth = this.o.stroke;
     ctx.lineCap = this.theme.icon.lineCap;
     ctx.lineJoin = this.theme.icon.lineJoin;

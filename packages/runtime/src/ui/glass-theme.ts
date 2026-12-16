@@ -12,7 +12,7 @@ const COLORS = {
   background: '#15181d', base: '#3a4150', well: '#0d1015',
   // Body colours tint what shows through the glass; hover and press lift it toward white (and add a faint glow).
   cap: '#eef0f4', capDark: '#2a2a2a', track: '#6b727e', accent: '#ffffff',
-  text: '#f4f7fb', muted: '#d3d9e2', done: '#5bd18b', onCap: '#ffffff', selected: '#ffffff',
+  text: '#f4f7fb', muted: '#d3d9e2', done: '#5bd18b', onCap: '#ffffff', onCapPressed: '#566171', selected: '#ffffff',
 } as const;
 
 /** Panel glass tints (neutral unless the app authors a colour) and how much of the background's colour survives: all. */

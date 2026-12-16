@@ -5,7 +5,7 @@ interface BaseSetting { id: string; label: string }
 export type AppSetting = BaseSetting & (
   | { type: 'enum'; default: string; choices: readonly { id: string; label: string }[] }
   | { type: 'toggle'; default: boolean }
-  | { type: 'number'; default: number; min: number; max: number; step: number }
+  | { type: 'number'; default: number; min: number; max: number; step: number; control?: 'slider'; unit?: string }
   | { type: 'text'; default: string; maxLength?: number; format?: 'url' }
 );
 export type AppSettingValue = string | boolean | number;
@@ -77,7 +77,11 @@ export function appSettingDeclarationErrors(value: unknown): SettingError[] {
     } else if (v.type === 'toggle') {
       if (typeof v.default !== 'boolean') error('default', 'Default must be true or false');
     } else if (v.type === 'number') {
-      base.push('min', 'max', 'step');
+      base.push('min', 'max', 'step', 'control', 'unit');
+      if (v.control !== undefined && v.control !== 'slider') error('control', 'Use slider or omit control for a number input');
+      if (v.unit !== undefined && (typeof v.unit !== 'string' || v.unit.length > 16 || !v.unit.trim() || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(v.unit))) {
+        error('unit', 'Use a plain-text unit of 1 to 16 characters');
+      }
       if (!finite(v.min) || !finite(v.max) || v.max < v.min || !finite(v.step) || v.step <= 0 || !finite((v.max - v.min) / v.step)) {
         error('', 'Number needs finite ordered bounds and a positive finite step');
       } else if (!numberSetting(v.default, v.min, v.max, v.step)) error('default', 'Default must be within bounds and aligned to the step from min');
