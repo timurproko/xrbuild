@@ -63,7 +63,6 @@ import { handPolicyDocument } from './hand-policy-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
 import { renderForRuntime } from '../ui/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
-import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
@@ -659,7 +658,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
     }
     if (is('GET', 'workspace')) return sendJson(res, 200, { path: projects, integrationPath: workspace, exists: await isWorkspace(projects), kind: workspaceKind, autoRoute: !!autoRoute });
-    if (is('GET', 'monitors')) return sendJson(res, 200, { monitors: await listMonitors() });
+    if (is('GET', 'monitors')) return sendJson(res, 200, { monitors: await panel.runSettings.monitors() });
+    if (is('PUT', 'portable-presets')) return sendJson(res, 200, await panel.runSettings.editLibrary(await readJson(req)));
     if (is('POST', 'workspace', 'open-folder')) {
       assertWritablePath(core, projects);
       await fs.mkdir(projects, { recursive: true });
@@ -809,6 +809,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       let p = await findProject(id);
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
+      const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
+      if (runSettings !== undefined) return sendJson(res, 200, runSettings);
       if (rest.length === 1 && rest[0] === 'run-settings') {
         if (p.workingRoot) throw new HttpError(409, 'Personal choices were imported into normal project settings; use the normal controls or Open JSON…');
         if (method === 'GET') return sendJson(res, 200, await readProjectRunSettings(core, workspace, p));

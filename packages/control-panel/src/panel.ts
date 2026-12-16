@@ -105,6 +105,9 @@ import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
+import { listMonitors } from './monitors.ts';
+import { RunSettings } from './run-settings-api.ts';
+import type { RunDisplay } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
@@ -543,6 +546,10 @@ export class Panel {
   launchBrowser: typeof launchPreviewBrowser = launchPreviewBrowser;
   /** Metadata probe injection for device-free fixtures. */
   nativeProviders: typeof listProviders = listProviders;
+  /** Screen enumeration injection for device-free fixtures. */
+  monitors: typeof listMonitors = listMonitors;
+  /** Every app's Run settings, and the one admission of Run, Publish, Build and Export. */
+  readonly runSettings: RunSettings;
   /** Device-free transport injection for native control/ack fixtures. */
   nativeHandSocket: typeof WebSocket = WebSocket;
   private liveHands: LiveHands | null = null;
@@ -571,6 +578,9 @@ export class Panel {
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub;
+    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
+      owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
+      monitors: () => this.monitors(), debug: () => this.debugTools.operationState() } });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
@@ -1410,6 +1420,17 @@ export class Panel {
     if (validateManifest(next, p.dir).length) return;
     this.editableManifest(p);
     await saveManifest(p.dir, next, p.manifestMtimeMs);
+  }
+
+  /** Every discovered display provider with the plugin that owns it; one that is disabled or cannot load is not available. */
+  private async runDisplays(): Promise<RunDisplay[]> {
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), all = await this.nativeProviders(this.repo, this.workspace, true);
+    const off = new Set([...catalog.prefs.disabled, ...disabledPluginReferences(catalog, catalog.prefs).map(reference => (pluginByReference(catalog, reference)?.id ?? reference).replace(/^display-/, ''))]);
+    return all.providers.filter(provider => provider.role === 'display' && !provider.builtin).map(({ name, path: file }) => {
+      const plugin = file ? catalog.selected.find(item => pluginOwnsPath(item, file)) : undefined;
+      return { name, owner: plugin?.key ?? `host:${name}`, label: plugin?.meta.panelProviderNames?.[name] ?? plugin?.meta.title ?? name,
+        available: !all.unsafe && !off.has(name) && (!plugin || pluginEnabled(plugin, catalog.prefs) && !plugin.nativeProblem) };
+    });
   }
 
   /** Disabled display/platform legacy fallbacks; Hand always resolves its one selected source without substitution. */

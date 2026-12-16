@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+
+const key = (letter: string) => letter.repeat(64), screen = (index: number, targetKey: string | null) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: index === 0, width: 100, height: 100, targetKey });
+async function fixture(t: TestContext) {
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'] } }), panel = f.server.panel, sent: Array<[string, any]> = [], hub = (panel as any).hub, send = hub.send.bind(hub);
+  hub.send = (event: string, data: unknown) => { if (event === 'run-settings-changed') sent.push([event, data]); return send(event, data); };
+  const world = { monitors: [screen(0, key('a')), screen(1, key('b'))] as any[] }; panel.monitors = async () => world.monitors;
+  const base = '/api/projects/launcher/', ok = async (method: string, route: string, body?: unknown) => { const r = await f.request(method, route.startsWith('/') ? route : base + route, body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
+  const refused = async (status: number, method: string, route: string, body?: unknown) => { const r = await f.request(method, route.startsWith('/') ? route : base + route, body); assert.equal(r.status, status, JSON.stringify(r.json)); return r.json; };
+  return { ...f, panel, sent, world, ok, refused };
+}
+
+test('the Run platform is one server value for every client, saved only over the revision it was shown with', async t => {
+  const f = await fixture(t), start = await f.ok('GET', 'active-run-slot');
+  assert.equal(start.platform, 'desktop'); assert.equal((await f.ok('GET', 'portable-run')).slotRevision, start.revision); assert.deepEqual(f.sent, []);
+  const manifest = JSON.stringify((await f.ok('GET', '')).manifest);
+  const saved = await f.ok('PUT', 'active-run-slot', { platform: 'headset', revision: start.revision });
+  assert.deepEqual(f.sent, [['run-settings-changed', { projectId: 'launcher' }]]);
+  assert.deepEqual(await f.ok('GET', 'active-run-slot'), saved);
+  await f.refused(409, 'PUT', 'active-run-slot', { platform: 'browser', revision: start.revision }); await f.refused(400, 'PUT', 'active-run-slot', { platform: 'host:', revision: saved.revision });
+  await f.refused(400, 'PUT', 'active-run-slot', { platform: 'browser', revision: saved.revision, target: 'webxr' });
+  assert.equal((await f.ok('GET', 'portable-run')).platform, 'headset'); assert.equal(JSON.stringify((await f.ok('GET', '')).manifest), manifest);
+});
+test('a preset is applied only by its id and both shown revisions, and edits never change it', async t => {
+  const f = await fixture(t), view = await f.ok('GET', 'portable-run'), values = { general: { fullscreen: false, perspective: false } };
+  const library = await f.ok('PUT', '/api/portable-presets', { platform: 'desktop', revision: view.libraryRevision, edit: { action: 'add', name: 'Flat', values } }), presetId = library.createdId;
+  await f.refused(409, 'PUT', 'portable-run', { action: 'apply', platform: 'desktop', revision: view.workingRevision, presetId, libraryRevision: view.libraryRevision });
+  await f.refused(400, 'PUT', 'portable-run', { action: 'apply', platform: 'desktop', revision: view.workingRevision, presetId, libraryRevision: library.revision, values: {} });
+  await f.refused(404, 'PUT', 'portable-run', { action: 'apply', platform: 'browser', revision: view.workingRevision, presetId, libraryRevision: library.revision });
+  const applied = await f.ok('PUT', 'portable-run', { action: 'apply', platform: 'desktop', revision: view.workingRevision, presetId, libraryRevision: library.revision });
+  assert.deepEqual(applied.choice, { kind: 'preset', id: presetId, name: 'Flat' });
+  await f.refused(409, 'PUT', 'portable-run', { action: 'apply', platform: 'desktop', revision: view.workingRevision, presetId, libraryRevision: library.revision });
+  const edited = await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: applied.workingRevision, values: { general: { fullscreen: true } } });
+  assert.deepEqual(edited.choice, { kind: 'custom' }); assert.equal(edited.previousPresetId, presetId); assert.deepEqual(edited.presets[0].values, values);
+  // Plugin values are stored only from the library; a request cannot bring its own.
+  await f.refused(400, 'PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: edited.workingRevision, values: { plugins: [{ owner: 'workspace:x', schema: 'x', schemaVersion: '1.0.0', values: { on: true } }] } });
+  const cleared = await f.ok('PUT', 'portable-run', { action: 'clear', platform: 'desktop', revision: edited.workingRevision }); assert.deepEqual(cleared.values, {});
+});
+test('a picked screen becomes a slot of this machine; a stale, foreign or doubtful one changes nothing', async t => {
+  const f = await fixture(t), list = (await f.ok('GET', '/api/monitors')).monitors;
+  assert.deepEqual(list.map((item: any) => [item.index, item.name, item.slots]), [[0, 'Screen 1', []], [1, 'Screen 2', []]]); assert.equal(JSON.stringify(list).includes('DISPLAY') || JSON.stringify(list).includes(key('b')), false);
+  let view = await f.ok('GET', 'portable-run'); const pick = (handle: unknown, revision = view.workingRevision) => ({ action: 'monitor', platform: 'desktop', revision, handle });
+  for (const handle of ['monitor-foreign', 1, null, undefined]) await f.refused(409, 'PUT', 'portable-run', pick(handle));
+  const first = view; view = await f.ok('PUT', 'portable-run', pick(list[1].handle));
+  const slot = view.values.general.monitor; assert.match(slot, /^slot:m-/); assert.deepEqual(view.monitor, { slot, label: 'Screen 2' }); assert.deepEqual(view.problems, []); assert.equal(JSON.stringify(view).includes(key('b')), false);
+  await f.refused(409, 'PUT', 'portable-run', pick(list[0].handle, first.workingRevision)); assert.equal((await f.ok('GET', 'portable-run')).values.general.monitor, slot);
+  const admitted = await f.panel.runSettings.capture(await (f as any).panel.runSettings.app('launcher').then((x: any) => x.project), 'native-run'); assert.deepEqual(admitted.bindings.monitor, { kind: 'bound', targetKey: key('b') });
+  // The same screen reuses its slot, also from another listing and for Browser.
+  const again = (await f.ok('GET', '/api/monitors')).monitors; assert.deepEqual(again[1].slots, [slot]);
+  assert.equal((await f.ok('PUT', 'portable-run', { ...pick(again[1].handle), platform: 'browser' })).platform, 'desktop');
+  const stored = JSON.parse(await fs.readFile(path.join(f.workspace, 'config/run/local-monitors.json'), 'utf8')); assert.equal(Object.values<any>(stored.machines)[0].length, 1);
+  view = await f.ok('GET', 'portable-run');
+  f.world.monitors = [screen(0, key('a')), screen(1, key('c'))]; await f.refused(409, 'PUT', 'portable-run', pick(again[1].handle));
+  view = await f.ok('GET', 'portable-run'); assert.equal(view.values.general.monitor, slot); assert.match(view.problems[0].message, /Screen 2 \(not available\)/);
+  f.world.monitors = [screen(0, key('a')), { ...screen(1, key('b')), mirrored: true }]; assert.equal((await f.ok('GET', '/api/monitors')).monitors[1].handle, null);
+  assert.equal((await f.ok('PUT', 'portable-run', pick('primary'))).values.general.monitor, 'primary');
+});
+test('the Debug overlay switch is saved only while the app is stopped', async t => {
+  const f = await fixture(t), view = await f.ok('GET', 'portable-run'); assert.equal(view.debugOverlayEnabled, false);
+  const on = await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: view.localRevision }); assert.equal(on.debugOverlayEnabled, true); assert.notEqual(on.receipt.revision, view.receipt.revision);
+  await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: view.localRevision });
+  const runner = f.panel.runner, busy = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'busy')!, id = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'projectId')!;
+  Object.defineProperties(runner, { busy: { configurable: true, get: () => true }, projectId: { configurable: true, get: () => 'launcher' } });
+  try { await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: on.localRevision }); } finally { Object.defineProperties(runner, { busy: { ...busy, configurable: true }, projectId: { ...id, configurable: true } }); }
+  assert.equal((await f.ok('GET', 'portable-run')).debugOverlayEnabled, true);
+});
