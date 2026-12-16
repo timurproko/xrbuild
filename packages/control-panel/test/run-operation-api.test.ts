@@ -60,7 +60,11 @@ test('what a waiting Run needs is checked again and never replaced; a failed or 
   const f = await fixture(t), hands = await f.tracker('Near', 'simulated', .8); await f.client.choose('desk', { general: { inputs: ['hand'] }, hands: { presetId: hands } });
   let held = f.hold(), queued = await f.client.act('desk', 'run', { mode: 'built' }); f.trackers.native = false; held.gate.open();
   let ended = await f.done(queued.json.id); assert.equal(ended.state, 'failed'); assert.match(ended.error, /[Hh]and|provider|source/); assert.equal(f.started.length, 0);
-  f.trackers.native = true; held = f.hold(); queued = await f.client.act('desk', 'run', { mode: 'built' });
+  // The same name offered by something else is another tracker, not a stand-in.
+  f.trackers.native = true; held = f.hold(); queued = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(queued.status, 202);
+  const providers = f.panel.nativeProviders; f.panel.nativeProviders = async () => { const inventory = await providers(); return { ...inventory, providers: inventory.providers.map((p: any) => ({ ...p, builtin: false, path: 'C:/elsewhere/simulated.dll', version: '9' })) }; };
+  held.gate.open(); ended = await f.done(queued.json.id); assert.equal(ended.state, 'failed', 'a changed owner refuses'); assert.equal(f.started.length, 0); f.panel.nativeProviders = providers;
+  held = f.hold(); queued = await f.client.act('desk', 'run', { mode: 'built' });
   assert.equal((await f.client.request('POST', `/api/jobs/${queued.json.id}/cancel`)).json.state, 'cancelled'); held.gate.open(); await f.panel.jobs.wait(held.job); assert.equal(f.started.length, 0);
   const fails = barrier(), broken = f.panel.jobs.start('web-build', 'desk', 'rebuild: desk', async () => { await fails.opened; throw new Error('fixture build'); });
   queued = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(queued.status, 202); fails.open(); await f.panel.jobs.wait(broken);
@@ -90,4 +94,15 @@ test('a browser run opens and serves exactly the admitted values, for its own pa
   // The same page opened by hand is nobody's run: it shows what is saved now.
   const plain = await (await fetch(new URL('/preview/page/', opened))).text(); assert.match(plain, /__APP_HAND_POLICY__="off"/); assert.match(plain, /"renderScale":2/);
   assert.equal(f.started.length, 0);
+});
+test('a Dev server run opens the wrapper around the app\'s own address with the admitted values', async t => {
+  const f = await fixture(t); await fs.writeFile(path.join(f.workspace, 'projects/unsorted/page/xrb-project.json'), JSON.stringify({ name: 'page', kind: 'app', entry: 'dist', target: 'webxr', inputs: ['mouse', 'keyboard'], scripts: { dev: 'fixture' } }));
+  f.panel.ensureInstalled = async () => {}; const modes: string[] = [];
+  f.panel.runner.startPreview = async (_request: unknown, mode: string, launch: (url: string) => Promise<void>) => { modes.push(mode); await launch('http://127.0.0.1:4999/app?present=1#entry'); };
+  await f.client.choose('page', { general: { inputs: ['keyboard'], fullscreen: false, perspective: true }, mouse: { cursorScale: 2 }, render: { renderScale: .5 } });
+  const reply = await f.client.act('page', 'preview', { mode: 'dev', token: 'fixture-dev-token' }); assert.equal(reply.status, 200, JSON.stringify(reply.json)); assert.deepEqual(modes, ['dev']);
+  const wrapper = new URL(f.opened[0].url), inner = new URL(reply.json.url), q = new URLSearchParams([...inner.searchParams, ...new URLSearchParams(inner.hash.slice(1))]);
+  assert.equal(wrapper.port, new URL(f.server.url).port, 'the panel serves the wrapper'); assert.ok(decodeURIComponent(wrapper.hash).includes('127.0.0.1:4999/app'), wrapper.href);
+  assert.equal(inner.origin + inner.pathname, 'http://127.0.0.1:4999/app'); assert.equal(q.get('present'), '1'); assert.ok(inner.hash.startsWith('#entry'), 'the app\'s own query and fragment survive');
+  assert.deepEqual(['app-camera', 'app-mouse', 'app-cursor-scale'].map(key => q.get(key)), ['perspective', '0', '2']); assert.equal(f.opened[0].fullscreen, false);
 });

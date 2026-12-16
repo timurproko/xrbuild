@@ -50,6 +50,32 @@ launch the panel package's `test:serve` fixture CLI on an isolated loopback port
 routes. Debug tests load the real `/charts/index.js` browser entry through a loopback-only ESM loader; calibration
 browser tests still mount the real panel page. No module bridge, source-path import or plugin API addition is used.
 
+### Run settings: one saved choice, one admitted snapshot
+
+The panel owns an app's Run settings. `src/run-local-settings.ts` keeps the active Run platform (the slot) and the Debug
+overlay switch, `src/portable-run-store.ts` the values per platform and the named presets. Each has its own revision, and a
+write with an old one gets 409. Routes are in `src/run-settings-api.ts`:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/projects/:id/portable-run` | The view: platform, values, matching preset, presets, revisions and a `receipt` |
+| `PUT /api/projects/:id/portable-run` | `write`, `clear`, `apply` (a preset) or `monitor` (a picked screen) |
+| `PUT /api/projects/:id/active-run-slot` | The Run platform |
+| `PUT /api/projects/:id/portable-run/overlay` | The Debug overlay switch |
+| `PUT /api/portable-presets` | Add, overwrite, rename, delete or order presets of a platform |
+
+`POST .../run` and `.../preview` take that receipt, not values. `src/run-operation-snapshot.ts` compares it with what is
+saved now, resolves Hands, display, screen, Debug and plugin owners once, and freezes the result before a job starts. A
+waiting job keeps those values and checks again that what they need is still there from the same owner. A changed or missing
+one is an error with its name, never a substitute. Every consumer takes values from the snapshot, not from a second read.
+
+On the page, `ui/run-settings-state.js` holds the served view with the edits still being saved, writes them one at a time and
+hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
+with the shown platform and Run values over it. Save only what `savedManifest` returns, so shown Run values never enter the
+app's files. A tab or a run saves no platform: a press on Run saves the slot, a press on Build also saves the build target. A
+platform a plugin declares with its own fields has no slot or presets; its fields stay in the app's manifest.
+`test/run-operation-api.test.ts`, `test/run-operation-snapshot.test.ts` and `test/run-settings-state.test.ts` cover this.
+
 ### Fast Run/preset model tests
 
 Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order
@@ -58,21 +84,14 @@ and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset
 supplied data and return data and effects. The page consumes them through thin adapters:
 
 - `settings-writer.js` performs queued settings saves.
-- `run-presets.js` executes `run-preset-model.js` menu effects (choose, apply, request and cache) and renders its
-  selected/Custom view. The checked registry owns filtering, comparisons, copies, reset defaults and mixed-platform
-  order; requests keep the menu's captured revision. `test/run-preset-adapters.test.ts` pins the real adapter's
-  lifecycle/failure timing against literal pre-refactor cases, outside the IO-free timed set.
+- `run-presets.js` is the Run presets menu over `run-settings-state.js`: choose, save, overwrite, delete and reset, with the
+  library revision the menu showed. `test/run-preset-adapters.test.ts` drives it on a page stand-in.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
   HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
-  It also resolves Run preference keys and legacy-copy decisions from supplied storage data. Page snapshots use the
-  owner-bound view; preset application, selected/Custom state, list keys and reset defaults use `run-preset-model.js`.
-  The Run menu receives that checked entry directly, not a platform guessed from record shape. Page IO retains
-  synchronous preference writes, legacy alias copying and SettingsWriter enqueue/overlay/render/await timing.
-  `test/run-page-adapters.test.ts` executes the actual page seams against literal pre-migration answers; browser
-  wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Wrong-owner
-  preset application is refused before preference reads can copy a legacy alias. Auto cursor preview reads the
-  host/Browser backend's model values rather than assuming a plugin's preset record has legacy host fields.
+  Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
+  browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
+  preview reads the host/Browser backend's model values.
 - `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips.
   `ui/app.js` supplies monitor/provider/cache data, executes returned provider-name remember effects and draws the
   resulting labels. No per-platform chip arrays or legacy-record gate remain; visibility, boolean tags and order
@@ -91,7 +110,7 @@ Export and the existing queued Build read timing without building an artifact in
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
 Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
 Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
-excluded from snapshots/chips/Custom. A missing provider's field keeps `(unavailable)` while its chip keeps the
+excluded from snapshots/chips/Custom. A missing provider's field says `(not available)` while its chip keeps the
 previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
 Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
 declared `offLabel` (Camera reads 2D or 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
@@ -99,7 +118,7 @@ default mode.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
-covers real discovery, UI saving, workspace persistence, reload, restore, Custom and chips.
+covers real discovery, UI saving, reload and chips.
 Compatibility exports in `run-presets.js` require the caller's checked registry rather
 than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):

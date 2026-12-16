@@ -95,10 +95,15 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
   contract in [`packages/control-panel/src/packagers.ts`](packages/control-panel/src/packagers.ts).
 - **Settings:** `--plugin.<name>.<key>=<value>`, or the project's `plugins.<name>` section.
 
+Each app has one saved **Run platform** (Desktop, Browser or Headset) and, per platform, its own Run settings, kept by the
+panel on this machine, not in the browser or in the app's files. **Run**, **Build** and **Publish** start with exactly what
+the page shows when pressed; later edits do not reach a job that waits, and a page that is out of date is asked to reload.
+A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place.
+
 An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
 presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.
 Every app's **Settings → Hands → Preset** chooses its launch/build snapshot from exactly the Hands menu's presets,
-in the same order, without a separate Default entry. Unset or legacy Default references use the first listed preset without rewriting saved settings; with none, the editable base profile remains the fallback. Named presets are shared across browsers. Panel-launched Launcher children inherit
+in the same order, without a separate Default entry. Unset or legacy Default references use the first listed preset without rewriting saved settings; with none, the editable base profile remains the fallback. A chosen preset that was deleted stays chosen as `(not available)`, and Run, Build and Publish refuse until another is picked. Named presets are shared across browsers. Panel-launched Launcher children inherit
 its running preset; offline packages use their own embedded skeleton snapshot. See [Hands](docs/hands.md). When no choice exists, exactly one installed enabled real source is the initial default; otherwise choose
 one explicitly. Synthetic/replay sources are testing choices, never automatic fallback. Existing provider input names
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
