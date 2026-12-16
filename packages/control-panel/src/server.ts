@@ -555,7 +555,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, renderForRuntime(usable(p)));
+        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
         res.end(previewNoticesDocument(html)); return;

@@ -20,6 +20,7 @@ import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-r
 import { withBrowser, sleep } from './browser-fixture.ts';
 import type { Manifest } from '../src/projects.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { runSettingsClient } from './run-settings.client.ts';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'embedded-workflows' });
@@ -185,9 +186,9 @@ test('only embedded deletion is refused and origin-qualified aliases cannot bypa
 
 test('source updates automatically adopt current bytes, preserve personal state and keep pinned output across section relocation', async t => {
   const f = await fixture(t), raw = await f.bundled(), settings = await readProjectRunSettings(f.core, f.workspace, raw);
-  await saveProjectRunSettings(f.core, f.workspace, raw, { display: 'desktop', inputs: ['keyboard'], flat: true, monitor: 2, fullscreen: true }, settings.revision);
+  await saveProjectRunSettings(f.core, f.workspace, raw, { closeButton: true }, settings.revision);
   const effective = await prepareEmbeddedProject(f.core, f.workspace, f.projects, raw);
-  assert.deepEqual(effective.manifest!.inputs, ['keyboard']); assert.equal(effective.runDefaults!.flat, true);
+  assert.equal(effective.manifest!.closeButton, true);
   const publication = { id: randomUUID(), enabled: true, publisher: 'fixture', slug: 'my-sample' };
   // Saving publication needs a registered adapter, but refresh never calls it or invents new identity.
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [], status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async () => ({ url: '' }), unpublish: async () => ({}) } }], problems: [] };
@@ -211,8 +212,7 @@ test('source updates automatically adopt current bytes, preserve personal state 
   assert.match(await fs.readFile(path.join(updated.dir, 'dist/index.html'), 'utf8'), /latest installed app/);
   assert.equal(await fs.readFile(path.join(updated.dir, 'new-file.js'), 'utf8'), 'export const updated = true;');
   assert.equal(updated.manifest!.name, 'Keep this edit'); assert.deepEqual(updated.manifest!.inputs, ['mouse']);
-  assert.equal(updated.manifest!.publication!.id, publication.id); assert.equal(updated.runDefaults!.flat, true);
-  assert.equal(updated.manifest!.plugins!.desktop.monitor, 2); assert.equal(updated.manifest!.plugins!.desktop.fullscreen, true);
+  assert.equal(updated.manifest!.publication!.id, publication.id); assert.equal(updated.manifest!.closeButton, true);
   assert.equal(await fs.readFile(path.join(updated.dir, 'recordings/session.jsonl'), 'utf8'), 'user recording');
   assert.equal(await fs.readFile(path.join(updated.dir, '.env.local'), 'utf8'), 'user secret');
   assert.deepEqual(await fs.readFile(path.join(updated.dir, updated.manifest!.icon!)), icon);
@@ -388,7 +388,7 @@ test('a running project is not refreshed under it and follows once it is idle', 
   };
   try {
     await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
-    const started = await f.request('POST', '/api/projects/bundled%3Asample/run', { mode: 'built' });
+    const started = await runSettingsClient(f.server.url).act('bundled:sample', 'run', { mode: 'built' });
     assert.equal(started.status, 200, started.text);
     for (let i = 0; i < 100 && f.server.panel.jobs.active().length; i++) await sleep(10);
     const p = await f.bundled(), record = path.join(embeddedProjectRoot(f.core, f.workspace, f.projects, p), 'state.json'), before = await fs.readFile(record, 'utf8');
@@ -595,7 +595,7 @@ test('native runs use immutable effective output and retain their project operat
     Object.defineProperty(runner, 'projectId', { configurable: true, value: request.projectId });
   };
   try {
-    const started = await f.request('POST', '/api/projects/bundled%3Asample/run', { mode: 'built' });
+    const started = await runSettingsClient(f.server.url).act('bundled:sample', 'run', { mode: 'built' });
     assert.equal(started.status, 200, started.text);
     const p = await f.bundled(), output = await effectiveProjectOutput(f.core, f.workspace, p);
     assert.equal(launched.entryDir, output.entry); assert.ok(launched.hostArgs.includes('--fixture-option=on'));
@@ -606,7 +606,7 @@ test('native runs use immutable effective output and retain their project operat
     assert.equal((await prepareEmbeddedProject(f.core, f.workspace, f.projects, p)).dir, p.dir);
     assert.equal((await buildInventory(f.core)).fingerprint, before);
     await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>latest native source</body></html>');
-    const currentRun = await f.request('POST', '/api/projects/bundled%3Asample/run', { mode: 'built' });
+    const currentRun = await runSettingsClient(f.server.url).act('bundled:sample', 'run', { mode: 'built' });
     assert.equal(currentRun.status, 200, currentRun.text);
     assert.match(await fs.readFile(path.join(launched.entryDir, 'index.html'), 'utf8'), /latest native source/);
   } finally {
@@ -650,7 +650,7 @@ test('normal scripted builds keep editable inputs, frozen installation and pinne
   // Real dependency preparation (empty public dependency graph), fake browser process only.
   let dev: any;
   f.server.panel.runner.startPreview = async (request, mode) => { dev = { request, mode }; };
-  const preview = await f.request('POST', '/api/projects/bundled%3Asample/preview', { mode: 'dev' });
+  const preview = await runSettingsClient(f.server.url).act('bundled:sample', 'preview', { mode: 'dev' });
   assert.equal(preview.status, 200, preview.text); assert.equal(dev.mode, 'dev');
   assert.equal(dev.request.projectDir, p.dir); assert.equal(dev.request.devScript, 'dev');
   assert.equal(dev.request.devEnv.XRB_CORE, f.core); assert.equal(dev.request.devEnvIsolated, true);
@@ -662,7 +662,7 @@ test('normal scripted builds keep editable inputs, frozen installation and pinne
   } finally { if (previous === undefined) delete process.env.npm_config_userconfig; else process.env.npm_config_userconfig = previous; }
   assert.equal((await buildInventory(f.core)).fingerprint, before);
   await f.write(path.join(f.source, 'new-after-pull.js'), 'export const newest = true;');
-  const refreshedPreview = await f.request('POST', '/api/projects/bundled%3Asample/preview', { mode: 'dev' });
+  const refreshedPreview = await runSettingsClient(f.server.url).act('bundled:sample', 'preview', { mode: 'dev' });
   assert.equal(refreshedPreview.status, 200, refreshedPreview.text);
   assert.notEqual(dev.request.projectDir, p.dir);
   assert.equal(await fs.readFile(path.join(dev.request.projectDir, 'new-after-pull.js'), 'utf8'), 'export const newest = true;');

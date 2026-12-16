@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort, HostRunner } from '../src/host-runner.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -30,14 +31,18 @@ test('Run carries debugPreset through launch preparation into host config and th
   await write(path.join(root, 'fake-host.mjs'), 'setTimeout(() => process.exit(0), 100);');
   const runner = new HostRunner(async () => [], async () => {});
   const exited = once(runner, 'exit');
-  await runner.start({ projectId: 'example', debugPreset: 'none', mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [path.join(root, 'fake-host.mjs')] });
-  assert.equal(runner.state().debugPreset, 'none');
+  await runner.start({ projectId: 'example', debugLayoutIds: [], mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [path.join(root, 'fake-host.mjs')] });
+  assert.deepEqual(runner.state().debugLayoutIds, []);
   await exited;
-  for (const choice of ['cameras', 'none']) {
-    const result = await fetch(base + '/api/projects/example/run', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'dev', debugPreset: choice }) });
-    assert.equal(result.status, 200, await result.text());
-    assert.equal(request.debugPreset, choice);
-    if (choice === 'none') {
+  const client = runSettingsClient(base), library = (await client.request('GET', '/api/debug/presets')).json;
+  assert.equal((await client.request('PUT', '/api/debug/presets', { document: library.document, revision: library.revision })).status, 200, 'the defaults shown are layouts only once stored');
+  await client.choose('example', { debug: { layoutIds: ['cameras'] } });
+  for (const on of [true, false]) {
+    await client.overlay('example', on);
+    const result = await client.act('example', 'run', { mode: 'dev' });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    assert.deepEqual(request.debugLayoutIds, on ? ['cameras'] : []); assert.deepEqual((await client.view('example')).values, { debug: { layoutIds: ['cameras'] } }, 'Off keeps the selection');
+    if (!on) {
       assert.equal(config.debug.available, false, 'managed Off retains only inactive shortcut registration');
       assert.equal(config.debug.shortcut, 'Ctrl+KeyD');
       assert.deepEqual(config.debug.preset.cards, [], 'Off never enables widget subscriptions');

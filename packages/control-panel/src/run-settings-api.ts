@@ -8,11 +8,11 @@ import type { Monitor } from './monitors.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
-import { liveId, type Project } from './projects.ts';
+import { liveId, type Manifest, type Project } from './projects.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
-import { captureRunOperation, readRunIntentView, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
+import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
 
 /** What the panel knows of the machine; each is asked for again whenever it decides something. */
 export interface RunCapabilitySources {
@@ -58,6 +58,8 @@ export class RunSettings {
   private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
 
   view(p: Project): Promise<RunSettingsView> { return readRunIntentView(this.sources(p)); }
+  /** The app with its saved Run choices, for a page opened without a launch. */
+  savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
   /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
   capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
   recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }

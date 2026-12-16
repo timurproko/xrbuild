@@ -579,7 +579,7 @@ test('workspace cache resets preserve the independent build lock and core bindin
 test('native run preparation and rebuild jobs exclude each other before native execution', async t => {
   const f = await fixture(t), panel = new Panel(f.core, f.workspace, new EventHub());
   const project: Project = { id: 'demo', dir: path.join(f.workspace, 'projects/unsorted/demo'), section: 'unsorted', manifest: { name: 'Demo', kind: 'app', entry: '.' }, errors: [], manifestMtimeMs: 0 };
-  await f.write(project.dir, 'index.html', 'fixture');
+  await f.write(project.dir, 'index.html', 'fixture'); await f.write(project.dir, 'xrb-project.json', JSON.stringify(project.manifest));
   await f.write(f.core, 'native/host/build/Release/app-host.exe', 'not an executable');
   let release!: () => void;
   let gate = new Promise<void>(resolve => { release = resolve; });

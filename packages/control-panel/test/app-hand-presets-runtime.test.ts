@@ -11,6 +11,7 @@ import { readHandPreset, readHandPresetsState, mutateHandPresets, writeHandPrese
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { appLaunchUrl } from '@app/runtime/core';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { runSettingsClient } from './run-settings.client.ts';
 
 async function fixture(t: test.TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'preset-runtime' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
@@ -32,14 +33,16 @@ async function fixture(t: test.TestContext) {
     await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>Example</body></html>');
     return (await readProject(dir, id, 'unsorted'))!;
   };
-  return { root, core, workspace, app, panel, write, preset, project, base: `http://127.0.0.1:${port}` };
+  /** The app's own saved Hands choice. */
+  const choose = (id: string, presetId: string) => runSettingsClient(`http://127.0.0.1:${port}`).choose(id, { hands: { presetId } });
+  return { root, core, workspace, app, panel, write, preset, project, choose, base: `http://127.0.0.1:${port}` };
 }
 
 test('native runs freeze the app preset and Launcher children inherit it instead of resolving their own', async t => {
   const f = await fixture(t);
   await saveHandsState(f.core, f.workspace, { owner: 'core', id: 'webxr' }, (await readHandsState(f.core, f.workspace)).revision);
   const launcherId = await f.preset('Launcher', 'simulated', .8), childId = await f.preset('Child', 'simulated', 1.3);
-  const launcher = await f.project('launcher', launcherId), child = await f.project('child', childId);
+  const launcher = await f.project('launcher', launcherId), child = await f.project('child', childId); await f.choose('launcher', launcherId); await f.choose('child', childId);
   await writeHandPresetState(f.core, f.workspace, launcherId, (await readHandPreset(f.core, f.workspace, launcherId)).state.revision, () => ({ postprocessing: { version: 1, selected: null, enabled: false, settings: {} } }));
   const applyMesh = f.panel.applyMeshChoice.bind(f.panel); let meshChoice: any;
   f.panel.applyMeshChoice = (state: any, ...rest: any[]) => { meshChoice = state.raw.postprocessing; return applyMesh(state, ...rest); };
@@ -55,12 +58,12 @@ test('native runs freeze the app preset and Launcher children inherit it instead
   assert.match(html, /__APP_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/); assert.doesNotMatch(html, /"sizeFactor":1.3/);
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
   await f.app.panel.run(child, 'built'); assert.equal(config.handProfile.sizeFactor, 1.3);
-  // A missing or legacy Default id follows the first visible Hands preset; it never rewrites the manifest.
+  // A deleted preset refuses; the app's unset or Default id follows the first listed one and never rewrites the manifest.
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
   await saveHandsState(f.core, f.workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(f.core, f.workspace)).revision);
   await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.1 }, (await readHandsState(f.core, f.workspace)).revision);
-  await f.app.panel.run(await f.project('missing', 'p-gone'), 'built'); assert.equal(config.handProfile.sizeFactor, .8);
-  f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
+  const missing = await f.project('missing', 'default'); await f.choose('missing', 'p-gone');
+  await assert.rejects(f.app.panel.run(missing, 'built'), /Hands preset \(not available\)/); assert.equal(config.handProfile.sizeFactor, 1.3);
   const legacy = await f.project('legacy', 'default'), file = path.join(legacy.dir, 'xrb-project.json'), bytes = await fs.readFile(file, 'utf8');
   await f.app.panel.run(legacy, 'built');
   assert.equal(config.handProfile.sizeFactor, .8);
@@ -87,10 +90,10 @@ test('native launch preserves capture input policy alongside ordered replay auth
 
 test('publication and staged packages embed one resolved snapshot and never carry panel mesh processing', async t => {
   const f = await fixture(t), id = await f.preset('Web', 'webxr', 1.2), p = await f.project('web', id, 'webxr');
-  const childId = await f.preset('Web child', 'webxr', .7), child = await f.project('web-child', childId, 'webxr');
+  const childId = await f.preset('Web child', 'webxr', .7), child = await f.project('web-child', childId, 'webxr'); await f.choose('web', id); await f.choose('web-child', childId);
   f.panel.launchBrowser = async () => ({ close: async () => {} });
   f.app.panel.runner.startPreview = async (request, _mode, launch) => { await launch(null); f.panel.runner.s = { ...f.panel.runner.s, phase: 'running', projectId: request.projectId }; };
-  const preview = await f.app.panel.preview(p, 'built', false, 'preview-token-1234567890', { clientPort: 0 });
+  const preview = await f.app.panel.preview(p, 'built', 'preview-token-1234567890', { clientPort: 0 });
   const inherited = await fetch(appLaunchUrl(`${f.base}/preview/web-child/`, { returnUrl: preview as string })).then(r => r.text());
   assert.match(inherited, /"sizeFactor":1.2/); assert.doesNotMatch(inherited, /"sizeFactor":0.7/);
   assert.equal((await f.app.panel.previewHandProfile(new URL(`${f.base}/preview/web-child/`), child)).sizeFactor, .7);

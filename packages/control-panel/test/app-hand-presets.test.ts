@@ -4,6 +4,7 @@ import test from 'node:test';
 import { validateManifest, type Manifest } from '../src/projects.ts';
 import { refreshManifest } from '../src/embedded-source-refresh.ts';
 import { validateRunOverrides } from '../src/project-run-settings.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { listedPresets } from '../ui/hands-presets.js';
@@ -12,19 +13,19 @@ test('preset references are shape-validated and save without editing embedded so
   const f = await componentSettingsFixture(t);
   for (const value of ['default', 'p-deleted']) {
     assert.equal(validateManifest({ name: 'Example', kind: 'app', handPreset: value }, f.workspace).length, 0);
-    assert.equal(validateRunOverrides({ handPreset: value }).handPreset, value);
+    assert.throws(() => validateRunOverrides({ handPreset: value }), /unsupported field/, 'the choice belongs to the saved Run settings');
   }
   for (const value of ['', '../escape', 'Default', 1, null]) {
     assert.ok(validateManifest({ name: 'Example', kind: 'app', handPreset: value }, f.workspace).some(e => e.field === 'handPreset'));
-    assert.throws(() => validateRunOverrides({ handPreset: value }));
   }
   const plain = await f.get('plain');
   let r = await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...plain.manifest, handPreset: 'p-missing' }, mtimeMs: plain.manifestMtimeMs }); assert.equal(r.status, 200);
   assert.equal((await f.get('plain')).manifest.handPreset, 'p-missing');
   const before = await fs.readFile(`${f.source}/xrb-project.json`, 'utf8');
   const embedded = await f.get('bundled:launcher'); assert.equal(embedded.readOnly, true);
-  r = await f.request('PUT', '/api/projects/bundled%3Alauncher/run-settings', { revision: embedded.runSettings.revision, overrides: { handPreset: 'p-missing' } }); assert.equal(r.status, 200);
-  assert.equal((await f.get('bundled:launcher')).manifest.handPreset, 'p-missing');
+  r = await f.request('PUT', '/api/projects/bundled%3Alauncher/run-settings', { revision: embedded.runSettings.revision, overrides: { handPreset: 'p-missing' } }); assert.equal(r.status, 400);
+  const client = runSettingsClient(f.server.url); await client.choose('bundled:launcher', { hands: { presetId: 'p-missing' } });
+  assert.match(JSON.stringify(await client.view('bundled:launcher')), /p-missing/, 'a reference to a missing preset is kept, not replaced');
   assert.equal(await fs.readFile(`${f.source}/xrb-project.json`, 'utf8'), before);
 });
 

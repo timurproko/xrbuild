@@ -61,8 +61,8 @@ export interface RunState {
   projectId: string | null;
   /** Display name captured at launch, used to group the app's debug topics. */
   projectName?: string;
-  /** The launch-time app choice, including None; never discarded by the Run route. */
-  debugPreset?: string;
+  /** The Debug layouts this run was started with, in their order; empty without an overlay. */
+  debugLayoutIds?: string[];
   /** Launch preset for a native hand provider; absent for previews and runs without native Hands. */
   handPresetId?: string;
   mode: RunMode | null;
@@ -109,7 +109,7 @@ export interface RunRequest {
   captureInputKinds?: string[];
   projectId: string;
   projectName?: string;
-  debugPreset?: string;
+  debugLayoutIds?: string[];
   mode: RunMode;
   hostExe: string;
   projectDir: string;
@@ -515,7 +515,7 @@ export class HostRunner extends EventEmitter {
     this.startEpoch++;
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       const browser = await launch(devUrl);
@@ -568,7 +568,7 @@ export class HostRunner extends EventEmitter {
     let closed: Promise<void> | null = null;
     let timelineTicket: string | undefined;
     this.log = [];
-    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();

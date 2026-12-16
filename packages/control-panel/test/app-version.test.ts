@@ -44,10 +44,10 @@ test('a run carries the manifest version of its Build platform; a package build 
   const platform = panel.packagingOf(app).platform as string;
   assert.ok(platform, 'a desktop app builds with the standalone packager');
   const project = async () => (await discoverProjectCatalog(REPO, workspace, panel.projects)).projects.find(({ project }: any) => project.id === 'sample')!.project;
-  const runConfig = async (manifest: object) => {
+  const runConfig = async (manifest: object, versionFrom?: string) => {
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(manifest));
     const p = await project();
-    const args: string[] = await panel.hostArgs(p, p.manifest);
+    const args: string[] = await panel.hostArgs(p, p.manifest, undefined, undefined, versionFrom);
     return JSON.parse(await fs.readFile(args.find(arg => arg.startsWith('--config='))!.slice('--config='.length), 'utf8'));
   };
   assert.equal((await runConfig({ ...app, plugins: { [platform]: { version: '0.1.6' } } })).appVersion, '0.1.6', 'a run shows the Build platform version from app.json');
@@ -58,10 +58,7 @@ test('a run carries the manifest version of its Build platform; a package build 
     identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
     validate: () => [], build: async () => { throw new Error('fixture: no build'); } } });
   const both = { ...app, plugins: { [platform]: { version: '0.1.6' }, station: { version: '0.1.11' } } };
-  const fromBuild = (await project()).id;
-  panel.runVersionFrom.set(fromBuild, 'host:station');
-  assert.equal((await runConfig(both)).appVersion, '0.1.11', "a run from Build shows Build's own platform version");
-  panel.runVersionFrom.delete(fromBuild);
+  assert.equal((await runConfig(both, 'host:station')).appVersion, '0.1.11', "a run from Build shows Build's own platform version");
   assert.equal((await runConfig(both)).appVersion, '0.1.6', 'a run from Run shows the Run platform version');
   panel.packagers.found.pop();
   const unpackaged = panel.packagers; panel.packagers = { found: [], problems: [] };

@@ -149,7 +149,7 @@ function applicable(platform: RunPlatform, target: string, values: PortableRunVa
   const shared = { ...(inputs ? { inputs } : {}), ...(general?.perspective !== undefined ? { perspective: general.perspective } : {}) };
   return { ...(Object.keys(shared).length ? { general: shared } : {}), ...(mouse ? { mouse } : {}), ...(hands ? { hands } : {}), ...(render ? { render } : {}) };
 }
-function targetOf(intent: RunIntent, operation: RunOperation): string {
+function targetOf(intent: Pick<RunIntent, 'manifest' | 'platform'>, operation: RunOperation): string {
   if (operation === 'build' || operation === 'export') return deliveryChoice(intent.manifest, intent.platform);
   if (operation === 'publish') return intent.platform === 'headset' ? runPlatformChoiceOn('headset', 'publish')! : 'webxr:';
   return settingsChoice(intent.manifest, intent.platform);
@@ -249,6 +249,15 @@ export async function readRunIntentView(sources: RunOperationSources): Promise<R
     ...(slot?.startsWith('slot:') ? { monitor: { slot, label: intent.binding?.lastLabel ?? 'Selected monitor' } } : {}),
     missingLayouts: debug ? layouts.filter(id => !debug.layouts.some(layout => layout.id === id)) : null,
     plugins: admitPortablePluginBlocks(platform, values.plugins ?? [], sources.plugins?.() ?? portablePluginRegistry([])).unavailable, problems };
+}
+
+/** The app's manifest with its saved Run choices, for a page nobody launched: nothing is resolved, started or refused. */
+export async function readSavedRunManifest({ workspace, app }: Pick<RunOperationSources, 'workspace' | 'app'>): Promise<Manifest> {
+  const { scope, project: { manifest } } = await app();
+  if (!manifest) throw new HttpError(409, 'The app needs a valid manifest');
+  const { platform } = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), values = (await readPortableRunWorkingCopy(workspace, scope)).entries[platform]?.values ?? {};
+  const operation = platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish';
+  return projected(manifest, platform, operation, targetOf({ manifest, platform }, operation), values, []).manifest;
 }
 
 /** The receipt of a request, and nothing else: a preset id, raw values or an old record is never authority. */

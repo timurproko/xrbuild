@@ -6,8 +6,7 @@ import path from 'node:path';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { projectFile } from './embedded-projects.ts';
-import { validAppHandPreset } from './hand-preset-id.ts';
-import { isCursorScale, isCursorStyle, isStoredCursorScale } from '@app/runtime';
+import { isCursorScale, isCursorStyle } from '@app/runtime';
 import { HttpError } from './http.ts';
 import { projectManifest, manifestFile, MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
 import { providerRunSchemas, applyProviderRunOverrides, selectedRunProviders, privateRunField, type ProviderRunOverride, type ProviderRunSchema, type ProviderSettingsOptions } from './project-provider-settings.ts';
@@ -40,9 +39,12 @@ export interface ProjectRunSettings {
   values: ProjectRunValues;
   providerSchemas?: ProviderRunSchema[];
 }
+/** Choices the app's Run settings own now (portable-run-store.ts). A saved one is ignored and goes with the next save. */
+const RETIRED = new Set(['inputs', 'display', 'monitor', 'fullscreen', 'flat', 'debugPreset', 'handPreset', 'cursor', 'cursorScale']);
+/** The selection whose provider settings apply; the app's own without one. */
+export interface PersonalSettingsOptions extends ProviderSettingsOptions { selection?: { inputs?: string[]; display?: string; handPreset?: string } }
 const MAX_BYTES = 8192;
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const DEBUG_PRESET = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 export const projectStorageKey = (p: Project) => p.origin === 'bundled' && !p.workingRoot
@@ -63,15 +65,8 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
   if (!object(value)) throw new HttpError(400, 'Run settings must be an object');
   for (const [key, field] of Object.entries(value)) {
     let valid = false;
-    if (key === 'inputs') valid = Array.isArray(field) && field.length <= 16 && field.every(input => typeof input === 'string' && PROVIDER.test(input) && input !== 'none') && new Set(field).size === field.length;
-    if (key === 'handPreset') valid = validAppHandPreset(field);
     if (key === 'controllerMapping') valid = isControllerSchemaId(field);
-    if (key === 'cursor') valid = isCursorStyle(field);
-    if (key === 'cursorScale') valid = isStoredCursorScale(field);
-    if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
-    if (key === 'monitor') valid = Number.isInteger(field) && Number(field) >= 0 && Number(field) <= 255;
-    if (['fullscreen', 'flat', 'cameraView', 'closeButton'].includes(key)) valid = typeof field === 'boolean';
-    if (key === 'debugPreset') valid = typeof field === 'string' && DEBUG_PRESET.test(field);
+    if (['cameraView', 'closeButton'].includes(key)) valid = typeof field === 'boolean';
     if (key === 'providerSettings') valid = object(field) && Object.keys(field).length <= 16 && Object.entries(field).every(([provider, record]) =>
       PROVIDER.test(provider) && object(record) && Object.keys(record).every(key => ['owner', 'schema', 'values'].includes(key))
       && typeof record.owner === 'string' && /^(bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(record.owner)
@@ -111,7 +106,7 @@ async function readBytes(file: string): Promise<Buffer | null> {
 }
 
 /** Read-only, including when the selected workspace/config directory does not yet exist. */
-export async function readProjectRunSettings(core: string, workspace: string, p: Project, options: ProviderSettingsOptions = {}): Promise<ProjectRunSettings> {
+export async function readProjectRunSettings(core: string, workspace: string, p: Project, options: PersonalSettingsOptions = {}): Promise<ProjectRunSettings> {
   const manifest = requireBundled(p), file = projectRunSettingsFile(core, workspace, p);
   const source = await projectFile(p, projectManifest(p));
   if ((await fs.stat(source)).mtimeMs !== p.manifestMtimeMs) throw new HttpError(409, 'Project defaults changed; reload before editing run settings');
@@ -125,10 +120,11 @@ export async function readProjectRunSettings(core: string, workspace: string, p:
       const scope = scopeOf(core, p);
       if (!object(saved) || saved.version !== 1 || Object.keys(saved).some(key => !['version', 'scope', 'overrides'].includes(key)) || !object(saved.scope)
         || Object.keys(saved.scope).length !== 3 || saved.scope.core !== scope.core || saved.scope.source !== scope.source || saved.scope.key !== scope.key) throw new Error('wrong settings scope');
-      overrides = validateRunOverrides(saved.overrides);
+      overrides = validateRunOverrides(object(saved.overrides) ? Object.fromEntries(Object.entries(saved.overrides).filter(([key]) => !RETIRED.has(key))) : saved.overrides);
     }
     const defaults = defaultsOf(manifest);
     const values = { ...defaults, ...overrides };
+    Object.assign(values, options.selection);
     values.inputs = logicalInputs(values.inputs);
     const schemas = await providerRunSchemas(core, workspace, p, values, options);
     applyProviderRunOverrides(overrides.providerSettings, schemas, new Set([...selectedRunProviders(p, values), ...schemas.map(s => s.provider)]));
@@ -143,7 +139,6 @@ export async function readProjectRunSettings(core: string, workspace: string, p:
 export async function saveProjectRunSettings(core: string, workspace: string, p: Project, overrides: unknown, expectedRevision: unknown, options: ProviderSettingsOptions = {}): Promise<ProjectRunSettings> {
   requireBundled(p);
   const valid = validateRunOverrides(overrides);
-  if (valid.inputs) valid.inputs = logicalInputs(valid.inputs);
   const schemas = await providerRunSchemas(core, workspace, p, { ...defaultsOf(p.manifest!), ...valid }, options);
   const schemaIdentity = JSON.stringify(schemas.map(schema => [schema.provider, schema.owner, schema.schema, schema.defaults]));
   try { applyProviderRunOverrides(valid.providerSettings, schemas, new Set([...selectedRunProviders(p, { ...defaultsOf(p.manifest!), ...valid }), ...schemas.map(s => s.provider)])); }
@@ -185,10 +180,8 @@ export function withRunSettings(p: Project, settings: ProjectRunSettings): Proje
   const m = requireBundled(p), selected = new Set([...selectedRunProviders(p, settings.values), ...(settings.providerSchemas ?? []).map(s => s.provider)]);
   const plugins = { ...m.plugins };
   for (const [provider, record] of Object.entries(settings.values.providerSettings ?? {})) if (selected.has(provider)) plugins[provider] = { ...plugins[provider], ...record.values };
-  return { ...p, manifest: { ...m, inputs: [...settings.values.inputs], display: settings.values.display, handPreset: settings.values.handPreset ?? 'default',
+  return { ...p, manifest: { ...m,
     ...(settings.values.controllerMapping ?? m.controllerMapping ? { controllerMapping: settings.values.controllerMapping ?? m.controllerMapping } : {}),
-    ...(settings.values.cursor ?? m.cursor ? { cursor: settings.values.cursor ?? m.cursor } : {}),
-    ...(settings.values.cursorScale ?? m.cursorScale ? { cursorScale: settings.values.cursorScale ?? m.cursorScale } : {}),
     ...(typeof (settings.values.closeButton ?? m.closeButton) === 'boolean' ? { closeButton: settings.values.closeButton ?? m.closeButton } : {}),
-    plugins: { ...plugins, desktop: { ...plugins.desktop, fullscreen: settings.values.fullscreen, monitor: settings.values.monitor } } } };
+    ...(m.plugins || Object.keys(plugins).length ? { plugins } : {}) } };
 }

@@ -3,20 +3,21 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { rebuildPresentation } from '../ui/rebuild-dialog.js';
 import { queuedJobText } from '../ui/job-lines.js';
+import { runSettingsClient } from './run-settings.client.ts';
 
 // The person's case: the app's Rebuild (a web build) is running and they press Run again. The Run waits in the queue
 // (202, queued, naming the job it waits for) instead of a 409 'a web-build job is already running' and its error modal.
 test('Run while the app\'s rebuild runs: queued, not refused; pressing Run again attaches; Cancel removes it', async t => {
-  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'] } }), panel = f.server.panel as any;
   let release!: () => void;
   const gate = new Promise<void>(resolve => (release = resolve));
   const rebuild = panel.jobs.start('web-build', 'launcher', 'rebuild: launcher', () => gate);
   try {
-    const first = await f.request('POST', '/api/projects/launcher/run', { mode: 'built' });
+    const first = await runSettingsClient(f.server.url).act('launcher', 'run', { mode: 'built' });
     assert.equal(first.status, 202, `queued, not refused (${JSON.stringify(first.json)})`);
     assert.equal(first.json.state, 'queued');
     assert.equal(first.json.waitingFor, 'rebuild: launcher');
-    const again = await f.request('POST', '/api/projects/launcher/run', { mode: 'built' });
+    const again = await runSettingsClient(f.server.url).act('launcher', 'run', { mode: 'built' });
     assert.equal(again.status, 202);
     assert.equal(again.json.id, first.json.id, 'the same Run attaches to the queued job');
     const listed = (await f.request('GET', '/api/jobs')).json.jobs;
