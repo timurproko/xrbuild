@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { IconNode } from 'lucide';
 import { VisualResources } from './resources.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
+import { tintCapGlyph } from './cap-ink.ts';
 
 export type { IconNode } from 'lucide';
 
@@ -61,8 +62,8 @@ export class Icon extends THREE.Object3D {
 
   dispose(): void { this.resources.dispose(); this.removeFromParent(); }
 
-  /** @internal Button animates this material colour over a white glyph mask. */
-  setCapInk(ink: THREE.Color): void { this.mesh.material.color.copy(ink); }
+  /** @internal Button animates the colour and coverage of the white glyph mask. */
+  setCapInk(ink: THREE.Color, alpha?: number): void { tintCapGlyph(this.mesh, ink, alpha); }
 
   set(icon: IconNode, color = this.o.color): void {
     this.icon = icon; this.color = color;

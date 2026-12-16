@@ -34,7 +34,23 @@ test('UI Kit cap glyph ink follows browser pointer holds, cancellation, disable 
       if (pixel < 0) throw Error('Empty glyph texture');
       return [material.color.getHexString(), Array.from(rgba.slice(pixel, pixel + 3))];
     };
-    window.fixture = { step, ink, glass: glassTheme.colors.onCapPressed.slice(1),
+    const opacity = i => {
+      const { material, geometry } = buttons[i].cap.children[1].children[0];
+      const colors = geometry.getAttribute('color');
+      return { opacity: material.opacity, inkAlpha: material.vertexColors && colors?.itemSize === 4
+        ? Array.from({length: colors.count}, (_, j) => colors.getW(j)) : [1] };
+    };
+    const alphaTheme = (rest, pressed) => {
+      const withOpacity = role => ({ ...glassTheme.visuals[role], material: authored => {
+        const material = glassTheme.visuals[role].material(authored);
+        material.opacity = 0.65;
+        return material;
+      } });
+      return { ...glassTheme, colors: { ...glassTheme.colors, onCap: rest, onCapPressed: pressed },
+        visuals: { ...glassTheme.visuals, label: withOpacity('label'), icon: withOpacity('icon') } };
+    };
+    window.fixture = { step, ink, opacity, glass: glassTheme.colors.onCapPressed.slice(1),
+      alphaTheme: (i, rest, pressed) => buttons[i].setTheme(alphaTheme(rest, pressed)),
       cancel: () => canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId: 1})),
       enable: (i, enabled) => buttons[i].setEnabled(enabled),
       theme: (i, kind) => buttons[i].setTheme(kind === 'blue' ? accentThemeFor('#168aff')
@@ -98,6 +114,35 @@ test('UI Kit cap glyph ink follows browser pointer holds, cancellation, disable 
       await evaluate(`fixture.enable(${i}, true)`); await step(10);
       assert.deepEqual(await ink(), ['ffffff', [255, 255, 255]]);
       assert.equal(await evaluate(`fixture.clicks(${i})`), 4);
+
+      const alphaOf = () => evaluate(`fixture.opacity(${i})`) as Promise<{ opacity: number; inkAlpha: number[] }>;
+      const assertAlpha = async (value: number) => {
+        const { opacity, inkAlpha } = await alphaOf();
+        assert.equal(opacity, 0.65, 'the theme still owns overall glyph opacity');
+        assert.ok(inkAlpha.length > 1 && inkAlpha.every(a => Math.abs(a - value) < 0.001), `vertex alpha ${inkAlpha} should be ${value}`);
+      };
+      const alphaTheme = (rest: string, pressed: string) => evaluate(`fixture.alphaTheme(${i}, ${JSON.stringify(rest)}, ${JSON.stringify(pressed)})`);
+      const cyan = 'rgb(0 255 255 / 60%)', red = 'rgb(255 0 0 / 40%)';
+      await alphaTheme(cyan, red);
+      await assertAlpha(0.6);
+      assert.deepEqual(await ink(), ['00ffff', [255, 255, 255]]);
+      await pointer('mousePressed'); await step();
+      await assertAlpha(0.4);
+      assert.deepEqual(await ink(), ['ff0000', [255, 255, 255]]);
+      await alphaTheme(cyan, 'transparent');
+      await assertAlpha(0);
+      assert.equal(await held(), true, 'transparent ink does not disturb capture');
+      await pointer('mouseReleased'); await step();
+      const { inkAlpha: [recovering] } = await alphaOf();
+      assert.ok(recovering > 0 && recovering < 0.6, 'ink alpha follows return travel');
+      assert.deepEqual(await ink(), ['00ffff', [255, 255, 255]], 'fading from transparent does not darken the cyan ink');
+      await step(10); await assertAlpha(0.6);
+      await alphaTheme('transparent', red);
+      await assertAlpha(0);
+      await pointer('mousePressed'); await step(); await assertAlpha(0.4);
+      await pointer('mouseReleased'); await step(10); await assertAlpha(0);
+      await evaluate(`fixture.theme(${i}, 'glass')`);
+      assert.deepEqual(await alphaOf(), { opacity: 1, inkAlpha: [1] }, 'theme replacement retires the independent alpha channel');
     }
   });
 });

@@ -5,6 +5,7 @@ import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
 import { useKitFont, watchKitText } from './kit-font.ts';
 import { defaultTheme, onCapColor, registerVisualStyle, resolveUiKitTheme, setVisualComposition, styleMesh, type ThemeOptions, type UiKitThemeSelection } from './visual-theme.ts';
+import { tintCapGlyph } from './cap-ink.ts';
 
 export interface LabelOptions extends ThemeOptions {
   /** font size in metres */
@@ -133,8 +134,8 @@ export class Label extends THREE.Object3D {
     this.mesh.position.x = this.o.align === 'left' ? this.mesh.scale.x / 2 : this.o.align === 'right' ? -this.mesh.scale.x / 2 : 0;
   }
 
-  /** @internal Button animates this material colour over a white glyph mask. */
-  setCapInk(ink: THREE.Color): void { this.mesh.material.color.copy(ink); }
+  /** @internal Button animates the colour and coverage of the white glyph mask. */
+  setCapInk(ink: THREE.Color, alpha?: number): void { tintCapGlyph(this.mesh, ink, alpha); }
 
   set opacity(v: number) {
     setVisualComposition(this, { opacity: v });
