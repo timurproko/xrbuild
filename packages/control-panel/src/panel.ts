@@ -2942,19 +2942,18 @@ ${target.identity.slug}`;
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
-    let appPatch: AppSettingValues | undefined;
+    // Recheck identity and compose the live snapshot after any awaits, so two writes cannot bypass the payload limit.
+    const after = this.runner.state();
+    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
     if (body.appSettings !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
       const settings = p.manifest?.appSettings ?? [];
       if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
-      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings');
+      const live = this.runtimeSettings(p.id)?.appSettings;
+      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings', live, p.manifest?.appSettingValues);
       if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      appPatch = body.appSettings as AppSettingValues;
+      next.appSettings = { ...live, ...body.appSettings as AppSettingValues };
     }
-    // The run may have ended while the saved values were read.
-    const after = this.runner.state();
-    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
-    if (appPatch) next.appSettings = { ...this.runtimeSettings(p.id)?.appSettings, ...appPatch };
     return this.setRuntimeSettings(p.id, next);
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {

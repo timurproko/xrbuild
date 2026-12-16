@@ -220,15 +220,21 @@ In `app.json`, declare the controls the panel should show in **Settings → App*
   { "id": "palette", "label": "Palette", "type": "enum", "default": "warm",
     "choices": [{ "id": "warm", "label": "Warm" }, { "id": "cool", "label": "Cool" }] },
   { "id": "music", "label": "Music", "type": "toggle", "default": true },
-  { "id": "volume", "label": "Volume", "type": "number", "min": 0, "max": 1, "step": 0.1, "default": 0.5 }
+  { "id": "volume", "label": "Volume", "type": "number", "min": 0, "max": 1, "step": 0.1, "default": 0.5 },
+  { "id": "learnMore", "label": "Learn more URL", "type": "text", "format": "url", "maxLength": 256,
+    "default": "https://example.test/learn" }
 ]
 ```
 
 Keep IDs stable and unique within the list (or within an enum's choices): start with an ASCII letter, then use
 letters, digits, `_` or `-`, up to 32 characters. Use at most 16 settings and 16 choices per enum, with plain
-labels of up to 80 characters. Number values must be finite and within bounds, in steps from `min`. An absent or
-empty declaration has no App tab. The panel stores idle choices separately in `appSettingValues`; if you remove or
-retype a setting, update any incompatible saved choice in the same manifest edit.
+labels of up to 80 characters. Number values must be finite and within bounds, in steps from `min`. Text is a single
+line and commits on blur or Enter. It preserves whitespace and punctuation; plain text can be empty.
+`maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
+HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective
+settings map must fit in 1,280 serialized JSON code units, including keys and defaults, for launch and live transport.
+An absent or empty declaration has no App tab. The panel stores idle choices separately in `appSettingValues`;
+if you remove or retype a setting, update any incompatible saved choice in the same manifest edit.
 
 Pass the same declaration to the runtime (for example, bundle just the manifest's `appSettings` field):
 

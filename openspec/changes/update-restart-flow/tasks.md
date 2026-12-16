@@ -9,9 +9,9 @@
 
 ## 2. Text App settings save and reach the managed app live
 
-- [ ] 2.1 Add shared string, length, URL and effective-payload validation with declaration, saved value, launch codec and document stamp tests. Preserve old types and escaping.
-- [ ] 2.2 Render a labelled text input in App settings and commit on blur or Enter without duplicate writes. Cover keyboard behavior, validation, read-only rendering and save/reopen in browser tests.
-- [ ] 2.3 Carry the exact string from saved launch to a run-scoped live override; use a neutral URL consumer to prove that a subscription updates app content and Stop restores the saved value. Document declaration fields, bounds and delivery behavior in the App settings guide.
+- [x] 2.1 Add shared string, length, URL and effective-payload validation with declaration, saved value, launch codec and document stamp tests. Preserve old types and escaping.
+- [x] 2.2 Render a labelled text input in App settings and commit on blur or Enter without duplicate writes. Cover keyboard behavior, validation, read-only rendering and save/reopen in browser tests.
+- [x] 2.3 Carry the exact string from saved launch to a run-scoped live override; use a neutral URL consumer to prove that a subscription updates app content and Stop restores the saved value. Document declaration fields, bounds and delivery behavior in the App settings guide.
 
 ## Workflow follow-up
 

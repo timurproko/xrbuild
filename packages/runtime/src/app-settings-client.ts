@@ -24,7 +24,7 @@ export function connectAppSettings(declaration: readonly AppSetting[] = [], opti
   let current = initial, disposed = false;
   const listeners = new Map<string, Set<Listener>>();
   const stop = options.live === false ? null : pollManagedSettings({ ...options, endpoint: scope, maxLength: APP_SETTINGS_PAYLOAD_MAX, apply(value) {
-    if (appSettingValueErrors(settings, value).length) return;
+    if (appSettingValueErrors(settings, value, 'appSettings', initial).length) return;
     const next = resolveAppSettings(settings, value, initial), previous = current;
     current = next;
     for (const [key, callbacks] of listeners) {
