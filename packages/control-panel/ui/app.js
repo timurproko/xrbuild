@@ -136,10 +136,21 @@ const settingsWriter = new SettingsWriter({
     }
   },
   rolledBack: (id, manifest, error) => {
+    const previous = selected()?.id === id ? selected().manifest : null;
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id) project.manifest = structuredClone(manifest);
-    if (selected()?.id === id) { renderDetail(true); for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner); }
+    const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
+    if (selected()?.id === id) {
+      if (appErrors.length) {
+        restoreAppSettingsFields(previous, manifest);
+        showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
+          .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
+      } else {
+        renderDetail(true);
+        for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner);
+      }
+    }
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
-    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
+    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: appErrors[0]?.message ?? error.message, tone: 'err' });
   },
   changed: (id) => { if (selected()?.id === id) renderSettingsStatus(); },
 });
@@ -3510,6 +3521,24 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(intent).length ? 'disabled' : ''}>Reset rendering</button></div>`;
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
 }
+// Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
+function restoreAppSettingsFields(previous, saved) {
+  for (const setting of saved.appSettings ?? []) {
+    const name = setting.id;
+    const optimistic = previous?.appSettingValues?.[name] ?? setting.default;
+    const restored = saved.appSettingValues?.[name] ?? setting.default;
+    if (optimistic === restored) continue;
+    const input = $('#component-settings')?.querySelector(`[name="appSettings.${CSS.escape(name)}"]`);
+    if (!input || input.disabled) continue;
+    if (setting.type === 'toggle') {
+      if (input.checked === optimistic) input.checked = restored;
+    } else if (input.value === String(optimistic)) {
+      input.defaultValue = input.value = String(restored);
+      const dropdown = input.closest('.dropdown');
+      if (dropdown) refreshDropdown(dropdown);
+    }
+  }
+}
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;
   if (!settings?.length) return '';
@@ -3521,6 +3550,10 @@ function appSettingsField(p) {
       options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) });
     const lock = disabled ? 'disabled' : '';
     if (setting.type === 'toggle') return renderField(label, `<span class="xrb-switch" title="${esc(title)}"><input type="checkbox" role="switch" name="${name}" aria-label="${label}" ${value ? 'checked' : ''} ${lock}></span>`);
+    if (setting.type === 'text') {
+      const error = !disabled && state.fieldErrors[name];
+      return renderField(label, `<input type="text" data-app-setting-text name="${name}" aria-label="${label}" title="${esc(title)}" value="${esc(value)}"${setting.maxLength ? ` maxlength="${setting.maxLength}"` : ''}${setting.format === 'url' ? ' inputmode="url"' : ''}${error ? ' aria-invalid="true"' : ''} ${lock}>`, { error });
+    }
     return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" min="${setting.min}" max="${setting.max}" step="${setting.step}" value="${value}" required ${lock}>`);
   });
   return `<div class="xrb-stack component-settings-group" data-settings-key="app"><h2>App</h2><div class="settings-grid">${controls.join('')}</div></div>`;
@@ -3989,7 +4022,17 @@ function renderDetail(force = false) {
   // A title saves on Enter or blur, never while half typed.
   el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(p, { preset: null })));
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
-    form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
+    form.addEventListener('input', (event) => {
+      if (event.target.name) state.dirty = true;
+      if (event.target.matches('[data-app-setting-text]') && state.fieldErrors[event.target.name]) {
+        delete state.fieldErrors[event.target.name]; setFieldError(event.target);
+      }
+    });
+    form.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text]')) return;
+      event.preventDefault();
+      event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
+    });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
       // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
@@ -4265,8 +4308,10 @@ async function saveSettings(p, form, changedName) {
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
     if (p.readOnly || !setting) { renderDetailAfterPress(true); return; }
-    const text = get(changedName);
+    const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
+    const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
+    if (setting.type === 'text' && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value);
     const saved = { ...m.appSettingValues };

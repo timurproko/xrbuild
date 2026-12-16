@@ -1,7 +1,7 @@
 // Update both independent checkouts to freshly fetched origin default-branch commits, without discarding work.
 // One repository's refusal never prevents the other's attempt; partial success is a failed job, not all-green.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
@@ -101,8 +101,8 @@ async function samePath(a: string, b: string): Promise<boolean> {
   return x === y;
 }
 
-// Process-local activation state, deliberately independent of resumable build markers.
-// Only a new panel process clears this latch; another Update is not a restart.
+// Activation is latched per serving instance (or CLI process), separately from resumable build markers.
+// Repeating Update in the same instance is not a restart.
 const restartNeeded = new Set<string>();
 
 const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
@@ -215,7 +215,7 @@ export interface RepoOutcome {
 }
 
 export interface UpdateResult {
-  state: 'updated' | 'up-to-date' | 'failed';
+  state: 'updated' | 'up-to-date' | 'failed' | 'pending-activation';
   repositories: RepoOutcome[];
   coreDependencies: 'unchanged' | 'prepared' | 'failed' | 'deferred';
   rebuilt: string[];
@@ -246,7 +246,11 @@ export interface UpdateDeps {
   setupServices?: (core: string, workspace: string, ctx: JobContext) => Promise<void>;
   /** Test boundary; production verifies current outputs through the fresh recipe in the selected workspace. */
   outputsReady?: (scope: BuildScope) => Promise<boolean>;
+  /** Only a serving panel can hand unfinished workspace follow-up to a replacement instance. */
+  activation?: { instanceId: string; endpoint: string; loaded?: LoadedUpdateRevisions };
 }
+
+export interface LoadedUpdateRevisions { core: string | null; workspace: string | null }
 
 /** Plugin ids from rebuilt native projects: a plugin's `<id>/runtime` subproject is the same plugin. */
 export function rebuiltPluginNames(plugins: ReadonlyArray<{ dir: string }>): string[] {
@@ -357,7 +361,9 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   // Explicit refspec: neither a stale upstream nor a narrow configured fetch refspec can choose the target.
   // No '+' or force: a rewritten remote-tracking branch is an attention case, not permission to discard history.
   const fetched = await loud(['fetch', '--no-tags', '--no-recurse-submodules', 'origin', `refs/heads/${defaultBranch}:refs/remotes/origin/${defaultBranch}`]);
-  if (fetched.code !== 0) throw fail('fetch', 'Could not fetch origin default branch; check remote access and history, then retry Update.');
+  if (fetched.code !== 0) throw fail('fetch', /\(non-fast-forward\)/i.test(fetched.output)
+    ? 'The remote branch history changed; reconcile the branch manually before retrying Update.'
+    : 'Could not fetch the remote branch; check your connection and remote access, then retry Update.');
   const target = await checked(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], 'fetch');
   if (!/^[0-9a-f]{40,64}$/.test(target)) throw fail('fetch', 'Cannot read the fetched commit; inspect the checkout and retry Update.');
   fresh = true;
@@ -383,15 +389,15 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${target}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
   const [ahead = 0, behind = 0] = counts.split(/\s+/).map(Number);
-  if (ahead > 0) throw fail('fetch', `${ahead} local commit(s) are absent from origin/${defaultBranch}${behind ? ` and ${behind} remote commit(s) are missing locally` : ''}; reconcile local history by hand before retrying Update.`);
+  if (ahead > 0 && behind > 0) throw fail('fetch', `Local and remote branches have diverged; reconcile ${defaultBranch} with origin/${defaultBranch} manually before retrying Update.`);
+  if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
 
-  const lfsInstalled = (await quiet(['lfs', 'version'])).code === 0;
   if (behind > 0) {
     // Optional LFS still must not silently check out pointers when the fetched core tracks LFS files.
     const attributes = await quiet(['grep', '-l', 'filter=lfs', target, '--', '.gitattributes', '**/.gitattributes']);
     if (attributes.code !== 0 && attributes.code !== 1) throw fail('lfs', 'Cannot inspect LFS attributes; check the fetched tree and retry Update.');
     const lfsNeeded = options.lfs === 'required' || !!attributes.output.trim();
-    if (lfsNeeded && !lfsInstalled) throw fail('lfs', 'Git LFS is required; install it and retry Update.');
+    if (lfsNeeded && (await quiet(['lfs', 'version'])).code !== 0) throw fail('lfs', 'Git LFS is required; install it and retry Update.');
     if (lfsNeeded) {
       step('lfs');
       // Git LFS shows no progress when its output is not a terminal unless forced.
@@ -422,7 +428,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     }
   }
   const to = await head();
-  if (to !== target) throw fail('pull', 'HEAD does not match the fetched target; inspect other Git activity before retrying Update.');
+  if (to !== (behind > 0 ? target : before)) throw fail('pull', 'HEAD changed during Update; finish other Git work and retry Update.');
   if (pending?.from && (options.workspaceData ?? options.role === 'workspace')) {
     // A process can exit after retiring the checkout journal but before returning its notice.
     const range = await readOnly(git)(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', pending.from, to], dir, { raw: true });
@@ -433,7 +439,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const from = pending?.from || before;
   const count = await checked(['rev-list', '--count', `${from}..${to}`]);
   if (!/^\d+$/.test(count)) throw fail('check', 'Cannot read the update range; inspect Git history before retrying Update.');
-  return { before: attemptBefore, from, to, commits: Number(count), ahead: 0, defaultBranch, fetched: true, pending: !!pending, marker, retained };
+  return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, pending: !!pending, marker, retained };
 }
 
 export interface UpdateStatus { core: RepoStatus; workspace: RepoStatus }
@@ -452,6 +458,12 @@ async function checkoutHead(dir: string, git: GitRunner): Promise<string | null>
   return head.code === 0 && /^[0-9a-f]{40,64}$/.test(head.output.trim()) ? head.output.trim() : null;
 }
 
+/** Record which sources the serving process started on, independently of any unfinished build. */
+export async function loadedUpdateRevisions(core: string, workspace: string, git: GitRunner = runGit): Promise<LoadedUpdateRevisions> {
+  const [coreHead, workspaceHead] = await Promise.all([checkoutHead(core, git), checkoutHead(workspace, git)]);
+  return { core: coreHead, workspace: workspaceHead };
+}
+
 /** Fingerprint dependency inputs in the fetched tree independently of the pending update's original commit. */
 async function coreDependencyFingerprint(core: RepoOutcome, git: GitRunner): Promise<string | null> {
   const tree = await readOnly(git)(['ls-tree', '-rz', '--full-tree', core.to!, '--',
@@ -462,6 +474,102 @@ async function coreDependencyFingerprint(core: RepoOutcome, git: GitRunner): Pro
     return /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|(?:packages|tools)\/[^/]+\/(?:package\.json|\.npmrc))$/.test(file);
   });
   return entries.length ? createHash('sha256').update(entries.join('\0')).digest('hex') : null;
+}
+
+interface WorkspaceActivation {
+  version: 1;
+  instanceId: string;
+  endpoint: string;
+  core: string;
+  workspace: string;
+  coreHead: string;
+  workspaceHead: string;
+  workspaceFrom: string | null;
+}
+
+async function activationFile(core: string, workspace: string, git: GitRunner) {
+  const key = createHash('sha256').update(await canonicalPath(workspace)).digest('hex').slice(0, 24);
+  return markerPath(core, readOnly(git), `xrb-update-workspace-activation-${key}`);
+}
+
+/** Read only receipt ownership and shape here. Automatic continuation must separately check both exact revisions. */
+async function readActivation(file: string, core: string, workspace: string) {
+  const raw = await fs.readFile(file, 'utf8').catch(error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!raw) return null;
+  let value: WorkspaceActivation;
+  try { value = JSON.parse(raw) as WorkspaceActivation; } catch { return null; }
+  const sha = (head: unknown) => typeof head === 'string' && /^[0-9a-f]{40,64}$/.test(head);
+  if (value?.version !== 1 || typeof value.instanceId !== 'string' || typeof value.endpoint !== 'string' || value.core !== await canonicalPath(core) || value.workspace !== await canonicalPath(workspace)
+    || !sha(value.coreHead) || !sha(value.workspaceHead) || (value.workspaceFrom !== null && !sha(value.workspaceFrom))) return null;
+  return { file, raw, value };
+}
+
+async function activationMatchesHeads(receipt: WorkspaceActivation, core: string, workspace: string, git: GitRunner): Promise<boolean> {
+  return receipt.coreHead === await checkoutHead(core, git) && receipt.workspaceHead === await checkoutHead(workspace, git);
+}
+
+async function removeActivation(receipt: { file: string; raw: string }): Promise<void> {
+  if (await fs.readFile(receipt.file, 'utf8').catch(error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }) === receipt.raw) await fs.rm(receipt.file, { force: true });
+}
+
+function sourceBuildWork(core: string | undefined, workspace: string, deps: UpdateDeps, ctx: JobContext) {
+  return {
+    outputsReady: async (scope: BuildScope) => deps.outputsReady ? deps.outputsReady(scope)
+      : core && !deps.rebuild ? updatedSourceOutputsReady(core, workspace, scope, undefined, ctx.signal) : false,
+    build: async (scope: BuildScope) => {
+      if (deps.rebuild) {
+        const pluginsOnly = await deps.coreHostCurrent?.() ?? (scope === 'workspace' && await deps.outputsReady?.('core')) ?? false;
+        ctx.line(`Native rebuild (${scope}): ${pluginsOnly ? 'plugins only (host current)' : 'host and plugins'}.`);
+        return [...(pluginsOnly ? [] : ['app-host']), ...await deps.rebuild(pluginsOnly, ctx, scope)];
+      }
+      if (!core) throw new Error('Core checkout required for native rebuild');
+      return rebuildUpdatedSources(core, workspace, ctx, undefined, scope);
+    },
+  };
+}
+
+/** A startup may claim the one exact workspace-only continuation. Failure leaves an explicit Update retry, not a loop. */
+export async function pendingUpdateWorkspace(core: string, workspace: string, replacement: NonNullable<UpdateDeps['activation']>, deps: UpdateDeps) {
+  const git = deps.git ?? runGit;
+  const file = await activationFile(core, workspace, git);
+  const receipt = file && await readActivation(file, core, workspace);
+  if (!receipt || receipt.value.instanceId === replacement.instanceId || receipt.value.endpoint !== replacement.endpoint
+    || (replacement.loaded && (replacement.loaded.core !== receipt.value.coreHead || replacement.loaded.workspace !== receipt.value.workspaceHead))
+    || !await activationMatchesHeads(receipt.value, core, workspace, git)) return null;
+  return async (ctx: JobContext) => {
+    const checkedGit = cancellableGit(git, ctx), retry = `${receipt.file}.retry`;
+    if ((await readActivation(receipt.file, core, workspace))?.raw !== receipt.raw
+      || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit)) return;
+    // Claim by moving the same receipt: concurrent replacements cannot both claim it, and interrupted work can be retried explicitly.
+    try { await fs.rename(receipt.file, retry); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+    if ((await readActivation(retry, core, workspace))?.raw !== receipt.raw
+      || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit)) return;
+    ctx.line('Finishing workspace plugins after Update activation…');
+    const work = sourceBuildWork(core, workspace, deps, ctx);
+    try {
+      if (!await work.outputsReady('workspace')) await work.build('workspace');
+      throwIfJobCancelled(ctx);
+      if ((await readActivation(retry, core, workspace))?.raw !== receipt.raw
+        || !await activationMatchesHeads(receipt.value, core, workspace, checkedGit))
+        throw new Error('source changed while finishing workspace plugins');
+      if (receipt.value.workspaceFrom) {
+        const marker = await markerPath(workspace, readOnly(checkedGit), WORKSPACE_MARKER);
+        if (marker && (await readMarker(marker))?.from === receipt.value.workspaceFrom) await fs.rm(marker, { force: true });
+      }
+      await removeActivation({ file: retry, raw: receipt.raw });
+      ctx.line('Workspace plugins are ready.');
+    } catch (error) {
+      throwIfJobCancelled(ctx);
+      throw new Error(`Could not finish workspace plugins: ${redactRemote((error as Error).message)}. Retry Update.`);
+    }
+  };
 }
 
 /** Both attempts finish before the aggregate result fails; nothing rolls back an already advanced repository. */
@@ -494,10 +602,28 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     }
   }
 
+  const core = repositories.find(repo => repo.role === 'core');
+  const workspaceRepo = repositories.find(repo => repo.role === 'workspace');
+  const readyPair = core?.state === 'updated' && core.from !== core.to && !!core.to && !!workspaceRepo?.to && workspaceRepo.state !== 'failed';
+  const file = deps.core && workspaceRepo && core?.state !== 'failed' && workspaceRepo.state !== 'failed' ? await activationFile(deps.core, workspace, git) : null;
+  const activation = deps.activation;
+  // Explicit Update already freshly checked both repositories. A receipt belongs to the checkouts, even if a
+  // different port or revision made automatic continuation unsafe. Build only from the newly checked inputs.
+  const unclaimed = file && deps.core ? await readActivation(file, deps.core, workspace) : null;
+  const claimed = file && deps.core ? await readActivation(`${file}.retry`, deps.core, workspace) : null;
+  const retries = [unclaimed, claimed].filter(receipt => receipt !== null);
+  const activateWorkspace = activation && readyPair && file ? async () => {
+    const value: WorkspaceActivation = { version: 1, instanceId: activation.instanceId, endpoint: activation.endpoint,
+      core: await canonicalPath(core.dir), workspace: await canonicalPath(workspace),
+      coreHead: core.to!, workspaceHead: workspaceRepo.to!, workspaceFrom: workspaceRepo.pending ? workspaceRepo.updateFrom : null };
+    if (value.coreHead !== await checkoutHead(core.dir, git) || value.workspaceHead !== await checkoutHead(workspace, git))
+      throw new Error('Source changed before workspace plugin activation could be recorded');
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    try { await fs.writeFile(tmp, `${JSON.stringify(value)}\n`, { flag: 'wx' }); await fs.rename(tmp, file); }
+    finally { await fs.rm(tmp, { force: true }); }
+  } : undefined;
   const { coreDependencies, rebuilt, steps } = await finishUpdateWork(repositories, ctx, {
-    sanitize: redactRemote,
-    outputsReady: async scope => deps.outputsReady ? deps.outputsReady(scope)
-      : deps.core && !deps.rebuild ? updatedSourceOutputsReady(deps.core, workspace, scope, undefined, ctx.signal) : false,
+    sanitize: redactRemote, ...sourceBuildWork(deps.core, workspace, deps, ctx), activateWorkspace, retryWorkspace: retries.length > 0,
     prepareCore: async core => {
       const fingerprint = await coreDependencyFingerprint(core, git);
       const receipt = await markerPath(core.dir, readOnly(git), CORE_DEPENDENCIES_MARKER);
@@ -522,41 +648,43 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       ctx.line('Rebuild: check application components…');
       await (deps.setupServices ?? rebuildUpdatedServices)(deps.core, workspace, ctx);
     },
-    build: async scope => {
-      if (deps.rebuild) {
-        const pluginsOnly = await deps.coreHostCurrent?.() ?? (scope === 'workspace' && await deps.outputsReady?.('core')) ?? false;
-        ctx.line(`Native rebuild (${scope}): ${pluginsOnly ? 'plugins only (host current)' : 'host and plugins'}.`);
-        return [...(pluginsOnly ? [] : ['app-host']), ...await deps.rebuild(pluginsOnly, ctx, scope)];
-      }
-      if (!deps.core) throw new Error('Core checkout required for native rebuild');
-      return rebuildUpdatedSources(deps.core, workspace, ctx, undefined, scope);
-    },
   });
+  const pendingActivation = steps.some(step => step.state === 'pending-activation');
+  if (!pendingActivation && !workspaceRepo?.pending && steps.some(step => step.id === 'workspace-build' && ['unchanged', 'completed'].includes(step.state)))
+    for (const receipt of retries) await removeActivation(receipt);
   const componentsPending = steps.some(step => step.id === 'components' && ['failed', 'deferred'].includes(step.state));
   const buildError = steps.filter(step => ['failed', 'deferred'].includes(step.state))
     .map(step => `${step.label}: ${step.state} — ${redactRemote(step.reason ?? 'retry Update')}`).join('; ') || null;
+  const restartKey = async (dir: string) => JSON.stringify([activation?.instanceId ?? null, await canonicalPath(dir)]);
   for (const repo of repositories) {
-    if ((repo.from && repo.to && repo.from !== repo.to) || (repo.updateFrom && repo.updateFrom !== repo.to))
-      restartNeeded.add(await canonicalPath(repo.dir));
+    // Build markers record where unfinished work began, not the revision this instance started on. A replacement
+    // can already be running newer code even when its automatic workspace receipt was too old to claim.
+    const alreadyLoaded = !!repo.to && activation?.loaded?.[repo.role] === repo.to;
+    if ((repo.from && repo.to && repo.from !== repo.to) || (!alreadyLoaded && repo.updateFrom && repo.updateFrom !== repo.to))
+      restartNeeded.add(await restartKey(repo.dir));
   }
-  const restartRequired = (await Promise.all(targets.map(target => canonicalPath(target.dir))))
-    .some(dir => restartNeeded.has(dir));
+  // Another panel may have moved the core and cleared its build marker before this instance recovered the receipt.
+  const loadedCore = activation?.loaded?.core;
+  if (retries.length && loadedCore && core?.to && core.state !== 'failed' && loadedCore !== core.to)
+    restartNeeded.add(await restartKey(core.dir));
+  const restartRequired = (await Promise.all(targets.map(target => restartKey(target.dir)))).some(key => restartNeeded.has(key));
+  const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
   const activationLine = restartRequired
-    ? 'Restart required: restart the panel to load the updated code; Update did not restart the panel.'
-    : 'Update did not restart the panel; no repository code changed in this run.';
+    ? activation && !failed ? 'Restart required: the panel will restart when idle.'
+      : 'Restart required: restart the panel to load the updated code; Update did not restart the panel.'
+    : 'No repository code changed in this run; no restart needed.';
   const lastLine = componentsPending ? `Application components still need Rebuild; retry Update. ${activationLine}` : activationLine;
   const descriptions = repositories.map(repo => {
     const label = repo.roles.map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
     const range = `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
     return `${label}: ${range}; ${repo.state === 'failed' ? repo.error?.replace(/\.$/, '') : repo.state === 'up-to-date'
-      ? `already up to date after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
+      ? `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
   });
-  const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
   const setupSummary = `Core dependencies: ${coreDependencies}.`;
   const buildSummary = buildError ? `Follow-up: ${steps.map(step => `${step.label} ${step.state}`).join('; ')}.`
     : `Rebuilt: ${rebuilt.length ? rebuilt.join(', ') : 'nothing'}.`;
   const presentation = compactUpdateResult(repositories, steps, restartRequired);
-  const result: UpdateResult = { state: failed ? 'failed' : repositories.some(repo => repo.state === 'updated') ? 'updated' : 'up-to-date',
+  const result: UpdateResult = { state: failed ? 'failed' : pendingActivation ? 'pending-activation' : repositories.some(repo => repo.state === 'updated') ? 'updated' : 'up-to-date',
     repositories, coreDependencies, rebuilt, steps, restartRequired, lastLine, ...presentation };
   ctx.line(`Update result: ${presentation.title}.`);
   for (const description of descriptions) ctx.line(description);

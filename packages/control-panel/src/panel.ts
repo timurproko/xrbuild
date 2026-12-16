@@ -75,7 +75,7 @@ import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsP
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
+import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -520,6 +520,9 @@ export class Panel {
   private stagingRecovery = true;
   /** Opaque identity for this running panel instance; restart recovery waits for it to change. */
   readonly instanceId = randomUUID();
+  private pendingUpdateActivation: { jobId: number; message: string; notBefore: number } | null = null;
+  private updateActivationTimer: ReturnType<typeof setTimeout> | null = null;
+  private restartRequestedMs = 0;
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
   readonly debugTools: DebugTools;
@@ -602,8 +605,11 @@ export class Panel {
       // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
       if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
-      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
-      else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
+      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) {
+        const result = job.kind === 'update' ? job.result as UpdateResult | undefined : undefined;
+        if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
+        else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
+      } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
@@ -623,6 +629,7 @@ export class Panel {
         void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
       }
       hub.send('run', s);
+      if (this.pendingUpdateActivation) this.hub.send('update-activation', this.updateActivation());
       hub.send('projects-changed', { projectId: s.projectId });
     });
     this.runner.on('status', (s) => {
@@ -929,6 +936,56 @@ export class Panel {
       this.extensions.busy ? 'Panel extension work is running' : '',
       this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : '',
     ].filter(Boolean);
+  }
+
+  private updateStartup: Promise<LoadedUpdateRevisions> | null = null;
+
+  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> {
+    return this.updateStartup ??= loadedUpdateRevisions(this.repo, this.workspace, this.updateDeps.git);
+  }
+
+  private async updateActivationOrigin() {
+    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
+  }
+
+  async resumeActivatedWorkspace(): Promise<void> {
+    const replacement = await this.updateActivationOrigin();
+    if (!replacement) return;
+    const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
+    if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
+  }
+
+  /** Only this panel instance can activate its completed Update; a page is just an observer. */
+  updateActivation() {
+    const pending = this.pendingUpdateActivation;
+    if (!pending) return null;
+    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending,
+      appRun: this.runner.busy ? this.runner.state().startedMs : null };
+  }
+
+  private queueUpdateActivation(jobId: number, result: UpdateResult): void {
+    if (this.restartPending) return;
+    const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
+      ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
+    this.pendingUpdateActivation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
+    this.hub.send('update-activation', this.updateActivation());
+    if (this.updateActivationTimer) return;
+    const check = () => {
+      this.updateActivationTimer = null;
+      if (this.restartPending || !this.pendingUpdateActivation) return;
+      if (Date.now() >= this.pendingUpdateActivation.notBefore && !this.maintenanceActivity().length) this.beginRestart();
+      else this.updateActivationTimer = setTimeout(check, 250).unref();
+    };
+    this.updateActivationTimer = setTimeout(check, 250).unref();
+  }
+
+  private beginRestart(retry = false): void {
+    if (this.restartPending && !retry) return;
+    this.restartPending = true;
+    this.restartRequestedMs = Date.now();
+    this.hub.send('update-activation', this.updateActivation());
+    log('[panel] restart requested');
+    setTimeout(() => this.onRestart(), 50);
   }
 
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
@@ -2919,19 +2976,18 @@ ${target.identity.slug}`;
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
-    let appPatch: AppSettingValues | undefined;
+    // Recheck identity and compose the live snapshot after any awaits, so two writes cannot bypass the payload limit.
+    const after = this.runner.state();
+    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
     if (body.appSettings !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
       const settings = p.manifest?.appSettings ?? [];
       if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
-      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings');
+      const live = this.runtimeSettings(p.id)?.appSettings;
+      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings', live, p.manifest?.appSettingValues);
       if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      appPatch = body.appSettings as AppSettingValues;
+      next.appSettings = { ...live, ...body.appSettings as AppSettingValues };
     }
-    // The run may have ended while the saved values were read.
-    const after = this.runner.state();
-    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
-    if (appPatch) next.appSettings = { ...this.runtimeSettings(p.id)?.appSettings, ...appPatch };
     return this.setRuntimeSettings(p.id, next);
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
@@ -3964,7 +4020,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET panel':
-        sendJson(res, 200, this.panelFreshness());
+        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation() });
         return true;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
@@ -4080,7 +4136,7 @@ ${target.identity.slug}`;
         // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
         sendJson(res, 202, jobSummary(this.startJob('update', null, 'update', async ctx => {
           await this.updateStatusRead?.catch(() => {});
-          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps });
+          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
         })));
         return true;
       }
@@ -4189,19 +4245,31 @@ ${target.identity.slug}`;
       case 'POST restart': {
         const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
         if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
-        const { confirm, ifIdle, expectedInstanceId } = await readJson<{ confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string }>(req);
+        const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{
+          confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string; expectedRun?: number; retryUpdateActivation?: boolean;
+        }>(req);
         const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
         if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
-        if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
-        if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
+        if ([confirm, ifIdle, retryUpdateActivation].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+          throw new HttpError(400, 'Restart flags must be boolean');
+        if ((ifIdle || retryUpdateActivation || expectedInstanceId !== undefined || expectedRun !== undefined) && expectedInstanceId !== this.instanceId)
+          throw new HttpError(409, 'The panel instance has changed');
+        if (ifIdle && confirm !== false) throw new HttpError(409, 'Automatic restart cannot force active work');
+        // A person can retry a timed-out Update restart only on the still-serving, idle originating instance.
+        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !this.restartPending || Date.now() - this.restartRequestedMs < 30_000))
+          throw new HttpError(409, 'The previous Update restart has not timed out.');
         const busy = this.maintenanceActivity();
-        if (busy.length && !confirm) throw new HttpError(409, ifIdle ? 'Waiting for the panel to become idle' : `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, ifIdle ? { retryWhenIdle: true } : { needsConfirm: 'restart' });
-        sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
-        if (!this.restartPending) {
-          this.restartPending = true;
-          log('[panel] restart requested');
-          setTimeout(() => this.onRestart(), 50);
+        const appRun = this.runner.busy ? this.runner.state().startedMs : null;
+        // Update's Restart now only confirms stopping the app shown in its notice, not newly started or other work.
+        const scopedConfirm = expectedRun !== undefined;
+        if (scopedConfirm && !this.pendingUpdateActivation) throw new HttpError(409, 'No Update is waiting for restart');
+        const canStopApp = confirm && Number.isSafeInteger(expectedRun) && appRun === expectedRun && busy.length === 1;
+        if (busy.length && (scopedConfirm ? !canStopApp : !confirm)) {
+          if (ifIdle || scopedConfirm) throw new HttpError(409, 'Waiting for the panel to become idle', { retryWhenIdle: true, appRun });
+          throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
+        sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
+        this.beginRestart(retryUpdateActivation);
         return true;
       }
       case 'POST quit': {
@@ -4226,6 +4294,9 @@ ${target.identity.slug}`;
   }
 
   async dispose(): Promise<void> {
+    if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
+    this.updateActivationTimer = null;
+    this.pendingUpdateActivation = null;
     // API Quit/Restart refuse active maintenance. An explicit server shutdown still drains owned builders before exit.
     const maintenance = this.jobs.active().filter(job => ['host-rebuild', 'update'].includes(job.kind));
     for (const job of maintenance) this.jobs.cancel(job.id);

@@ -629,7 +629,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.
@@ -692,6 +692,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
       hub.attach(res);
       hub.send('run', panel.runner.state());
+      // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
+      const activation = panel.updateActivation();
+      if (activation) hub.send('update-activation', activation);
       return;
     }
     if (is('GET', 'component-settings')) {
@@ -1207,8 +1210,10 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
   const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
+  await s.panel.rememberUpdateStartup();
   await s.panel.loadInitialServices();
   await s.managedTools.prepareConfigured();
+  await s.panel.resumeActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`));
   await new Promise<void>((resolve, reject) => {
     s.server.once('error', reject);
     s.server.listen(opts.port, '127.0.0.1', () => resolve());

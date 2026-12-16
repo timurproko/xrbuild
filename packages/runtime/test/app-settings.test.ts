@@ -28,6 +28,43 @@ test('validates bounded declarations and typed override maps without coercion', 
   }
 });
 
+test('text declarations validate exact single-line strings, positive bounds and absolute web URLs', () => {
+  const plain = { id: 'plain', label: 'Text', type: 'text', default: '', maxLength: 8 } as const;
+  const url = { id: 'learnMore', label: 'Learn more URL', type: 'text', format: 'url', default: 'https://example.test/' } as const;
+  assert.deepEqual(appSettingDeclarationErrors([plain, url]), []);
+  for (const [extra, field] of [[{ maxLength: 0 }, 'maxLength'], [{ maxLength: 513 }, 'maxLength'],
+    [{ maxLength: 1.1 }, 'maxLength'], [{ format: 'email' }, 'format'], [{ default: false }, 'default'], [{ default: 'a\nb' }, 'default']] as const)
+    assert.equal(appSettingDeclarationErrors([{ ...plain, ...extra }])[0]?.field, `appSettings.0.${field}`);
+  assert.deepEqual(appSettingValueErrors([plain, url], { plain: ' hé & " ', learnMore: 'HTTP://example.test/path?x=1#more' }), []);
+  assert.deepEqual(appSettingValueErrors([plain], { plain: '' }), []);
+  assert.match(appSettingValueErrors([plain], { plain: 'x'.repeat(9) })[0].message, /at most 8/);
+  for (const bad of ['', '/learn', '//example.test', 'https:example.test/', 'https:///example.test', 'https://', 'ftp://example.test/',
+    'javascript:void 0', 'https://example.test/ path', 'https://example.test\\path'])
+    assert.match(appSettingValueErrors([url], { learnMore: bad })[0].message, /absolute HTTP or HTTPS/, bad);
+});
+
+test('validate the effective snapshot budget, including defaults and previously approved patches', () => {
+  const declarations = ['one', 'two', 'three'].map(id => ({ id, label: id, type: 'text', default: '' } as const));
+  const long = 'a'.repeat(500);
+  assert.deepEqual(appSettingValueErrors(declarations, { one: long, two: long }), []);
+  assert.match(appSettingValueErrors(declarations, { three: long }, 'appSettings', { one: long }, { two: long })[0].message, /too long to send together/);
+  assert.match(appSettingDeclarationErrors(declarations.map(d => ({ ...d, default: long })))[0].message, /too long to send together/);
+  assert.deepEqual(appSettingsLaunchParameters({ one: long, two: long, three: long }), []);
+});
+
+test('arbitrary text round trips in launch URLs and inert document stamps', () => {
+  const declarations = [{ id: 'caption', label: 'Caption', type: 'text', default: '' }] as const;
+  const caption = ` hé🙂 & # \" </script><img> `;
+  const html = '<head><title>Fixture</title></head>';
+  const stamp = appSettingsDocument(html, { caption });
+  assert.doesNotMatch(stamp, /<img>/);
+  const stamped = runInNewContext(`${stamp.match(/<script>(.*?)<\/script>/)![1]}\nJSON.stringify(__APP_SETTINGS__)`);
+  assert.equal(connectAppSettings(declarations, { href: 'https://example.test/', stamped: JSON.parse(stamped) }).get('caption'), caption);
+  const href = new URL(nativeUrl);
+  for (const [k, v] of appSettingsLaunchParameters({ caption })) href.searchParams.set(k, v);
+  assert.equal(connectAppSettings(declarations, { href: href.href, live: false }).get('caption'), caption);
+});
+
 test('step alignment is exact across the supported decimal ranges', () => {
   const tiny = { ...declaration[2], step: 1e-9, default: 0.95 };
   assert.deepEqual(appSettingDeclarationErrors([tiny]), []);
@@ -43,7 +80,7 @@ test('stamp round trip is neutral and idempotent; managed launch wins per settin
   const stampedDocument = appSettingsDocument(html, snapshot);
   assert.equal(appSettingsDocument(stampedDocument, snapshot), stampedDocument);
   assert.equal(appSettingsDocument(stampedDocument, undefined), html);
-  assert.equal(appSettingsDocument(html, { palette: '</script><img>' }), html);
+  assert.equal(appSettingsDocument(html, JSON.parse('{"__proto__":"unsafe key"}')), html);
   const stamped = runInNewContext(`${stampedDocument.match(/<script>(.*?)<\/script>/)![1]}\nJSON.stringify(__APP_SETTINGS__)`);
   const url = new URL(nativeUrl);
   for (const [k, v] of appSettingsLaunchParameters({ music: true, volume: 0.1 })) url.searchParams.set(k, v);

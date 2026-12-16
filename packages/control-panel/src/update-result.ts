@@ -20,13 +20,17 @@ export function compactUpdateResult(repositories: RepoOutcome[], steps: Followup
   } else if (pending.length) title = changed ? 'Updated; preparation needs attention' : 'Update needs attention';
   const repositoryLines = repositories.map(repo => {
     const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
-    const reason = repo.state === 'failed' ? `; ${oneLine((repo.error ?? 'needs attention').replace(/^(?:Check|Fetch|LFS|Pull|Dependencies|Rebuild):\s*(?:Core|Workspace):\s*/i, '').split(';')[0]!)}` : '';
+    const failure = (repo.error ?? 'See View job for recovery details').replace(/^(?:Check|Fetch|LFS|Pull|Dependencies|Rebuild):\s*(?:Core|Workspace):\s*/i, '').replace(/\.$/, '');
+    const split = failure.lastIndexOf('; ');
+    // Long path lists may be shortened; do not throw away the recovery instruction after them.
+    const reason = repo.state !== 'failed' ? '' : `; ${split === -1 ? oneLine(failure, 280)
+      : `${oneLine(failure.slice(0, split), 180)}; ${oneLine(failure.slice(split + 2), 160)}`}`;
     const kept = repo.retained?.length ? `; kept local ${oneLine(repo.retained.slice(0, 2).join(', '), 95)}${repo.retained.length > 2 ? ', …' : ''} (upstream defaults skipped)` : '';
     return `${updateRepoLabel(repo)}: ${revision}${reason}${kept}.`;
   });
   const actions: string[] = [];
-  if (refused.length) actions.push('Resolve repository issues and retry Update');
   if (pending.length) actions.push(`Pending: ${oneLine([...new Set(pending.map(step => step.label))].join(', '), 85)}${refused.length ? '' : '; retry Update'}`);
+  if (steps.some(step => step.state === 'pending-activation')) actions.push('Workspace plugins finish after restart');
   if (repositories.some(repo => repo.retained?.length)) actions.push('Inspect defaults: git show REV:PATH; explicitly adopt reviewed values (guidance in View job)');
   if (restartRequired) actions.push('Restart to load updated code');
   const nextAction = actions.length ? `${actions.join('; ')}.` : '';

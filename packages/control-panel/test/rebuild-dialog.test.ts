@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter} from '../ui/rebuild-dialog.js';
+import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
@@ -115,18 +115,26 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.equal(autoRestartsAfter(null),false);
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation]=await Promise.all(['rebuild-dialog.js','navigation.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  // Busy never brings the dialog back: the restart waits for idle with the server's only-when-idle request.
-  assert.match(component,/restartPanelWhenIdle\(safe, \{onWaiting:/);
+  // Update closes its dialog and never polls or POSTs for restart. Rebuild still uses idle-only admission.
+  assert.match(component,/if \(autoRestartsAfter\(job\)\) \{[^}]*progress\.close\(\{ restart: false \}\);/);
+  assert.match(component,/else if \(job\.kind === 'host-rebuild'[^\n]*\{[\s\S]*restartPanelWhenIdle\(safe/);
   assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
   assert.match(component,/close\.hidden = presentation\.running \|\| !restart\.hidden \|\|/,'a shown Restart is the only button');
   assert.match(component,/if \(outcome\?\.refused\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens the dialog with Restart');
   assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
   assert.match(navigation,/export async function restartPanelWhenIdle/);
-  assert.match(navigation,/JSON\.stringify\(\{confirm:false,ifIdle:true,expectedInstanceId:ping\?\.instanceId\}\)/);
-  assert.match(navigation,/response\.status===409&&body\?\.details\?\.retryWhenIdle===true\)\{onWaiting/);
+  assert.match(navigation,/confirm: false, ifIdle: true, expectedInstanceId: instanceId/);
+  assert.match(navigation,/if \(current\.instanceId !== instanceId\) return follow/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
   assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
+});
+
+test('Update tooltip is quiet about ahead-only history and actionable for divergence', () => {
+  const workspace = { available: true, ahead: 7, behind: 0, upstream: 'origin/main' };
+  assert.match(updateTooltip({ workspace }), /no missing commits/);
+  assert.doesNotMatch(updateTooltip({ workspace }), /ahead|7 commits|reconcile|attention/);
+  assert.match(updateTooltip({ workspace: { ...workspace, behind: 1 } }), /diverged; reconcile them manually/);
 });
 
 test('closing a finished Rebuild that needs a restart restarts the panel; other outcomes just close', async () => {
@@ -144,7 +152,7 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}},{panelOutdated:true}),true,'changed panel code needs a restart too');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
-  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ No dialog: the panel restarts by itself as soon as it is idle/);
+  assert.match(source, /else if \(job\.kind === 'host-rebuild'[^\n]*\{\s*progress\.close\(\{ restart: false \}\)/);
 });
 
 test('progress shows after a dialog title as the current step of the total, never a time or a percentage', async () => {

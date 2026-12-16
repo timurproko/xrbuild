@@ -8,7 +8,7 @@ Describes control-panel actions that maintain the selected workspace and its nat
 
 ### Requirement: Update a Git workspace
 
-The control panel SHALL freshly discover and fetch origin's default branch, download required LFS content before checkout, and fast-forward only to the fetched commit while preserving local work. Dirty state alone SHALL NOT prevent Update. Detached, local-ahead, diverged and unsuitable-upstream checkouts SHALL remain refused. Update SHALL never stash, reset, force, rebase or create merge commits. Rebuild SHALL remain independent of Git advancement.
+Update SHALL freshly discover and fetch origin's default branch, download required LFS content before checkout, and fast-forward only to the fetched commit while preserving local work. Dirty state alone SHALL NOT block Update. Detached, diverged and unsuitable-upstream checkouts SHALL remain refused. Update SHALL NOT stash, reset, force, rebase or create merge commits. Rebuild SHALL remain independent of Git advancement.
 
 #### Scenario: Workspace behind its upstream
 
@@ -47,8 +47,10 @@ The control panel SHALL freshly discover and fetch origin's default branch, down
 
 #### Scenario: Local-ahead branch
 
-- **WHEN** the workspace has commits absent from the freshly fetched remote default branch but no remote commits are missing locally
-- **THEN** Update refuses with an actionable local-commits explanation and does not claim already up to date
+- **WHEN** a fresh fetch proves a matching local default branch has unpublished commits but already contains every remote commit
+- **THEN** Update succeeds for that repository without changing its local branch, index or files, and eligible follow-up remains enabled
+- **AND** Update does not push, ask for a push or show warning or error styling for that state; any mention of unpublished commits stays in the detailed job log, not the Update tooltip
+- **AND** the tooltip still identifies cached divergence as requiring manual reconciliation when both sides have commits the other lacks
 
 #### Scenario: Detached checkout
 
@@ -142,7 +144,7 @@ The control panel SHALL independently update the running core checkout and selec
 
 #### Scenario: Core failure and workspace success
 
-- **WHEN** the core has a conflicting source edit, detached HEAD, local-only history, an unsuitable upstream or cannot fetch, but the workspace can update
+- **WHEN** the core has a conflicting source edit, detached HEAD, diverged history, an unsuitable upstream or cannot fetch, but the workspace can update
 - **THEN** the workspace still updates and the job fails with actual workspace success and one actionable core failure sentence
 
 #### Scenario: Workspace failure and core success
@@ -167,12 +169,21 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
-- **THEN** the panel restarts in place and reloads the page without asking for a Restart click
+- **THEN** the Update dialog closes, a brief non-blocking status says which code changed and that the panel is restarting, and the panel restarts in place and reloads the page without asking for a Restart click
 
 #### Scenario: Panel activation while busy
 
 - **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
-- **THEN** the panel does not stop that work, shows one notice that it restarts when idle, and restarts in place by itself once that work ends, without reopening the dialog
+- **THEN** the panel does not automatically stop that work and restarts in place once idle, without reopening the Update dialog
+- **AND** during a live app session it shows one quiet “Update installed” notice offering Restart now, with clear confirmation that this stops the app, and Later, which dismisses the notice without cancelling the idle restart
+- **AND** the originating panel owns the pending restart across browser reloads, page navigation or closure, without sending automatic restart requests to a replacement instance
+- **AND** other work that blocks restart is not interrupted even by a restart request
+
+#### Scenario: Workspace follow-up ready after activation
+
+- **WHEN** the workspace passed source checks but eligible plugin work must wait for the fresh panel
+- **THEN** Update succeeds with follow-up pending activation rather than reporting a failure
+- **AND** the fresh panel continues only that safe unfinished work, on the same core and workspace revisions, without repeating checkout or restarting again for the same change
 
 #### Scenario: Automatic restart refused
 
@@ -365,17 +376,22 @@ Update SHALL leave workspace plugin settings, panel layout/settings and user pro
 
 ### Requirement: Update results are concise and detailed output is not repeated
 
-A completed Update dialog SHALL show an overall outcome title, one short line per repository with seven-character before/after commits or already up to date and a refusal reason if any, and at most one next-action line. It SHALL expose Restart when required. Full revisions and step details SHALL remain in job output, with one terminal summary rather than copies appended by failure handling.
+A completed Update dialog SHALL show an overall outcome, short repository lines with seven-character revisions or no incoming changes, and at most one next-action line. Real blockers SHALL each have a plain reason and one recovery action. The dialog SHALL expose Restart when activation cannot proceed automatically. Full revisions and steps SHALL remain in job output, with one terminal summary.
 
 #### Scenario: Complete success
 
-- **WHEN** all repository updates and required follow-up succeed
+- **WHEN** all repository updates and required follow-up succeed without requiring restart
 - **THEN** the title says Updated successfully, or Already up to date when nothing moved, and one line names only the repositories that moved with seven-character commits, omitting full hashes and command output
 
 #### Scenario: Partial success
 
 - **WHEN** core updated but a genuine workspace source conflict remains
 - **THEN** the title says Core updated; workspace needs attention, names the conflicting paths on the workspace line and combines remaining recovery/restart guidance into at most one next-action line
+
+#### Scenario: Blockers require distinct recovery
+
+- **WHEN** Update fails because a branch diverged, dirty source blocks a pull, or fetching failed
+- **THEN** the result names the actual problem and gives its specific recovery action instead of a generic instruction to resolve repository issues
 
 #### Scenario: Local defaults retained
 
