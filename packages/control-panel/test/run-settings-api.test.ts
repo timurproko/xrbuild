@@ -52,7 +52,9 @@ test('a picked screen becomes a slot of this machine; a stale, foreign or doubtf
   // The same screen reuses its slot, also from another listing and for Browser.
   const again = (await f.ok('GET', '/api/monitors')).monitors; assert.deepEqual(again[1].slots, [slot]);
   assert.equal((await f.ok('PUT', 'portable-run', { ...pick(again[1].handle), platform: 'browser' })).platform, 'desktop');
-  const stored = JSON.parse(await fs.readFile(path.join(f.workspace, 'config/run/local-monitors.json'), 'utf8')); assert.equal(Object.values<any>(stored.machines)[0].length, 1);
+  const stored = JSON.parse(await fs.readFile(path.join(f.workspace, 'config/run/local-monitors.json'), 'utf8')); 
+  // The refused pick above remembered its screen, unused; each screen still has exactly one slot.
+  assert.deepEqual(Object.values<any>(stored.machines)[0].map((item: any) => [item.targetKey, item.slotId === slot]), [[key('b'), true], [key('a'), false]]);
   view = await f.ok('GET', 'portable-run');
   f.world.monitors = [screen(0, key('a')), screen(1, key('c'))]; await f.refused(409, 'PUT', 'portable-run', pick(again[1].handle));
   view = await f.ok('GET', 'portable-run'); assert.equal(view.values.general.monitor, slot); assert.match(view.problems[0].message, /Screen 2 \(not available\)/);
