@@ -21,3 +21,7 @@ Exercise the Update announcement, in-flight read rejection, temporary outage and
 Put the already encoded dev target in the wrapper URL fragment so the wrapper's HTTP request never includes it. Keep route, token and session in their existing query fields. The wrapper reads the fragment and applies its loopback validation before setting the iframe source; it continues to bind its bridge to the validated origin and existing scope. Keep the inner dev URL and settings serialization unchanged.
 
 Save a near-limit Unicode settings payload through the real manifest API, launch Browser Dev through the panel, and load the captured wrapper in Chromium. A disposable separate-origin dev page observes the decoded launch parameters. Cover rejecting a non-loopback target and preserve the existing notice and close relay assertions.
+
+## Live Hands tracking chip
+
+Use the native tracker state and positive frame rate already carried on the selected app's run status. Keep preset and mesh diagnostics authoritative and reject status from a different app or preset. While an app is stopping, keep showing Running if its tracker still reports frames; clear it when tracking stops or the run ends. Repaint in place through the existing status event path. Exercise idle, starting, running, stopping and failure transitions in the browser fixture without starting a device.

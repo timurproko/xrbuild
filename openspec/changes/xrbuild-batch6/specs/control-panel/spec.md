@@ -47,3 +47,17 @@ The Browser Dev wrapper SHALL carry the nested dev target outside its HTTP reque
 - **GIVEN** an app saved valid Unicode text settings near the settings payload limit
 - **WHEN** the person starts Browser Dev
 - **THEN** the panel serves the preview wrapper and the dev app loads with the exact saved values
+
+### Requirement: The Apps Hands preset chip follows the tracker
+
+The Apps Hands preset chip SHALL reflect tracker status from the selected app's matching run and preset. It SHALL show green Running only while current tracker status reports running with a positive frame rate, including during stop while frames still arrive. Existing preset and mesh diagnostics retain precedence.
+
+#### Scenario: An app starts and later stops its tracker
+
+- **WHEN** live tracker reports progress from starting to running with frames, and the person then stops the app
+- **THEN** the chip updates without reload, shows Running while frames still arrive during stop, and returns to Ready when the tracker is off or the app is stopped
+
+#### Scenario: An active tracker is not ready or fails
+
+- **WHEN** the current tracker is still starting, waiting for frames, unavailable, needs setup or fails
+- **THEN** the chip uses the corresponding starting or error state rather than a green Running chip

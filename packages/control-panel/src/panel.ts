@@ -3061,7 +3061,8 @@ ${target.identity.slug}`;
         href = compatibleLaunchUrl(url).href;
         if (!devUrl) return this.launchBrowser(href, browser.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
-        wrapper.searchParams.set('target', href);
+        // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
+        wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);

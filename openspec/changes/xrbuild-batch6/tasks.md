@@ -10,5 +10,10 @@
 
 ## 3. Open Browser Dev with accepted Unicode settings
 
-- [ ] 3.1 Move the nested dev target out of the wrapper request line without changing the app's settings or the wrapper's target and message checks.
-- [ ] 3.2 Cover a near-limit Unicode save and Browser Dev launch with a real panel, wrapper and separate-origin iframe.
+- [x] 3.1 Move the nested dev target out of the wrapper request line without changing the app's settings or the wrapper's target and message checks.
+- [x] 3.2 Cover a near-limit Unicode save and Browser Dev launch with a real panel, wrapper and separate-origin iframe.
+
+## 4. Reflect live tracker activity in the Apps Hands preset chip
+
+- [ ] 4.1 Use the matching tracker state and frame rate, keeping existing preset or mesh diagnostics and resetting when the run stops.
+- [ ] 4.2 Cover status transitions in a disposable browser panel with injected tracker reports and no device.

@@ -6,8 +6,8 @@ const token = params.get('token');
 const session = params.get('session');
 let target = null;
 try {
-  target = new URL(params.get('target'));
-  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(target.hostname.toLowerCase())) target = null;
+  target = new URL(location.hash.slice(1));
+  if (!['http:', 'https:'].includes(target.protocol) || !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(target.hostname.toLowerCase())) target = null;
 } catch { target = null; }
 
 if (!target || !route?.startsWith('/preview/') || !token) {
