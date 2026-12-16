@@ -71,8 +71,19 @@ test('Render and cursor changes during a run are temporary for that run: never s
   assert.equal((await put('app-rendering', { quality: 'high', ambientOcclusion: 'off', renderScale: 1 })).status, 200);
   assert.deepEqual((await file()).rendering, { antialias: 'fxaa', quality: 'high', ambientOcclusion: 'off', renderScale: 1 });
   assert.equal((await put('app-rendering', { quality: 'cinema' })).status, 400);
-  assert.equal((await put('app-rendering', { quality: null, ambientOcclusion: null, renderScale: null, antialias: 'auto' })).status, 200);
+  assert.equal((await put('app-rendering', { preset: null })).status, 200);
   assert.equal((await file()).rendering, undefined, 'reset removes the empty manifest object');
+  assert.equal((await put('app-rendering', { preset: 'medium' })).status, 200);
+  assert.equal((await file()).renderingPreset, 'medium');
+  assert.equal((await file()).rendering, undefined, 'no copied per-field choices');
+  assert.equal((await put('app-rendering', { antialias: 'auto' })).status, 200);
+  assert.deepEqual((await file()).rendering, { antialias: 'auto' });
+  assert.equal((await put('app-rendering', { antialias: 'msaa-2' })).status, 200);
+  assert.equal((await file()).rendering, undefined, 'choosing the inherited AA removes the override');
+  assert.equal((await put('app-rendering', { preset: 'high' })).status, 200);
+  assert.deepEqual(server.panel.appRendering(await project()), { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 });
+  assert.equal((await put('app-rendering', { preset: null })).status, 200);
+  assert.equal((await file()).renderingPreset, undefined);
   // A project may explicitly author Auto to override an app-side FXAA fallback. Unrelated patches must preserve it.
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ ...saved, rendering: { antialias: 'auto', renderScale: 1.75 } }));
   assert.equal((await put('app-rendering', { quality: 'high' })).status, 200);

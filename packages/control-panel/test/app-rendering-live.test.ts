@@ -10,6 +10,7 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf
 test('live Render settings: run-scoped, temporary during the run, and the running app gets each change', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
   const idle = panel.runner.state();
+  const report = (route: string, origin: string, body: unknown) => fetch(new URL(route, f.server.url), { method: 'POST', headers: { origin }, body: JSON.stringify(body) });
   panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
   panel.previewProjection = null; panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'native-run' }, close() {} };
   try {
@@ -19,6 +20,14 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
     assert.deepEqual((await f.request('GET', native)).json, {}, 'unset fields stay absent: the app\'s own defaults apply');
     const cross = await fetch(new URL(native, f.server.url), { headers: { origin: 'https://app.local' } });
     assert.equal(cross.headers.get('access-control-allow-origin'), 'https://app.local', 'a built Desktop run may read it');
+    const baseline = { authored: {}, legacyScale: .75 };
+    assert.equal((await report(native, 'https://outside.invalid', baseline)).status, 403);
+    assert.equal((await report(native.replace('launcher', 'plain'), 'https://app.local', baseline)).status, 404);
+    assert.equal((await report(native.replace('native-run', 'retired'), 'https://app.local', baseline)).status, 404);
+    assert.equal((await report(native, 'https://app.local', { authored: { antialias: 'unknown' } })).status, 400);
+    assert.equal((await report(native, 'https://app.local', baseline)).status, 204);
+    assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, baseline);
+    assert.equal((await f.request('GET', '/api/projects/plain/runtime-settings')).json.renderingBaseline, undefined);
     const seen: unknown[] = [];
     const stop = watchAppRendering({ href: `https://app.local/index.html?app-panel=${encodeURIComponent(f.server.url)}&app-project=launcher&app-hand-profile-run=native-run`,
       initial: { antialias: 'auto', renderScale: 1 }, intervalMs: 50, apply: choice => seen.push(choice) });
@@ -31,7 +40,7 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
       await until(() => seen.length > 0);
       assert.deepEqual(seen.at(-1), { antialias: 'fxaa', renderScale: 1.5 }, 'the running app gets the change');
       assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'item 31: temporary, nothing is saved while the app runs');
-      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: null } })).status, 200);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: null, renderScale: null } })).status, 200);
       assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'still nothing saved');
       await until(() => (seen.at(-1) as any)?.antialias === 'auto');
       assert.deepEqual(seen.at(-1), { antialias: 'auto', renderScale: 1 }, 'reset returns to the app\'s own settings');
@@ -50,12 +59,22 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
       assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'off', renderScale: 1.5 } })).status, 200);
       await until(() => own.length > 0);
       assert.deepEqual(own.at(-1), { antialias: 'off', renderScale: 1.5 });
-      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: 'auto', renderScale: null } })).status, 200);
+      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, rendering: { antialias: null, renderScale: null } })).status, 200);
       await until(() => own.length > 1);
       assert.deepEqual(own.at(-1), { antialias: 'auto', renderScale: 0.75 });
     } finally { stopOwn!(); }
+    const startedMs = panel.runner.state().startedMs;
+    const edit = (rendering: unknown) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: startedMs, rendering });
+    assert.deepEqual((await edit({ preset: 'medium' })).json.rendering, { preset: 'medium' });
+    assert.deepEqual((await edit({ renderScale: 1.5 })).json.rendering, { preset: 'medium', renderScale: 1.5 });
+    assert.deepEqual((await edit({ renderScale: 1 })).json.rendering, { preset: 'medium' });
+    assert.deepEqual((await edit({ preset: 'high' })).json.rendering, { preset: 'high' });
+    assert.deepEqual((await f.request('GET', native)).json, { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 });
+    assert.deepEqual((await edit({ preset: null })).json.rendering, {});
+    assert.equal((await f.get('launcher')).manifest.renderingPreset, undefined);
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
   assert.equal((await f.request('GET', '/api/app-rendering?project=launcher&run=native-run')).status, 404, 'the run is over');
+  assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, undefined);
 });
 
 test('the Render dropdowns stay editable during a run, and the runtime re-applies scale and passes live', () => {

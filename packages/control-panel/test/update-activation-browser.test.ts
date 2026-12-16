@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { createServer as createPreparer } from 'node:http';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { freePort, type RunState } from '../src/host-runner.ts';
+import { fixture, git } from './helpers/update-fixture.ts';
+import { sleep, withBrowser } from './browser-fixture.ts';
+
+async function until(predicate: () => unknown | Promise<unknown>, reason: string) {
+  for (let i = 0; i < 160; i++) { if (await predicate()) return; await sleep(100); }
+  assert.fail(reason);
+}
+
+async function activationFixture(t: TestContext) {
+  let close = async () => {};
+  t.after(() => close());
+  const f = await fixture(t), port = await freePort();
+  const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
+  let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
+  const make = () => {
+    const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
+    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+    server.panel.desktopSetup = { isBusy: async () => false } as never;
+    server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
+      rebuild: async (_pluginsOnly, _ctx, scope) => { builds.push(scope!); return []; } };
+    server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
+    return server;
+  };
+  const listen = (server: ReturnType<typeof createServer>) => new Promise<void>((resolve, reject) => {
+    server.server.once('error', reject);
+    server.server.listen(port, '127.0.0.1', resolve);
+  });
+  const original = make();
+  const runner = original.panel.runner as unknown as { s: RunState; stop(): Promise<void>; emit(name: string, value: unknown): void };
+  const setRun = (startedMs: number | null) => {
+    runner.s = { ...runner.s, startedMs, projectId: startedMs ? 'fixture' : null, phase: startedMs ? 'running' : 'idle' };
+    runner.emit('state', runner.s);
+  };
+  runner.stop = async () => { if (runner.s.startedMs) stopped.push(runner.s.startedMs); setRun(null); };
+  let switching: Promise<void> | undefined;
+  function replace() {
+    return switching ??= (async () => {
+      await original.close();
+      replacement = make(); replacement.panel.onRestart = () => { replacementRestarts++; };
+      await replacement.panel.resumeActivatedWorkspace();
+      await listen(replacement);
+    })();
+  }
+  original.panel.onRestart = () => { oldRestarts++; void replace(); };
+  close = async () => { await original.close(); await switching; await replacement?.close(); };
+  await listen(original);
+  const url = original.url;
+  const request = async (route: string, body?: object) => fetch(new URL(route, url), body ? { method: 'POST', headers: {
+    origin: new URL(url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  await f.core.publish();
+  git(f.workspace.checkout, 'commit', '--allow-empty', '-qm', 'unpublished');
+  const start = async (run?: number) => {
+    // Admit the session between Update finishing and activation, preserving the existing build/run exclusion.
+    if (run) original.panel.jobs.once('end', job => { if (job.kind === 'update') setRun(run); });
+    const response = await request('/api/update', {});
+    assert.equal(response.status, 202);
+    const { id } = await response.json();
+    const end = await original.panel.jobs.wait(original.panel.jobs.get(id)!);
+    assert.equal(end.state, 'done');
+    assert.equal((end.result as { state: string }).state, 'pending-activation');
+    return f.calls.filter(call => call.args[0] === 'fetch').length;
+  };
+  return { ...f, url, original, builds, posts, stopped, request, replace, start, oldRestarts: () => oldRestarts,
+    replacementRestarts: () => replacementRestarts, replacement: () => replacement };
+}
+
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
+const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
+const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
+
+for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Update activation is panel-owned: ${mode}`, options, async t => {
+  const f = await activationFixture(t), origin = f.original.panel.instanceId;
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const page = `${f.url}/design`;
+    await navigate(page, '!!document.xrbStatusBar');
+    await evaluate(`window.__updateOldDocument = true;
+      new MutationObserver(() => { if (${notice}?.textContent.includes('Restarting')) sessionStorage.setItem('test-update-restarting', ${notice}.textContent); })
+        .observe(document.body, { childList: true, subtree: true }); void 0;`);
+    const fetches = await f.start(mode === 'idle' ? undefined : 77);
+    if (mode !== 'idle') {
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'non-blocking notice');
+      assert.equal(await evaluate(`${notice}.dataset.tone`), 'info');
+      assert.equal(await evaluate("!!document.querySelector('[data-xrb-rebuild-dialog][open], [data-xrb-restart-dialog][open]')"), false);
+      assert.deepEqual(f.stopped, []);
+      if (mode === 'later') {
+        await evaluate(click('Later'));
+        await navigate(page, '!!document.xrbStatusBar');
+        assert.equal(await evaluate(`!!${notice}`), false);
+        await evaluate('window.__updateOldDocument = true; void 0;');
+        assert.equal(f.oldRestarts(), 0);
+        const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
+      } else if (mode === 'confirmed') {
+        let unblock!: () => void;
+        const blocked = f.original.panel.jobs.start('host-rebuild', null, 'maintenance', () => new Promise<void>(resolve => { unblock = resolve; }));
+        try {
+          const response = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
+          assert.equal(response.status, 409); assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
+        } finally { unblock(); await f.original.panel.jobs.wait(blocked); }
+        await evaluate(click('Restart now'));
+      } else {
+        // A different process takes over while the old panel was waiting. The browser only observes it.
+        await f.replace();
+      }
+    }
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    const panel = f.replacement()!.panel;
+    const continuation = panel.jobs.list().find(job => job.title === 'Finish workspace plugins after Update');
+    assert.ok(continuation); assert.equal((await panel.jobs.wait(panel.jobs.get(continuation.id)!)).state, 'done');
+    await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
+    if (mode === 'idle') assert.match(await evaluate(`sessionStorage.getItem('test-update-restarting')`), /Updated core .* Restarting/);
+    assert.deepEqual(f.builds, ['core', 'workspace']);
+    assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, fetches);
+    assert.equal(f.oldRestarts(), mode === 'replaced' ? 0 : 1);
+    assert.equal(f.replacementRestarts(), 0);
+    assert.deepEqual(f.posts, mode === 'confirmed' ? [origin, origin] : []);
+    assert.deepEqual(f.stopped, mode === 'idle' ? [] : [77]);
+    if (mode === 'replaced') {
+      const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
+      assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
+    }
+  });
+});
+
+test('Apps reloads after Update with a selected broken manifest and missing host status', options, async t => {
+  const f = await activationFixture(t);
+  for (const [id, manifest] of Object.entries({
+    demo: { name: 'Demo', kind: 'app', entry: '.', appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: 'Example' }] },
+    invalid: null,
+  })) {
+    const dir = path.join(f.workspace.checkout, 'projects', 'unsorted', id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(manifest));
+    await fs.writeFile(path.join(dir, 'index.html'), '<html><body>fixture</body></html>');
+  }
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const detail = `document.querySelector('#detail')`;
+    const modal = `Array.from(document.querySelectorAll('dialog[open]')).find(dialog => dialog.textContent.includes('Something went wrong'))`;
+    const control = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+    const caption = `document.querySelector('[name="appSettings.caption"]')`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.panelErrors = [];
+      addEventListener('error', event => { if (event.message) window.panelErrors.push(event.message); });
+      document.addEventListener('xrb-events', event => {
+        window.appsEvents = event.detail;
+        event.detail.addEventListener('status', status => {
+          if (status.data === 'null') window.sawNullStatus = true;
+        });
+      });
+      if (sessionStorage.getItem('test-hold-debug')) {
+        const realFetch = window.fetch;
+        const debugReady = new Promise(resolve => { window.releaseDebug = resolve; });
+        window.fetch = async (url, init) => {
+          if (new URL(url, location.href).pathname === '/api/debug') await debugReady;
+          return realFetch(url, init);
+        };
+      }` });
+    await navigate(f.url, `!!${caption}`);
+    // Leave the old page on the healthy app; the new document restores the persisted selection.
+    await evaluate(`window.__updateOldDocument = true;
+      sessionStorage.setItem('test-hold-debug', '1');
+      localStorage.setItem('panel.selected', 'invalid');
+      localStorage.setItem('panel.platformSlot.invalid', 'desktop');
+      localStorage.setItem('panel.appSettingsTab', 'app');`);
+    await f.start();
+    await until(() => evaluate(`!window.__updateOldDocument && (!!${modal} || document.querySelector('#dashboard')?.matches(':not([data-loading])'))`), 'Apps finished reloading');
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
+    assert.match(await evaluate(`${detail}.querySelector('.errors').textContent`), /manifest must be a JSON object/);
+    assert.equal(await evaluate(`${control}.hidden`), true);
+
+    // The dashboard can finish before the Apps EventSource connects while Debug is still loading.
+    await evaluate('window.releaseDebug()');
+    await until(() => evaluate('window.appsEvents?.readyState === EventSource.OPEN'), 'replacement Apps event stream is open');
+    f.replacement()!.hub.send('status', null);
+    await until(() => evaluate('window.sawNullStatus'), 'null host status delivered on the replacement stream');
+    assert.deepEqual(await evaluate('window.panelErrors'), []);
+    await evaluate(`document.querySelector('#projects [data-id="demo"]').click()`);
+    await until(() => evaluate(`${caption}?.value === 'Example' && !${control}.hidden`), 'healthy app is still selectable and runnable');
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
+  });
+});
+
+test('a timed-out Update offers a durable Restart that acts on the reachable original panel', options, async t => {
+  const f = await activationFixture(t), origin = f.original.panel.instanceId;
+  let attempts = 0;
+  f.original.panel.onRestart = () => {
+    if (++attempts > 1) { void f.replace(); return; }
+    // Simulate an attempt that did not stop the original server. Advance both clocks past the wait in this fixture.
+    (f.original.panel as unknown as { restartRequestedMs: number }).restartRequestedMs -= 31_000;
+  };
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${f.url}/design`, '!!document.xrbStatusBar');
+    await evaluate(`(() => { const now = Date.now; Date.now = () => now() + (window.__restartClockOffset ?? 0); window.__updateOldDocument = true; })()`);
+    await f.start();
+    await until(async () => attempts === 1 && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'initial restart in progress');
+    await evaluate('window.__restartClockOffset = 31_000');
+    await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
+    assert.equal(await evaluate(`!!${notice}.querySelector('[aria-label="Dismiss"]')`), false, 'the only working recovery action cannot be dismissed');
+    await sleep(5200);
+    assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), true);
+    await evaluate(click('Restart'));
+    await until(() => !!f.replacement()?.server.listening, 'replacement after restart retry');
+    await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
+    assert.equal(attempts, 2);
+    assert.deepEqual(f.posts, [origin]); assert.equal(f.replacementRestarts(), 0);
+  });
+});
+
+test('failed startup preparation leaves durable relaunch guidance without posting to a replacement', options, async t => {
+  const f = await activationFixture(t);
+  let preparerPosts = 0;
+  const preparer = createPreparer((req, res) => {
+    if (req.method === 'POST') preparerPosts++;
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/preparing') res.end(JSON.stringify({ preparing: true, failed: 'Test startup preparation failed.' }));
+    else { res.statusCode = 503; res.end('{}'); }
+  });
+  let closing: Promise<unknown> | undefined;
+  t.after(async () => { await closing; await new Promise<void>(resolve => preparer.close(() => resolve())); });
+  f.original.panel.onRestart = () => {
+    closing = f.original.close().then(() => new Promise<void>((resolve, reject) => {
+      preparer.once('error', reject);
+      preparer.listen(f.original.port, '127.0.0.1', resolve);
+    }));
+  };
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${f.url}/design`, '!!document.xrbStatusBar');
+    await f.start();
+    await until(() => evaluate(`${notice}?.textContent.includes('Relaunch the panel using the same shortcut or command')`), 'unreachable recovery guidance');
+    await sleep(5200);
+    assert.match(await evaluate(`${notice}.textContent`), /Test startup preparation failed/);
+    assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), false);
+    await evaluate(click('Check again'));
+    await until(() => evaluate(`${notice}?.textContent.includes('Relaunch the panel')`), 'manual check keeps recovery visible');
+    assert.deepEqual(f.posts, []); assert.equal(preparerPosts, 0);
+  });
+});

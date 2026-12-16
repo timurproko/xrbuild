@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+
+test('Render shows actual inherited values, matches presets, and restores sparse settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } });
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const go = async (id: string) => {
+      await navigate(f.server.url, '!!document.querySelector("nav .proj")');
+      await evaluate(`{const row=[...document.querySelectorAll('nav .proj')].find(e=>e.textContent.trim()===${JSON.stringify(id)}); row.click()}`);
+      await evaluate(`document.querySelector('#settings-tab-render')?.click()`);
+    };
+    const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .xrb-option-label')].map(e=>e.textContent.trim())`);
+    const expect = async (values: string[]) => {
+      for (let i = 0; i < 80; i++) { if (JSON.stringify(await labels()) === JSON.stringify(values)) return; await sleep(50); }
+      assert.deepEqual(await labels(), values);
+    };
+    const pick = async (field: string, value: string) => {
+      await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button').click()`);
+      return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)})?.click()`);
+    };
+    const persisted = async (check: (m: any) => boolean, id = 'launcher') => {
+      for (let i = 0; i < 80; i++) { if (check((await f.get(id)).manifest)) return; await sleep(50); }
+      assert.fail('Manifest never reached the expected Render state');
+    };
+    await go('launcher');
+    await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
+    await persisted(m => m.rendering === undefined && m.renderingPreset === undefined);
+    await pick('quality', 'Medium');
+    await persisted(m => m.renderingPreset === 'medium' && m.rendering === undefined);
+    await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
+    await persisted(m => m.rendering === undefined && m.renderingPreset === undefined);
+    await pick('ambientOcclusion', 'Off');
+    await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
+    await persisted(m => m.rendering?.ambientOcclusion === 'off');
+    await go('launcher');
+    await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
+    await evaluate(`document.querySelector('[name="rendering.quality"]').closest('.dropdown').querySelector('button').click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`), ['Low', 'Medium', 'High']);
+    await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()==='Medium').click()`);
+    await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
+    await persisted(m => m.renderingPreset === 'medium' && m.rendering === undefined);
+    await pick('quality', 'High');
+    await expect(['High', 'Full', 'MSAA 4x', '125%']);
+    await persisted(m => m.renderingPreset === 'high' && m.rendering === undefined);
+    await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
+    await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
+    await persisted(m => m.renderingPreset === undefined && m.rendering === undefined);
+    await go('plain');
+    await expect(['Custom', 'Not reported', 'Not reported', 'Not reported']);
+    const plain = await f.get('plain');
+    assert.equal((await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...plain.manifest,
+      rendering: { quality: 'high', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 } }, mtimeMs: plain.manifestMtimeMs })).status, 200);
+    await go('plain');
+    await expect(['Custom', 'Off', 'Auto', '75%']);
+    await pick('quality', 'Low');
+    await expect(['Low', 'Off', 'Auto', '75%']);
+    await persisted(m => m.renderingPreset === 'low' && m.rendering === undefined, 'plain');
+  });
+});
+
+test('a report does not replace a text draft, and one field can follow an unknown or nonstandard app value', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: {
+    rendering: { antialias: 'fxaa' }, appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: '', maxLength: 40 }],
+  } });
+  const panel = f.server.panel as any, idle = panel.runner.state();
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      const until = async (check: () => Promise<boolean>) => {
+        for (let i = 0; i < 80; i++) { if (await check()) return; await sleep(50); }
+        assert.fail('Expected Render state was not reached');
+      };
+      const scale = `document.querySelector('[name="rendering.renderScale"]').closest('.dropdown').querySelector('.xrb-option-label').textContent.trim()`;
+      const caption = `document.querySelector('[name="appSettings.caption"]')`;
+      const pickScale = async (value: string) => {
+        await evaluate(`document.querySelector('[name="rendering.renderScale"]').closest('.dropdown').querySelector('button').click()`);
+        await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)}).click()`);
+      };
+      await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
+      await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+      await until(async () => await evaluate(scale) === 'Not reported');
+      await pickScale('125%');
+      await until(async () => (await f.get()).manifest.rendering.renderScale === 1.25);
+      await pickScale('Clear override');
+      await until(async () => (await f.get()).manifest.rendering.renderScale === undefined);
+      assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
+      await until(async () => await evaluate(scale) === 'Not reported');
+
+      const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+      panel.runner.s = run;
+      panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'render-draft' }, close() {} };
+      // Use a fresh page so the earlier idle save's final redraw or the run transition cannot race the draft.
+      await navigate(f.server.url, `!!document.querySelector('[data-run-locked]') && !!${caption}`);
+      await evaluate(`document.querySelector('#settings-tab-app').click()`);
+      await until(async () => await evaluate(`${caption}.getBoundingClientRect().width > 0`));
+      await evaluate(`${caption}.focus()`);
+      await send('Input.insertText', { text: 'unfinished caption' });
+      assert.deepEqual(await evaluate(`[${caption}.value, document.activeElement === ${caption}]`), ['unfinished caption', true]);
+      const endpoint = new URL('/api/app-rendering?project=launcher&run=render-draft', f.server.url);
+      assert.equal((await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, legacyScale: .8 }) })).status, 204);
+      await sleep(250);
+      assert.deepEqual(await evaluate(`[${caption}.value, document.activeElement === ${caption}]`), ['unfinished caption', true]);
+      await evaluate(`${caption}.blur(); document.querySelector('#settings-tab-render').click()`);
+      await until(async () => await evaluate(scale) === '80%');
+      await pickScale('125%');
+      await until(async () => panel.runtimeSettings('launcher')?.rendering?.renderScale === 1.25);
+      await pickScale('Clear override');
+      await until(async () => await evaluate(scale) === '80%' && panel.runtimeSettings('launcher')?.rendering?.renderScale === undefined);
+      assert.deepEqual(panel.runtimeSettings('launcher').rendering, { antialias: 'fxaa' });
+      assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
+    });
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
+});

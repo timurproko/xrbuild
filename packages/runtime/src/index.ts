@@ -14,7 +14,7 @@ export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
 import { renderingFromLaunch, resolveRendering, selectRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
-import { watchAppRendering } from './app-rendering-client.ts';
+import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
@@ -267,6 +267,8 @@ export class Runtime {
   get rendering(): RenderingSettings { return this._rendering; }
   private _rendering: RenderingSettings;
   private renderingChoice: RenderingChoice;
+  private authoredRendering: RenderingChoice;
+  private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private readonly legacyResolutionScale: number | undefined;
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
@@ -446,7 +448,9 @@ export class Runtime {
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
     this.legacyResolutionScale = options.resolutionScale;
-    this.renderingChoice = pageRenderingChoice(options.rendering);
+    this.authoredRendering = selectRendering(options.rendering);
+    const launchRendering = pageRenderingChoice();
+    this.renderingChoice = selectRendering(launchRendering, this.authoredRendering);
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
@@ -454,10 +458,19 @@ export class Runtime {
     this.rebuildPasses();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     this.settings = connectAppSettings(options.appSettings, { live: !this.icon });
-    if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
-      initial: this.renderingChoice,
-      defaults: options.rendering ?? {},
-      apply: (choice) => { if (!this.disposed) this.applyRenderingChoice(choice); } });
+    if (!this.icon) {
+      const href = typeof location === 'undefined' ? '' : location.href;
+      this.stopLiveRendering = watchAppRendering({ href, initial: launchRendering, defaults: {}, apply: (overrides) => {
+        if (this.disposed || !this.managedRendering) return;
+        this.managedRendering.overrides = overrides;
+        this.applyRenderingChoice(selectRendering(overrides, this.authoredRendering));
+      } });
+      if (this.stopLiveRendering) {
+        const reporter = appRenderingReporter(href, this.legacyResolutionScale);
+        this.managedRendering = { overrides: launchRendering, reporter };
+        reporter.report(this.authoredRendering);
+      }
+    }
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -1128,7 +1141,14 @@ export class Runtime {
    * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts).
    */
   setRendering(choice: RenderingChoice): void {
-    this.applyRenderingChoice(selectRendering({ ...this.renderingChoice, ...choice }));
+    const managed = this.managedRendering;
+    if (!managed) {
+      this.applyRenderingChoice(selectRendering({ ...this.renderingChoice, ...choice }));
+      return;
+    }
+    this.authoredRendering = selectRendering({ ...this.authoredRendering, ...choice });
+    managed.reporter.report(this.authoredRendering);
+    this.applyRenderingChoice(selectRendering(managed.overrides, this.authoredRendering));
   }
 
   private resolveRenderingChoice(choice: RenderingChoice): RenderingSettings {
@@ -1406,7 +1426,8 @@ export class Runtime {
     this.restoreContextMenu();
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
-    this.stopLiveRendering?.(); this.stopLiveRendering = null; this.renderingListeners.clear();
+    this.stopLiveRendering?.(); this.stopLiveRendering = null;
+    this.managedRendering?.reporter.dispose(); this.managedRendering = null; this.renderingListeners.clear();
     this.settings.dispose();
     this.restoreCursor();
     this.disposeShell();

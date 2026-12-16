@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { connectAppSettings, type AppSetting } from '@app/runtime';
+import { connectAppSettings, renderingDocument, type AppSetting } from '@app/runtime';
+import { renderDeliveryOptions } from '../ui/render-settings.js';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';
@@ -94,6 +95,20 @@ test('embedded Desktop freezes App values; online delivery leaves the published 
   assert.equal(headset.launchUrl, launchUrl);
   assert.doesNotMatch(await fs.readFile(path.join(headset.app, 'index.html'), 'utf8'), /__APP_SETTINGS__/);
   assert.equal(await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8'), original);
+});
+
+test('Build and Publish staging leave an authored Render stamp alone without a panel choice', async t => {
+  const f = await fixture(t);
+  const authored = renderingDocument('<html><head><title>Fixture</title></head></html>', { renderScale: .75 });
+  await f.write('app/index.html', authored);
+  assert.deepEqual(renderDeliveryOptions({}), {});
+  const build = await prepareDelivery({ ...f.options, ...renderDeliveryOptions({}) }, path.join(f.root, 'build-render'));
+  assert.equal(await fs.readFile(path.join(build.app, 'index.html'), 'utf8'), authored);
+  const publication = { ...f.options, runtimeDir: '', pluginDirs: undefined, plugins: [], config: undefined };
+  const publish = await stagePackagerInputs({ ...publication, ...renderDeliveryOptions({}) }, path.join(f.root, 'publish-render'));
+  assert.equal(await fs.readFile(path.join(publish.app, 'index.html'), 'utf8'), authored);
+  const overridden = await stagePackagerInputs({ ...publication, ...renderDeliveryOptions({ rendering: { renderScale: 1.25 } }) }, path.join(f.root, 'override-render'));
+  assert.equal(await fs.readFile(path.join(overridden.app, 'index.html'), 'utf8'), renderingDocument(authored, { renderScale: 1.25 }));
 });
 
 test('frozen config metadata uses the exact portable JSON representation, including negative zero', async t => {

@@ -1388,7 +1388,8 @@ test('panel freshness reports server code changed after the process started', as
     p.startedMs = Date.now() + 3_600_000;
     let r = await request('GET', '/api/panel');
     assert.equal(r.status, 200, r.body);
-    assert.deepEqual(r.json, { pid: process.pid, startedMs: p.startedMs, outdated: false, newestSource: null });
+    assert.deepEqual(r.json, { pid: process.pid, startedMs: p.startedMs, outdated: false, newestSource: null,
+      instanceId: p.instanceId, updateActivation: null });
     // A start time before every scanned file: the newest of them is named, relative to the core or the workspace
     // (here a fixture plugin this suite wrote; its files share a file-time tick, so which one is not fixed).
     p.startedMs = 0;

@@ -6,6 +6,7 @@ import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.j
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
+import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
 import { resolveRun } from './run-resolver.js';
@@ -136,10 +137,21 @@ const settingsWriter = new SettingsWriter({
     }
   },
   rolledBack: (id, manifest, error) => {
+    const previous = selected()?.id === id ? selected().manifest : null;
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id) project.manifest = structuredClone(manifest);
-    if (selected()?.id === id) { renderDetail(true); for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner); }
+    const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
+    if (selected()?.id === id) {
+      if (appErrors.length) {
+        restoreAppSettingsFields(previous, manifest);
+        showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
+          .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
+      } else {
+        renderDetail(true);
+        for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner);
+      }
+    }
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
-    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
+    toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: appErrors[0]?.message ?? error.message, tone: 'err' });
   },
   changed: (id) => { if (selected()?.id === id) renderSettingsStatus(); },
 });
@@ -650,10 +662,10 @@ const loadHost = async () => {
 };
 async function loadRun() {
   const r = await api('GET', '/api/run');
-  state.run = r.state;
-  state.status = r.state.status;
+  state.run = r?.state ?? null;
+  state.status = state.run?.status ?? null;
   // Opened on an app that is already drawing: its rates are settled, show them at once.
-  state.statsSince = r.state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
+  state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
   renderRun();
   void hydrateRunOverrides();
 }
@@ -1359,7 +1371,7 @@ function field(label, name, value, opts = {}) {
   const labels = { ...opts.labels, ...opts.optionLabels };
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
-    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
+    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" ${opts.placeholder ? `data-placeholder="${esc(opts.placeholder)}"` : ''} data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}"${opts.inputAttributes ? ` ${opts.inputAttributes}` : ''} ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
@@ -1506,7 +1518,7 @@ async function applyAppRunSetting(p, id, value) {
 /** What a running app uses for a kind of live setting before any temporary change: the saved values. */
 function savedRunValues(p, kind) {
   const m = p.manifest ?? {};
-  if (kind === 'rendering') return { ...m.rendering };
+  if (kind === 'rendering') return renderIntent(m);
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
 /**
@@ -1515,7 +1527,7 @@ function savedRunValues(p, kind) {
  * at Stop is refused, not saved). Only the changed field is sent and merged over what the run uses. A refusal puts back
  * the value from before it, once, with the reason, unless a newer change of the same kind was sent since.
  */
-const runOverrideSeq = new Map();
+const runOverrideSeq = new Map(), runRenderWrites = new Map();
 async function applyRunOverride(p, kind, changed) {
   const startedMs = state.run.startedMs, key = `${p.id}|${kind}`, seq = (runOverrideSeq.get(key) ?? 0) + 1;
   runOverrideSeq.set(key, seq);
@@ -1527,12 +1539,17 @@ async function applyRunOverride(p, kind, changed) {
     if (next === undefined) delete values[kind]; else values[kind] = next;
     state.runtime = { ...state.runtime, [p.id]: { startedMs, values } };
   };
-  show({ ...(previous ?? savedRunValues(p, kind)), ...changed });
+  const base = previous ?? savedRunValues(p, kind);
+  show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline) : { ...base, ...changed });
   state.dirty = false;
   renderDetailAfterPress(true);
   try {
-    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
-    if (runOverrideSeq.get(key) === seq && result?.[kind]) show(result[kind]);
+    const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
+    const writeKey = `${key}|${startedMs}`;
+    const request = kind === 'rendering' ? (runRenderWrites.get(writeKey) ?? Promise.resolve()).catch(() => {}).then(send) : send();
+    if (kind === 'rendering') runRenderWrites.set(writeKey, request);
+    const result = await request.finally(() => { if (runRenderWrites.get(writeKey) === request) runRenderWrites.delete(writeKey); });
+    if (runOverrideSeq.get(key) === seq && result?.[kind]) { show(result[kind]); if (kind === 'rendering') renderDetailAfterPress(true); }
   } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
@@ -3479,29 +3496,62 @@ const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
-const QUALITY_DEFAULTS = { low: { scale: '75%', ao: 'Off' }, medium: { scale: '100%', ao: 'Half' }, high: { scale: '125%', ao: 'Full' } };
+const pendingRenderEdits = new Map();
+const FOLLOW_RENDERING = '~follow';
+const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 /** Saved Render choices; while running the same controls apply to that run only. */
 function renderingSettingsField(p, { divider = false } = {}) {
-  // While the app runs, its temporary Render settings show; the saved ones are back when the run ends.
-  const live = runOverrides(p)?.rendering;
-  const m = live ? { ...p.manifest, rendering: live } : p.manifest;
+  const m = p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return '';
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
-  const antialias = ANTIALIAS_CHOICES.some(([value]) => value === m.rendering?.antialias) ? m.rendering.antialias : 'auto';
-  const scale = RENDER_SCALE_CHOICES.includes(m.rendering?.renderScale) ? String(m.rendering.renderScale) : '';
-  const selectedQuality = QUALITY_CHOICES.find(([value]) => value === m.rendering?.quality)?.[0] ?? '';
-  const defaultProfile = QUALITY_DEFAULTS[selectedQuality];
-  const ao = AO_CHOICES.find(([value]) => value === m.rendering?.ambientOcclusion)?.[0] ?? '';
-  const choose = (label, key, value, choices, tooltip, defaultLabel) => field(label, `rendering.${key}`, value, {
-    options: [...(defaultLabel ? [''] : []), ...choices.map(([id]) => id)], optionLabels: Object.fromEntries(choices), defaultLabel,
-    raw: true, disabled: locked, title: title ?? tooltip,
-  });
-  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES, 'Preset for shadow detail, ambient occlusion, bloom allowance and render scale.', 'App default');
-  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ao, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.', defaultProfile ? `Preset (${defaultProfile.ao})` : 'App default (usually Off)');
+  const live = runOverrides(p);
+  const intent = live?.rendering ?? pendingRenderEdits.get(p.id)?.intent ?? renderIntent(m);
+  const values = renderValues(m, intent, live?.renderingBaseline);
+  const { antialias, renderScale, ambientOcclusion } = values;
+  const match = matchingQuality(values);
+  // A tuple can match without a complete preset being applied. Give that display-only state its own key so
+  // picking the matching preset still changes the value and applies its profile as well as the three fields.
+  const complete = intent.preset === match && Object.keys(intent).length === 1;
+  const selectedQuality = match && !complete ? `~match:${match}` : match;
+  const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
+  const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => {
+    const follow = key !== 'quality' && Object.hasOwn(intent, key);
+    const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
+    return field(label, `rendering.${key}`, value, {
+      options: options.map(([id]) => id), optionLabels: {
+        ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
+      }, defaultLabel, placeholder: key === 'quality' && matchLabel ? matchLabel : defaultLabel,
+      disabledOptions, raw: true, disabled: locked, title: title ?? tooltip,
+    });
+  };
+  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
+    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.', 'Custom');
+  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
   const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
-  const resolution = choose('Render scale', 'renderScale', scale, RENDER_SCALE_CHOICES.map(value => [String(value), `${Math.round(value * 100)}%`]),
-    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', defaultProfile ? `Preset (${defaultProfile.scale})` : 'App default (usually 100%)');
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
+  const specialScale = renderScale != null && !RENDER_SCALE_CHOICES.includes(renderScale);
+  const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
+  const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
+    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
+  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(intent).length ? 'disabled' : ''}>Reset rendering</button></div>`;
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
+}
+// Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
+function restoreAppSettingsFields(previous, saved) {
+  for (const setting of saved.appSettings ?? []) {
+    const name = setting.id;
+    const optimistic = previous?.appSettingValues?.[name] ?? setting.default;
+    const restored = saved.appSettingValues?.[name] ?? setting.default;
+    if (optimistic === restored) continue;
+    const input = $('#component-settings')?.querySelector(`[name="appSettings.${CSS.escape(name)}"]`);
+    if (!input || input.disabled) continue;
+    if (setting.type === 'toggle') {
+      if (input.checked === optimistic) input.checked = restored;
+    } else if (input.value === String(optimistic)) {
+      input.defaultValue = input.value = String(restored);
+      const dropdown = input.closest('.dropdown');
+      if (dropdown) refreshDropdown(dropdown);
+    }
+  }
 }
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;
@@ -3514,6 +3564,10 @@ function appSettingsField(p) {
       options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) });
     const lock = disabled ? 'disabled' : '';
     if (setting.type === 'toggle') return renderField(label, `<span class="xrb-switch" title="${esc(title)}"><input type="checkbox" role="switch" name="${name}" aria-label="${label}" ${value ? 'checked' : ''} ${lock}></span>`);
+    if (setting.type === 'text') {
+      const error = !disabled && state.fieldErrors[name];
+      return renderField(label, `<input type="text" data-app-setting-text name="${name}" aria-label="${label}" title="${esc(title)}" value="${esc(value)}"${setting.maxLength ? ` maxlength="${setting.maxLength}"` : ''}${setting.format === 'url' ? ' inputmode="url"' : ''}${error ? ' aria-invalid="true"' : ''} ${lock}>`, { error });
+    }
     return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" min="${setting.min}" max="${setting.max}" step="${setting.step}" value="${value}" required ${lock}>`);
   });
   return `<div class="xrb-stack component-settings-group" data-settings-key="app"><h2>App</h2><div class="settings-grid">${controls.join('')}</div></div>`;
@@ -3634,18 +3688,22 @@ function vscodeLink(workspaceRelative) {
 }
 
 function renderDetail(force = false) {
-  // Live events re-render the view; never throw away settings the developer is editing.
-  if (state.dirty && !force) return;
+  const p = selected();
+  // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
+  if (state.dirty && !force) {
+    if (!p?.manifest) syncRunDock(p);
+    return;
+  }
   // Nor cut a card height animation short (a platform save's own refresh arrives mid-animation): render after it.
   const animating = (state.detailAnimationUntil ?? 0) - performance.now();
   if (!force && animating > 0) {
+    if (!p?.manifest) syncRunDock(p);
     clearTimeout(state.detailRenderTimer);
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
   state.dirty = false;
   const el = $('#detail');
-  const p = selected();
   const toolsMenu = $('#project-tools-menu');
   const toolsHadFocus = document.activeElement === $('#project-tools');
   if (!toolsMenu.hidden && (!p || toolsMenu.dataset.project !== p.id)) closeMenu();
@@ -3980,8 +4038,19 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
+  el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(p, { preset: null })));
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
-    form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
+    form.addEventListener('input', (event) => {
+      if (event.target.name) state.dirty = true;
+      if (event.target.matches('[data-app-setting-text]') && state.fieldErrors[event.target.name]) {
+        delete state.fieldErrors[event.target.name]; setFieldError(event.target);
+      }
+    });
+    form.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text]')) return;
+      event.preventDefault();
+      event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
+    });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
       // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
@@ -4164,6 +4233,27 @@ function renderDetailAfterPress(force) {
  * build ends its process, so the station agent starts it again). Off by default; saved with the app (its packages ship it).
  */
 const closeButtonField = (m) => renderField('<span id="settings-close-button-label">Close button</span>', `<span class="settings-debug-switch" data-tooltip="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)"><span class="xrb-switch"><input type="checkbox" role="switch" name="closeButton" id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip ${m?.closeButton === true ? 'checked' : ''}></span></span>`, { tag: 'div' });
+async function saveRenderEdit(p, patch) {
+  if (p.readOnly) { renderDetail(true); return; }
+  if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
+  const previous = pendingRenderEdits.get(p.id), base = previous?.intent ?? renderIntent(p.manifest);
+  const edit = { intent: patchRenderIntent(p.manifest, base, patch) };
+  pendingRenderEdits.set(p.id, edit);
+  state.dirty = false;
+  renderDetailAfterPress(true);
+  edit.request = (previous?.request ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch);
+  });
+  try { await edit.request; }
+  finally {
+    if (pendingRenderEdits.get(p.id) === edit) {
+      try { await loadProjects(); }
+      finally { if (pendingRenderEdits.get(p.id) === edit) pendingRenderEdits.delete(p.id); }
+      renderDetailAfterPress(true);
+    }
+  }
+}
 async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
@@ -4229,28 +4319,17 @@ async function saveSettings(p, form, changedName) {
     await loadProjects(); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
-    if (p.readOnly) { renderDetail(true); return; }
     const key = changedName.split('.')[1], raw = get(changedName);
-    const value = !raw ? null : key === 'renderScale' ? Number(raw) : raw;
-    const patch = { [key]: value };
-    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', patch); return; }
-    const rendering = { ...m.rendering, ...patch };
-    if (value === null || key === 'antialias' && value === 'auto') delete rendering[key];
-    const update = project => { if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined }; };
-    for (const project of allProjects()) update(project);
-    update(p);
-    state.dirty = false;
-    renderDetailAfterPress(true);
-    await settingsWriter.entry(p.id)?.running;
-    try { await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch); }
-    finally { await loadProjects(); }
-    return;
+    if (!raw) return;
+    return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: raw === FOLLOW_RENDERING ? null : key === 'renderScale' ? Number(raw) : raw });
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
     if (p.readOnly || !setting) { renderDetailAfterPress(true); return; }
-    const text = get(changedName);
+    const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
+    const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
+    if (setting.type === 'text' && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value);
     const saved = { ...m.appSettingValues };
@@ -5941,18 +6020,25 @@ function connect() {
     // Whatever the render kept, the saved-settings lock follows the run state.
     lockSavedSettingsWhileRunning(selected());
   });
+  on('rendering-baseline', ({ projectId, startedMs, baseline }) => {
+    if (state.run?.phase === 'idle' || state.run?.projectId !== projectId || state.run.startedMs !== startedMs) return;
+    const held = state.runtime?.[projectId];
+    state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(held?.startedMs === startedMs ? held.values : {}), renderingBaseline: baseline } } };
+    // Leave an in-progress settings draft alone; the next safe render reads the updated baseline from state.
+    if (selected()?.id === projectId) renderDetailAfterPress(false);
+  });
   on('status', (s) => {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.
-    if (s.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
+    if (s?.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
     const wasUp = state.status?.pageFps != null;
     state.status = s;
-    if (s.runEpoch) state.run = { ...state.run, status: s };
+    if (s?.runEpoch) state.run = { ...state.run, status: s };
     // When the app began drawing steadily; a gap in frames starts the wait again.
-    if (!(s.pageFps > 0)) state.statsSince = null;
+    if (!(s?.pageFps > 0)) state.statsSince = null;
     else state.statsSince ??= performance.now();
     renderRun();
     // launching -> running: the list and the project header show the run state too.
-    if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
+    if (!wasUp && s?.pageFps != null) { renderProjects(); renderDetail(); }
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon());
@@ -6069,12 +6155,18 @@ function syncRunDock(p) {
   const m = p.manifest, running = projectRunning(p);
   const pending = running && (state.run?.phase === 'starting' || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
-  // Non-apps have no Run; the header still names the selected app. A Build/Publish platform (a packaged headset) does
-  // not hide it: Start runs the Run tab's own choice.
-  const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m)) && !isPackagedHeadset(m);
-  const runChoice = projectSurface(p) === 'display' ? platformChoiceOf(m) : (slotChoice(p, 'display') && choicesForSurface(p, 'display').includes(slotChoice(p, 'display')) ? slotChoice(p, 'display') : null) ?? (isPackagedHeadset(m) ? 'host:' : platformChoiceOf(m));
+  // Invalid manifests still have a project card (and can still be stopped if already running), but no platforms.
+  // A Build/Publish platform does not hide Start: it runs the Run tab's own choice.
+  const displayChoices = m ? choicesForSurface(p, 'display') : [];
+  const currentChoice = platformChoiceOf(m);
+  const onRunChoice = displayChoices.includes(currentChoice) && !isPackagedHeadset(m);
+  let runChoice = m ? currentChoice : null;
+  if (m && projectSurface(p) !== 'display') {
+    const storedRunChoice = slotChoice(p, 'display');
+    runChoice = displayChoices.includes(storedRunChoice) ? storedRunChoice : (isPackagedHeadset(m) ? 'host:' : currentChoice);
+  }
   const unsupported = headsetChoice(runChoice);
-  const runnable = !!m && m.kind === 'app' && choicesForSurface(p, 'display').length > 0;
+  const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   btn.hidden = !running && !runnable;
   // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".
@@ -6082,7 +6174,7 @@ function syncRunDock(p) {
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
   btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : 'Start';
   btn.dataset.tooltip = btn.title;
-  btn.disabled = pending || (!running && (busy || !available || unsupported));
+  btn.disabled = pending || (!running && (busy || !runnable || !available || unsupported));
   // Pause holds a native run's frame loop; browser previews have no host channel to pause.
   setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
@@ -6102,13 +6194,14 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
+  if (p.manifest?.kind !== 'app') return;
   // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is: a pin
   // holds the tab while Run's platform saves and the run starts (platform-state.js decides whether one is needed). A
   // platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so it starts
   // only when every save has landed.
   return platformFlow.runPress(p, () => {
     const current = selected();
-    if (current?.id !== p.id) return;
+    if (current?.id !== p.id || current.manifest?.kind !== 'app') return;
     return startProjectRun(current);
   });
 }));

@@ -1,5 +1,6 @@
 // Toasts: short notices in the bottom-right corner, shared by every panel page and plugin UI.
-//   toast({ title, message?, tone?: 'info'|'ok'|'warn'|'err'|'rebuild', actions?: [{ label, onClick? , href? }], id?, timeoutMs? }) -> { close }
+//   toast({ title, message?, tone?, actions?, id?, timeoutMs?, dismissible? }) -> { close }
+// Use dismissible:false with timeoutMs:0 only when hiding the notice would leave no recovery action.
 // Optional document/root arguments let embedded notices reuse this component in an isolated shadow root.
 // A toast with the same `id` replaces the previous one. Info and success fade after a few seconds (paused while hovered);
 // an error with actions stays until it is acted on or closed. Server code raises the same toast with a `toast` event.
@@ -25,7 +26,7 @@ function host(doc, root) {
   return layer;
 }
 
-export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs } = {}, doc = globalThis.document, root = doc) {
+export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs, dismissible = true } = {}, doc = globalThis.document, root = doc) {
   if (!doc || !title) return { close() {} };
   const layer = host(doc, root);
   if (!layer.childElementCount) layer.xrbRaise?.();
@@ -49,9 +50,13 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
     }
     body.append(row);
   }
-  const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.className = 'xrb-icon-button xrb-toast-close';
-  closeButton.setAttribute('aria-label', 'Dismiss'); closeButton.dataset.noTooltip = ''; closeButton.innerHTML = iconSvg('close');
-  card.append(dot, body, closeButton);
+  card.append(dot, body);
+  if (dismissible) {
+    const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.className = 'xrb-icon-button xrb-toast-close';
+    closeButton.setAttribute('aria-label', 'Dismiss'); closeButton.dataset.noTooltip = ''; closeButton.innerHTML = iconSvg('close');
+    closeButton.addEventListener('click', () => handle.close());
+    card.append(closeButton);
+  }
   layer.append(card);
   const sticky = (card.dataset.tone === 'err' || card.dataset.tone === 'rebuild') && valid.length > 0;
   const life = Number.isFinite(timeoutMs) ? timeoutMs : sticky ? 0 : card.dataset.tone === 'err' || card.dataset.tone === 'warn' ? 8000 : 5000;
@@ -66,7 +71,6 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
   };
   card.addEventListener('pointerenter', () => clearTimeout(timer));
   card.addEventListener('pointerleave', arm);
-  closeButton.addEventListener('click', () => handle.close());
   if (id) open.set(id, handle);
   arm();
   return handle;

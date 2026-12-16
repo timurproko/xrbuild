@@ -43,8 +43,8 @@ export function updateTooltip(status, now = Date.now()) {
     if (!repo) return '';
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
     if (!repo.available) return `${label}: ${repo.reason ?? 'needs attention.'}`;
+    if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories have diverged; reconcile them manually before updating.`;
     if (repo.unfinished) return `${label}: the last update did not finish; run Update again.`;
-    if (repo.ahead) return `${label}: ${commitCount(repo.ahead)} not on the cached upstream; reconcile local history first.`;
     const checked = repo.checkedMs ? `, checked ${agoText(repo.checkedMs, now)}` : ', not fetched yet';
     return `${label}: ${repo.behind ? `${commitCount(repo.behind)} behind` : 'no missing commits in'} cached ${repo.upstream || 'upstream'}${checked}.`;
   };
@@ -72,7 +72,7 @@ function updatePresentation(job, error, running, failed, phase) {
   const repositoryLines = result?.repositoryLines ?? result?.repositories?.map(repo => {
     const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
     const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
-    const reason = repo.state === 'failed' ? `; ${(repo.error || 'needs attention').replace(/^(Check|Fetch|LFS|Pull): (Core|Workspace): /, '').split(';')[0].slice(0, 220)}` : '';
+    const reason = repo.state === 'failed' ? `; ${(repo.error || 'needs attention').replace(/^(Check|Fetch|LFS|Pull): (Core|Workspace): /, '').replace(/\.$/, '').slice(0, 360)}` : '';
     return `${label}: ${revision}${reason}.`;
   });
   const nextAction = result?.nextAction ?? (result?.restartRequired ? 'Restart to load updated code.' : failed ? 'See the output below for recovery details.' : '');
@@ -407,16 +407,16 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
         options.onComplete?.(job);
         if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
-        if (autoRestartsAfter(job) || job.kind === 'host-rebuild' && job.state === 'done' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
+        if (autoRestartsAfter(job)) {
+          // The originating panel owns Update activation even if this page reloads or closes.
           progress.close({ restart: false });
-          // No dialog: the panel restarts by itself as soon as it is idle. A running app or active panel work is never
-          // stopped; the restart waits for it, with one quiet notice saying what it waits for.
+        } else if (job.kind === 'host-rebuild' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
+          progress.close({ restart: false });
           let told = false;
           const outcome = await (await import('./navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason) => {
             if (told) return; told = true;
             toast({title: 'Restarts when the panel is idle', tone: 'info', message: reason || 'Current work is still running.'});
           }});
-          // Only a restart that could not happen brings the dialog back, with the reason and its Restart action.
           if (outcome?.refused) progress.show({...job, restartRefused: outcome.refused});
         }
         return job;

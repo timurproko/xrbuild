@@ -2,7 +2,8 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, patchRendering, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, resolveRendering, selectRendering, type RenderingChoice, type RenderingPatch } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, type RenderingChoice } from '@app/runtime';
+import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/render-settings.js';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -74,7 +75,7 @@ import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsP
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
+import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -298,8 +299,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 export interface RuntimeSettings {
   componentSettings?: Record<string, Record<string, string>>;
   appSettings?: AppSettingValues;
-  /** Render settings chosen during this run: both fields, replacing the saved ones for this run only. */
-  rendering?: RenderingChoice;
+  /** Sparse temporary choices replace the saved intent, including when empty after reset. */
+  rendering?: RenderIntent;
+  renderingBaseline?: RenderBaseline;
   /** The cursor chosen during this run, replacing the saved one for this run only. */
   cursor?: AppCursor;
 }
@@ -519,6 +521,9 @@ export class Panel {
   private stagingRecovery = true;
   /** Opaque identity for this running panel instance; restart recovery waits for it to change. */
   readonly instanceId = randomUUID();
+  private pendingUpdateActivation: { jobId: number; message: string; notBefore: number } | null = null;
+  private updateActivationTimer: ReturnType<typeof setTimeout> | null = null;
+  private restartRequestedMs = 0;
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
   readonly debugTools: DebugTools;
@@ -601,8 +606,11 @@ export class Panel {
       // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
       if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
-      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
-      else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
+      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) {
+        const result = job.kind === 'update' ? job.result as UpdateResult | undefined : undefined;
+        if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
+        else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
+      } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
@@ -622,6 +630,7 @@ export class Panel {
         void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
       }
       hub.send('run', s);
+      if (this.pendingUpdateActivation) this.hub.send('update-activation', this.updateActivation());
       hub.send('projects-changed', { projectId: s.projectId });
     });
     this.runner.on('status', (s) => {
@@ -928,6 +937,56 @@ export class Panel {
       this.extensions.busy ? 'Panel extension work is running' : '',
       this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartWorkPending() || this.captureOwner ? 'Panel work is preparing or changing' : '',
     ].filter(Boolean);
+  }
+
+  private updateStartup: Promise<LoadedUpdateRevisions> | null = null;
+
+  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> {
+    return this.updateStartup ??= loadedUpdateRevisions(this.repo, this.workspace, this.updateDeps.git);
+  }
+
+  private async updateActivationOrigin() {
+    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
+  }
+
+  async resumeActivatedWorkspace(): Promise<void> {
+    const replacement = await this.updateActivationOrigin();
+    if (!replacement) return;
+    const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
+    if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
+  }
+
+  /** Only this panel instance can activate its completed Update; a page is just an observer. */
+  updateActivation() {
+    const pending = this.pendingUpdateActivation;
+    if (!pending) return null;
+    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending,
+      appRun: this.runner.busy ? this.runner.state().startedMs : null };
+  }
+
+  private queueUpdateActivation(jobId: number, result: UpdateResult): void {
+    if (this.restartPending) return;
+    const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
+      ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
+    this.pendingUpdateActivation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
+    this.hub.send('update-activation', this.updateActivation());
+    if (this.updateActivationTimer) return;
+    const check = () => {
+      this.updateActivationTimer = null;
+      if (this.restartPending || !this.pendingUpdateActivation) return;
+      if (Date.now() >= this.pendingUpdateActivation.notBefore && !this.maintenanceActivity().length) this.beginRestart();
+      else this.updateActivationTimer = setTimeout(check, 250).unref();
+    };
+    this.updateActivationTimer = setTimeout(check, 250).unref();
+  }
+
+  private beginRestart(retry = false): void {
+    if (this.restartPending && !retry) return;
+    this.restartPending = true;
+    this.restartRequestedMs = Date.now();
+    this.hub.send('update-activation', this.updateActivation());
+    log('[panel] restart requested');
+    setTimeout(() => this.onRestart(), 50);
   }
 
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
@@ -1449,7 +1508,7 @@ export class Panel {
     try {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
@@ -2648,7 +2707,7 @@ ${target.identity.slug}`;
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
         appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
@@ -2767,16 +2826,36 @@ ${target.identity.slug}`;
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
   appRendering(p: Project): RenderingChoice {
-    return selectRendering(this.runtimeSettings(p.id)?.rendering ?? p.manifest?.rendering);
+    return renderForRuntime(p.manifest ?? undefined, this.runtimeSettings(p.id)?.rendering);
+  }
+
+  reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
+    if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
+    const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale')) throw new HttpError(400, 'Invalid rendering baseline');
+    const { authored, legacyScale } = body as Partial<RenderBaseline>;
+    if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
+    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}) };
+    if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
+    this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
+    this.hub.send('rendering-baseline', { projectId, startedMs, baseline });
+  }
+
+  private renderEdit(body: unknown): RenderEdit {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'rendering must be an object');
+    const { preset, ...fields } = body as RenderEdit;
+    if (Object.hasOwn(body, 'preset') && (preset !== null && !isQualityPreset(preset) || Object.keys(fields).length)) throw new HttpError(400, 'Choose one rendering preset or reset rendering');
+    const errors = renderingChoiceErrors(fields, true);
+    if (errors.length) throw new HttpError(400, errors[0].message, errors);
+    return body as RenderEdit;
   }
 
   /**
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
    * through `setRunSettings` instead. Only the provided Render fields change. Bundled apps keep theirs locked.
    */
-  async saveAppRendering(p: Project, body: unknown): Promise<RenderingChoice> {
-    const errors = renderingChoiceErrors(body, true);
-    if (!body || errors.length) throw new HttpError(400, errors[0]?.message ?? 'rendering must be an object', errors);
+  async saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> {
+    const patch = this.renderEdit(body);
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
@@ -2788,9 +2867,8 @@ ${target.identity.slug}`;
       const write = async () => {
         const fresh = await readProject(p.dir, p.id, p.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-        const rendering = patchRendering(fresh.manifest.rendering, body as RenderingPatch);
-        const manifest: Manifest = { ...fresh.manifest };
-        if (Object.keys(rendering).length) manifest.rendering = rendering; else delete manifest.rendering;
+        const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
+        const manifest = withRenderIntent(fresh.manifest, rendering);
         const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
           throw e;
@@ -2887,9 +2965,8 @@ ${target.identity.slug}`;
     const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
     if (body.rendering !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
-      const errors = renderingChoiceErrors(body.rendering, true);
-      if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      next.rendering = patchRendering(current.rendering ?? p.manifest?.rendering, body.rendering as RenderingPatch);
+      const manifest = this.manifestOf(p);
+      next.rendering = patchRenderIntent(manifest, current.rendering ?? renderIntent(manifest), this.renderEdit(body.rendering), current.renderingBaseline);
     }
     if (body.cursor !== undefined) {
       const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
@@ -2900,19 +2977,18 @@ ${target.identity.slug}`;
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
-    let appPatch: AppSettingValues | undefined;
+    // Recheck identity and compose the live snapshot after any awaits, so two writes cannot bypass the payload limit.
+    const after = this.runner.state();
+    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
     if (body.appSettings !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
       const settings = p.manifest?.appSettings ?? [];
       if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
-      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings');
+      const live = this.runtimeSettings(p.id)?.appSettings;
+      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings', live, p.manifest?.appSettingValues);
       if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      appPatch = body.appSettings as AppSettingValues;
+      next.appSettings = { ...live, ...body.appSettings as AppSettingValues };
     }
-    // The run may have ended while the saved values were read.
-    const after = this.runner.state();
-    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
-    if (appPatch) next.appSettings = { ...this.runtimeSettings(p.id)?.appSettings, ...appPatch };
     return this.setRuntimeSettings(p.id, next);
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
@@ -2977,7 +3053,7 @@ ${target.identity.slug}`;
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
         if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
-        for (const [key, value] of renderingLaunchParameters(m.rendering)) url.searchParams.set(key, value);
+        for (const [key, value] of renderingLaunchParameters(renderForRuntime(m))) url.searchParams.set(key, value);
         for (const [key, value] of appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues))) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
@@ -3121,8 +3197,8 @@ ${target.identity.slug}`;
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
       });
@@ -3946,7 +4022,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET panel':
-        sendJson(res, 200, this.panelFreshness());
+        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation() });
         return true;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
@@ -4062,7 +4138,7 @@ ${target.identity.slug}`;
         // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
         sendJson(res, 202, jobSummary(this.startJob('update', null, 'update', async ctx => {
           await this.updateStatusRead?.catch(() => {});
-          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps });
+          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
         })));
         return true;
       }
@@ -4171,19 +4247,31 @@ ${target.identity.slug}`;
       case 'POST restart': {
         const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
         if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
-        const { confirm, ifIdle, expectedInstanceId } = await readJson<{ confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string }>(req);
+        const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{
+          confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string; expectedRun?: number; retryUpdateActivation?: boolean;
+        }>(req);
         const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
         if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
-        if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
-        if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
+        if ([confirm, ifIdle, retryUpdateActivation].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+          throw new HttpError(400, 'Restart flags must be boolean');
+        if ((ifIdle || retryUpdateActivation || expectedInstanceId !== undefined || expectedRun !== undefined) && expectedInstanceId !== this.instanceId)
+          throw new HttpError(409, 'The panel instance has changed');
+        if (ifIdle && confirm !== false) throw new HttpError(409, 'Automatic restart cannot force active work');
+        // A person can retry a timed-out Update restart only on the still-serving, idle originating instance.
+        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !this.restartPending || Date.now() - this.restartRequestedMs < 30_000))
+          throw new HttpError(409, 'The previous Update restart has not timed out.');
         const busy = this.maintenanceActivity();
-        if (busy.length && !confirm) throw new HttpError(409, ifIdle ? 'Waiting for the panel to become idle' : `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, ifIdle ? { retryWhenIdle: true } : { needsConfirm: 'restart' });
-        sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
-        if (!this.restartPending) {
-          this.restartPending = true;
-          log('[panel] restart requested');
-          setTimeout(() => this.onRestart(), 50);
+        const appRun = this.runner.busy ? this.runner.state().startedMs : null;
+        // Update's Restart now only confirms stopping the app shown in its notice, not newly started or other work.
+        const scopedConfirm = expectedRun !== undefined;
+        if (scopedConfirm && !this.pendingUpdateActivation) throw new HttpError(409, 'No Update is waiting for restart');
+        const canStopApp = confirm && Number.isSafeInteger(expectedRun) && appRun === expectedRun && busy.length === 1;
+        if (busy.length && (scopedConfirm ? !canStopApp : !confirm)) {
+          if (ifIdle || scopedConfirm) throw new HttpError(409, 'Waiting for the panel to become idle', { retryWhenIdle: true, appRun });
+          throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
+        sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
+        this.beginRestart(retryUpdateActivation);
         return true;
       }
       case 'POST quit': {
@@ -4208,6 +4296,9 @@ ${target.identity.slug}`;
   }
 
   async dispose(): Promise<void> {
+    if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
+    this.updateActivationTimer = null;
+    this.pendingUpdateActivation = null;
     // API Quit/Restart refuse active maintenance. An explicit server shutdown still drains owned builders before exit.
     const maintenance = this.jobs.active().filter(job => ['host-rebuild', 'update'].includes(job.kind));
     for (const job of maintenance) this.jobs.cancel(job.id);
