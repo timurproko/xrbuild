@@ -213,6 +213,8 @@ cmake --build plugins/<p>/build --config Release
 
 ## Run
 
+Starting a work session? See the [XR Build working-mode playbook](docs/working-mode.md).
+
 ### Start a dev environment
 
 To run the control panel on an isolated copy of the private `.xrbuild/` workspace, with its projects, run from the

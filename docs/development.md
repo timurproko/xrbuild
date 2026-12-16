@@ -10,6 +10,7 @@ repository-development commands or the separate XR Build Dev Start-menu shortcut
 
 Related: [Confidentiality](confidentiality.md) for what must stay out of this repository, and
 [Private workspace](private-workspace.md) for the ignored `.xrbuild/` clone.
+For session setup and handoff, see the [working-mode playbook](working-mode.md).
 
 ## Module boundaries
 
