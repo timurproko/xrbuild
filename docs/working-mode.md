@@ -12,12 +12,15 @@ The shared `change-delivery` skill governs delivery in both repositories.
    curl --noproxy 127.0.0.1 --max-time 3 -fsS http://127.0.0.1:5181/api/ping
    ```
 
-   Check that `app` is `xrb-control-panel`, `repo` is the main checkout and `workspace` is its `.xrbuild/`.
-   If it matches, reuse it. **Never stop, quit or restart an already running panel on 5181.** If the port
-   answers for something else, leave it alone and report the conflict. A timeout does not prove the port is free.
+   Check that `app` is `xrb-control-panel`, `repo` is the main checkout, and both `workspace` and `projects`
+   point to its `.xrbuild/` root. A matching workspace alone isn't enough: the panel can serve apps from a
+   separate project root. If all fields match, reuse it. **Never stop, quit or restart an already running
+   panel on 5181.** Leave a mismatched panel or other listener alone and report the conflict. A timeout does
+   not prove the port is free.
 2. If the panel isn't running and 5181 is free, start it **from the main core checkout** with
-   `XRB_PANEL_PORT=5181 pnpm panel:repo` (Git Bash). In a linked checkout without its own private clone, that
-   script can start a snapshot instead. Recheck `/api/ping` and give the person `http://127.0.0.1:5181`.
+   `XRB_PANEL_PORT=5181 pnpm panel:repo --projects=.xrbuild` (Git Bash). The explicit project root overrides
+   `XRB_PROJECTS_HOME`. In a linked checkout without its own private clone, the script can start a snapshot
+   instead. After launch, recheck all four `/api/ping` fields before giving the person `http://127.0.0.1:5181`.
 3. Report the core checkout and workspace in use (5181 uses the live workspace, not a dev generation).
    For update availability, read `/api/update/available` on that panel and check `core.available` and
    `core.checkedMs`. If `core` is missing, or the result isn't current, say availability is unknown.
@@ -50,7 +53,8 @@ delivery live on 'projects/apps/<app>' --for 8h
 delivery live status 'projects/apps/<app>'
 ```
 
-In the live panel, use **Dev server** and **Run** to see app edits. Imported source changes can hot-reload;
+Before using **Dev server** and **Run** to see app edits, confirm the panel's `projects` root is the live
+`.xrbuild/` as above, not another checkout with an app of the same name. Imported source changes can hot-reload;
 for settings read at launch, **Stop** the app and **Run** it again when the person is ready. Don't restart the panel.
 
 - Keep panel-managed files out of commits: `runtime/`, managed `libraries/` copies, `.app-core-copies.json`,
