@@ -1010,21 +1010,36 @@ static void testHandTimelineFiles() {
   swprintf_s(id, L"%032lx", GetCurrentProcessId());
   EXPECT(validTicket(id) && !validTicket(L"../trace.json"));
   EXPECT(!publishFile(LR"(\\.\pipe\diagnostic)", id, "never write", cancel));
-  auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()).make_preferred();
-  if (!root.has_filename()) root = root.parent_path();
-  auto dir = root / (L"hand-timeline-" + std::wstring(id));
-  const auto pending = dir / (L"pending-" + std::wstring(id));
-  EXPECT(std::filesystem::create_directory(dir));
-  { std::ofstream existing(pending); existing << "untouched"; }
-  EXPECT(!publishFile(root, id, "cannot overwrite", cancel));
-  { std::ifstream existing(pending); std::string text; existing >> text; EXPECT(text == "untouched"); }
-  std::filesystem::remove(pending);
-  std::filesystem::remove(dir);
-  EXPECT(publishFile(root, id, "numeric trace", cancel));
-  { std::ifstream ready(dir / L"trace.json"); std::string text; std::getline(ready, text); EXPECT(text == "numeric trace"); }
-  EXPECT(!std::filesystem::exists(pending));
-  std::filesystem::remove(dir / L"trace.json");
-  std::filesystem::remove(dir);
+  wchar_t testRoot[1024]{};
+  const DWORD len = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  if (len && len < _countof(testRoot)) {
+    auto root = std::filesystem::canonical(testRoot).make_preferred();
+    if (!root.has_filename()) root = root.parent_path();
+    const auto dir = root / (L"hand-timeline-" + std::wstring(id));
+    const auto pending = dir / (L"pending-" + std::wstring(id));
+    std::error_code error;
+    const bool created = std::filesystem::create_directory(dir, error);
+    EXPECT(created);
+    if (!created) return; // A collision is not ours to write or remove.
+    {
+      FileHandle existing(CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+      EXPECT(static_cast<bool>(existing));
+      if (!existing) return;
+      DWORD bytes = 0;
+      EXPECT(WriteFile(existing.get(), "untouched", 9, &bytes, nullptr) && bytes == 9);
+    }
+    EXPECT(!publishFile(root, id, "cannot overwrite", cancel));
+    { std::ifstream existing(pending); std::string text; existing >> text; EXPECT(text == "untouched"); }
+    std::filesystem::remove(pending);
+    std::filesystem::remove(dir);
+    const bool published = publishFile(root, id, "numeric trace", cancel);
+    EXPECT(published);
+    if (!published) return;
+    { std::ifstream ready(dir / L"trace.json"); std::string text; std::getline(ready, text); EXPECT(text == "numeric trace"); }
+    EXPECT(!std::filesystem::exists(pending));
+    std::filesystem::remove(dir / L"trace.json");
+    std::filesystem::remove(dir);
+  } else std::puts("Hand-timeline file fixture skipped: run in managed APP_TEST_ROOT");
 
   // Simulate a filesystem call that does not return until *after* writer destruction.
   auto release = std::make_shared<std::atomic<bool>>(false);
@@ -1092,6 +1107,7 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
     testHandTimeline();
     testHandTimelineFiles();
+    testPluginCatalog();
     return g_failures ? 1 : 0;
   }
   testHandTimeline();
