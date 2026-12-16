@@ -8,7 +8,7 @@ import type { IconNode } from './icon.ts';
 import { buttonVisual } from './default-visuals.ts';
 import { play } from './sound.ts';
 import { approach } from './theme.ts';
-import { onCapColor, type ThemeOptions } from './visual-theme.ts';
+import { ON_CAP, onCapColor, type ThemeOptions, type UiKitTheme } from './visual-theme.ts';
 
 export interface ButtonOptions extends ThemeOptions {
   title: string;
@@ -29,13 +29,36 @@ const CAP_DEPTH = 0.017;
 const TRAVEL = 0.0045;
 const REST = 0;  // the cap's back at rest: on the base plane
 
+const capInks = new WeakMap<UiKitTheme, { rest: THREE.Color; pressed: THREE.Color }>();
+let inkContext: CanvasRenderingContext2D | null = null;
+function cssInk(style: string, fallback: THREE.Color): THREE.Color {
+  // Use the same CSS parser as the glyph canvases, including modern rgb() and other colour spaces.
+  const ctx = inkContext ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!ctx) return fallback;
+  ctx.fillStyle = fallback.getStyle();
+  ctx.fillStyle = style;
+  if (/^#[\da-f]{6}$/i.test(ctx.fillStyle)) return new THREE.Color(ctx.fillStyle);
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+}
+function capInkEndpoints(theme: UiKitTheme, pressed: string) {
+  let inks = capInks.get(theme);
+  if (!inks) {
+    const rest = cssInk(onCapColor(theme), new THREE.Color(ON_CAP));
+    inks = { rest, pressed: cssInk(pressed, rest) };
+    capInks.set(theme, inks);
+  }
+  return inks;
+}
+
 export class Button extends Control {
   clicks = 0;
   private readonly cap: THREE.Group;
   private readonly capMaterial: THREE.MeshStandardMaterial;
   private readonly glyph: ReturnType<typeof buttonVisual>['glyph'];
   private readonly ink = new THREE.Color();
-  private readonly pressedInk = new THREE.Color();
   private inkTravel = 0;
   private readonly poke: PokeTarget;
   private readonly cursor = touchCursor();
@@ -87,7 +110,8 @@ export class Button extends Control {
     this.capMaterial.color.set(colors.cap).lerp(new THREE.Color(colors.accent), pressed ? 0.55 : this.hover * 0.25);
     this.capMaterial.emissive.set(colors.accent).multiplyScalar(pressed ? 0.25 : this.hover * 0.08);
     if (colors.onCapPressed !== undefined) {
-      this.glyph.setCapInk(this.ink.set(onCapColor(this.theme)).lerp(this.pressedInk.set(colors.onCapPressed), this.inkTravel / TRAVEL));
+      const { rest, pressed } = capInkEndpoints(this.theme, colors.onCapPressed);
+      this.glyph.setCapInk(this.ink.copy(rest).lerp(pressed, this.inkTravel / TRAVEL));
     }
     this.fade(0);
   }

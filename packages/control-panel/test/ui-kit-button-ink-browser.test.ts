@@ -37,8 +37,9 @@ test('UI Kit cap glyph ink follows browser pointer holds, cancellation, disable 
     window.fixture = { step, ink, glass: glassTheme.colors.onCapPressed.slice(1),
       cancel: () => canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId: 1})),
       enable: (i, enabled) => buttons[i].setEnabled(enabled),
-      theme: (i, kind) => buttons[i].setTheme(kind === 'blue' ? accentThemeFor('#168aff') : kind === 'custom'
-        ? { ...glassTheme, colors: { ...glassTheme.colors, onCap: '#aabbdc', onCapPressed: '#551188' } } : glassTheme),
+      theme: (i, kind) => buttons[i].setTheme(kind === 'blue' ? accentThemeFor('#168aff')
+        : kind === 'glass' ? glassTheme : { ...glassTheme, colors: { ...glassTheme.colors, onCap: 'rgb(0 255 255)',
+          onCapPressed: kind === 'custom' ? 'rgb(85 17 136)' : undefined } }),
       hold: i => buttons[i].poke.state.held, clicks: i => buttons[i].clicks,
     };
   `;
@@ -69,10 +70,18 @@ test('UI Kit cap glyph ink follows browser pointer holds, cancellation, disable 
       await evaluate(`fixture.theme(${i}, 'blue')`);
       assert.deepEqual(await ink(), ['ffffff', [255, 255, 255]]);
       assert.equal(await held(), true);
-      await evaluate(`fixture.theme(${i}, 'glass')`);
+      await evaluate(`fixture.theme(${i}, 'normal-only')`);
+      assert.deepEqual(await ink(), ['ffffff', [0, 255, 255]], 'without pressed ink the ordinary CSS color is in the canvas');
+      await evaluate(`fixture.theme(${i}, 'custom')`);
+      assert.deepEqual(await ink(), ['551188', [255, 255, 255]], 'modern CSS syntax supplies the held endpoint');
       await pointer('mouseReleased'); await step(10);
       assert.equal(await held(), false);
-      assert.deepEqual(await ink(), ['ffffff', [255, 255, 255]]);
+      assert.deepEqual(await ink(), ['00ffff', [255, 255, 255]], 'release restores the ordinary CSS color, not a prior blend');
+      await pointer('mousePressed'); await step();
+      assert.deepEqual(await ink(), ['551188', [255, 255, 255]]);
+      await pointer('mouseReleased'); await step(10);
+      assert.deepEqual(await ink(), ['00ffff', [255, 255, 255]], 'repeated presses use the same endpoints');
+      await evaluate(`fixture.theme(${i}, 'glass')`);
 
       await pointer('mousePressed'); await step();
       assert.equal(await held(), true);
@@ -88,7 +97,7 @@ test('UI Kit cap glyph ink follows browser pointer holds, cancellation, disable 
       await pointer('mouseReleased');
       await evaluate(`fixture.enable(${i}, true)`); await step(10);
       assert.deepEqual(await ink(), ['ffffff', [255, 255, 255]]);
-      assert.equal(await evaluate(`fixture.clicks(${i})`), 3);
+      assert.equal(await evaluate(`fixture.clicks(${i})`), 4);
     }
   });
 });
