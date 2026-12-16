@@ -4,7 +4,7 @@
 
 ### Requirement: Each app selects a debug preset
 
-When Debug applies, the lower Debug section SHALL be the app's one editor for a set of workspace layouts and its overlay switch. With no layouts selected, the overlay SHALL read Off and be disabled. Deleted layout IDs SHALL be silently removed from selections, with no default substitution. Layouts and topic bindings SHALL remain separately owned.
+When Debug applies, the lower Debug section SHALL be the app's one editor for a set of workspace layouts and its overlay switch. With no layouts selected, the overlay SHALL read Off and be disabled. Deleted layout references SHALL be silently removed from working and named selections. Recreating a name or restoring a deleted built-in SHALL NOT revive its former references. Layouts and topic bindings SHALL remain separately owned.
 
 #### Scenario: Fresh app preferences
 - **WHEN** an app has no Debug layouts selected
@@ -43,6 +43,12 @@ When Debug applies, the lower Debug section SHALL be the app's one editor for a 
 - **WHEN** a selected layout is deleted in Debug
 - **THEN** it silently disappears from every selection; other layout IDs remain and the last deletion leaves Overlay Off and disabled
 - **AND** before a new layout may be selected or a later operation admitted, app-local enablement for an emptied saved selection is Off; an earlier admitted snapshot is unchanged
+
+#### Scenario: Recreate before the next refresh
+- **GIVEN** working and named selections reference a layout that is deleted while the app is not open in Apps
+- **WHEN** a layout using the same name or internal ID is recreated, including a deleted built-in restored by Debug Reset, before the next read
+- **THEN** neither selection resolves the replacement without an explicit new selection
+- **AND** if the last working layout was removed, saved Overlay remains Off through reload and the next admission; previously admitted snapshots are unchanged
 
 #### Scenario: Debug unavailable
 - **WHEN** Debug is unavailable or unsupported for the active Run platform

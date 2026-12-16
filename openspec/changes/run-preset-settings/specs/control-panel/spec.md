@@ -32,7 +32,13 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 
 #### Scenario: Preset changed or deleted before Apply
 - **WHEN** a named record was changed or removed after the menu read, or the destination working revision changed
-- **THEN** Apply is refused without modifying either store; the person can reload and choose again, rather than copying stale values or switching records automatically
+- **THEN** Apply is refused without changing the saved library, working copy or app-local Overlay document and revision, even if the requested replacement would empty the layout selection
+- **AND** the person can reload and choose again, rather than copying stale values or switching records automatically
+
+#### Scenario: Refresh finishes after a menu action
+- **GIVEN** the menu or Save dialog still shows an older revision while a refresh is pending
+- **WHEN** the person chooses a row or confirms Save and the refresh returns a newer revision
+- **THEN** the action uses only the displayed revision or requires a fresh selection; it does not apply or overwrite the newer record from the old controls
 
 #### Scenario: Saved contribution is unavailable
 - **WHEN** a person applies a current, structurally checked record whose plugin contribution has no installed matching owner or schema version
@@ -179,6 +185,10 @@ An applicable saved but unavailable display, monitor, tracker/input or other run
 - **WHEN** a selected display provider or monitor disappears after capabilities have loaded
 - **THEN** General still displays that choice, the disabled Start action explains the blocker and a new Run is not admitted from any workflow tab
 - **AND** no working or library value is rewritten merely because availability changed
+
+#### Scenario: Choose a newly enumerated monitor
+- **WHEN** the person chooses a newly enumerated screen from General
+- **THEN** the panel verifies the current choice before binding and saving it; a stale selection is refused with refresh guidance, without changing the saved choice or rebinding a preset
 
 #### Scenario: Remove a missing choice
 - **WHEN** Hand input becomes unavailable or the person replaces a selected unavailable value
