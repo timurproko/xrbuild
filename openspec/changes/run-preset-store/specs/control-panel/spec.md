@@ -19,9 +19,14 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 - **WHEN** a caller uses the existing panel UI, Run, Publish, Build or Export before the new model is adopted
 - **THEN** it neither reads nor writes the new stores and retains its current behavior
 
+#### Scenario: Applying a saved preset is revision-bound
+- **WHEN** a caller identifies a saved preset by ID and platform with current source-library and destination working-copy revisions
+- **THEN** the store copies that preset's values to only the specified app and platform, without modifying the library
+- **AND** stale source or destination revisions, a missing or wrong-platform record, or corrupt source data leave the working copy unchanged
+
 ### Requirement: Run preset payloads carry portable intent only
 
-Both new stores SHALL admit only applicable General, Mouse and Render intent, one Hands library preset reference, a set of Debug library layout references, and admitted portable plugin contributions. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
+Both new stores SHALL contain only applicable General, Mouse and Render intent, one Hands library preset reference, a set of Debug library layout references, and portable plugin contributions subject to separate admission. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
 
 #### Scenario: Store selections without copying their libraries or resolving the machine
 - **WHEN** portable intent contains a display or monitor choice, a Hands preset selection or Debug layouts
@@ -38,7 +43,7 @@ Both new stores SHALL admit only applicable General, Mouse and Render intent, on
 
 ### Requirement: Typed portable plugin admission
 
-Portable plugin contributions SHALL use bounded, passive typed values under an owner-qualified semantic schema version. New or changed contributions SHALL require their exact checked installed schema. Storage shape checking SHALL be independent of local bindings and installed capabilities and SHALL NOT grant runtime or delivery admission.
+Portable plugin contributions SHALL use bounded, passive typed values under an owner-qualified semantic schema version. Caller-supplied new or changed contributions SHALL require their exact checked installed schema. A revision-bound copy MAY preserve structurally safe opaque values from its saved source. Storage shape checking SHALL be independent of local bindings and installed capabilities and SHALL NOT grant runtime or delivery admission.
 
 #### Scenario: Owner or schema disappears
 - **WHEN** the exact installed owner or version cannot be resolved for a structurally safe contribution in either new store
@@ -49,9 +54,14 @@ Portable plugin contributions SHALL use bounded, passive typed values under an o
 - **WHEN** a structurally safe saved block fails checking against the installed exact schema
 - **THEN** it remains readable and survives unrelated writes, but it does not appear in the admitted output
 
+#### Scenario: Copy a saved preset after its plugin owner becomes unavailable
+- **WHEN** a revision-bound copy reads a saved preset with a structurally safe unavailable contribution
+- **THEN** the app's working copy retains that block unchanged, even if the destination had no entry
+- **AND** copying does not admit it for runtime or delivery
+
 #### Scenario: Unsafe or unauthorized contribution
-- **WHEN** a write adds or changes an undeclared, malformed, oversized or nonportable contribution, or its values fail the exact owner's type constraints
-- **THEN** the write is refused without replacing the stored state
+- **WHEN** an ordinary write supplies a new or changed undeclared, malformed, oversized or nonportable contribution, or its values fail the exact owner's type constraints
+- **THEN** the write is refused without replacing stored state, even if the caller's unadmitted values match a saved preset
 
 ### Requirement: Revision-safe portable preset writes
 
@@ -64,6 +74,12 @@ Each new store SHALL publish validated changes atomically and require its curren
 #### Scenario: Save fails before replacement
 - **WHEN** an attempted update fails before atomic replacement
 - **THEN** readers still see the previous complete state, never a partial document
+- **AND** a caught failure releases the operation's own lock and temporary files
+
+#### Scenario: An abandoned lock can be removed offline
+- **WHEN** a writer dies with its lock still present
+- **THEN** reads still return the last committed snapshot and writes refuse with offline recovery guidance rather than stealing the lock
+- **AND** after all workspace writers are confirmed stopped, an operator can remove the exact abandoned lock and retry without altering the committed document
 
 #### Scenario: Corrupt new file
 - **WHEN** the library or app working copy is unreadable, malformed, unsupported, oversized or unsafe
