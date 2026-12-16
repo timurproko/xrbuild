@@ -40,7 +40,10 @@ test('core test entry points run inside one managed run', async () => {
 
 test('the scheduled and dispatched host tests get managed scratch on the private desktop', async () => {
   const workflow = await fs.readFile(path.join(repository, '.github/workflows/ci.yml'), 'utf8');
-  const hostTests = workflow.split(/\r?\n/).filter(line => /\bpnpm host\b.*\s--tests\b/.test(line));
+  const hostTests = workflow.split(/^      - /m).filter(step => /\bpnpm host\b[^\r\n]*\s--tests\b/.test(step));
   assert.ok(hostTests.length, 'the native lane must keep running the host test suite');
-  for (const step of hostTests) assert.match(step, /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs --exec -- pnpm host\b/);
+  for (const step of hostTests) {
+    assert.match(step, /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs --exec -- pnpm host\b/);
+    assert.match(step, /^          APP_REQUIRE_HAND_TIMELINE_FIXTURE: '1'\s*$/m);
+  }
 });

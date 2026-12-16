@@ -1039,6 +1039,9 @@ static void testHandTimelineFiles() {
     EXPECT(!std::filesystem::exists(pending));
     std::filesystem::remove(dir / L"trace.json");
     std::filesystem::remove(dir);
+  } else if (GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0)) {
+    std::fputs("Hand-timeline export fixture requires managed APP_TEST_ROOT\n", stderr);
+    EXPECT(false);
   } else std::puts("Hand-timeline file fixture skipped: run in managed APP_TEST_ROOT");
 
   // Simulate a filesystem call that does not return until *after* writer destruction.

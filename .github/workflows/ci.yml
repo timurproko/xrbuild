@@ -300,6 +300,7 @@ jobs:
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/host-tests
+          APP_REQUIRE_HAND_TIMELINE_FIXTURE: '1'
       - name: Real Desktop and station first-run packages in both Embed modes
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
         env:
