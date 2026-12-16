@@ -11,14 +11,15 @@ The project sidebar SHALL keep one gap, the card's inline inset, from the tab li
 
 #### Scenario: Projects overflow the sidebar
 
-- **WHEN** the project list is taller than the available space and New project is present
+- **WHEN** the project list overflows but its tallest row and sticky heading can fit together above New project
 - **THEN** New project stays visible at the bottom of the card while the list scrolls, with a subtle separator or fade when list content continues below its visible area
 - **AND** the final project can be fully scrolled into view above New project, and the action follows the list controls in keyboard order
 
-#### Scenario: The window is too short for a full project row and the footer
+#### Scenario: Pinning would obscure a full project row
 
-- **WHEN** the window is too short to fit the normal sidebar layout
-- **THEN** the page can scroll the sidebar into view instead of shrinking its list below one full project row, and New project remains in the card footer
+- **WHEN** the tallest project row and sticky heading cannot fit together above a pinned New project action
+- **THEN** New project is the final item in the scrolling list instead of taking away space from the rows
+- **AND** the action pins again when the measured space is sufficient
 
 ## ADDED Requirements
 

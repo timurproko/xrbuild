@@ -753,8 +753,34 @@ function wireInventoryDrag(nav) {
   });
 }
 
+let projectFooterObserver;
+function watchProjectFooter(nav, list, footer) {
+  const button = footer.firstElementChild;
+  const rows = [...list.querySelectorAll('.proj, .xrb-sidebar-list-empty, .unregistered')];
+  const headings = [...list.querySelectorAll('.xrb-sidebar-list-label')];
+  const tallest = elements => elements.reduce((height, element) => Math.max(height, element.getBoundingClientRect().height), 0);
+  const fit = () => {
+    // The pinned and inline layouts have the same natural card height. Compute the pinned scrollport
+    // from the card and button, not from the current scrollport (which gains height in inline mode).
+    const inset = parseFloat(getComputedStyle(nav).getPropertyValue('--card-inline'));
+    const listTop = list.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
+    const available = nav.clientHeight - listTop - inset - button.getBoundingClientRect().height;
+    const pin = available >= tallest(rows) + tallest(headings);
+    if (pin === footer.isConnected) return;
+    const scroll = list.scrollTop, focused = document.activeElement === button;
+    if (pin) { nav.append(footer); footer.append(button); }
+    else { list.append(button); footer.remove(); }
+    list.scrollTop = scroll;
+    if (focused && document.activeElement !== button) button.focus({ preventScroll: true });
+  };
+  fit();
+  projectFooterObserver = new ResizeObserver(fit);
+  for (const element of [nav, list, button, ...rows, ...headings]) projectFooterObserver.observe(element);
+}
+
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
+  projectFooterObserver?.disconnect();
   const nav = $('#projects');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
@@ -829,7 +855,9 @@ function renderProjects() {
   const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   keepProjectIcons(nav);
-  nav.querySelector('.nav-list').scrollTop = scroll;
+  const list = nav.querySelector('.nav-list');
+  if (add) watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
+  list.scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
   nav.querySelector('#search-open')?.addEventListener('click', openSearch);
   nav.querySelector('#search-close')?.addEventListener('click', closeSearch);
