@@ -4,14 +4,19 @@ Explain hand update delays on the managed Windows display path by joining timest
 
 ## ADDED Requirements
 
-### Requirement: Exact draw-to-Present lineage
+### Requirement: Native presentation timing and unavailable compositor attribution
 
-The hand timeline SHALL join the contributing runtime draw to accelerated paint by compositor frame token and scoped capture identity, then to shared-texture copy submission, observed completion, Present ID and matched DXGI sync when available. It SHALL distinguish copy reuse and unavailable evidence, and SHALL NOT use pixel markers, readback or timing guesses to assign identity.
+The timeline SHALL record accelerated paint, shared-texture copy submission, observed completion, Present ID and matched DXGI sync where supported. The pinned browser's draw-to-paint join SHALL be unavailable because it lacks exact compositor-token lineage. The timeline SHALL NOT infer identity using pixels, readback, callback order or timestamps.
 
 #### Scenario: Superseded draw and repeated image
 
 - **WHEN** the compositor skips one draw and the presenter uses the same successful texture copy for two Presents
-- **THEN** the skipped draw is unmatched and both Present IDs link to the same paint and copy without counting two distinct images
+- **THEN** no draw-to-paint match is inferred and both Present IDs refer to the same full copy without counting two distinct images
+
+#### Scenario: An overlap copy leaves older pixels
+
+- **WHEN** an accelerated texture fills only part of the existing page texture
+- **THEN** the copy and subsequent Present are recorded without claiming lineage for the whole image
 
 #### Scenario: Optional or incomplete native timing
 
@@ -30,7 +35,7 @@ The timeline SHALL record supported camera frame IDs and arrival QPC, frame-set 
 #### Scenario: Multiple input dependencies
 
 - **WHEN** a draw samples from held or interpolated history rather than just the last admitted observation
-- **THEN** the recorded IDs represent the actual dependencies and the sample target time is distinct from observation or arrival time
+- **THEN** the observation anchor and direct earlier prediction inputs are distinguished from recursive filter state, and sample target time is distinct from observation or arrival time
 
 #### Scenario: Uninstrumented provider and retired identity
 
