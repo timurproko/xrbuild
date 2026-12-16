@@ -11,7 +11,7 @@ import { backupStamp } from './core-copy-backup.ts';
 import { buildInventory } from './embedded-inputs.ts';
 import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
-import { migrateTemplateFont } from './template-assets.ts';
+import { supplyLegacyTemplateFont } from './template-assets.ts';
 import { discoverAll, type Project } from './projects.ts';
 
 /** Where a workspace app records which core content each copy came from (file hashes as written). */
@@ -331,10 +331,9 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
     nextManifest[group][key] = threePin;
     advanced.add(key);
   }
-  if (threePin === '0.187.0') {
-    if (advanced.size) assertWritablePath(core, owner, manifest);
-    await migrateTemplateFont(core, owner, p.dir, log);
-  }
+  if (advanced.size) assertWritablePath(core, owner, manifest);
+  if (advanced.has('three') && await supplyLegacyTemplateFont(core, owner, p.dir))
+    log('Supplied the checked starter font for legacy Vite imports (no scene edits).');
   if (changing.length || advanced.size) {
     dependenciesChanged ||= advanced.size > 0;
     for (const item of changing) {

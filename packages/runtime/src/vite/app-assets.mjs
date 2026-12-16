@@ -55,6 +55,12 @@ export function appAssets(options = {}) {
       base = config.base && config.base !== './' && config.base !== '' ? config.base : '/';
       logger = config.logger ?? console;
     },
+    resolveId(id) {
+      // three.js r187 no longer distributes this starter font. Rebuild stages the checked portable copy.
+      if (id !== 'three/examples/fonts/helvetiker_bold.typeface.json' && id !== 'three/examples/fonts/helvetiker_bold.typeface.json?import') return;
+      const checked = path.join(dir, 'fonts', 'helvetiker', 'helvetiker_bold.typeface.json');
+      if (fs.existsSync(checked)) return checked;
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         // Module imports are Vite's to transform, even if the same URL is also used as a raw app asset.

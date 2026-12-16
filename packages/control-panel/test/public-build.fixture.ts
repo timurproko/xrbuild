@@ -129,6 +129,7 @@ test('public template and embedded apps pass desktop and source targets', { time
     pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
     pnpm(['run', 'build'], template, log);
     // Test the generated dev import as a module, not just production bundling.
+    const probeDev = async (scene: string, legacy = false) => {
     const viteServer = fork(fileURLToPath(new URL('./fixtures/vite-dev-probe.mjs', import.meta.url)), [template], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     const exited = once(viteServer, 'exit');
     try {
@@ -140,6 +141,11 @@ test('public template and embedded apps pass desktop and source targets', { time
       const imported = await fetch(new URL(`${font}?import`, address));
       assert.ok(imported.ok); assert.match(imported.headers.get('content-type') ?? '', /javascript/);
       assert.match(await imported.text(), /export default/);
+      if (legacy) {
+        const source = await fetch(new URL(scene, address));
+        assert.ok(source.ok);
+        assert.match(await source.text(), /\/assets\/fonts\/helvetiker\/helvetiker_bold\.typeface\.json\?import/);
+      }
       if (process.env.XRB_TEST_BROWSER) await withBrowser(async ({ navigate, evaluate, send }) => {
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.draws=0; const draw=WebGL2RenderingContext.prototype.drawElements; WebGL2RenderingContext.prototype.drawElements=function(...args){window.draws++; return draw.apply(this,args);};` });
         await navigate(address, `window.draws>5 && !!document.querySelector('canvas')`);
@@ -151,19 +157,32 @@ test('public template and embedded apps pass desktop and source targets', { time
       const kill = setTimeout(() => viteServer.kill(), 5000);
       try { await exited; } finally { clearTimeout(kill); }
     }
-    // Reproduce the old generated template and its r170 dependency declarations, with an authored edit.
-    const oldScene = path.join(template, 'src/scene.tsx');
-    const code = await fs.readFile(oldScene, 'utf8');
-    const custom = '\n// An app-owned scene change.\n';
-    await fs.writeFile(oldScene, code.replace('../assets/fonts/helvetiker/', 'three/examples/fonts/') + custom);
-    await fs.rm(path.join(template, 'assets/fonts/helvetiker'), { recursive: true });
-    await fs.writeFile(file, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, three: '0.170.0' }, devDependencies: { ...pkg.devDependencies, '@types/three': '0.170.0' } }, null, 2));
-    const project = await readProject(template, 'template', 'unsorted');
-    assert.ok(project);
-    assert.equal((await refreshCoreCopies(REPO, root, project, log)).dependenciesChanged, true);
-    assert.equal(await fs.readFile(oldScene, 'utf8'), code + custom);
-    pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
-    pnpm(['run', 'build'], template, log);
+    };
+    await probeDev('src/scene.tsx');
+    // The same old template builds after Rebuild with its import unchanged, even if an author moved the scene.
+    const original = 'src/scene.tsx', moved = 'src/assets/starter-scene.tsx';
+    const code = await fs.readFile(path.join(template, original), 'utf8');
+    const entries = await Promise.all(['src/main.tsx', 'src/index.ts'].map(async name => ({ name, code: await fs.readFile(path.join(template, name), 'utf8') })));
+    const oldPackage = { ...pkg, dependencies: { ...pkg.dependencies, three: '0.170.0' }, devDependencies: { ...pkg.devDependencies, '@types/three': '0.170.0' } };
+    const old = 'three/examples/fonts/helvetiker_bold.typeface.json';
+    for (const [location, form] of [[original, 'import'], [moved, 'import-query'], [original, 'comment']] as const) {
+      let body = form === 'comment' ? `${code}\n// Older apps used ${old}.\n` : code.replace('../assets/fonts/helvetiker/helvetiker_bold.typeface.json', old + (form === 'import-query' ? '?import' : ''));
+      if (location === moved) body = body.replace('./icon-theme.js', '../icon-theme.js');
+      await fs.rm(path.join(template, original), { force: true });
+      await fs.rm(path.join(template, moved), { force: true });
+      await fs.mkdir(path.dirname(path.join(template, location)), { recursive: true });
+      await fs.writeFile(path.join(template, location), body);
+      for (const entry of entries) await fs.writeFile(path.join(template, entry.name), location === moved ? entry.code.replaceAll('./scene.tsx', './assets/starter-scene.tsx') : entry.code);
+      await fs.rm(path.join(template, 'assets/fonts/helvetiker'), { recursive: true });
+      await fs.writeFile(file, JSON.stringify(oldPackage, null, 2));
+      const project = await readProject(template, 'template', 'unsorted');
+      assert.ok(project);
+      assert.equal((await refreshCoreCopies(REPO, root, project, log)).dependenciesChanged, true);
+      assert.equal(await fs.readFile(path.join(template, location), 'utf8'), body);
+      pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
+      pnpm(['run', 'build'], template, log);
+      if (location === moved) await probeDev(location, true);
+    }
   });
   let embedded!: string, owner!: string;
   await report('prepare-embedded', async log => {

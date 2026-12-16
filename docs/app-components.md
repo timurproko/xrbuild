@@ -92,7 +92,7 @@ Managed native built/dev runs and browser built/dev previews read current values
 
 ## three.js r187 WebGL
 
-Use `three` and `@types/three` 0.187.0 together and keep `three` in Vite's dedupe list for the app, runtime and Fiber/addons. Rebuild aligns the old exact pins in apps with a managed runtime copy; independent apps and custom ranges remain author-owned. New projects carry the unchanged starter font and upstream notice in `assets/fonts/`. Rebuild updates the old generated font import before advancing the app's dependency pins, without replacing the rest of the scene.
+Use `three` and `@types/three` 0.187.0 together and keep `three` in Vite's dedupe list for the app, runtime and Fiber/addons. Rebuild aligns the old exact pins in apps with a managed runtime copy; independent apps and custom ranges remain author-owned. New projects carry the unchanged starter font and upstream notice in `assets/fonts/`. Rebuild supplies that same asset before advancing old dependency pins; the runtime's Vite plugin resolves legacy starter imports without editing scene files.
 
 For app-owned WebGL code, replace deprecated `RGBELoader` with `HDRLoader`, size `SMAAPass` through its composer, and migrate old PCF-soft shadows to `PCFShadowMap` with an app-specific radius and bias check. `RenderPipeline` replaces node `PostProcessing`, not WebGL's `EffectComposer`. No renderer backend switch is required.
 

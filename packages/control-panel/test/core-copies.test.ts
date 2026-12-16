@@ -165,33 +165,19 @@ test('Rebuild aligns old template pins with the refreshed runtime without replac
   } finally { await f.dispose(); }
 });
 
-test('an ambiguous legacy starter font import refuses before changing dependencies', async () => {
+test('Rebuild stages the legacy font without inspecting or editing renamed scenes or comments', async () => {
   const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
   try {
-    const source = path.join(f.dir, 'src/scene.tsx'), manifest = path.join(f.dir, 'package.json');
-    const before = await fs.readFile(manifest, 'utf8');
-    await fs.mkdir(path.dirname(source));
-    const edited = `const content = import('three/examples/fonts/helvetiker_bold.typeface.json');\n`;
-    await fs.writeFile(source, edited);
-    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /replace three\/examples\/fonts\/helvetiker_bold\.typeface\.json/);
-    assert.equal(await fs.readFile(manifest, 'utf8'), before);
-    assert.equal(await fs.readFile(source, 'utf8'), edited);
-    await assert.rejects(fs.access(path.join(f.dir, CORE_COPIES_RECORD)));
-  } finally { await f.dispose(); }
-});
-
-test('a renamed starter scene is reported before advancing its dependency pins', async () => {
-  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.170.0' });
-  try {
-    const source = path.join(f.dir, 'src/ui/starter-scene.tsx'), manifest = path.join(f.dir, 'package.json');
-    const before = await fs.readFile(manifest, 'utf8');
+    const source = path.join(f.dir, 'src/assets/starter-scene.tsx'), note = path.join(f.dir, 'src/notes.ts');
     await fs.mkdir(path.dirname(source), { recursive: true });
-    const code = `import fontData from 'three/examples/fonts/helvetiker_bold.typeface.json';\n`;
-    await fs.writeFile(source, code);
-    await assert.rejects(refreshCoreCopies(core, f.root, f.p, () => {}), /src\/ui\/starter-scene\.tsx.*\.\.\/\.\.\/assets\/fonts\/helvetiker\//);
-    assert.equal(await fs.readFile(manifest, 'utf8'), before);
+    const legacy = 'three/examples/fonts/helvetiker_bold.typeface.json';
+    const code = `import fontData from '${legacy}';\n`, comment = `// The starter once used ${legacy}.\n`;
+    await fs.writeFile(source, code); await fs.writeFile(note, comment);
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
     assert.equal(await fs.readFile(source, 'utf8'), code);
-    await assert.rejects(fs.access(path.join(f.dir, CORE_COPIES_RECORD)));
+    assert.equal(await fs.readFile(note, 'utf8'), comment);
+    const font = 'helvetiker_bold.typeface.json';
+    assert.deepEqual(await fs.readFile(path.join(f.dir, 'assets/fonts/helvetiker', font)), await fs.readFile(path.join(core, 'third_party/fonts/files', font)));
   } finally { await f.dispose(); }
 });
 
