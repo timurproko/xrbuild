@@ -23,6 +23,7 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 #### Scenario: Duplicate project folders and catalog key reassignment
 - **WHEN** apps in one origin have the same folder name, even if discovery suffixes only one catalog key
 - **THEN** the store refuses all members of that ambiguous group
+- **AND** a discovered candidate excluded from the catalog because its manifest path is unsafe still counts toward ambiguity but cannot open a working copy itself
 - **AND** if a different app later acquires the old key, it cannot read or overwrite the prior owner's working copy
 
 #### Scenario: Existing workflows before cutover
@@ -95,6 +96,11 @@ Each new store SHALL publish validated changes atomically and require its curren
 - **WHEN** a valid atomic replacement changes the file identity between a reader's path check and open
 - **THEN** the reader retries once from a fresh guarded path check and accepts only a complete, matching, safe snapshot with its corresponding revision
 - **AND** it refuses a persistent mismatch or an unsafe path instead of returning empty or unchecked state
+
+#### Scenario: A brief Windows file-sharing conflict delays replacement
+- **WHEN** a reader temporarily blocks the atomic rename on Windows
+- **THEN** the writer holds its locks during a bounded retry and checks paths, ownership and expected revisions before each attempt
+- **AND** a stale revision, unsafe path or exhausted retry refuses the save without overwriting the committed document
 
 #### Scenario: An abandoned lock can be removed offline
 - **WHEN** a writer dies with its lock still present
