@@ -15,6 +15,11 @@ The project sidebar SHALL keep one gap, the card's inline inset, from the tab li
 - **THEN** New project stays visible at the bottom of the card while the list scrolls, with a subtle separator or fade when list content continues below its visible area
 - **AND** the final project can be fully scrolled into view above New project, and the action follows the list controls in keyboard order
 
+#### Scenario: The window is too short for a full project row and the footer
+
+- **WHEN** the window is too short to fit the normal sidebar layout
+- **THEN** the page can scroll the sidebar into view instead of shrinking its list below one full project row, and New project remains in the card footer
+
 ## ADDED Requirements
 
 ### Requirement: Interrupted panel requests distinguish restart from disconnection

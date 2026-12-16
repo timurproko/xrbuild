@@ -59,7 +59,13 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
     assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
     await evaluate(`document.querySelector('[data-view="archive"]').click()`);
-    await until(`!document.querySelector('#projects[data-xrb-height-animating]')`);
+    await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    await until(`(() => {
+      const nav = document.querySelector('#projects'), row = nav.querySelector('.proj');
+      const style = getComputedStyle(nav);
+      return !nav.hasAttribute('data-xrb-height-animating') && row?.textContent.includes('Old sample')
+        && Math.round(nav.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth)) === parseFloat(style.getPropertyValue('--card-inline'));
+    })()`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
     assert.equal(await evaluate(`!!document.querySelector('#projects .xrb-add-action')`), false, 'Archive does not gain a creation action');
     await evaluate(`document.querySelector('#search-open').click()`);
@@ -72,7 +78,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal(await evaluate(`${projectRow}.getAttribute('aria-current')`), 'true');
     await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('[data-view="projects"]').getAttribute('aria-selected')`), 'true');
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 330, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: 1, mobile: false });
     const list = `document.querySelector('#projects .xrb-sidebar-list')`;
     await until(`${list}.scrollHeight > ${list}.clientHeight`);
     const footer = () => evaluate(`(() => {
@@ -92,15 +98,19 @@ test('left list sidebars share Apps geometry without sharing selection or search
       return !!bar && bar.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
     })()`);
     assert.equal(await evaluate(`{const list=${list};list.scrollTop=25;const label=list.querySelector('h2');list.scrollTop===25&&label.getBoundingClientRect().top===list.getBoundingClientRect().top}`), true, 'the bounded list scrolls and pins the section heading');
-    const last = `document.querySelector('#projects [data-sec="2"]')`;
+    const last = `[...${list}.querySelectorAll('.proj')].at(-1)`;
+    const lastVisible = `(() => {
+      const port = ${list}.getBoundingClientRect(), project = ${last}, row = project.getBoundingClientRect();
+      const x = row.left + row.width / 2;
+      return row.top >= port.top && row.bottom <= port.bottom && port.bottom <= document.querySelector('#new-project').getBoundingClientRect().top
+        && [row.top + 2, row.bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === project);
+    })()`;
     await evaluate(`${list}.scrollTop = ${list}.scrollHeight`);
     await until(`${fade} === 0`);
     assert.deepEqual(await footer(), top, 'New project stays pinned after scrolling');
-    assert.equal(await evaluate(`(() => {
-      const port = ${list}.getBoundingClientRect(), row = ${last}.getBoundingClientRect();
-      return row.top >= port.top && row.bottom <= port.bottom && port.bottom <= document.querySelector('#new-project').getBoundingClientRect().top;
-    })()`), true, 'the final list section can scroll fully above the footer');
-    await evaluate(`document.querySelector('#projects [data-id="shape"]').focus()`);
+    await evaluate(`${last}.scrollIntoView({ block: 'end' })`);
+    assert.equal(await evaluate(lastVisible), true, 'the final project can scroll fully above the footer');
+    await evaluate(`${last}.focus()`);
     const tab = async (modifiers = 0) => {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers });
     };
@@ -108,6 +118,11 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal(await evaluate(`document.activeElement.id`), 'new-project');
     await tab(8);
     assert.equal(await evaluate(`document.activeElement.dataset.id`), 'shape');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 300, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`new Promise(resolve => requestAnimationFrame(() => { ${last}.scrollIntoView({ block: 'end' }); requestAnimationFrame(resolve); }))`);
+    assert.equal(await evaluate(lastVisible), true, 'the final project fits at a 300px viewport height');
+    await evaluate(`document.querySelector('#new-project').scrollIntoView({ block: 'nearest' })`);
+    assert.equal((await footer()).visible, true, 'the page can also reveal New project on a short viewport');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
     assert.deepEqual(await measure('#plugin-nav'), grouped);

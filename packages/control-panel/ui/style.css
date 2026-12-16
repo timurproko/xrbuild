@@ -303,6 +303,12 @@ dialog.ask .log { max-height: 200px; }
 #projects .sec-head input { height: auto; text-transform: inherit; padding-block: 4px; }
 /* Leave room above the first or sticky heading so the scrollport doesn't clip the field. */
 #projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: 5px; }
+/* At short heights keep room for a project, its sticky heading and the fade. Let the page
+   scroll the card into view instead of shrinking the list until no row can fit. */
+@media (max-height: 360px) {
+  #projects:has(> .xrb-sidebar-list-footer) { position: static; max-height: none; }
+  #projects > .nav-list:has(+ .xrb-sidebar-list-footer) { max-height: 112px; }
+}
 .sec.drop-into { background: var(--accent-soft); }
 .sec.drop-into .empty-note { border-color: var(--accent); color: var(--accent); }
 .proj.dragging { opacity: .4; }
