@@ -29,6 +29,10 @@ export function setPath(target, path, value) {
   return root;
 }
 const monitorOf = value => Math.max(0, Number(value) || 0);
+const definedFields = fields => {
+  const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+};
 const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && [...a].sort().join(',') === [...b].sort().join(',');
 
 /**
@@ -37,7 +41,10 @@ const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && [...a].sort().
  */
 const PROJECTIONS = {
   'display-monitor': {
-    read: m => ({ display: typeof m.display === 'string' && m.display ? m.display : 'desktop', monitor: monitorOf(m.plugins?.desktop?.monitor) }),
+    read: m => {
+      const display = m.display, monitor = m.plugins?.desktop?.monitor;
+      return { saved: definedFields({ display, monitor }), value: { display: typeof display === 'string' && display ? display : 'desktop', monitor: monitorOf(monitor) } };
+    },
     write: (m, v) => ({ ...setPath(m, 'plugins.desktop.monitor', v.monitor), display: v.display }),
     // One field choice writes only what it chose: a monitor sets the desktop and its monitor, a provider only the display.
     edit: (m, v) => v.display === 'desktop' ? setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor) : { ...m, display: v.display },
@@ -53,7 +60,10 @@ const PROJECTIONS = {
     fromOption: (option, previous) => /^desktop:\d+$/.test(option) ? { display: 'desktop', monitor: Number(option.slice(8)) } : { display: option, monitor: previous?.monitor ?? 0 },
   },
   monitor: {
-    read: m => ({ display: 'desktop', monitor: monitorOf(m.plugins?.desktop?.monitor) }),
+    read: m => {
+      const monitor = m.plugins?.desktop?.monitor;
+      return { saved: definedFields({ monitor }), value: { display: 'desktop', monitor: monitorOf(monitor) } };
+    },
     write: (m, v) => setPath(m, 'plugins.desktop.monitor', v.monitor),
     // A monitor chosen in the field puts the app on the desktop with that monitor, as the shared Display field always has.
     edit: (m, v) => setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor),
@@ -66,7 +76,10 @@ const PROJECTIONS = {
     fromOption: option => ({ display: 'desktop', monitor: /^desktop:\d+$/.test(option) ? Number(option.slice(8)) : 0 }),
   },
   inputs: {
-    read: m => logicalInputNames(Array.isArray(m.inputs) ? m.inputs : ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]),
+    read: m => {
+      const saved = Array.isArray(m.inputs) ? m.inputs : m.input;
+      return { saved, value: logicalInputNames(Array.isArray(saved) ? saved : ['mouse', 'keyboard', ...(saved && saved !== 'none' ? [saved] : [])]) };
+    },
     write: (m, v) => { const next = { ...m, inputs: [...v] }; delete next.input; return next; },
     readRecord: r => r.inputs,
     writeRecord: (r, v) => ({ ...r, inputs: [...v] }),
@@ -78,7 +91,10 @@ const PROJECTIONS = {
     fromOption: option => option,
   },
 };
-export const runProjection = name => PROJECTIONS[name];
+export const runProjection = name => {
+  const projection = PROJECTIONS[name];
+  return { ...projection, read: manifest => projection.read(manifest).value };
+};
 
 /** A parameter's declared default as a value, with the supplied project run defaults for `defaultSource`. */
 export function defaultValue(param, { runDefaults } = {}) {
@@ -114,19 +130,29 @@ const membershipDefaults = (param, runDefaults) => new Set(defaultValue(param, {
  * by the caller), else the declared default. Invalid stored data reads as the default; nothing is rewritten.
  * @param {{ manifest?: object, preferences?: Record<string, boolean|undefined>, runDefaults?: Record<string, boolean>, ownerKey?: string }} source
  */
-export function readParameter(param, { manifest = {}, preferences = {}, runDefaults, ownerKey } = {}) {
+export function readParameter(param, source = {}) {
+  return readParameterState(param, source).value;
+}
+
+/** Resolve a binding once, retaining explicit settings separately from their interpreted defaults. */
+function readParameterState(param, { manifest = {}, preferences = {}, runDefaults, ownerKey }) {
   const b = param.binding, fallback = () => defaultValue(param, { runDefaults });
   if (b && 'preference' in b) {
-    if (typeof preferences[b.preference] === 'boolean') return preferences[b.preference];
-    return fallback() === true || (!!b.manifestDefault && getPath(manifest, b.manifestDefault) === true);
+    const preference = preferences[b.preference];
+    if (typeof preference === 'boolean') return { saved: preference, value: preference };
+    const saved = b.manifestDefault ? getPath(manifest, b.manifestDefault) : undefined;
+    return { saved: typeof saved === 'boolean' ? saved : undefined, value: fallback() === true || saved === true };
   }
   if (b && 'projection' in b) return PROJECTIONS[b.projection].read(manifest);
   if (b && 'membership' in b) {
     const defaults = membershipDefaults(param, runDefaults);
-    return Object.entries(b.membership).filter(([option, path]) => { const v = getPath(manifest, path); return typeof v === 'boolean' ? v : defaults.has(option); }).map(([option]) => option);
+    const flags = Object.fromEntries(Object.entries(b.membership).map(([option, path]) => [option, getPath(manifest, path)]));
+    const saved = definedFields(Object.fromEntries(Object.entries(flags).filter(([, flag]) => typeof flag === 'boolean')));
+    const value = Object.keys(flags).filter(option => typeof flags[option] === 'boolean' ? flags[option] : defaults.has(option));
+    return { saved, value };
   }
-  const stored = getPath(manifest, b ? b.path : ownedPath(param, ownerKey));
-  return stored !== undefined && !parameterProblem(param, stored) ? clone(stored) : fallback();
+  const saved = getPath(manifest, b ? b.path : ownedPath(param, ownerKey));
+  return saved !== undefined && !parameterProblem(param, saved) ? { saved, value: clone(saved) } : { value: fallback() };
 }
 /**
  * Write one parameter's value: a new manifest, or the browser preference to set. Declared defaults are elided where the
@@ -383,17 +409,31 @@ const offered = (option, context) => !option.availableWhen || evaluateCondition(
  * @param {{ manifest?: object, preferences?: Record<string, boolean|undefined>, runDefaults?: Record<string, boolean>|null, ownerKey?: string, facts?: Record<string, unknown> }} source
  */
 export function runSnapshot(declaration, source = {}) {
+  return resolveRunSnapshot(declaration, source).snapshot;
+}
+
+/** Saved intent, compatibility snapshot, and differences introduced by availability and force rules. */
+export function resolveRunSnapshot(declaration, source = {}) {
   // A plugin's own values live under its logical key, which admission bound to the declaration's platform name.
-  const facts = source.facts ?? {}, stored = {}, read = { ...source, ownerKey: source.ownerKey ?? declaration.platform };
-  for (const p of declaration.parameters) stored[p.id] = readParameter(p, read);
+  const facts = source.facts ?? {}, saved = {}, stored = {}, read = { ...source, ownerKey: source.ownerKey ?? declaration.platform };
+  for (const p of declaration.parameters) {
+    const state = readParameterState(p, read);
+    if (state.saved !== undefined) saved[p.id] = clone(state.saved);
+    stored[p.id] = state.value;
+  }
   const context = { values: stored, facts: valueFacts(declaration, stored, facts), capabilities: declaration.capabilities };
-  const values = { ...stored };
+  const values = { ...stored }, unavailable = {};
   for (const p of declaration.parameters) {
     if (p.control !== 'multi-select' || !p.options?.some(o => o.availableWhen)) continue;
     const hidden = new Set(p.options.filter(o => !offered(o, context)).map(o => o.value));
+    const removed = stored[p.id].filter(v => hidden.has(v));
+    if (removed.length) unavailable[p.id] = removed;
     values[p.id] = stored[p.id].filter(v => !hidden.has(v));
   }
-  return { stored, values, effective: effectiveValues(declaration, values, facts) };
+  const effective = effectiveValues(declaration, values, facts);
+  const forced = Object.fromEntries(declaration.parameters.filter(p => p.forced && !sameParameterValue(p, values[p.id], effective[p.id]))
+    .map(p => [p.id, effective[p.id]]));
+  return { saved, snapshot: { stored, values, effective }, unavailable, forced };
 }
 
 const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondition(rule.when, context))?.[key] ?? null;

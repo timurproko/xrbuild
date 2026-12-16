@@ -1,6 +1,7 @@
 // Types of the Run page's pure decisions (run-page-model.js).
 import type { CheckedRunDeclarationV1, CheckedRunParameterV1 } from './run-declaration.js';
-import type { RunFieldDescriptor, RunOptionSource, RunRegistry, RunRegistryEntry, RunValues } from './run-model.js';
+import type { RunFieldDescriptor, RunOptionSource, RunRegistry } from './run-model.js';
+import type { ResolvedRunView, RunViewSource } from './run-resolver.js';
 
 export interface PlatformRunOwner { runPlatform: string; builds?: { target: string; platform?: string } | null }
 export function pageRunRegistry(plugins: { platformRuns?: Record<string, Readonly<CheckedRunDeclarationV1>>; platformRunOwners?: Record<string, PlatformRunOwner> } | null | undefined): RunRegistry;
@@ -9,15 +10,8 @@ export function runPreferenceNames(declaration: Readonly<CheckedRunDeclarationV1
 export function runPreferenceKeys(name: string, identity: { preferenceId: string; projectId: string; platformChoice: string }): string[];
 export function runPreferenceRead(keys: string[], saved: (string | null)[]): { value: boolean | undefined; copy: { key: string; value: string } | null };
 
-export interface RunView {
-  entry: Readonly<RunRegistryEntry>;
-  /** What fields judge (with field-only facts such as displayUnavailable). */
-  facts: Record<string, unknown>;
-  /** What values, chips and presets judge. */
-  valueFacts: Record<string, unknown>;
-  snapshot: { stored: RunValues; values: RunValues; effective: RunValues };
-}
-export function runView(registry: RunRegistry, source: { manifest: object | null | undefined; preferences?: Record<string, boolean | undefined>; runDefaults?: Record<string, boolean> | null; facts?: Record<string, unknown> }): RunView | null;
+export type RunView = ResolvedRunView;
+export function runView(registry: RunRegistry, source: Omit<RunViewSource, 'operation' | 'registry'>): RunView | null;
 export function runOptionSources(view: RunView, observed: { monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean }): Record<string, RunOptionSource>;
 
 export interface RunSummaryObserved {

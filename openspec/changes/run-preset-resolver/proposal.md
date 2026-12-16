@@ -8,7 +8,7 @@ Run and Browser preview primarily consume the app's applied settings, while Buil
 
 - Extract one typed, deterministic saved-to-effective resolver over the current stores and checked Run declarations. Reuse it at existing projection boundaries without changing which data each consumer reads or when it reads it.
 - Pin effective behavior with pure and inert consumer fixtures: Desktop 3D and inverted Perspective, forced Fullscreen, Browser with unavailable Hands, Headset Build-slot publication and bundled personal overrides. Cover owner conflicts and existing queue read timing without adding preset-format compatibility tests.
-- Record the four-PR design in this change's design artifact. This PR is only the resolver and parity tests. The new store starts empty; old preset and sub-preset records are not carried forward. Store, consumer cutover and menu/tab changes are separate PRs.
+- Record the four-PR design in this change's design artifact. This PR is only the resolver and parity tests. The new store starts empty; old Run preset records are not carried forward; the standalone Hands and Debug libraries stay. Store, consumer cutover and menu/tab changes are separate PRs.
 
 ## Capabilities
 
