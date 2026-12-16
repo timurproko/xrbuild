@@ -44,10 +44,10 @@ function setDebugChoice(p, value) {
  * `selected()` (Apps: the selected app, shown while nothing runs) and `project(id)` (a project they already hold).
  */
 export function createConsoleDebug({ origin, elements }) {
-  const { box, profile, empty, card, none, warn, note } = elements;
+  const { box, profile, empty, card, none, warn, note, timeline } = elements;
   const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null, loaded: false };
   const projects = new Map(), fetching = new Set();
-  let run = null, hooks = {}, overlayWrites = Promise.resolve();
+  let run = null, hooks = {}, overlayWrites = Promise.resolve(), startingTimeline = false;
   const api = async (route, init) => {
     const response = await fetch(new URL(route, origin), { cache: 'no-store', ...init });
     const data = await response.json().catch(() => ({}));
@@ -117,6 +117,33 @@ export function createConsoleDebug({ origin, elements }) {
   /** The checked profile id shown (for tests and pages). */
   const shownProfile = () => profile.querySelector('[aria-checked="true"]')?.dataset.profile ?? null;
 
+  function renderTimeline(p) {
+    if (!timeline) return;
+    const capture = p && run?.handTimeline?.projectId === p.id ? run.handTimeline : null;
+    const canStart = !!hooks.startTimeline && !active() && !!p?.manifest && !isHeadset(p.manifest);
+    timeline.hidden = !view.status?.available || (!canStart && !capture);
+    if (timeline.hidden) return;
+    const number = n => Number.isFinite(n) ? n.toFixed(1) : '–';
+    const pair = stat => `${number(stat?.p50)} / ${number(stat?.p95)} ms`;
+    const summary = capture?.summary;
+    const phaseText = { capturing: 'Capturing for up to 60 seconds. Stop the app to finish sooner.', unavailable: 'No completed trace. The capture was interrupted or export was unavailable.' };
+    const status = summary ? `<p>Raw ${number(summary.rates.raw.hz)} · admitted ${number(summary.rates.admit.hz)} · draw ${number(summary.rates.draw.hz)} · Present ${number(summary.rates.present.hz)} Hz</p><p>P50 / p95 gaps: raw ${pair(summary.rates.raw.gapMs)} · draw ${pair(summary.rates.draw.gapMs)} · Present ${pair(summary.rates.present.gapMs)}.</p><p>Observation age at draw return: ${pair(summary.agesMs.observationAtDrawReturn)} (${summary.agesMs.observationAtDrawReturn.count} joins). Dropped records: ${Object.values(summary.drops).reduce((a, b) => a + b, 0)}${summary.pageTailUnknown ? ' plus an unknown page tail' : ''}. Draw-to-paint correlation unavailable.</p>`
+      : capture ? `<p>${phaseText[capture.phase] ?? ''}</p>` : '';
+    const download = capture?.phase === 'ready' ? `<a class="small" href="${esc(projectUrl(p.id))}/hand-timeline/${encodeURIComponent(capture.id)}" download>Download timeline</a>` : '';
+    const launch = canStart ? `<button type="button" class="small" data-hand-timeline-run ${startingTimeline ? 'disabled' : ''}>Run with hand timeline</button>` : '';
+    const markup = `<h2>Hand timeline</h2>${status}<div>${launch} ${download}</div>`;
+    if (timeline.dataset.markup !== markup) { timeline.innerHTML = markup; timeline.dataset.markup = markup; }
+  }
+  timeline?.addEventListener('click', async event => {
+    const button = event.target.closest('[data-hand-timeline-run]'), p = target();
+    if (!button || !p || active() || startingTimeline || !hooks.startTimeline || isHeadset(p.manifest)) return;
+    startingTimeline = true;
+    renderTimeline(p);
+    try { await hooks.startTimeline(p); }
+    catch (error) { toast({ title: 'Hand timeline', message: error.message, tone: 'warn' }); }
+    finally { startingTimeline = false; render(); }
+  });
+
   /** Paints the tab. Returns whether a target app's Debug is shown (profile, widgets or a reason). */
   function render() {
     const p = target(), running = !!p && active() && run.projectId === p.id;
@@ -144,7 +171,8 @@ export function createConsoleDebug({ origin, elements }) {
       : !preset?.cards.length ? 'No widgets added.' : '';
     const shown = !!chosen;
     card.hidden = !shown && (!warn || warn.hidden) && (!note || note.hidden);
-    none.hidden = !card.hidden;
+    renderTimeline(p);
+    none.hidden = !card.hidden || (!!timeline && !timeline.hidden);
     none.textContent = view.loaded && !view.status?.available ? 'Debug is not available.' : DEBUG_IDLE_TEXT;
     return shown;
   }

@@ -21,7 +21,7 @@ typedef struct TestPlugin {
   int fail_start;
   int stereo;
   int empty, malformed, hang_start, hang_stop, hang_destroy, test_hold;
-  int invalid_confidence, sporadic, mixed, nan_joint, stall, stall_recover, alternate_blocks;
+  int invalid_confidence, sporadic, mixed, nan_joint, stall, stall_recover, alternate_blocks, test_timeline;
   volatile LONG running;
   HANDLE thread;
 } TestPlugin;
@@ -50,6 +50,7 @@ static TestPlugin* make(const XrbHost* host, const char* config) {
   p->hang_stop = config && strstr(config, "\"hangStop\":true") != NULL;
   p->hang_destroy = config && strstr(config, "\"hangDestroy\":true") != NULL;
   p->test_hold = config && strstr(config, "\"testHold\":true") != NULL;
+  p->test_timeline = config && strstr(config, "\"testTimeline\":true") != NULL;
   p->invalid_confidence = config && strstr(config, "\"invalidConfidence\":true") != NULL;
   p->nan_joint = config && strstr(config, "\"nanJoint\":true") != NULL;
   p->sporadic = config && strstr(config, "\"sporadic\":true") != NULL;
@@ -70,6 +71,28 @@ static void XRB_CALL stop(void* self) {
 static void XRB_CALL destroy(void* self) { if (((TestPlugin*)self)->hang_destroy) Sleep(INFINITE); stop(self); free(self); }
 
 #if TP_ROLE == XRB_ROLE_INPUT
+/* Two synthetic camera arrivals share a local frame number, not a camera identity.
+ * This test DLL has no camera, image generation or dependency on device libraries. */
+static void publish_fixture(TestPlugin* p, const XrbHandFrame* frame, uint32_t id) {
+  const XrbHost* h = p->host;
+  if (!p->test_timeline || h->size < offsetof(XrbHost, hand_timing_v1) + sizeof(h->hand_timing_v1) ||
+      !h->hand_timing_active || !h->hand_timing_v1 || !h->hand_timing_active(h->ctx)) {
+    h->publish_hands(h->ctx, frame);
+    return;
+  }
+  XrbTimedHandFrame timed = {*frame, id};
+  timed.frame.size = sizeof(timed);
+  for (uint32_t camera = 0; camera < 2; ++camera) {
+    XrbHandTimingV1 arrival = {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_CAMERA, camera, id, 0, frame->capture_time_ms - (1 - camera) * 0.5, 0};
+    XrbHandTimingV1 member = {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_MEMBER, camera, id, id, frame->capture_time_ms, 0};
+    h->hand_timing_v1(h->ctx, &arrival);
+    h->hand_timing_v1(h->ctx, &member);
+  }
+  XrbHandTimingV1 span = {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_INFERENCE, 0, 0, id, frame->capture_time_ms, h->now_ms(h->ctx)};
+  h->hand_timing_v1(h->ctx, &span);
+  h->publish_hands(h->ctx, &timed.frame);
+}
+
 /* Explicit test-only continuous SDK gesture fixture, never a product source or automatic fallback. */
 static DWORD WINAPI input_hold(void* self) {
   TestPlugin* p = (TestPlugin*)self;
@@ -88,7 +111,7 @@ static DWORD WINAPI input_hold(void* self) {
       if (p->nan_joint) hands[h].keypoints[8 * 4] = NAN;
     }
     frame.count = p->malformed ? 256 : p->empty ? 0 : 2; frame.hands = p->empty ? NULL : hands;
-    if (!(p->stall && tick >= 90) && !(p->stall_recover && tick >= 90 && tick < 150)) p->host->publish_hands(p->host->ctx, &frame);
+    if (!(p->stall && tick >= 90) && !(p->stall_recover && tick >= 90 && tick < 150)) publish_fixture(p, &frame, tick + 1);
     tick++; Sleep(16);
   }
   return 0;
@@ -97,7 +120,7 @@ static int32_t XRB_CALL input_start(void* self) {
   TestPlugin* p = (TestPlugin*)self;
   if (p->hang_start) Sleep(INFINITE);
   if (p->fail_start) return 1;
-  if (p->test_hold || p->malformed || p->invalid_confidence || p->nan_joint) { InterlockedExchange(&p->running, 1); p->thread = CreateThread(NULL, 0, input_hold, p, 0, NULL); return p->thread ? 0 : 1; }
+  if (p->test_hold || p->test_timeline || p->malformed || p->invalid_confidence || p->nan_joint) { InterlockedExchange(&p->running, 1); p->thread = CreateThread(NULL, 0, input_hold, p, 0, NULL); return p->thread ? 0 : 1; }
   XrbHand hand;
   XrbHandFrame frame;
   memset(&hand, 0, sizeof(hand));

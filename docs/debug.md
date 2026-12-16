@@ -133,6 +133,18 @@ on), and its packages ship with it: an embedded package in its page, a package t
 it opens. A bundled app keeps it as a personal choice. A
 browser run and a windowed desktop run do not show it (see the SDK README, Close button).
 
+## Hand timeline
+
+In **Apps → Console → Debug**, choose **Run with hand timeline** for a managed Windows native app. This opts in for that one run only; ordinary **Run** never collects the timeline. Collection stops automatically after 60 seconds or when the app stops, whichever comes first. The same Debug console shows the summary and **Download timeline** without stopping an app when the capture expires. The panel retains only the latest requested capture and does not change settings, Debug presets, or packages. The background Debug app, browser previews and headset runs are not timeline targets. Rebuild the host and the app's runtime to include page admission and draw timing.
+
+The JSON download contains only run-local numeric IDs, clock readings and counts. Use it to compare per-camera, raw input, live channel, admitted hand and draw rates and p50/p95 gaps. Pose age uses the observation anchor and is not the age of predicted geometry. Direct previous raw inputs to prediction are separate from anchors; a recursive-state flag is not an exhaustive dependency list. Replay and unsupported pose processing do not inherit live pose IDs; an unmapped sample target is unavailable. Providers can opt into ABI 1.3 camera arrival, frame-set and inference timing. Older providers still have before-drop raw publication timing. An arrival is host callback time, not the sensor exposure time.
+
+Native accelerated paints, copies, observed copy completions and Presents have a separate exact-ID chain. The pinned browser does **not** expose the compositor identity needed to attach a draw to that chain. There is no estimated draw-to-paint or hand-to-display value; a partial copy leaves whole-image attribution unavailable even inside the native chain. DXGI sync, when matched by Present count, is not panel scan-out. Copy completion is first observed by nonblocking polling, not GPU execution duration. Failed Presents and reuse do not count as distinct matched images.
+
+Records are bounded (65,536 per run, 32,768 page IPC records per document, 16 in-flight copy queries, and 16 distinct IDs for each type of per-draw dependency). The export reports drops and unmatched counts. The renderer IPC tail is unknown at cutoff because there is no end-of-stream acknowledgement; the page IPC limit can also truncate it. Zero reported drops means no counted drops, not a fully drained renderer queue. A crashed host or timed-out writer may leave no completed export; the panel marks that capture unavailable instead of treating it as empty. No camera images, joint data or device identifiers are collected.
+
+For A/A overhead checks, run the same app/build, scene, window size and deterministic input with the timeline off and on. Use the same independent measurements in both, warm up, compare equal steady windows, counterbalance the order and repeat off/off to gauge noise. Compare rates, p50/p95 frame gaps and CPU draw time as well as enabled join/loss counts; do not treat a healthy FPS as proof of healthy hand cadence.
+
 ## Packages
 
 Build package freezes the app's selected preset, its overlay options and the current shortcut into `app.json`.

@@ -12,7 +12,7 @@
 
 ## 3. Bounded panel capture and export
 
-- [ ] 3.1 Wire explicit per-run opt-in, bounded capture on launch until expiry or Stop and local download to the owning managed native run and Debug surface, leaving other launches and packages unchanged.
-- [ ] 3.2 Bound all capture/transport/join paths; report drops, unavailable stages and incomplete tails independently of record capacity. Export only the checked timing schema and summarize rates and p50/p95 ages and gaps.
-- [ ] 3.3 Add focused default-off, bounds/drop, ownership and export/summary tests; document operation, scope and interpretation in Debug docs.
-- [ ] 3.4 Run and record identical-workload off/on A/A overhead and public hosted correlation checks for the supported stages in the isolated public workload; document any remaining unavailable evidence and stop any disposable instances.
+- [x] 3.1 Wire explicit per-run opt-in, bounded capture on launch until expiry or Stop and local download to the owning managed native run and Debug surface, leaving other launches and packages unchanged.
+- [x] 3.2 Bound all capture/transport/join paths; report drops, unavailable stages and incomplete tails independently of record capacity. Export only the checked timing schema and summarize rates and p50/p95 ages and gaps.
+- [x] 3.3 Add focused default-off, bounds/drop, ownership and export/summary tests; document operation, scope and interpretation in Debug docs.
+- [x] 3.4 Run and record identical-workload off/on A/A overhead and public hosted correlation checks for the supported stages in the isolated public workload; document any remaining unavailable evidence and stop any disposable instances.
