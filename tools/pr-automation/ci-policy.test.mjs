@@ -213,10 +213,16 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
   // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
   const jobSettings = build.split(/^    steps:/m)[0];
   assert.doesNotMatch(jobSettings, /\$\{\{\s*runner\./);
-  assert.match(build, /- run: node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts\r?\n        env:\r?\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate/);
+  const step = build.match(/- name: Public build, generated dev entry and WebGL render passes\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.ok(step);
+  assert.match(step, /if \(-not \$browser\) \{ throw/);
+  const command = step.match(/^          \$env:XRB_TEST_BROWSER = \$browser\n          node tools\/test-runner\/run\.mjs -- --test-concurrency=1 (.+)\n        env:\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate$/m)?.[1];
+  assert.ok(command);
+  for (const file of ['public-build.fixture.ts', 'webgl-rendering-browser.test.ts', 'ambient-occlusion-browser.test.ts']) {
+    assert.ok(command.split(/\s+/).includes(`packages/control-panel/test/${file}`), file);
+  }
   assert.match(build, /pnpm install --frozen-lockfile --ignore-scripts/);
   assert.match(build, /corepack install/);
-  assert.match(build, /node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts/);
   assert.match(build, /if: failure\(\)/);
   assert.match(build, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(build, /path: \.artifacts\/public-build-reports/);

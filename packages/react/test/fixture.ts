@@ -12,6 +12,8 @@ export function fixture() {
   let loop: ((time: number) => void) | null = null;
   let session: (EventTarget & { end(): Promise<void> }) | null = null;
   let width = 800, height = 450;
+  const clearColor = new THREE.Color(0);
+  let renderTarget: THREE.WebGLRenderTarget | null = null, cubeFace = 0, mipmapLevel = 0;
   const xr = Object.assign(new EventTarget(), {
     enabled: false,
     get isPresenting() { return !!session; },
@@ -34,7 +36,17 @@ export function fixture() {
     getSize: (target: THREE.Vector2) => target.set(width, height),
     setSize(w: number, h: number) { width = w; height = h; calls.push('size'); },
     setScissorTest() {}, setViewport() {}, setScissor() {},
-    getClearAlpha: () => 1, setClearAlpha() {}, setClearColor() {}, clear() {},
+    getClearAlpha: () => 1, setClearAlpha() {}, clear() {},
+    getClearColor: (target: THREE.Color) => target.copy(clearColor),
+    setClearColor: (color: THREE.ColorRepresentation) => clearColor.set(color),
+    // PMREM captures cubemap faces and restores the previous render target.
+    coordinateSystem: THREE.WebGLCoordinateSystem,
+    getRenderTarget: () => renderTarget,
+    getActiveCubeFace: () => cubeFace,
+    getActiveMipmapLevel: () => mipmapLevel,
+    setRenderTarget(target: typeof renderTarget, face = 0, mip = 0) {
+      renderTarget = target; cubeFace = face; mipmapLevel = mip;
+    },
     render() { calls.push('draw'); },
     setAnimationLoop(fn: typeof loop) { loop = fn; calls.push(fn ? 'loop.start' : 'loop.stop'); },
     dispose() { calls.push('renderer.dispose'); },

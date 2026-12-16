@@ -18,6 +18,7 @@ async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false,
   onTeardown(t, () => close());
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   for (const template of ['workspace', 'projects', 'app']) await fs.cp(path.join(REPO, 'templates', template), path.join(core, 'templates', template), { recursive: true });
+  await fs.cp(path.join(REPO, 'third_party/fonts'), path.join(core, 'third_party/fonts'), { recursive: true });
   await fs.mkdir(path.join(core, 'packages'), { recursive: true });
   await copyAppRuntime(REPO, core, path.join(core, 'packages/runtime'));
   if (seed !== 'missing') await fs.mkdir(projects, { recursive: true });

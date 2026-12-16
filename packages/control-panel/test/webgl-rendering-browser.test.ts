@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { REPO } from '../src/env.ts';
 import { withBrowser } from './browser-fixture.ts';
 
 // Bundle the public runtime like a standalone app, not from the panel's import map.
 test('WebGL paints both eyes and mono with each AA mode and compiles transmissive glass', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
-  const root = path.join(REPO, 'packages/runtime'), entry = path.join(root, 'render-probe.js');
+  const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'render-probe.js');
   const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
     plugins: [{ name: 'render-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `
       import * as THREE from 'three';
