@@ -12,6 +12,7 @@ import { mountConsole, whenPageReady } from './console.js';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { iconSvg, openFloating } from './design-system.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
+import { observeUpdateActivation } from './update-activation.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -214,7 +215,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   for (const entry of items.values()) paint(entry);
   syncVisible();
   paintMore();
-  let timer = 0, source = null;
+  let timer = 0, source = null, activation = null;
   const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
   const readSession = (route, timeoutMs) => Promise.all([
     read(route, AbortSignal.timeout(timeoutMs)), read('/api/preparing', AbortSignal.timeout(timeoutMs)),
@@ -268,9 +269,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
         const [ping, state] = await readSession('/api/ping', 5000);
         if (busy() || closed) return;
         if (state?.preparing === true) { void follow(state); return; }
-        if (ping?.app === 'xrb-control-panel') return;
+        if (ping?.app === 'xrb-control-panel') { activation?.ping(ping); return; }
       }
-      closeSession();
+      if (!activation?.lost()) closeSession();
     } finally { checking = false; }
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
@@ -279,11 +280,18 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.defaultView?.addEventListener('pagehide', () => { leaving = true; });
   doc.defaultView?.addEventListener('pageshow', () => { leaving = false; });
   const onLost = () => { if (leaving) return; const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
-  const watchStream = event => event.detail?.addEventListener?.('error', onLost);
+  const watchStream = event => {
+    event.detail?.addEventListener?.('error', onLost);
+    event.detail?.addEventListener?.('update-activation', message => {
+      try { activation?.observe(JSON.parse(message.data)); } catch {}
+    });
+    void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
+  };
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
     const wasSettling = settling;
+    void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
     // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
@@ -305,13 +313,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
+      activation?.dispose(); activation = observeUpdateActivation(doc, source, reload);
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
       // The first read waits for the page's own content (whenPageReady): it must never queue behind these routes.
       void whenPageReady(doc).then(() => refresh());
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked, closeSession,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

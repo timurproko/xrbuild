@@ -7,7 +7,7 @@ export type BuildScope = 'core' | 'workspace' | 'all';
 export interface FollowupStep {
   id: 'dependencies' | 'components' | 'core-build' | 'workspace-build';
   label: string;
-  state: 'completed' | 'unchanged' | 'failed' | 'deferred';
+  state: 'completed' | 'unchanged' | 'failed' | 'deferred' | 'pending-activation';
   reason?: string;
 }
 export interface FollowupDeps {
@@ -17,13 +17,16 @@ export interface FollowupDeps {
   build: (scope: BuildScope) => Promise<string[]>;
   /** Checked native receipts and outputs in the selected workspace, not Git commit receipts. */
   outputsReady: (scope: BuildScope) => Promise<boolean>;
+  /** Persist exactly the stale workspace step for the replacement process after core preparation succeeds. */
+  activateWorkspace?: () => Promise<void>;
+  retryWorkspace?: boolean;
 }
 
 export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobContext, deps: FollowupDeps) {
   const core = repositories.find(repo => repo.roles.includes('core'));
   const workspace = repositories.find(repo => repo.roles.includes('workspace'));
   const coreReady = !!core && core.state !== 'failed', workspaceReady = !!workspace && workspace.state !== 'failed';
-  const work = repositories.some(repo => repo.pending);
+  const work = deps.retryWorkspace || repositories.some(repo => repo.pending);
   const steps: FollowupStep[] = [], rebuilt: string[] = [];
   let coreDependencies: UpdateResult['coreDependencies'] = 'unchanged';
   const ready = (scope: BuildScope) => deps.outputsReady(scope).catch(() => { throwIfJobCancelled(ctx); return false; });
@@ -58,16 +61,26 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
     if (!coreReady && core) coreDependencies = 'deferred';
     // For the all-good case keep one ordinary combined build boundary. Partial failures select safe roots only.
     const coreAlreadyBuilt = coreReady && dependenciesReady && await ready('core');
-    if ((!core || coreReady) && workspaceReady && dependenciesReady && !coreAlreadyBuilt) {
+    if (!deps.activateWorkspace && (!core || coreReady) && workspaceReady && dependenciesReady && !coreAlreadyBuilt) {
       const built = await step('workspace-build', 'Native host and plugins', true, '', 'all', async () => { rebuilt.push(...await deps.build('all')); });
       coreBuildReady = workspaceBuildReady = built;
     } else {
       if (core) coreBuildReady = await step('core-build', 'Core host and bundled plugins', coreReady && dependenciesReady,
         !coreReady ? 'core source needs attention' : 'core dependency setup needs attention', 'core',
         async () => { rebuilt.push(...await deps.build('core')); });
-      workspaceBuildReady = await step('workspace-build', 'Workspace plugins', workspaceReady && (!core || coreReady) && dependenciesReady,
-        !workspaceReady ? 'workspace source needs attention' : 'core source or dependencies need attention',
-        'workspace', async () => { rebuilt.push(...await deps.build('workspace')); });
+      const canBuildWorkspace = workspaceReady && (!core || coreReady) && dependenciesReady;
+      if (deps.activateWorkspace && canBuildWorkspace && componentsReady && coreBuildReady && !await ready('workspace')) {
+        const recorded = await step('workspace-build', 'Workspace plugins', true, '', null, deps.activateWorkspace);
+        if (recorded) {
+          steps.at(-1)!.state = 'pending-activation';
+          ctx.line('Workspace plugins will finish after the panel restarts.');
+        }
+        workspaceBuildReady = false;
+      } else {
+        workspaceBuildReady = await step('workspace-build', 'Workspace plugins', canBuildWorkspace,
+          !workspaceReady ? 'workspace source needs attention' : 'core source or dependencies need attention',
+          'workspace', async () => { rebuilt.push(...await deps.build('workspace')); });
+      }
     }
   }
   throwIfJobCancelled(ctx);

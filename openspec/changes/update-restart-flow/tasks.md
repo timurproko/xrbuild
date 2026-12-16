@@ -2,10 +2,10 @@
 
 ## 1. Update succeeds for ahead-only workspaces and restarts safely
 
-- [ ] 1.1 Return success for a freshly fetched ahead-only checkout, preserve its branch, index and files, and keep any ahead note in the log. Add focused Git and Update tooltip tests for ahead-only success, workspace build eligibility, and unchanged divergence refusal.
-- [ ] 1.2 Present distinct, plain recovery guidance for divergence, a conflicting local source edit, and fetch failure. Cover these and partial success in the result and UI tests.
-- [ ] 1.3 Own pending Update restart on the originating panel, with no browser restart retries. Exercise automatic restart on a disposable panel, Later then reload and Stop during a live session, and refusal of a stale confirmation on a replacement.
-- [ ] 1.4 Continue eligible workspace plugin follow-up, with activation-dependent work succeeding as a distinct pending-activation result backed by a scoped receipt. Exercise only that step resuming after restart, stale receipts, genuine failures, no repeat checkout, and no restart loop. Update the README and recovery docs.
+- [x] 1.1 Return success for a freshly fetched ahead-only checkout, preserve its branch, index and files, and keep any ahead note in the log. Add focused Git and Update tooltip tests for ahead-only success, workspace build eligibility, and unchanged divergence refusal.
+- [x] 1.2 Present distinct, plain recovery guidance for divergence, a conflicting local source edit, and fetch failure. Cover these and partial success in the result and UI tests.
+- [x] 1.3 Own pending Update restart on the originating panel, with no browser restart retries. Exercise automatic restart on a disposable panel, Later then reload and Stop during a live session, and refusal of a stale confirmation on a replacement.
+- [x] 1.4 Continue eligible workspace plugin follow-up, with activation-dependent work succeeding as a distinct pending-activation result backed by a scoped receipt. Exercise only that step resuming after restart, stale receipts, genuine failures, no repeat checkout, and no restart loop. Update the README and recovery docs.
 
 ## 2. Text App settings save and reach the managed app live
 

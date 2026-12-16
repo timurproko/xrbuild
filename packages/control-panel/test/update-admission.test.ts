@@ -83,10 +83,14 @@ test('regression: stale or unavailable plugin services cannot veto independent G
     if (conflict) {
       assert.match(workspace.error!, /plugins\/demo\/demo\.js/);
       assert.equal(result.steps.find(step => step.id === 'workspace-build')!.state, 'deferred');
-    } else assert.equal(workspace.error, null);
+    } else {
+      assert.equal(workspace.error, null);
+      assert.equal(result.state, 'pending-activation');
+      assert.equal(result.steps.find(step => step.id === 'workspace-build')?.state, 'pending-activation');
+    }
     assert.deepEqual(await fs.readFile(index), indexBefore);
     assert.equal(await fs.readFile(edited, 'utf8'), 'export const version=2;\n');
-    assert.deepEqual(f.buildScopes, [conflict ? 'core' : 'all']);
+    assert.deepEqual(f.buildScopes, ['core']);
     assert.match(job.lines.at(-1)!, /Restart required/);
     const preserved = path.join(f.root, 'preserved-demo.js');
     if (conflict) {
@@ -94,12 +98,14 @@ test('regression: stale or unavailable plugin services cannot veto independent G
       await fs.rename(edited, preserved);
       await fs.writeFile(edited, 'export const version=1;\n');
     }
-    // A current dirty checkout needs no cleanup; neither retry may depend on service discovery.
+    // A successful Update owns automatic activation; the continuation is exercised in the restart fixture.
+    if (!conflict) return;
+    // A retry after a genuine conflict must not depend on service discovery.
     const retry = await f.request('POST'); assert.equal(retry.status, 202);
     const retried = await f.finish(retry.data.id); assert.equal(retried.state, 'done');
     assert.equal(f.workspace.head(), workspaceTarget);
     assert.equal(await fs.readFile(edited, 'utf8'), conflict ? 'export const version=3;\n' : 'export const version=2;\n');
-    assert.deepEqual(f.buildScopes, conflict ? ['core', 'workspace'] : ['all'], 'retry reuses completed core work');
+    assert.deepEqual(f.buildScopes, ['core', 'workspace'], 'retry reuses completed core work');
     if (conflict) assert.equal(await fs.readFile(preserved, 'utf8'), 'export const version=2;\n');
   });
 });

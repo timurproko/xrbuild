@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { freePort, type RunState } from '../src/host-runner.ts';
+import { fixture, git } from './helpers/update-fixture.ts';
+import { sleep, withBrowser } from './browser-fixture.ts';
+
+async function until(predicate: () => unknown | Promise<unknown>, reason: string) {
+  for (let i = 0; i < 160; i++) { if (await predicate()) return; await sleep(100); }
+  assert.fail(reason);
+}
+
+async function activationFixture(t: TestContext) {
+  let close = async () => {};
+  t.after(() => close());
+  const f = await fixture(t), port = await freePort();
+  const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
+  let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
+  const make = () => {
+    const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
+    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+    server.panel.desktopSetup = { isBusy: async () => false } as never;
+    server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
+      rebuild: async (_pluginsOnly, _ctx, scope) => { builds.push(scope!); return []; } };
+    server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
+    return server;
+  };
+  const listen = (server: ReturnType<typeof createServer>) => new Promise<void>((resolve, reject) => {
+    server.server.once('error', reject);
+    server.server.listen(port, '127.0.0.1', resolve);
+  });
+  const original = make();
+  const runner = original.panel.runner as unknown as { s: RunState; stop(): Promise<void>; emit(name: string, value: unknown): void };
+  const setRun = (startedMs: number | null) => {
+    runner.s = { ...runner.s, startedMs, projectId: startedMs ? 'fixture' : null, phase: startedMs ? 'running' : 'idle' };
+    runner.emit('state', runner.s);
+  };
+  runner.stop = async () => { if (runner.s.startedMs) stopped.push(runner.s.startedMs); setRun(null); };
+  let switching: Promise<void> | undefined;
+  function replace() {
+    return switching ??= (async () => {
+      await original.close();
+      replacement = make(); replacement.panel.onRestart = () => { replacementRestarts++; };
+      await replacement.panel.resumeActivatedWorkspace();
+      await listen(replacement);
+    })();
+  }
+  original.panel.onRestart = () => { oldRestarts++; void replace(); };
+  close = async () => { await original.close(); await switching; await replacement?.close(); };
+  await listen(original);
+  const url = original.url;
+  const request = async (route: string, body?: object) => fetch(new URL(route, url), body ? { method: 'POST', headers: {
+    origin: new URL(url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  await f.core.publish();
+  git(f.workspace.checkout, 'commit', '--allow-empty', '-qm', 'unpublished');
+  const start = async (run?: number) => {
+    // Admit the session between Update finishing and activation, preserving the existing build/run exclusion.
+    if (run) original.panel.jobs.once('end', job => { if (job.kind === 'update') setRun(run); });
+    const response = await request('/api/update', {});
+    assert.equal(response.status, 202);
+    const { id } = await response.json();
+    const end = await original.panel.jobs.wait(original.panel.jobs.get(id)!);
+    assert.equal(end.state, 'done');
+    assert.equal((end.result as { state: string }).state, 'pending-activation');
+    return f.calls.filter(call => call.args[0] === 'fetch').length;
+  };
+  return { ...f, url, original, builds, posts, stopped, request, replace, start, oldRestarts: () => oldRestarts,
+    replacementRestarts: () => replacementRestarts, replacement: () => replacement };
+}
+
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
+const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
+const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
+
+for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Update activation is panel-owned: ${mode}`, options, async t => {
+  const f = await activationFixture(t), origin = f.original.panel.instanceId;
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const page = `${f.url}/design`;
+    await navigate(page, '!!document.xrbStatusBar');
+    await evaluate(`window.__updateOldDocument = true;
+      new MutationObserver(() => { if (${notice}?.textContent.includes('Restarting')) sessionStorage.setItem('test-update-restarting', ${notice}.textContent); })
+        .observe(document.body, { childList: true, subtree: true }); void 0;`);
+    const fetches = await f.start(mode === 'idle' ? undefined : 77);
+    if (mode !== 'idle') {
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'non-blocking notice');
+      assert.equal(await evaluate(`${notice}.dataset.tone`), 'info');
+      assert.equal(await evaluate("!!document.querySelector('[data-xrb-rebuild-dialog][open], [data-xrb-restart-dialog][open]')"), false);
+      assert.deepEqual(f.stopped, []);
+      if (mode === 'later') {
+        await evaluate(click('Later'));
+        await navigate(page, '!!document.xrbStatusBar');
+        assert.equal(await evaluate(`!!${notice}`), false);
+        await evaluate('window.__updateOldDocument = true; void 0;');
+        assert.equal(f.oldRestarts(), 0);
+        const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
+      } else if (mode === 'confirmed') {
+        let unblock!: () => void;
+        const blocked = f.original.panel.jobs.start('host-rebuild', null, 'maintenance', () => new Promise<void>(resolve => { unblock = resolve; }));
+        try {
+          const response = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
+          assert.equal(response.status, 409); assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
+        } finally { unblock(); await f.original.panel.jobs.wait(blocked); }
+        await evaluate(click('Restart now'));
+      } else {
+        // A different process takes over while the old panel was waiting. The browser only observes it.
+        await f.replace();
+      }
+    }
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    const panel = f.replacement()!.panel;
+    const continuation = panel.jobs.list().find(job => job.title === 'Finish workspace plugins after Update');
+    assert.ok(continuation); assert.equal((await panel.jobs.wait(panel.jobs.get(continuation.id)!)).state, 'done');
+    await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
+    if (mode === 'idle') assert.match(await evaluate(`sessionStorage.getItem('test-update-restarting')`), /Updated core .* Restarting/);
+    assert.deepEqual(f.builds, ['core', 'workspace']);
+    assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, fetches);
+    assert.equal(f.oldRestarts(), mode === 'replaced' ? 0 : 1);
+    assert.equal(f.replacementRestarts(), 0);
+    assert.deepEqual(f.posts, mode === 'confirmed' ? [origin, origin] : []);
+    assert.deepEqual(f.stopped, mode === 'idle' ? [] : [77]);
+    if (mode === 'replaced') {
+      const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
+      assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
+    }
+  });
+});

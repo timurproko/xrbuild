@@ -21,7 +21,8 @@ never leave it.
   A shared core/workspace checkout is updated once. Rebuild stays build-only; Update never stashes or discards work.
   Setup and recovery details are below. Dirty state alone never blocks Update: current repositories succeed,
   non-overlapping source edits survive, and workspace user data stays local even when upstream changes it.
-  Genuine source collisions, detached HEAD and local-only commits still require attention.
+  Genuine source collisions, detached HEAD and diverged branches still require attention. An ahead-only branch has
+  nothing to pull and succeeds without pushing or modifying your local commits.
   A removed or non-default upstream is not migrated automatically: preserve local work and safely switch to the
   advertised default branch with matching origin tracking, then retry. Never discard work to satisfy Update.
 - `pnpm panel:repo`, `start-repo.vbs` and `pnpm fetch-deps:repo` explicitly select the current checkout's
@@ -95,7 +96,8 @@ tracking a deleted upstream is an attention result, not success. Preserve local/
 reported default branch and configure its matching tracking branch, then retry. Update never switches branches,
 stashes changes, resets, forces refs or reconciles divergence on your behalf. Non-overlapping tracked, staged,
 untracked and deleted source files survive a safe fast-forward; actual source collisions name the first few paths.
-A fresh match with the remote succeeds regardless of local work.
+A matching default branch that already contains every fetched commit succeeds regardless of local work. An ahead-only
+branch is ordinary; any note about unpublished commits appears only in the detailed job log.
 
 ### Personal files are not source conflicts
 
@@ -197,13 +199,13 @@ canonical selected workspace. Commit-only Update receipts in core Git metadata a
 A cannot prove that workspace B has a host or plugins. Missing or stale output is rebuilt, including a missing host
 on a workspace-scoped retry. Component readiness is also rechecked; no source refusal undoes another source's pull.
 
-Update does **not** restart the running panel. Whenever core HEAD changes, its last job-output line explicitly says
-**Restart required**, including when setup, rebuild or the workspace fails afterwards. Workspace source changes also
-conservatively require Restart so loaded plugin code is replaced. The warning remains latched in that process
-across subsequent Update jobs, even when disk commits are already current and build markers have cleared; only
-starting a new panel process clears it. The result offers the existing in-place **Restart** control even after a
-partial failure and stays open when Restart is needed, including with Autoclose selected. Browser reload alone
-does not reload the running server's modules.
+A successful panel Update that changes loaded code restarts the panel in place when idle and reloads the page.
+If an app is running, **Restart now** confirms stopping that app to restart; **Later** dismisses the notice and
+leaves the app running. Restart still happens after Stop, even if you reload or navigate away. Neither automatic
+restart nor that confirmation interrupts blocking maintenance. If workspace plugins need the fresh panel after a
+core update, only that checked work continues after restart, without pulling again. A real failure still shows
+what to fix and offers **Restart** if some code changed. Terminal Update reports the activation needed but does
+not restart a running panel.
 
 The completed dialog has one overall title, one short line per repository (seven-character revisions or already
 up to date, plus any refusal/defaults notice) and at most one next-action line naming deferred work and activation.

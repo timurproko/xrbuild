@@ -277,9 +277,11 @@ skipped defaults are reported for explicit adoption. Genuine source collisions, 
 upstream leave that checkout untouched while the other is still attempted; any failure makes the job fail with both
 results. Its compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.
-It prepares changed public core dependencies with the pinned frozen hook-disabled install, then rebuilds
-native plugins and the host when outdated. It never discards work or restarts the panel: when core advances, the
-job's last line explicitly requires **Restart** to load the new code. See [Update and recovery](docs/private-workspace.md#update-and-recovery),
+A workspace with only unpublished commits has nothing to pull and does not block Update. The panel prepares changed
+public core dependencies, then rebuilds outdated native output. When a successful Update needs new code loaded, the
+panel restarts automatically when idle. **Restart now** explicitly stops a running app; **Later** leaves it running
+and the panel restarts when it stops, even if you leave the page. A real failure still shows what to fix. See
+[Update and recovery](docs/private-workspace.md#update-and-recovery),
 including the initial manual core update needed when upgrading from the old workspace-only action.
 
 Add the ordinary **XR Build** shortcut to the Start menu:
