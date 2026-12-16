@@ -15,3 +15,9 @@ Use the document's restart lifecycle, not the presence of a specific dialog: Upd
 ## Connectivity verification
 
 Exercise the Update announcement, in-flight read rejection, temporary outage and replacement panel reload in a targeted browser regression. Cover ordinary network loss with clear reconnecting feedback and recovery, and preserve the existing explicit restart tests.
+
+## Browser Dev launch transport
+
+Put the already encoded dev target in the wrapper URL fragment so the wrapper's HTTP request never includes it. Keep route, token and session in their existing query fields. The wrapper reads the fragment and applies its loopback validation before setting the iframe source; it continues to bind its bridge to the validated origin and existing scope. Keep the inner dev URL and settings serialization unchanged.
+
+Save a near-limit Unicode settings payload through the real manifest API, launch Browser Dev through the panel, and load the captured wrapper in Chromium. A disposable separate-origin dev page observes the decoded launch parameters. Cover rejecting a non-loopback target and preserve the existing notice and close relay assertions.

@@ -5,5 +5,10 @@
 
 ## 2. Keep restart progress visible and explain unexpected connection loss
 
-- [ ] 2.1 Trace interrupted Update requests, suppress expected transport errors during restart and show recoverable feedback on unexpected connection loss.
-- [ ] 2.2 Cover an in-flight Update request and unexpected disconnection in browser regressions using a disposable panel.
+- [x] 2.1 Trace interrupted Update requests, suppress expected transport errors during restart and show recoverable feedback on unexpected connection loss.
+- [x] 2.2 Cover an in-flight Update request and unexpected disconnection in browser regressions using a disposable panel.
+
+## 3. Open Browser Dev with accepted Unicode settings
+
+- [ ] 3.1 Move the nested dev target out of the wrapper request line without changing the app's settings or the wrapper's target and message checks.
+- [ ] 3.2 Cover a near-limit Unicode save and Browser Dev launch with a real panel, wrapper and separate-origin iframe.

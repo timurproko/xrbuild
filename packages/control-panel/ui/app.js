@@ -29,6 +29,7 @@ import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
+import { isPanelNetworkError, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
 import {setHeaderRunStatus as setRunStatus} from './run-status.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
@@ -185,10 +186,15 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
     opts.headers['content-type'] = 'application/json';
   }
-  const res = await fetch(path, opts);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data);
-  return data;
+  try {
+    const res = await fetch(path, opts);
+    const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
+    if (!res.ok) throw new ApiError(res.status, data);
+    return data;
+  } catch (error) {
+    if (isPanelNetworkError(error)) throw new PanelNetworkError(method, path, error);
+    throw error;
+  }
 }
 
 /** Runs a POST that may ask for confirmation (409 + details.needsConfirm), asking each time. */
@@ -214,12 +220,16 @@ async function confirmable(path, body = {}) {
 }
 
 function report(e) {
+  if (isRestartingResponse(e)) return;
+  // Both the explicit Restart dialog and Update's non-modal notice use the same restart lifecycle.
+  if (isPanelNetworkError(e)) {
+    if (document.xrbPanelRestarting || document.xrbSessionClosed) return;
+    console.error(e.request ?? 'Panel request', e);
+    statusBar.connectionLost();
+    return;
+  }
   console.error(e);
   const rawMessage = String(e?.message ?? e ?? 'Unknown error');
-  // While the panel restarts it answers every request with 503; the restart dialog reloads the page, so this is not a failure.
-  if (isRestartingResponse(e)) return;
-  // Between the old and the new process nothing answers at all; the open restart dialog reloads the page when it is back.
-  if (isPanelUnavailable(e) && document.querySelector('[data-xrb-restart-dialog][open]')) return;
   const blocked = e?.data?.details && typeof e.data.details.reason === 'string' ? e.data.details : null;
   if (e?.data?.details?.needsRebuild) {
     void ask({ title: 'Rebuild needed', message: rawMessage, ok: 'Rebuild', cancel: 'Close' })

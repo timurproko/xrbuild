@@ -37,3 +37,13 @@ The control panel SHALL suppress generic errors for lost network responses and e
 - **WHEN** a panel API request loses its network connection without an expected restart
 - **THEN** the panel shows that it cannot be reached and is reconnecting, without a generic error modal or raw browser error
 - **AND** the notice clears when the panel answers again
+
+### Requirement: Browser Dev opens with accepted App settings
+
+The Browser Dev wrapper SHALL carry the nested dev target outside its HTTP request line. It SHALL validate the loopback target before loading it, retain its existing message scope, and forward the full accepted launch settings unchanged.
+
+#### Scenario: An accepted Unicode payload is large when URL-encoded
+
+- **GIVEN** an app saved valid Unicode text settings near the settings payload limit
+- **WHEN** the person starts Browser Dev
+- **THEN** the panel serves the preview wrapper and the dev app loads with the exact saved values
