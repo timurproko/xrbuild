@@ -6,7 +6,7 @@ import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
-import { reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
+import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
 const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off' } as const;
 
@@ -21,6 +21,41 @@ test('only managed launch context reports app-owned rendering inputs', t => {
   assert.equal(requests[0].url, 'http://127.0.0.1:8765/api/app-rendering?project=viewer&run=current');
   assert.equal(requests[0].init?.method, 'POST');
   assert.deepEqual(JSON.parse(String(requests[0].init?.body)), { authored: { antialias: 'off' }, legacyScale: .8 });
+});
+
+test('render reports retry a lost update, coalesce during backoff, and stop on retirement', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const replies: (number | Error)[] = [204, new Error('connection lost'), 503, 204, 404];
+  const posts: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init?: RequestInit) => {
+    posts.push(JSON.parse(String(init?.body)));
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return new Response(null, { status: reply });
+  });
+  const href = 'https://app.local/?app-panel=http%3A%2F%2F127.0.0.1%3A8765&app-project=viewer&app-hand-profile-run=current';
+  const reporter = appRenderingReporter(href, .8);
+  t.after(() => reporter.dispose());
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const advance = async (ms: number) => { t.mock.timers.tick(ms); await settle(); };
+  reporter.report({}); await settle();
+  reporter.report({ renderScale: 1.5 }); await settle();
+  await advance(249);
+  assert.equal(posts.length, 2, 'no busy retry after a network failure');
+  await advance(1);
+  assert.equal(posts.length, 3, 'a one-time state update retries without another app change');
+  assert.deepEqual(posts[2], { authored: { renderScale: 1.5 }, legacyScale: .8 });
+  reporter.report({ renderScale: 1.25 });
+  reporter.report({ renderScale: 2 });
+  await advance(499);
+  assert.equal(posts.length, 3, 'new updates wait for the backoff after a second failure');
+  await advance(1);
+  assert.deepEqual(posts.slice(3), [{ authored: { renderScale: 2 }, legacyScale: .8 }], 'only the latest value is sent');
+  reporter.report({ renderScale: 1 }); await settle();
+  assert.equal(posts.length, 5);
+  reporter.report({ renderScale: .75 });
+  await advance(10_000);
+  assert.equal(posts.length, 5, 'a retired run receives neither retries nor new reports');
 });
 
 test('managed runs report later app-owned changes and keep them behind temporary panel overrides', async t => {

@@ -9,19 +9,31 @@ export function appRenderingEndpoint(href: string): URL | null {
   return managedSettingsEndpoint(href, '/api/app-rendering');
 }
 
+type ReportResult = 'accepted' | 'retry' | 'rejected' | 'retired';
+
 /** Report the app-owned inputs, not the current choice (which may already include panel overrides). */
-export function reportAppRenderingBaseline(href: string, authored?: RenderingChoice, legacyScale?: number, stop?: AbortSignal): Promise<boolean> | undefined {
+export function reportAppRenderingBaseline(href: string, authored?: RenderingChoice, legacyScale?: number, stop?: AbortSignal): Promise<ReportResult> | undefined {
   const endpoint = appRenderingEndpoint(href);
   if (!endpoint) return;
   const timeout = AbortSignal.timeout(2000), signal = stop ? AbortSignal.any([stop, timeout]) : timeout;
   return fetch(endpoint, { method: 'POST', credentials: 'omit', signal,
-    body: JSON.stringify({ authored: selectRendering(authored), legacyScale }) }).then(response => response.ok, () => false);
+    body: JSON.stringify({ authored: selectRendering(authored), legacyScale }) }).then(response => {
+    if (response.ok) return 'accepted';
+    if (response.status === 404 || response.status === 410) return 'retired';
+    return response.status >= 500 || response.status === 408 || response.status === 429 ? 'retry' : 'rejected';
+  }, () => 'retry');
 }
 
-/** Keep one report in flight and send only the newest queued authored state. */
+/** Keep one report in flight. Back off after transient failure, retaining only the newest unsent state. */
 export function appRenderingReporter(href: string, legacyScale?: number) {
-  const lifetime = new AbortController();
-  let pending: RenderingChoice | undefined, sent = '', busy = false;
+  const lifetime = new AbortController(), firstDelay = 250;
+  let pending: RenderingChoice | undefined, sent: string | undefined, busy = false, delay = firstDelay;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  function dispose() {
+    lifetime.abort();
+    clearTimeout(retry);
+    pending = undefined;
+  }
   async function flush() {
     busy = true;
     try {
@@ -30,13 +42,25 @@ export function appRenderingReporter(href: string, legacyScale?: number) {
         pending = undefined;
         const key = JSON.stringify(choice);
         if (key === sent) continue;
-        if (await reportAppRenderingBaseline(href, choice, legacyScale, lifetime.signal)) sent = key;
+        const result = await reportAppRenderingBaseline(href, choice, legacyScale, lifetime.signal);
+        if (lifetime.signal.aborted) return;
+        if (result === 'retired') { dispose(); return; }
+        if (result === 'retry') {
+          // A lost response doesn't establish what the panel has seen. Resend even if a newer value reverts.
+          sent = undefined;
+          pending ??= choice;
+          retry = setTimeout(() => { retry = undefined; void flush(); }, delay);
+          delay = Math.min(delay * 2, 4000);
+          return;
+        }
+        if (result === 'accepted') sent = key;
+        delay = firstDelay;
       }
     } finally { busy = false; }
   }
   return {
-    report(choice: RenderingChoice) { if (!lifetime.signal.aborted) { pending = choice; if (!busy) void flush(); } },
-    dispose() { lifetime.abort(); pending = undefined; },
+    report(choice: RenderingChoice) { if (!lifetime.signal.aborted) { pending = choice; if (!busy && retry === undefined) void flush(); } },
+    dispose,
   };
 }
 
