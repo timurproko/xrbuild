@@ -21,6 +21,7 @@ When Debug applies, the lower Debug section SHALL be the app's one editor for a 
 #### Scenario: App set to None
 - **WHEN** the person unselects every layout
 - **THEN** the picker reads None and Overlay reads Off and is disabled, without a replacement layout or empty overlay subscription
+- **AND** an acknowledged saved edit clears app-local enablement; reloading and selecting a layout keeps it Off until the person turns it On explicitly
 
 #### Scenario: Re-enable Debug
 - **WHEN** the person turns Overlay Off while at least one layout remains selected
@@ -41,6 +42,7 @@ When Debug applies, the lower Debug section SHALL be the app's one editor for a 
 #### Scenario: Selected preset was deleted
 - **WHEN** a selected layout is deleted in Debug
 - **THEN** it silently disappears from every selection; other layout IDs remain and the last deletion leaves Overlay Off and disabled
+- **AND** before a new layout may be selected or a later operation admitted, app-local enablement for an emptied saved selection is Off; an earlier admitted snapshot is unchanged
 
 #### Scenario: Debug unavailable
 - **WHEN** Debug is unavailable or unsupported for the active Run platform

@@ -115,7 +115,7 @@ Checked declarations and explicit observations SHALL produce deterministic field
 - **THEN** it receives deterministic data without DOM shims, sleeps, hardware, network or filesystem setup
 
 #### Scenario: A plugin preset round trip
-- **WHEN** admitted portable plugin values are saved, loaded and applied
+- **WHEN** admitted portable plugin values on a supported Run platform are saved, loaded and applied
 - **THEN** they retain their checked owner/version identity and match after restore without relying on legacy record fields
 
 ### Requirement: Run presets and parameter layout stay consistent
@@ -165,11 +165,12 @@ Settings SHALL hide feature sections and rows that are inapplicable to the curre
 
 ### Requirement: Platform parameters extend Run by declaration alone
 
-An admitted portable switch or dropdown SHALL use its checked declaration for General labels, controls, conditions, defaults, persistence, restore and matching. Parameter-specific page branches SHALL NOT be needed to render generic controls.
+Checked Run declarations SHALL drive generic General rendering, not grant persistence. Portable edits and presets SHALL remain within Browser, Desktop and Headset; contributed fields require a separate exact owner/version opt-in and checked projection. The panel SHALL NOT infer a portable schema or revive legacy manifest writes from a declaration alone.
 
 #### Scenario: New conditional controls
-- **WHEN** a discovered public platform declares a portable switch and a dropdown whose visibility depends on the switch
-- **THEN** General uses the declared label, choices, defaults and visibility without special-casing that platform
+- **WHEN** the panel serves a public Run declaration containing a switch and a dropdown whose visibility depends on it
+- **THEN** General uses its checked labels, choices, defaults and visibility without a platform-specific renderer
+- **AND** if the platform or contribution lacks checked portable edit authority, the rendered controls do not write portable records or legacy manifest fields
 
 #### Scenario: Shared Save preset dialog stays unchanged
 - **WHEN** the person saves declared Run values as a new preset
@@ -177,8 +178,9 @@ An admitted portable switch or dropdown SHALL use its checked declaration for Ge
 - **AND** parameter controls remain in Settings, not inside Save preset
 
 #### Scenario: Real preset persistence and restore
-- **WHEN** the person saves non-default portable parameters, reloads, edits either parameter and applies the saved preset
-- **THEN** the preset survives workspace storage and reload, a nonmatching edit shows Custom, and apply restores both values in the checked owner's namespace
+- **WHEN** the person edits and saves a separately opted-in, exact-version contribution on a supported Run platform, reloads, edits either parameter and applies the saved preset
+- **THEN** the preset survives workspace storage and reload, a nonmatching edit shows Custom, and Apply restores both values in the checked owner's namespace
+- **AND** only an approved projection can consume the restored values; the standalone declaration was not sufficient to authorize the edit or projection
 - **AND** reset uses applicable defaults without changing another platform's settings
 
 #### Scenario: Missing display cache entry has no inherited label

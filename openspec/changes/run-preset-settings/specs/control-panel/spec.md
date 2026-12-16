@@ -17,7 +17,8 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 
 #### Scenario: Build from a preset
 - **WHEN** the person builds from a named match or Custom
-- **THEN** the admitted operation uses the current-platform settings shown on screen, without moving or copying package-only fields into the preset
+- **THEN** Build takes only target-supported Run values from the accepted saved snapshot for the current Run platform, without reading controls or live overrides or moving package-only fields into the preset
+- **AND** if the current run temporarily displays FXAA over a different saved AA choice, the next package uses the saved choice
 
 #### Scenario: Two matching records
 - **WHEN** several records match the same saved portable values
@@ -26,8 +27,17 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 
 #### Scenario: Apply, save and reset
 - **WHEN** a person chooses a preset, explicitly saves a new or existing preset, or resets to defaults
-- **THEN** apply changes only the current working settings, Save updates only the explicitly chosen library record for that platform, and reset restores applicable portable defaults without changing the library
+- **THEN** Apply copies the checked named record from the accepted library revision only into the accepted working-copy revision, Save updates only the explicitly chosen library record for that platform, and reset restores applicable portable defaults without changing the library
 - **AND** a reset that matches a record shows that name; platform, Dev server, local device bindings, App values and delivery choices are not overwritten
+
+#### Scenario: Preset changed or deleted before Apply
+- **WHEN** a named record was changed or removed after the menu read, or the destination working revision changed
+- **THEN** Apply is refused without modifying either store; the person can reload and choose again, rather than copying stale values or switching records automatically
+
+#### Scenario: Saved contribution is unavailable
+- **WHEN** a person applies a current, structurally checked record whose plugin contribution has no installed matching owner or schema version
+- **THEN** its opaque contribution is copied to working intent without changing the library or authorizing runtime or delivery use
+- **AND** ordinary Save still requires its own admission checks
 
 #### Scenario: Platform switch during a write
 - **WHEN** a mutation overlaps navigation or a stale revision is refused
@@ -102,6 +112,62 @@ When Headset Controllers apply, App SHALL contain their mappings and one control
 #### Scenario: Other preset menus unchanged
 - **WHEN** Run presets or standalone Hands presets are opened
 - **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller schemas
+
+### Requirement: Console Debug shows the running app
+
+The console Debug tab SHALL show the running app's live widgets for the resolved layouts regardless of the app selected in Apps or the in-app overlay's visibility. It SHALL have no single-choice profile chips or other editor for the app's selected layouts; lower Settings owns that selection. The existing diagnostic timeline SHALL remain available where supported.
+
+#### Scenario: Nothing running
+- **WHEN** no app runs
+- **THEN** the tab shows “No debug yet.” and no widgets
+
+#### Scenario: Another app selected
+- **WHEN** an app runs and the person selects a different app on Apps
+- **THEN** the console keeps the running app's widgets, independent of the selected app's saved settings
+
+#### Scenario: Choosing a profile
+- **WHEN** the person wants to select layout IDs for an app
+- **THEN** the app's lower Debug Settings provides a keyboard-accessible multi-select, and the console has no competing profile chips or picker
+- **AND** the running widgets follow the admitted layout set and any authorized session-only change, not an unrelated settings edit
+
+### Requirement: Debug overlay app setting
+
+On supported platforms, Debug Settings SHALL show Overlay enablement from revisioned app-local state, outside Run presets and browser preferences. Authorized edits during a run SHALL affect only that session. An empty saved layout set SHALL disable Overlay and clear saved enablement so selecting a layout later does not turn it on. Console widgets SHALL remain independent of visibility.
+
+#### Scenario: Overlay off
+- **GIVEN** the accepted saved setting is On with a nonempty layout selection
+- **WHEN** the person turns Overlay Off during an authorized active run
+- **THEN** only that run's overlay turns Off, the console keeps its widgets, and the next launch uses the saved On value unless it was independently changed
+
+#### Scenario: Where it shows
+- **WHEN** Browser or Headset is the current Run platform, or Debug is unavailable
+- **THEN** Settings shows no DEBUG section
+
+#### Scenario: Empty to nonempty across reload
+- **GIVEN** Overlay is saved On with one selected layout
+- **WHEN** the last layout is removed from the working selection or deleted in standalone Debug, then the panel reloads and the person selects a new layout
+- **THEN** the accepted app-local enablement is Off and the next admitted operation keeps it Off until an explicit toggle On
+- **AND** there is no rewrite of a previously admitted run or delivery snapshot
+
+### Requirement: The Perspective switch says what on means
+
+Desktop and Browser General SHALL show a plain Perspective switch without side labels. On SHALL mean perspective camera projection; Off SHALL mean orthographic projection. Its accessible checked state and tooltip SHALL express the same meaning. The saved working setting SHALL be positive Perspective intent; authorized running edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
+
+#### Scenario: On is perspective
+- **WHEN** General shows Perspective for an app using perspective projection
+- **THEN** the switch is on, without position labels, and looks like Fullscreen turned on
+
+#### Scenario: Camera projection help
+- **WHEN** the person hovers over the Perspective label or switch before or during a run, including on a 3D display
+- **THEN** the tooltip explains in one sentence that On uses perspective and Off uses orthographic (flat) projection
+
+#### Scenario: Off stores the flat run
+- **WHEN** the person turns Perspective Off at idle and reloads the panel
+- **THEN** the switch stays Off and the saved portable value is `perspective: false`, not a saved `flat` field or a summary chip
+
+#### Scenario: Temporary projection change
+- **WHEN** the app supports an authorized Perspective edit during a run
+- **THEN** it changes only that run and Stop restores the saved switch, with no change to saved intent, preset matching or the next package
 
 ## ADDED Requirements
 
