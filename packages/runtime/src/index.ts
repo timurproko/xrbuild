@@ -14,7 +14,7 @@ export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
 import { renderingFromLaunch, resolveRendering, selectRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
-import { watchAppRendering } from './app-rendering-client.ts';
+import { reportAppRenderingBaseline, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
@@ -454,10 +454,12 @@ export class Runtime {
     this.rebuildPasses();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     this.settings = connectAppSettings(options.appSettings, { live: !this.icon });
-    if (!this.icon) this.stopLiveRendering = watchAppRendering({ href: typeof location === 'undefined' ? '' : location.href,
-      initial: this.renderingChoice,
-      defaults: options.rendering ?? {},
-      apply: (choice) => { if (!this.disposed) this.applyRenderingChoice(choice); } });
+    if (!this.icon) {
+      const href = typeof location === 'undefined' ? '' : location.href;
+      reportAppRenderingBaseline(href, options.rendering, this.legacyResolutionScale);
+      this.stopLiveRendering = watchAppRendering({ href, initial: this.renderingChoice, defaults: options.rendering ?? {},
+        apply: (choice) => { if (!this.disposed) this.applyRenderingChoice(choice); } });
+    }
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {

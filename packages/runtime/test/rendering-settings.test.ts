@@ -6,8 +6,22 @@ import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
+import { reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
 const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off' } as const;
+
+test('only managed launch context reports app-owned rendering inputs', t => {
+  const requests: { url: string; init?: RequestInit }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => { requests.push({ url: String(url), init }); return new Response(null, { status: 204 }); });
+  reportAppRenderingBaseline('https://outside.invalid/', { antialias: 'off' });
+  reportAppRenderingBaseline('https://app.local/?app-panel=http%3A%2F%2F127.0.0.1%3A8765&app-project=viewer', {}, .8);
+  assert.deepEqual(requests, []);
+  reportAppRenderingBaseline('https://app.local/?app-panel=http%3A%2F%2F127.0.0.1%3A8765&app-project=viewer&app-hand-profile-run=current', { antialias: 'off' }, .8);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'http://127.0.0.1:8765/api/app-rendering?project=viewer&run=current');
+  assert.equal(requests[0].init?.method, 'POST');
+  assert.deepEqual(JSON.parse(String(requests[0].init?.body)), { authored: { antialias: 'off' }, legacyScale: .8 });
+});
 
 test('rendering settings resolve each field from the first valid source, defaulting to the long-standing behaviour', () => {
   assert.deepEqual(resolveRendering(), { ...noPreset, antialias: 'auto', samples: 0, filter: 'none', renderScale: 1 });

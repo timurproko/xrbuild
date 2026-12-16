@@ -1,0 +1,52 @@
+// Saved intent is sparse; only delivery expands a complete preset into runtime choices.
+export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale'];
+export const RENDER_RECIPES = Object.freeze({
+  low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 }),
+  medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 }),
+  high: Object.freeze({ quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 }),
+});
+
+export const renderIntent = (manifest = {}) => ({ ...manifest.rendering, ...(manifest.renderingPreset ? { preset: manifest.renderingPreset } : {}) });
+
+export function withRenderIntent(manifest, { preset, ...fields }) {
+  const next = { ...manifest, rendering: fields, renderingPreset: preset };
+  if (!Object.keys(fields).length) delete next.rendering;
+  if (!preset) delete next.renderingPreset;
+  return next;
+}
+
+export function renderForRuntime(manifest = {}, intent = renderIntent(manifest)) {
+  const { preset, ...fields } = intent;
+  return { ...manifest.renderingDefaults, ...RENDER_RECIPES[preset], ...fields };
+}
+
+/** A valid report says which authored options are absent, allowing the actual runtime fallbacks to be resolved. */
+export function renderValues(manifest, intent, report) {
+  const values = { ...report?.authored, ...renderForRuntime(manifest, intent) };
+  if (!report) return values;
+  const profile = RENDER_RECIPES[values.quality];
+  return {
+    ...values,
+    antialias: values.antialias ?? 'auto',
+    ambientOcclusion: values.ambientOcclusion ?? profile?.ambientOcclusion ?? 'off',
+    renderScale: values.renderScale ?? profile?.renderScale ?? report.legacyScale ?? 1,
+  };
+}
+
+export function matchingQuality(values) {
+  return Object.keys(RENDER_RECIPES).find(name => RENDER_FIELDS.every(key => values[key] === RENDER_RECIPES[name][key])) ?? '';
+}
+
+export function patchRenderIntent(manifest, intent, patch, report) {
+  if (Object.hasOwn(patch, 'preset')) return patch.preset ? { preset: patch.preset } : {};
+  const next = { ...intent };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) { delete next[key]; continue; }
+    if (next[key] === value) continue; // An existing explicit choice stays explicit.
+    const inherited = { ...next };
+    delete inherited[key];
+    if (RENDER_FIELDS.includes(key) && value === renderValues(manifest, inherited, report)[key]) delete next[key];
+    else next[key] = value;
+  }
+  return next;
+}

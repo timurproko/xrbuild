@@ -8,7 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
 import { appActionsErrors, appSettingDeclarationErrors, appSettingValueErrors, isControllerSchemaId, type AppControllerAction, type AppSetting, type AppSettingValues } from '@app/runtime';
@@ -63,6 +63,9 @@ export interface Manifest extends ComponentMetadata {
   closeButton?: boolean;
   /** Stored Render choices; preset defaults and the app's fallback settings are resolved at runtime. */
   rendering?: RenderingChoice;
+  renderingPreset?: NonNullable<RenderingChoice['quality']>;
+  /** App-owned baseline for managed runs and delivery, separate from user overrides. */
+  renderingDefaults?: RenderingChoice;
   appSettings?: AppSetting[];
   appSettingValues?: AppSettingValues;
   display?: string;
@@ -163,6 +166,8 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (o.cursorScale !== undefined && !isStoredCursorScale(o.cursorScale)) err('cursorScale', `cursorScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
   if (o.closeButton !== undefined && typeof o.closeButton !== 'boolean') err('closeButton', 'closeButton must be true or false');
   for (const e of renderingChoiceErrors(o.rendering)) err(e.field, e.message);
+  for (const e of renderingChoiceErrors(o.renderingDefaults)) err(e.field.replace(/^rendering/, 'renderingDefaults'), e.message.replace(/^rendering/, 'renderingDefaults'));
+  if (o.renderingPreset !== undefined && !isQualityPreset(o.renderingPreset)) err('renderingPreset', 'Choose Low, Medium or High');
   const appSettingsErrors = appSettingDeclarationErrors(o.appSettings);
   errors.push(...appSettingsErrors);
   if (!appSettingsErrors.length && o.appSettingValues !== undefined) errors.push(...appSettingValueErrors((o.appSettings as AppSetting[] | undefined) ?? [], o.appSettingValues));

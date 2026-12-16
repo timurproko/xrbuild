@@ -1,0 +1,14 @@
+import type { QualityPreset, RenderingChoice, RenderingPatch } from '@app/runtime';
+
+export interface RenderIntent extends RenderingChoice { preset?: QualityPreset }
+export interface RenderEdit extends RenderingPatch { preset?: QualityPreset | null }
+export interface RenderManifest { rendering?: RenderingChoice; renderingPreset?: QualityPreset; renderingDefaults?: RenderingChoice }
+export interface RenderBaseline { authored: RenderingChoice; legacyScale?: number }
+export const RENDER_FIELDS: readonly (keyof RenderingChoice)[];
+export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<RenderingChoice>>>>;
+export function renderIntent(manifest?: RenderManifest): RenderIntent;
+export function withRenderIntent<T extends RenderManifest>(manifest: T, intent: RenderIntent): T;
+export function renderForRuntime(manifest?: RenderManifest, intent?: RenderIntent): RenderingChoice;
+export function renderValues(manifest: RenderManifest, intent: RenderIntent, report?: RenderBaseline): RenderingChoice;
+export function matchingQuality(values: RenderingChoice): QualityPreset | '';
+export function patchRenderIntent(manifest: RenderManifest, intent: RenderIntent, patch: RenderEdit, report?: RenderBaseline): RenderIntent;

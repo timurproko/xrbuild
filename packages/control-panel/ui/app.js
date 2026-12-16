@@ -6,6 +6,7 @@ import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.j
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
+import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
 import { applyPresetValues, platformPresets, presetRecord, presetValues, selectedPresetKey, selectedRunPreset } from './run-preset-model.js';
@@ -1505,7 +1506,7 @@ async function applyAppRunSetting(p, id, value) {
 /** What a running app uses for a kind of live setting before any temporary change: the saved values. */
 function savedRunValues(p, kind) {
   const m = p.manifest ?? {};
-  if (kind === 'rendering') return { ...m.rendering };
+  if (kind === 'rendering') return renderIntent(m);
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
 /**
@@ -1514,7 +1515,7 @@ function savedRunValues(p, kind) {
  * at Stop is refused, not saved). Only the changed field is sent and merged over what the run uses. A refusal puts back
  * the value from before it, once, with the reason, unless a newer change of the same kind was sent since.
  */
-const runOverrideSeq = new Map();
+const runOverrideSeq = new Map(), runRenderWrites = new Map();
 async function applyRunOverride(p, kind, changed) {
   const startedMs = state.run.startedMs, key = `${p.id}|${kind}`, seq = (runOverrideSeq.get(key) ?? 0) + 1;
   runOverrideSeq.set(key, seq);
@@ -1526,12 +1527,17 @@ async function applyRunOverride(p, kind, changed) {
     if (next === undefined) delete values[kind]; else values[kind] = next;
     state.runtime = { ...state.runtime, [p.id]: { startedMs, values } };
   };
-  show({ ...(previous ?? savedRunValues(p, kind)), ...changed });
+  const base = previous ?? savedRunValues(p, kind);
+  show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline) : { ...base, ...changed });
   state.dirty = false;
   renderDetailAfterPress(true);
   try {
-    const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
-    if (runOverrideSeq.get(key) === seq && result?.[kind]) show(result[kind]);
+    const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
+    const writeKey = `${key}|${startedMs}`;
+    const request = kind === 'rendering' ? (runRenderWrites.get(writeKey) ?? Promise.resolve()).catch(() => {}).then(send) : send();
+    if (kind === 'rendering') runRenderWrites.set(writeKey, request);
+    const result = await request.finally(() => { if (runRenderWrites.get(writeKey) === request) runRenderWrites.delete(writeKey); });
+    if (runOverrideSeq.get(key) === seq && result?.[kind]) { show(result[kind]); if (kind === 'rendering') renderDetailAfterPress(true); }
   } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
@@ -3479,29 +3485,30 @@ const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
-const QUALITY_DEFAULTS = { low: { scale: '75%', ao: 'Off' }, medium: { scale: '100%', ao: 'Half' }, high: { scale: '125%', ao: 'Full' } };
+const pendingRenderEdits = new Map();
+const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 /** Saved Render choices; while running the same controls apply to that run only. */
 function renderingSettingsField(p, { divider = false } = {}) {
-  // While the app runs, its temporary Render settings show; the saved ones are back when the run ends.
-  const live = runOverrides(p)?.rendering;
-  const m = live ? { ...p.manifest, rendering: live } : p.manifest;
+  const m = p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return '';
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
-  const antialias = ANTIALIAS_CHOICES.some(([value]) => value === m.rendering?.antialias) ? m.rendering.antialias : 'auto';
-  const scale = RENDER_SCALE_CHOICES.includes(m.rendering?.renderScale) ? String(m.rendering.renderScale) : '';
-  const selectedQuality = QUALITY_CHOICES.find(([value]) => value === m.rendering?.quality)?.[0] ?? '';
-  const defaultProfile = QUALITY_DEFAULTS[selectedQuality];
-  const ao = AO_CHOICES.find(([value]) => value === m.rendering?.ambientOcclusion)?.[0] ?? '';
-  const choose = (label, key, value, choices, tooltip, defaultLabel) => field(label, `rendering.${key}`, value, {
-    options: [...(defaultLabel ? [''] : []), ...choices.map(([id]) => id)], optionLabels: Object.fromEntries(choices), defaultLabel,
+  const live = runOverrides(p);
+  const intent = live?.rendering ?? pendingRenderEdits.get(p.id)?.intent ?? renderIntent(m);
+  const { antialias, renderScale, ambientOcclusion } = renderValues(m, intent, live?.renderingBaseline);
+  const selectedQuality = matchingQuality({ antialias, renderScale, ambientOcclusion });
+  const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => field(label, `rendering.${key}`, value, {
+    options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), defaultLabel, disabledOptions,
     raw: true, disabled: locked, title: title ?? tooltip,
   });
-  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES, 'Preset for shadow detail, ambient occlusion, bloom allowance and render scale.', 'App default');
-  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ao, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.', defaultProfile ? `Preset (${defaultProfile.ao})` : 'App default (usually Off)');
+  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES, 'Apply a complete rendering preset.', 'Custom');
+  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
   const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
-  const resolution = choose('Render scale', 'renderScale', scale, RENDER_SCALE_CHOICES.map(value => [String(value), `${Math.round(value * 100)}%`]),
-    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', defaultProfile ? `Preset (${defaultProfile.scale})` : 'App default (usually 100%)');
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
+  const specialScale = renderScale != null && !RENDER_SCALE_CHOICES.includes(renderScale);
+  const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
+  const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
+    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
+  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(intent).length ? 'disabled' : ''}>Reset rendering</button></div>`;
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
 }
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;
@@ -3980,6 +3987,7 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
+  el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(p, { preset: null })));
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
     form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
@@ -4164,6 +4172,27 @@ function renderDetailAfterPress(force) {
  * build ends its process, so the station agent starts it again). Off by default; saved with the app (its packages ship it).
  */
 const closeButtonField = (m) => renderField('<span id="settings-close-button-label">Close button</span>', `<span class="settings-debug-switch" data-tooltip="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)"><span class="xrb-switch"><input type="checkbox" role="switch" name="closeButton" id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip ${m?.closeButton === true ? 'checked' : ''}></span></span>`, { tag: 'div' });
+async function saveRenderEdit(p, patch) {
+  if (p.readOnly) { renderDetail(true); return; }
+  if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
+  const previous = pendingRenderEdits.get(p.id), base = previous?.intent ?? renderIntent(p.manifest);
+  const edit = { intent: patchRenderIntent(p.manifest, base, patch) };
+  pendingRenderEdits.set(p.id, edit);
+  state.dirty = false;
+  renderDetailAfterPress(true);
+  edit.request = (previous?.request ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await settingsWriter.entry(p.id)?.running;
+    await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch);
+  });
+  try { await edit.request; }
+  finally {
+    if (pendingRenderEdits.get(p.id) === edit) {
+      try { await loadProjects(); }
+      finally { if (pendingRenderEdits.get(p.id) === edit) pendingRenderEdits.delete(p.id); }
+      renderDetailAfterPress(true);
+    }
+  }
+}
 async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
@@ -4229,22 +4258,9 @@ async function saveSettings(p, form, changedName) {
     await loadProjects(); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
-    if (p.readOnly) { renderDetail(true); return; }
     const key = changedName.split('.')[1], raw = get(changedName);
-    const value = !raw ? null : key === 'renderScale' ? Number(raw) : raw;
-    const patch = { [key]: value };
-    if (projectRunning(p)) { await applyRunOverride(p, 'rendering', patch); return; }
-    const rendering = { ...m.rendering, ...patch };
-    if (value === null || key === 'antialias' && value === 'auto') delete rendering[key];
-    const update = project => { if (project.id === p.id && project.manifest) project.manifest = { ...project.manifest, rendering: Object.keys(rendering).length ? rendering : undefined }; };
-    for (const project of allProjects()) update(project);
-    update(p);
-    state.dirty = false;
-    renderDetailAfterPress(true);
-    await settingsWriter.entry(p.id)?.running;
-    try { await api('PUT', `${projectUrl(p.id)}/app-rendering`, patch); }
-    finally { await loadProjects(); }
-    return;
+    if (!raw) return;
+    return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: key === 'renderScale' ? Number(raw) : raw });
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
@@ -5940,6 +5956,12 @@ function connect() {
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
     lockSavedSettingsWhileRunning(selected());
+  });
+  on('rendering-baseline', ({ projectId, startedMs, baseline }) => {
+    if (state.run?.phase === 'idle' || state.run?.projectId !== projectId || state.run.startedMs !== startedMs) return;
+    const held = state.runtime?.[projectId];
+    state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(held?.startedMs === startedMs ? held.values : {}), renderingBaseline: baseline } } };
+    if (selected()?.id === projectId) renderDetailAfterPress(true);
   });
   on('status', (s) => {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.

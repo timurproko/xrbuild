@@ -2,7 +2,8 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, patchRendering, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, resolveRendering, selectRendering, type RenderingChoice, type RenderingPatch } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, type RenderingChoice } from '@app/runtime';
+import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/render-settings.js';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -297,8 +298,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 export interface RuntimeSettings {
   componentSettings?: Record<string, Record<string, string>>;
   appSettings?: AppSettingValues;
-  /** Render settings chosen during this run: both fields, replacing the saved ones for this run only. */
-  rendering?: RenderingChoice;
+  /** Sparse temporary choices replace the saved intent, including when empty after reset. */
+  rendering?: RenderIntent;
+  renderingBaseline?: RenderBaseline;
   /** The cursor chosen during this run, replacing the saved one for this run only. */
   cursor?: AppCursor;
 }
@@ -1448,7 +1450,7 @@ export class Panel {
     try {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
@@ -2647,7 +2649,7 @@ ${target.identity.slug}`;
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
         appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
@@ -2766,16 +2768,36 @@ ${target.identity.slug}`;
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
   appRendering(p: Project): RenderingChoice {
-    return selectRendering(this.runtimeSettings(p.id)?.rendering ?? p.manifest?.rendering);
+    return renderForRuntime(p.manifest ?? undefined, this.runtimeSettings(p.id)?.rendering);
+  }
+
+  reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
+    if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
+    const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale')) throw new HttpError(400, 'Invalid rendering baseline');
+    const { authored, legacyScale } = body as Partial<RenderBaseline>;
+    if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
+    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}) };
+    if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
+    this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
+    this.hub.send('rendering-baseline', { projectId, startedMs, baseline });
+  }
+
+  private renderEdit(body: unknown): RenderEdit {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'rendering must be an object');
+    const { preset, ...fields } = body as RenderEdit;
+    if (Object.hasOwn(body, 'preset') && (preset !== null && !isQualityPreset(preset) || Object.keys(fields).length)) throw new HttpError(400, 'Choose one rendering preset or reset rendering');
+    const errors = renderingChoiceErrors(fields, true);
+    if (errors.length) throw new HttpError(400, errors[0].message, errors);
+    return body as RenderEdit;
   }
 
   /**
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
    * through `setRunSettings` instead. Only the provided Render fields change. Bundled apps keep theirs locked.
    */
-  async saveAppRendering(p: Project, body: unknown): Promise<RenderingChoice> {
-    const errors = renderingChoiceErrors(body, true);
-    if (!body || errors.length) throw new HttpError(400, errors[0]?.message ?? 'rendering must be an object', errors);
+  async saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> {
+    const patch = this.renderEdit(body);
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
@@ -2787,9 +2809,8 @@ ${target.identity.slug}`;
       const write = async () => {
         const fresh = await readProject(p.dir, p.id, p.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-        const rendering = patchRendering(fresh.manifest.rendering, body as RenderingPatch);
-        const manifest: Manifest = { ...fresh.manifest };
-        if (Object.keys(rendering).length) manifest.rendering = rendering; else delete manifest.rendering;
+        const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
+        const manifest = withRenderIntent(fresh.manifest, rendering);
         const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
           throw e;
@@ -2886,9 +2907,8 @@ ${target.identity.slug}`;
     const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
     if (body.rendering !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
-      const errors = renderingChoiceErrors(body.rendering, true);
-      if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      next.rendering = patchRendering(current.rendering ?? p.manifest?.rendering, body.rendering as RenderingPatch);
+      const manifest = this.manifestOf(p);
+      next.rendering = patchRenderIntent(manifest, current.rendering ?? renderIntent(manifest), this.renderEdit(body.rendering), current.renderingBaseline);
     }
     if (body.cursor !== undefined) {
       const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
@@ -2977,7 +2997,7 @@ ${target.identity.slug}`;
         url.searchParams.set('app-hand', selection.handPolicy);
         url.searchParams.set('app-cursor', cursor);
         if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
-        for (const [key, value] of renderingLaunchParameters(m.rendering)) url.searchParams.set(key, value);
+        for (const [key, value] of renderingLaunchParameters(renderForRuntime(m))) url.searchParams.set(key, value);
         for (const [key, value] of appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues))) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
@@ -3119,8 +3139,8 @@ ${target.identity.slug}`;
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(m.rendering).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), ...(m.rendering ? { rendering: m.rendering } : {}), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });
