@@ -2,10 +2,10 @@
 
 ## 1. Update succeeds for ahead-only workspaces and restarts safely
 
-- [ ] 1.1 Return success for a freshly fetched ahead-only checkout, preserve its branch, index and files, and keep any ahead note in the log. Add focused Git tests for success, workspace build eligibility, and unchanged divergence refusal.
+- [ ] 1.1 Return success for a freshly fetched ahead-only checkout, preserve its branch, index and files, and keep any ahead note in the log. Add focused Git and Update tooltip tests for ahead-only success, workspace build eligibility, and unchanged divergence refusal.
 - [ ] 1.2 Present distinct, plain recovery guidance for divergence, a conflicting local source edit, and fetch failure. Cover these and partial success in the result and UI tests.
-- [ ] 1.3 Reuse idle restart admission for the successful Update handoff. Exercise automatic restart on a disposable panel, one Restart now/Later notice during a live session, deferred restart on Stop, and explicit confirmed restart without bypassing maintenance guards.
-- [ ] 1.4 Continue eligible workspace plugin follow-up, including safe activation-dependent work after restart, without repeating checkout or restarting twice. Cover completion or deferral in focused tests and update the README and recovery docs.
+- [ ] 1.3 Own pending Update restart on the originating panel, with no browser restart retries. Exercise automatic restart on a disposable panel, Later then reload and Stop during a live session, and refusal of a stale confirmation on a replacement.
+- [ ] 1.4 Continue eligible workspace plugin follow-up, with activation-dependent work succeeding as a distinct pending-activation result backed by a scoped receipt. Exercise only that step resuming after restart, stale receipts, genuine failures, no repeat checkout, and no restart loop. Update the README and recovery docs.
 
 ## 2. Text App settings save and reach the managed app live
 

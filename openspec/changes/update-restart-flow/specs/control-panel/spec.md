@@ -43,7 +43,8 @@ Update SHALL freshly discover and fetch origin's default branch, download requir
 
 - **WHEN** a fresh fetch proves a matching local default branch has unpublished commits but already contains every remote commit
 - **THEN** Update succeeds for that repository without changing its local branch, index or files, and eligible follow-up remains enabled
-- **AND** Update does not push, ask for a push or show warning or error styling for that state; any mention of unpublished commits stays in the detailed job log
+- **AND** Update does not push, ask for a push or show warning or error styling for that state; any mention of unpublished commits stays in the detailed job log, not the Update tooltip
+- **AND** the tooltip still identifies cached divergence as requiring manual reconciliation when both sides have commits the other lacks
 
 #### Scenario: Detached checkout
 
@@ -155,12 +156,14 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 - **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
 - **THEN** the panel does not automatically stop that work and restarts in place once idle, without reopening the Update dialog
 - **AND** during a live app session it shows one quiet “Update installed” notice offering Restart now, with clear confirmation that this stops the app, and Later, which dismisses the notice without cancelling the idle restart
+- **AND** the originating panel owns the pending restart across browser reloads, page navigation or closure, without sending automatic restart requests to a replacement instance
 - **AND** other work that blocks restart is not interrupted even by a restart request
 
 #### Scenario: Workspace follow-up ready after activation
 
 - **WHEN** the workspace passed source checks but eligible plugin work must wait for the fresh panel
-- **THEN** the panel continues that safe unfinished work after restart without repeating checkout or restarting again for the same change
+- **THEN** Update succeeds with follow-up pending activation rather than reporting a failure
+- **AND** the fresh panel continues only that safe unfinished work, on the same core and workspace revisions, without repeating checkout or restarting again for the same change
 
 #### Scenario: Automatic restart refused
 
