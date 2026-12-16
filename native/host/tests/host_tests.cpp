@@ -286,7 +286,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.2\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.3\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -1000,6 +1000,109 @@ static void testSystemRecord() {
 #include "recorded_input_authority_tests.h"
 #include "recorded_input_lane_tests.h"
 #include "recorded_mouse_tests.h"
+#include "hand_timeline.h"
+#include <fstream>
+
+static void testHandTimelineFiles() {
+  using namespace handtimeline;
+  std::atomic<bool> cancel{false};
+  wchar_t id[33]{};
+  swprintf_s(id, L"%032lx", GetCurrentProcessId());
+  EXPECT(validTicket(id) && !validTicket(L"../trace.json"));
+  EXPECT(!publishFile(LR"(\\.\pipe\diagnostic)", id, "never write", cancel));
+  wchar_t testRoot[1024]{};
+  const DWORD len = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  if (len && len < _countof(testRoot)) {
+    auto root = std::filesystem::canonical(testRoot).make_preferred();
+    if (!root.has_filename()) root = root.parent_path();
+    const auto dir = root / (L"hand-timeline-" + std::wstring(id));
+    const auto pending = dir / (L"pending-" + std::wstring(id));
+    std::error_code error;
+    const bool created = std::filesystem::create_directory(dir, error);
+    EXPECT(created);
+    if (!created) return; // A collision is not ours to write or remove.
+    {
+      FileHandle existing(CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+      EXPECT(static_cast<bool>(existing));
+      if (!existing) return;
+      DWORD bytes = 0;
+      EXPECT(WriteFile(existing.get(), "untouched", 9, &bytes, nullptr) && bytes == 9);
+    }
+    EXPECT(!publishFile(root, id, "cannot overwrite", cancel));
+    { std::ifstream existing(pending); std::string text; existing >> text; EXPECT(text == "untouched"); }
+    std::filesystem::remove(pending);
+    std::filesystem::remove(dir);
+    const bool published = publishFile(root, id, "numeric trace", cancel);
+    EXPECT(published);
+    if (!published) return;
+    { std::ifstream ready(dir / L"trace.json"); std::string text; std::getline(ready, text); EXPECT(text == "numeric trace"); }
+    EXPECT(!std::filesystem::exists(pending));
+    std::filesystem::remove(dir / L"trace.json");
+    std::filesystem::remove(dir);
+  } else if (GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0)) {
+    std::fputs("Hand-timeline export fixture requires managed APP_TEST_ROOT\n", stderr);
+    EXPECT(false);
+  } else std::puts("Hand-timeline file fixture skipped: run in managed APP_TEST_ROOT");
+
+  // Simulate a filesystem call that does not return until *after* writer destruction.
+  auto release = std::make_shared<std::atomic<bool>>(false);
+  auto cancelled = std::make_shared<std::atomic<bool>>(false);
+  const auto begin = std::chrono::steady_clock::now();
+  {
+    WriterTask task([release, cancelled](WriterTask::Control& control) {
+      while (!*release) Sleep(5);
+      *cancelled = control.cancel.load();
+    });
+  }
+  EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::seconds(2));
+  *release = true;
+  for (int i = 0; i < 100 && !*cancelled; ++i) Sleep(5);
+  EXPECT(cancelled->load());
+}
+
+static void testHandTimeline() {
+  using namespace handtimeline;
+  const auto full = ImageCopy::submitted(3, 100, 100, 100, 100);
+  const auto overlap = ImageCopy::submitted(4, 99, 100, 100, 100);
+  EXPECT(full.id == 3 && full.whole);
+  EXPECT(overlap.id == 4 && !overlap.whole);
+  Buffer buffer(2);
+  buffer.put({copy, overlap.id, 9, overlap.whole, 0, 1});
+  buffer.put({present, 11, overlap.id, overlap.whole, 0, 2});
+  buffer.put({present, 12, overlap.id, overlap.whole, 0, 3});
+  const auto events = buffer.finish();
+  EXPECT(events.size() == 2 && buffer.drops(present) == 1);
+  EXPECT(events.size() == 2 && events[1].b == events[0].a && !events[1].c);
+  EXPECT(!buffer.active());
+  PageQuota quota;
+  for (uint32_t i = 0; i < PageQuota::maxRecords; ++i) EXPECT(quota.next() == PageQuota::data);
+  EXPECT(quota.next() == PageQuota::unknownTail);
+  for (int i = 0; i < 9; ++i) EXPECT(quota.next() == PageQuota::discard);
+  Buffer pageTrace;
+  pageTrace.markPageTailUnknown(); // Bridge admitted, but no positive end-of-stream marker.
+  pageTrace.finish();             // Cutoff can precede an in-flight quota notification.
+  EXPECT(pageTrace.pageTailUnknown() && pageTrace.drops(pageIpc) == 0);
+  EXPECT(!buffer.pageTailUnknown()); // No page bridge, so no renderer tail.
+  PresentMatches matches;
+  matches.present(12, 1); matches.present(13, 3);  // attempt 2 failed
+  EXPECT(matches.take(11) == 0 && matches.take(12) == 1 && matches.take(12) == 0);
+  matches.disjoint();
+  EXPECT(matches.take(13) == 0);
+  matches.present(14, 4); matches.present(14 + 128, 5);
+  EXPECT(matches.take(14) == 0 && matches.take(14 + 128) == 5);
+  Buffer provider(10);
+  for (uint32_t cam : {0u, 1u}) {
+    providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_CAMERA, cam, 7, 0, 100.0 + cam, 0});
+    providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_MEMBER, cam, 7, 19, 102, 0});
+  }
+  providerTiming(provider, 2, {sizeof(XrbHandTimingV1), XRB_HAND_TIMING_INFERENCE, 0, 0, 19, 103, 113});
+  provider.put({raw, 2, 1, 19, 0, 114, 101});  // genuine empty observation
+  provider.put({wire, 2, 1, 599, 0, 115});
+  const auto trace = provider.finish();
+  EXPECT(trace.size() == 7);
+  EXPECT(trace.size() == 7 && trace[0].b != trace[2].b && trace[0].c == trace[2].c);
+  EXPECT(trace.size() == 7 && trace[4].b == trace[5].c && trace[5].b == trace[6].b);
+}
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
@@ -1007,6 +1110,14 @@ int main(int argc, char** argv) {
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "argument tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
+  if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
+    testHandTimeline();
+    testHandTimelineFiles();
+    testPluginCatalog();
+    return g_failures ? 1 : 0;
+  }
+  testHandTimeline();
+  testHandTimelineFiles();
   g_failures += testRecordedInputAuthority();
   g_failures += testRecordedInputLane();
   g_failures += testRecordedMouse();

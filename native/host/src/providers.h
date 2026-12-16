@@ -16,6 +16,9 @@ namespace providers {
 struct Sink {
   std::function<void(const std::string& source, int level, const std::string& text)> log;
   std::function<void(const XrbHandFrame& frame)> hands;
+  std::function<void(const XrbHandFrame& frame, uint32_t set)> timedHands;
+  std::function<bool()> handTimingActive;
+  std::function<void(const XrbHandTimingV1&)> handTiming;
   std::function<void(int state, float trackingHz, const std::string& text)> inputStatus;
   std::function<void(const XrbImage& image)> image;
   std::function<void(int event, const std::string& json)> lifecycle;
@@ -33,6 +36,8 @@ class Bridge {
   static void XRB_CALL log(void* ctx, int32_t level, const char* text);
   static double XRB_CALL nowMs(void* ctx);
   static void XRB_CALL publishHands(void* ctx, const XrbHandFrame* frame);
+  static int32_t XRB_CALL handTimingActive(void* ctx);
+  static void XRB_CALL handTiming(void* ctx, const XrbHandTimingV1* event);
   static void XRB_CALL setInputStatus(void* ctx, int32_t state, float hz, const char* text);
   static void XRB_CALL publishImage(void* ctx, const XrbImage* image);
   static void XRB_CALL lifecycle(void* ctx, int32_t event, const char* json);

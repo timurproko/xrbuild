@@ -1,5 +1,5 @@
 import { launchParameters } from './launch-parameters.ts';
-import { HandInput, type Hand } from './hands.ts';
+import { HandInput, type Hand, type HandObservationSink } from './hands.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState } from './hand-correction-stage.ts';
 import type { HandCorrectionModule, CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
@@ -89,7 +89,7 @@ export class HandFrameIngress {
       }
     }, true);
   }
-  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext): boolean {
+  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext, observation?: number): boolean {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
     // Off deliberately remains the original path: no correction capture copy or callback.
     let effective = frame;
@@ -103,7 +103,7 @@ export class HandFrameIngress {
     const corrected = this.correction?.output;
     if (corrected) this.input.push(prepared, capturePageMs, { policy: this.correction!.policy,
       held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
-    else this.input.push(prepared, capturePageMs);
+    else this.input.push(prepared, capturePageMs, undefined, observation);
     return true;
   }
   /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
@@ -118,8 +118,8 @@ export class HandFrameIngress {
       provenance: output.hands[i].provenance,
     }))) });
   }
-  sample(samplePageMs: number): Hand[] {
-    const hands = this.input.sample(samplePageMs), stage = this.correction;
+  sample(samplePageMs: number, observe?: HandObservationSink): Hand[] {
+    const stage = this.correction, hands = this.input.sample(samplePageMs, stage ? undefined : observe);
     if (!stage?.output || stage.policy !== 'owns-smoothing' || !hands.length) return hands;
     const sampled = stage.sample(samplePageMs);
     if (!sampled) {

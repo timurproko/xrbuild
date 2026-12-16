@@ -193,7 +193,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // exists (loadWindowIcons), presenter.h/.cpp register them on the window class (RegisterClassExW hIcon/hIconSm, then
 // WM_SETICON) and main.cpp loads them before createWindow instead of applying one after. Only the window icon changes;
 // prerequisite capability, gates, recorded input, CMake recipe, flags, receipts, metadata and resources are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'cf5888501ba536ff99c78b10d0d4695d3df511aa4739576d0aa61b53a88ea510';
+// Reviewed for the opt-in hand timeline: the changed native inputs add timing-only provider ABI callbacks,
+// local document-scoped timing messages, presenter observation, bounded export and their fixtures. The
+// prerequisite dialog still bypasses the app's bindings. No change to prerequisite consumers, audited setup
+// resources, dependency pins, build recipes or admission checks. Before these twelve native changes the
+// producer fingerprint was cf5888501ba536ff99c78b10d0d4695d3df511aa4739576d0aa61b53a88ea510.
+export const REVIEWED_PREREQUISITE_PRODUCER = '7e48683b7e22d73d5b8e773c1ff56606ef6a3a4e20661b4c7b3c323cb1259735';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

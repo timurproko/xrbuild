@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "log.h"
+#include "host_channel.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -276,6 +277,7 @@ void Presenter::setPageSize(int pageW, int pageH) {
   page_.Reset();
   pageSrv_.Reset();
   texW_ = texH_ = 0;
+  if (timing_) timing_->image = {};
   LOGI("[host] page size now %dx%d, waiting for the first frame", pageW, pageH);
 }
 
@@ -289,6 +291,7 @@ void Presenter::ensurePageTexture(DXGI_FORMAT fmt) {
   td.Format = fmt;
   td.SampleDesc = {1, 0};
   td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  if (timing_) timing_->image = {};
   page_.Reset();
   pageSrv_.Reset();
   check(dev_->CreateTexture2D(&td, nullptr, &page_), "page texture");
@@ -299,7 +302,17 @@ void Presenter::ensurePageTexture(DXGI_FORMAT fmt) {
   LOGI("[host] page texture %dx%d, DXGI format %d", pageW_, pageH_, (int)fmt);
 }
 
+void Presenter::setHandTimeline(handtimeline::Trace* timeline) {
+  try { timing_ = std::make_unique<TimelineState>(); timeline_ = timeline; }
+  catch (...) { timeline->drop(handtimeline::paint); }
+}
+
 void Presenter::copySharedTexture(HANDLE handle) {
+  uint32_t paintId = 0;
+  if (timing_ && timeline_->active()) {
+    paintId = ++timing_->paintId;
+    timeline_->put({handtimeline::paint, paintId, 0, 0, 0, channel::hostTimeMs()});
+  }
   // CEF pools these textures: reopen on every callback and copy before returning.
   ComPtr<ID3D11Texture2D> src;
   if (!handle || FAILED(dev1_->OpenSharedResource1(handle, IID_PPV_ARGS(&src)))) {
@@ -317,7 +330,16 @@ void Presenter::copySharedTexture(HANDLE handle) {
     D3D11_BOX box{0, 0, 0, (std::min)(sd.Width, (UINT)pageW_), (std::min)(sd.Height, (UINT)pageH_), 1};
     ctx_->CopySubresourceRegion(page_.Get(), 0, 0, 0, 0, src.Get(), 0, &box);
   }
+  uint32_t copyId = 0;
+  if (paintId) {
+    copyId = ++timing_->copyId;
+    bracketTimelineCopy(copyId);
+  }
   ctx_->Flush();
+  if (copyId) {
+    timing_->image = handtimeline::ImageCopy::submitted(copyId, sd.Width, sd.Height, pageW_, pageH_);
+    timeline_->put({handtimeline::copy, copyId, paintId, timing_->image.whole, 0, channel::hostTimeMs()});
+  }
   frames_++;
   sharedFrames_++;
 }
@@ -325,6 +347,7 @@ void Presenter::copySharedTexture(HANDLE handle) {
 void Presenter::copySoftwareFrame(const void* bgra, int w, int h) {
   if (w != pageW_ || h != pageH_) return;  // old size after a resize (or a mismatch): not shown
   ensurePageTexture(DXGI_FORMAT_B8G8R8A8_UNORM);
+  if (timing_) timing_->image = {};
   ctx_->UpdateSubresource(page_.Get(), 0, nullptr, bgra, (UINT)w * 4, 0);
   frames_++;
   softwareFrames_++;
@@ -334,6 +357,7 @@ void Presenter::resizeBackBuffer() {
   if (!swap_ || clientW_ <= 0 || clientH_ <= 0 || (backW_ == clientW_ && backH_ == clientH_)) return;
   ctx_->OMSetRenderTargets(0, nullptr, nullptr);
   backRtv_.Reset();
+  if (timing_) timing_->presents.disjoint();
   check(swap_->ResizeBuffers(0, clientW_, clientH_, DXGI_FORMAT_UNKNOWN, 0), "resize swapchain");
   Microsoft::WRL::ComPtr<ID3D11Texture2D> back;
   check(swap_->GetBuffer(0, IID_PPV_ARGS(&back)), "resized back buffer");
@@ -365,7 +389,58 @@ void Presenter::present() {
     ID3D11ShaderResourceView* none = nullptr;
     ctx_->PSSetShaderResources(0, 1, &none);
   }
-  swap_->Present(1, 0);
+  if (timing_ && timeline_->active()) tracedPresent(false);
+  else swap_->Present(1, 0);
+}
+
+void Presenter::bracketTimelineCopy(uint32_t copyId) {
+  pollTimelineCopies();
+  for (auto& slot : timing_->copies) {
+    if (slot.id) continue;
+    const D3D11_QUERY_DESC spec{D3D11_QUERY_EVENT, 0};
+    if (!slot.query && FAILED(dev_->CreateQuery(&spec, &slot.query))) break;
+    ctx_->End(slot.query.Get());
+    slot.id = copyId;
+    return;
+  }
+  timeline_->drop(handtimeline::complete);
+}
+
+void Presenter::pollTimelineCopies() {
+  for (auto& slot : timing_->copies) {
+    if (!slot.id) continue;
+    BOOL done = FALSE;
+    const auto hr = ctx_->GetData(slot.query.Get(), &done, sizeof(done), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+    if (hr == S_OK && done) {
+      timeline_->put({handtimeline::complete, slot.id, 0, 0, 0, channel::hostTimeMs()});
+      slot.id = 0;
+    } else if (FAILED(hr)) {
+      timeline_->drop(handtimeline::complete);
+      slot = {};
+    }
+  }
+}
+
+void Presenter::tracedPresent(bool black) {
+  const uint32_t id = ++timing_->presentId;
+  const auto image = black ? handtimeline::ImageCopy{} : timing_->image;
+  const double start = channel::hostTimeMs();
+  const auto result = swap_->Present(1, 0);
+  const double end = channel::hostTimeMs();
+  timeline_->put({handtimeline::present, id, image.id, image.whole, static_cast<uint32_t>(result), start, end});
+  pollTimelineCopies();
+  UINT count = 0;
+  if (result == S_OK && SUCCEEDED(swap_->GetLastPresentCount(&count))) timing_->presents.present(count, id);
+  DXGI_FRAME_STATISTICS stats{};
+  const auto hr = swap_->GetFrameStatistics(&stats);
+  if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) timing_->presents.disjoint();
+  if (hr != S_OK || stats.SyncQPCTime.QuadPart <= 0 || !stats.PresentCount) return;
+  const auto matched = timing_->presents.take(stats.PresentCount);
+  if (!matched) return;
+  LARGE_INTEGER freq{};
+  if (!QueryPerformanceFrequency(&freq)) return;
+  const double qpcMs = stats.SyncQPCTime.QuadPart * (1000.0 / freq.QuadPart);
+  timeline_->put({handtimeline::sync, matched, stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount, qpcMs, end});
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {
@@ -421,7 +496,8 @@ void Presenter::presentBlack() {
   resizeBackBuffer();
   const float black[4] = {0, 0, 0, 1};
   ctx_->ClearRenderTargetView(backRtv_.Get(), black);
-  swap_->Present(1, 0);
+  if (timing_ && timeline_->active()) tracedPresent(true);
+  else swap_->Present(1, 0);
 }
 
 void Presenter::pumpMessages() {

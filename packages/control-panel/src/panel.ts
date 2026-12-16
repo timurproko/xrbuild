@@ -2999,12 +2999,12 @@ ${target.identity.slug}`;
   }
 
   /** flat: Orthographic managed camera; non-desktop displays also start mono and may switch live. */
-  async run(p: Project, mode: RunMode, flat?: boolean, cameraView?: boolean, desktop?: { fullscreen?: boolean; monitor?: number }, prepared?: JobContext, debugPreset?: string): Promise<void | Job> {
+  async run(p: Project, mode: RunMode, flat?: boolean, cameraView?: boolean, desktop?: { fullscreen?: boolean; monitor?: number }, prepared?: JobContext, debugPreset?: string, handTimeline = false): Promise<void | Job> {
     if (p.manifest && buildTargetOf(p.manifest) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
     if (!prepared && await this.preparationNeeded({ action: 'run', native: true })) {
       if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
       return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
-        await this.run(p, mode, flat, cameraView, desktop, ctx, debugPreset);
+        await this.run(p, mode, flat, cameraView, desktop, ctx, debugPreset, handTimeline);
         return { launched: true };
       }));
     }
@@ -3032,7 +3032,7 @@ ${target.identity.slug}`;
         await this.prepareCatalogIcons(p, prepared);
         const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
         const screen = desktop || settings ? { fullscreen: desktop?.fullscreen ?? settings?.values.fullscreen ?? false, monitor: desktop?.monitor ?? settings?.values.monitor ?? 0 } : undefined;
-        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, flat ?? settings?.values.flat ?? p.runDefaults?.flat ?? false, cameraView ?? false, screen, debugPreset ?? settings?.values.debugPreset);  // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
+        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, flat ?? settings?.values.flat ?? p.runDefaults?.flat ?? false, cameraView ?? false, screen, debugPreset ?? settings?.values.debugPreset, handTimeline);  // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
       }, release => this.holdProjectRun(release));
     }
     finally { this.preparingNativeRun = false; }
@@ -3059,7 +3059,7 @@ ${target.identity.slug}`;
     return nativeInputDocumentPolicy(url, root, origin, children);
   }
 
-  private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string): Promise<void> {
+  private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string, handTimeline = false): Promise<void> {
     const m = this.manifestOf(p);
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
@@ -3113,7 +3113,7 @@ ${target.identity.slug}`;
     }
     try {
       await this.runner.start({
-        projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', handTimeline, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -3362,6 +3362,14 @@ ${target.identity.slug}`;
       sendJson(res, 200, await this.packageSetupStatus(p));
       return true;
     }
+    if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
+      const trace = this.runner.handTimelines.download(p.id, rest[1]!);
+      if (!trace) throw new HttpError(404, 'No completed hand timeline for this run');
+      res.setHeader('content-disposition', 'attachment; filename="hand-timeline.json"');
+      res.setHeader('cache-control', 'no-store');
+      sendJson(res, 200, trace);
+      return true;
+    }
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
       case 'migrate-runtime':
@@ -3466,7 +3474,8 @@ ${target.identity.slug}`;
       }
       case 'run': {
         if (buildTargetOf(this.manifestOf(p)) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
-        const { mode, flat, cameraView, fullscreen, monitor, debugPreset, versionFrom } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string; versionFrom?: unknown }>(req);
+        const { mode, flat, cameraView, fullscreen, monitor, debugPreset, versionFrom, handTimeline } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string; versionFrom?: unknown; handTimeline?: unknown }>(req);
+        if (handTimeline !== undefined && typeof handTimeline !== 'boolean') throw new HttpError(400, 'handTimeline must be a boolean');
         // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
         if (typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p))) this.runVersionFrom.set(p.id, versionFrom);
         else this.runVersionFrom.delete(p.id);
@@ -3486,13 +3495,13 @@ ${target.identity.slug}`;
             if (p.origin === 'bundled') p = await this.reloadPreparedProject(p);
           }
           return this.run(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, p.readOnly && cameraView === undefined ? undefined : cameraView === true,
-            { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset);
+            { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset, handTimeline === true);
         });
         // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
         if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
           const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
-            null, null, null, { key: `run\0${p.id}\0${runMode}` });
+            null, null, null, { key: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}` });
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();
@@ -4208,6 +4217,7 @@ ${target.identity.slug}`;
     this.setLiveHands(null);
     this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
+    this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     await Promise.all([hands, mesh, extensions, recorded]);
   }

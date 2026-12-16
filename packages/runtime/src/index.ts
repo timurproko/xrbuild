@@ -62,6 +62,7 @@ import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, typ
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
 import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
+import { handTimeline } from './hand-timeline.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
@@ -321,6 +322,7 @@ export class Runtime {
   private readonly controllerOverlay = new THREE.Scene();
   private readonly xrInputOverlay = new THREE.Scene();
   private readonly handIngress: HandFrameIngress;
+  private timeline: ReturnType<typeof handTimeline> = null;
   /**
    * What the headset session takes as input: WebXR hands (asked for as the optional `hand-tracking` feature) and
    * controllers. A headset build declares both, on unless the app turned one off; other pages follow the hand policy.
@@ -408,6 +410,7 @@ export class Runtime {
     }
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
+    if (!this.icon) this.timeline = handTimeline(host);
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
@@ -429,7 +432,10 @@ export class Runtime {
       if (this.disposed) return;
       const capture = this.channel!.hostToPage(m.captureTimeMs);
       if (this.nativeHands && !this.nativeHands.live(m.seq, capture, 0)) return;
-      if (!this.handIngress.push('native', m, capture, this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq })) return;
+      if (this.timeline && !this.timeline.active()) this.timeline = null;
+      const trace = this.timeline;
+      if (!this.handIngress.push('native', m, capture, this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq }, trace ? m.seq : undefined)) return;
+      trace?.admit(m.seq);
       this.liveHandCapture = m.seq;
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
@@ -1026,8 +1032,11 @@ export class Runtime {
     }
     // Headset joints are already predicted to the frame's display time by the headset.
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
-    this.currentHands = replayHands ? replayHands.sample() : this.handIngress.sample(xr ? now : now + this.displayLatencyMs);
-    const handSampleMs = replayHands ? replayHands.source.inputTime : xr ? now : now + this.displayLatencyMs;
+    const liveTargetMs = xr ? now : now + this.displayLatencyMs;
+    if (this.timeline && !this.timeline.active()) this.timeline = null;
+    const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
+    this.currentHands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
+    const handSampleMs = replayHands ? replayHands.source.inputTime : liveTargetMs;
     this.reportCorrection();
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
@@ -1075,10 +1084,12 @@ export class Runtime {
     this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display, handEvidence);
     // Optional mesh dispatch/upload is after every interaction and pointer update, never an input gate.
     if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible), this.view.panel);
+    const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
     if (xr) this.drawXr(scene, camera);
     else this.view.render(scene, camera, this.currentEyes);
     this.renderMs = performance.now() - t0;
+    if (drawQpc !== undefined) trace?.drawn(drawQpc);
     this.frameTopic?.frame(now, this.renderMs);
     this.rendererTopic?.frame(now);
     this.revealResumeCover();

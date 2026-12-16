@@ -141,6 +141,9 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::function<void(CefRefPtr<CefImage>)> onFavicon;
   std::function<void()> onShellClose;
   std::function<void(const std::string&)> onCursorStyle;
+  handtimeline::Trace* handTimeline = nullptr;
+  std::string handTimelineUrl;
+  uint32_t handTimelineDocument = 0;
   bool fullscreen = false;
   std::shared_ptr<meshpage::BrowserBridge> meshPage;
   // Configured only by the owned managed native lane, never ordinary host/page flags.
@@ -179,7 +182,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (recordedInputLane && recordedInputLane->message(browser, frame, source, message)) return true;
     if (meshPage && meshPage->message(browser, frame, source, message)) return true;
     const std::string name = message->GetName().ToString();
-    if (name != "app-shell-register" && name != "app-shell-close" && name != "app-shell-cursor") return false;
+    if (name != "app-shell-register" && name != "app-shell-close" && name != "app-shell-cursor" && name != "app-hand-timeline") return false;
     if (source != PID_RENDERER || !browser_ || browser->GetIdentifier() != browser_->GetIdentifier()
         || !frame || !frame->IsMain() || !browser->GetMainFrame()
         || frame->GetIdentifier() != browser->GetMainFrame()->GetIdentifier()) return true;
@@ -187,9 +190,25 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (values->GetSize() < 2 || values->GetType(0) != VTYPE_STRING || values->GetType(1) != VTYPE_STRING) return true;
     const std::string url = values->GetString(0).ToString(), nonce = values->GetString(1).ToString();
     const std::string current = browser->GetMainFrame()->GetURL().ToString();
-    if (name == "app-shell-register") { shell_.registerPage(current, url, nonce); return true; }
+    if (name == "app-shell-register") {
+      if (shell_.registerPage(current, url, nonce) && handTimeline && current == handTimelineUrl) ++handTimelineDocument;
+      return true;
+    }
     if (!shell_.accepts(current, url, nonce)) return true;
-    if (name == "app-shell-close") {
+    if (name == "app-hand-timeline") {
+      if (!handTimeline || !handTimeline->active() || current != handTimelineUrl || !handTimelineDocument) return true;
+      if (values->GetSize() == 2) { handTimeline->buffer().markPageTailUnknown(); return true; }
+      if (values->GetSize() != 8) return true;
+      double n[6]{};
+      for (size_t i = 0; i < 6; ++i) {
+        if (values->GetType(i + 2) != VTYPE_DOUBLE) return true;
+        n[i] = values->GetDouble(i + 2);
+        if (!std::isfinite(n[i]) || n[i] < 0 || (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i]))) return true;
+      }
+      if (n[0] < static_cast<double>(handtimeline::admit) || n[0] > static_cast<double>(handtimeline::direct) || !n[1]) return true;
+      handTimeline->put({static_cast<handtimeline::Kind>(n[0]), handTimelineDocument, static_cast<uint32_t>(n[1]),
+        static_cast<uint32_t>(n[2]), static_cast<uint32_t>(n[3]), n[4], n[5]});
+    } else if (name == "app-shell-close") {
       if (shell_.mayClose(fullscreen, current, url, nonce) && onShellClose) onShellClose();
     } else if (values->GetSize() == 3 && values->GetType(2) == VTYPE_STRING) {
       const std::string style = values->GetString(2).ToString();

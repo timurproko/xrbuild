@@ -1602,7 +1602,7 @@ const queuedRunButton = (job) => `<button id="act-run" class="action-button prim
  * Starts an app with its Develop choices: the Develop controls when they are on screen, otherwise the same
  * remembered choices they would show, so the header Run works from every tab.
  */
-function startProjectRun(p) {
+function startProjectRun(p, handTimeline = false) {
   const m = p.manifest;
   if (isPackagedHeadset(m)) throw new Error('Running on a headset is not supported yet. Build a package instead.');
   // A switch's value, not its knob: an inverted switch (Perspective, on while the app is not flat) is on while its
@@ -1626,7 +1626,7 @@ function startProjectRun(p) {
   const fullscreen = checked('act-fullscreen', desktop ? fullscreenMode(p) : true);
   const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
-    mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
+    mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}), ...(handTimeline === true ? { handTimeline: true } : {}),
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   }));
@@ -4521,7 +4521,7 @@ $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.co
 // ---- Debug ---------------------------------------------------------------------------------
 // The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
 // selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
-activity.debug.configure({ selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null });
+activity.debug.configure({ selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true) });
 async function loadDebug() {
   await activity.debug.load();
   renderRun();

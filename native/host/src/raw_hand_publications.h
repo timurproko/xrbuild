@@ -117,10 +117,10 @@ class Collector {
 };
 // Both producer adapters use this seam: borrowed evidence is owned before live code runs.
 template<class Target, class Consumer> auto beforeLive(Target& target, uint32_t source, Consumer consumer) {
-  return [&target, source, consumer](const XrbHandFrame& frame) {
+  return [&target, source, consumer](const XrbHandFrame& frame, auto... metadata) {
     const auto now = channel::hostTimeMs();
     target.publish(source, frame, now);
-    consumer(frame, now);
+    consumer(frame, now, metadata...);
   };
 }
 inline bool validBootstrap(const Json& j) {

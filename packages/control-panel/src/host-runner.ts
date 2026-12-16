@@ -27,6 +27,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
+import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
 
 export type RunMode = 'built' | 'dev';
@@ -55,6 +56,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
   /** Display name captured at launch, used to group the app's debug topics. */
@@ -103,6 +105,7 @@ export interface PreviewRequest {
 }
 
 export interface RunRequest {
+  handTimeline?: boolean;
   captureInputKinds?: string[];
   projectId: string;
   projectName?: string;
@@ -154,7 +157,7 @@ export interface RunRequest {
 }
 
 export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
-  return withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env }));
+  return handTimelineEnvironment(withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env })));
 }
 
 export function rawObservationLaunch(req: Pick<RunRequest, 'projectId' | 'handPolicy' | 'rawSources' | 'panelUrl'>) {
@@ -400,6 +403,7 @@ export class HostRunner extends EventEmitter {
   private runtimeMirror: RuntimeMirror | null = null;
   private linkedFolders: string[] = [];
   private log: string[] = [];
+  readonly handTimelines = new HandTimelineStore(dataDir, status => this.set({ handTimeline: status }));
   private s: RunState = { projectId: null, mode: null, flat: false, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'idle', pid: null, startedMs: null, channelUrl: null, devUrl: null, status: null, last: null, warning: null, foreign: [] };
 
   private readonly findForeign: typeof findHosts;
@@ -562,6 +566,7 @@ export class HostRunner extends EventEmitter {
     const closeReservation = () => reservationClosed ??= reservation?.close() ?? Promise.resolve();
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
+    let timelineTicket: string | undefined;
     this.log = [];
     this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
@@ -612,7 +617,8 @@ export class HostRunner extends EventEmitter {
           root: { url, appId: req.projectId, surfaceId: 'native-main', label, enabledKinds: req.recordedInput.enabledKinds }, approveDocument: req.recordedInput.approveDocument });
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
+      if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
       const out = new LineSplitter(line => {
@@ -640,7 +646,10 @@ export class HostRunner extends EventEmitter {
       host.on('error', (e) => this.addLog(`[panel] cannot start the host: ${e.message}`));
       const child = host;
       closed = this.hostClosed = new Promise<void>((resolve, reject) => {
-        child.once('close', (code) => { this.onHostExit(child, code, out).then(resolve, reject); });
+        child.once('close', (code) => {
+          this.handTimelines.stopped(timelineTicket);
+          this.onHostExit(child, code, out).then(resolve, reject);
+        });
       });
       this.set({ pid: host.pid ?? null });
       if (reservation) { if (!host.pid) throw new Error('Native host did not start'); await reservation.handoff(host.pid); current(); }
@@ -655,6 +664,7 @@ export class HostRunner extends EventEmitter {
       // Join this launch's child, not whatever a later launch may have installed. A kill
       // request is not proof of exit, including failed spawn and concurrent Stop paths.
       if (host && closed) await this.stopHost(host, closed, STOP_GRACE_MS);
+      else this.handTimelines.stopped(timelineTicket);
       if (epoch === this.startEpoch) {
         this.stopDev();
         this.addLog(`[panel] ${(e as Error).message}`);
