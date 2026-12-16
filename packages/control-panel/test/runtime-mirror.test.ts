@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -83,6 +84,9 @@ test('app copies and live mirrors omit checkout-only testing exports without wea
     await assertAppRuntime(f.core, f.target);
     await fs.writeFile(path.join(f.target, 'package.json'), JSON.stringify({ ...copied, version: 'tampered' }));
     await assert.rejects(assertAppRuntime(f.core, f.target), /runtime is missing or changed/);
+    // Drop filesystem notifications as on the failing Windows runner. The manifest must still reconcile.
+    const watch = fsSync.watch.bind(fsSync);
+    t.mock.method(fsSync, 'watch', (source, options) => watch(source, options, () => {}));
     mirror = mirrorRuntime({ source: f.source, target: f.target, debounceMs: 20 });
     await mirror.settled();
     assert.equal(JSON.parse((await read(path.join(f.target, 'package.json')))!).exports['./testing'], undefined);

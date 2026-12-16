@@ -49,10 +49,10 @@ test('default rename is discovered despite stale origin HEAD and removed upstrea
   assert.deepEqual(await snapshot(f.core.checkout), before, 'also refuses when the upstream ref was already pruned');
 });
 
-for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', 'no-upstream', 'other-upstream', 'other-remote', 'ahead', 'diverged']) {
+for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', 'no-upstream', 'other-upstream', 'other-remote', 'diverged']) {
   test(`unsafe ${state} refuses without changing HEAD, branch, index or files`, async t => {
     const f = await fixture(t);
-    if (state !== 'ahead') await f.core.publish(state === 'untracked' ? 'new.txt' : ['unstaged', 'staged'].includes(state) ? 'shared.txt' : 'other.txt');
+    await f.core.publish(state === 'untracked' ? 'new.txt' : ['unstaged', 'staged'].includes(state) ? 'shared.txt' : 'other.txt');
     if (state === 'unstaged' || state === 'staged') {
       await fs.writeFile(path.join(f.core.checkout, 'shared.txt'), 'local\n');
       if (state === 'staged') git(f.core.checkout, 'add', '.');
@@ -63,7 +63,7 @@ for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', '
     if (state === 'no-upstream') git(f.core.checkout, 'branch', '--unset-upstream');
     if (state === 'other-upstream') git(f.core.checkout, 'config', 'branch.main.merge', 'refs/heads/other');
     if (state === 'other-remote') git(f.core.checkout, 'config', 'branch.main.remote', 'elsewhere');
-    if (state === 'ahead' || state === 'diverged') {
+    if (state === 'diverged') {
       await fs.writeFile(path.join(f.core.checkout, 'shared.txt'), 'local commit\n');
       git(f.core.checkout, 'commit', '-qam', 'local');
     }
@@ -73,6 +73,18 @@ for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', '
     assert.ok(!f.calls.some(({ args }) => ['reset', 'stash', 'checkout', 'switch'].includes(args[0]!)));
   });
 }
+
+test('ahead-only with no incoming commits needs neither LFS nor a checkout', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'local commit\n');
+  git(dir, 'commit', '-qam', 'local');
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'local unstaged edit\n');
+  const before = await snapshot(dir);
+  const result = await fastForward(dir, f.ctx, { ...options, role: 'workspace', lfs: 'required', git: f.runner });
+  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual([result.from, result.to, result.ahead, result.commits, result.pending], [before.head, before.head, 1, 0, false]);
+  assert.ok(!f.calls.some(({ args }) => ['lfs', 'reset', 'merge', 'push', 'rebase'].includes(args[0]!)));
+});
 
 test('failed discovery/fetch and invalid remote HEAD never become up-to-date', async t => {
   for (const state of ['discovery', 'fetch', 'missing-default', 'invalid-count']) await t.test(state, async t => {

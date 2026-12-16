@@ -6,12 +6,13 @@ export type AppSetting = BaseSetting & (
   | { type: 'enum'; default: string; choices: readonly { id: string; label: string }[] }
   | { type: 'toggle'; default: boolean }
   | { type: 'number'; default: number; min: number; max: number; step: number }
+  | { type: 'text'; default: string; maxLength?: number; format?: 'url' }
 );
 export type AppSettingValue = string | boolean | number;
 export type AppSettingValues = Record<string, AppSettingValue>;
 interface SettingError { field: string; message: string }
 
-const MAX_SETTINGS = 16, MAX_CHOICES = 16;
+const MAX_SETTINGS = 16, MAX_CHOICES = 16, MAX_TEXT = 512;
 export const APP_SETTINGS_PAYLOAD_MAX = 1280;
 export const APP_SETTINGS_PARAMETER = 'app-settings';
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(v)
@@ -35,6 +36,21 @@ function numberSetting(v: unknown, min: number, max: number, step: number): v is
   const scaled = (part: ReturnType<typeof decimal>) => part.digits * 10n ** BigInt(part.exponent - exponent);
   return (scaled(value) - scaled(lower)) % scaled(increment) === 0n;
 }
+
+const singleLine = (v: unknown): v is string => typeof v === 'string' && !/[\r\n\x00]/.test(v);
+function textProblem(v: unknown, maxLength = MAX_TEXT, format?: 'url'): string | undefined {
+  if (!singleLine(v)) return 'Enter a single line of text';
+  if (v.length > maxLength) return `Use at most ${maxLength} characters`;
+  if (format === 'url') {
+    // Do not accept relative URLs or let the parser repair missing slashes, whitespace or backslashes.
+    if (/^https?:\/\/[^/?#]/i.test(v) && !/[\x00-\x20\x7f\\]/.test(v)) {
+      try { if (new URL(v).hostname) return; } catch { /* Invalid absolute URL. */ }
+    }
+    return 'Enter an absolute HTTP or HTTPS URL (for example https://example.test/)';
+  }
+}
+const payloadProblem = `The effective App settings are too long to send together; shorten the text (limit ${APP_SETTINGS_PAYLOAD_MAX} serialized characters)`;
+const fitsPayload = (values: AppSettingValues) => JSON.stringify(values).length <= APP_SETTINGS_PAYLOAD_MAX;
 
 export function appSettingDeclarationErrors(value: unknown): SettingError[] {
   if (value === undefined) return [];
@@ -65,25 +81,39 @@ export function appSettingDeclarationErrors(value: unknown): SettingError[] {
       if (!finite(v.min) || !finite(v.max) || v.max < v.min || !finite(v.step) || v.step <= 0 || !finite((v.max - v.min) / v.step)) {
         error('', 'Number needs finite ordered bounds and a positive finite step');
       } else if (!numberSetting(v.default, v.min, v.max, v.step)) error('default', 'Default must be within bounds and aligned to the step from min');
-    } else error('type', 'Use enum, toggle or number');
+    } else if (v.type === 'text') {
+      base.push('maxLength', 'format');
+      const limit = v.maxLength;
+      if (limit !== undefined && (!finite(limit) || !Number.isInteger(limit) || limit < 1 || limit > MAX_TEXT))
+        error('maxLength', `Use a whole number from 1 to ${MAX_TEXT}`);
+      if (v.format !== undefined && v.format !== 'url') error('format', 'Use url or omit format for plain text');
+      const problem = textProblem(v.default, typeof limit === 'number' ? limit : undefined, v.format === 'url' ? 'url' : undefined);
+      if (problem) error('default', problem);
+    } else error('type', 'Use enum, toggle, number or text');
     if (Object.keys(v).some(k => !base.includes(k))) error('', 'Unexpected fields for this setting type');
   });
+  if (!errors.length && !fitsPayload(resolveAppSettings(value as AppSetting[]))) errors.push({ field: 'appSettings', message: payloadProblem });
   return errors;
 }
 
 function validValue(s: AppSetting, v: unknown): v is AppSettingValue {
   if (s.type === 'toggle') return typeof v === 'boolean';
   if (s.type === 'enum') return s.choices.some(c => c.id === v);
+  if (s.type === 'text') return !textProblem(v, s.maxLength, s.format);
   return numberSetting(v, s.min, s.max, s.step);
 }
 
 /** Validate an entire snapshot or a partial field patch, with no coercion. */
-export function appSettingValueErrors(settings: readonly AppSetting[], value: unknown, field = 'appSettingValues'): SettingError[] {
+export function appSettingValueErrors(settings: readonly AppSetting[], value: unknown, field = 'appSettingValues', ...fallback: unknown[]): SettingError[] {
   if (!object(value) || Object.keys(value).length > MAX_SETTINGS) return [{ field, message: 'App settings must be a bounded value object' }];
-  return Object.entries(value).flatMap(([key, val]) => {
+  const errors = Object.entries(value).flatMap(([key, val]) => {
     const setting = id(key) && settings.find(s => s.id === key);
-    return setting && validValue(setting, val) ? [] : [{ field: `${field}.${key}`, message: setting ? `Invalid value for ${setting.label}` : 'Setting is not declared' }];
+    const message = !setting ? 'Setting is not declared' : setting.type === 'text' ? textProblem(val, setting.maxLength, setting.format)
+      : validValue(setting, val) ? undefined : `Invalid value for ${setting.label}`;
+    return message ? [{ field: `${field}.${key}`, message }] : [];
   });
+  if (!errors.length && !fitsPayload(resolveAppSettings(settings, value, ...fallback))) errors.push({ field, message: payloadProblem });
+  return errors;
 }
 
 export function resolveAppSettings(settings: readonly AppSetting[] = [], ...sources: unknown[]): AppSettingValues {
@@ -95,7 +125,7 @@ export function resolveAppSettings(settings: readonly AppSetting[] = [], ...sour
 function encodeSettings(value: unknown): string | undefined {
   if (!object(value)) return;
   const entries = Object.entries(value);
-  if (!entries.length || entries.length > MAX_SETTINGS || entries.some(([k, v]) => !id(k) || !(typeof v === 'boolean' || finite(v) || id(v)))) return;
+  if (!entries.length || entries.length > MAX_SETTINGS || entries.some(([k, v]) => !id(k) || !(typeof v === 'boolean' || finite(v) || singleLine(v) && v.length <= MAX_TEXT))) return;
   const data = JSON.stringify(value);
   return data.length <= APP_SETTINGS_PAYLOAD_MAX ? data : undefined;
 }

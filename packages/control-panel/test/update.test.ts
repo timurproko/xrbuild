@@ -43,15 +43,15 @@ test('regression: workspace success cannot conceal an unfetched stale core check
   assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, 4, 'both clones fetched on every invocation');
 });
 
-for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'ahead', 'diverged', 'removed-upstream', 'fetch-failure']) {
+for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'diverged', 'removed-upstream', 'fetch-failure']) {
   test(`partial failure: ${role} ${state} is preserved while the other repository updates`, async t => {
     const f = await setup(t), unsafe = f[role], other = role === 'core' ? f.workspace : f.core;
     const nextOther = await other.publish();
-    if (state !== 'ahead') await unsafe.publish(state === 'untracked' ? 'new.txt' : ['dirty', 'staged'].includes(state) ? 'shared.txt' : 'other.txt');
-    if (['dirty', 'staged', 'ahead', 'diverged'].includes(state)) {
+    await unsafe.publish(state === 'untracked' ? 'new.txt' : ['dirty', 'staged'].includes(state) ? 'shared.txt' : 'other.txt');
+    if (['dirty', 'staged', 'diverged'].includes(state)) {
       await fs.writeFile(path.join(unsafe.checkout, 'shared.txt'), 'local\n');
       if (state === 'staged') git(unsafe.checkout, 'add', '.');
-      if (state === 'ahead' || state === 'diverged') git(unsafe.checkout, 'commit', '-qam', 'local-only');
+      if (state === 'diverged') git(unsafe.checkout, 'commit', '-qam', 'local-only');
     }
     if (state === 'untracked') await fs.writeFile(path.join(unsafe.checkout, 'new.txt'), 'local\n');
     if (state === 'detached') git(unsafe.checkout, 'checkout', '-q', '--detach');
@@ -71,9 +71,32 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     assert.equal(f.rebuilds.length, role === 'workspace' ? 1 : 0, 'only core-owned builds can continue through workspace refusal');
     assert.equal(good.pending, role === 'core', 'completed core follow-up clears its own marker');
     if (state === 'removed-upstream') assert.match(bad.error!, /removed.*switch safely to main tracking origin\/main/);
+    if (state === 'diverged') assert.match(result.summary, /diverged; reconcile .* manually/);
+    if (state === 'fetch-failure') assert.match(result.summary, /Could not fetch .* check your connection and remote access/);
+    if (state === 'dirty') assert.match(result.summary, /overwrite local work in .*shared\.txt.*preserve or reconcile/);
+    assert.doesNotMatch(result.summary, /Resolve repository issues/);
     if (role === 'workspace') assert.match(f.lines.at(-1)!, /Restart required/);
   });
 }
+
+test('core advances with an ahead-only workspace and its plugin follow-up still runs', async t => {
+  const f = await setup(t), dir = f.workspace.checkout;
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'local commit\n');
+  git(dir, 'commit', '-qam', 'local');
+  await fs.writeFile(path.join(dir, 'staged.txt'), 'staged\n');
+  git(dir, 'add', 'staged.txt');
+  const before = await snapshot(dir);
+  await f.core.publish();
+  const scopes: string[] = [];
+  const result = await runUpdate(dir, f.ctx, { ...f.deps, outputsReady: async scope => scope === 'core',
+    rebuild: async (_, __, scope) => { scopes.push(scope!); return ['tracker']; } });
+  assert.equal(result.state, 'updated'); assert.equal(result.restartRequired, true);
+  assert.equal(result.repositories[1]!.state, 'up-to-date');
+  assert.deepEqual(scopes, ['workspace']); assert.deepEqual(await snapshot(dir), before);
+  assert.doesNotMatch(result.summary, /commit.*not on|attention|retry Update/i);
+  assert.match(f.lines.join('\n'), /Workspace: 1 local commit not on the remote; nothing to pull/);
+  assert.doesNotMatch(updateTooltip(await updateStatus(f.core.checkout, dir, f.runner)), /local history|not on the cached upstream/);
+});
 
 test('same checkout is fetched and advanced once for both roles, without requiring core LFS', async t => {
   const f = await setup(t); await f.core.publish();

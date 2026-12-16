@@ -22,7 +22,8 @@ test('partial result identifies the successful source, blocking paths and only g
   const repositories = [repo('core'), repo('workspace', { state: 'failed', error: 'Pull: Workspace: Incoming source changes would overwrite local work in "plugins/tracker/src/main.cpp"; preserve or reconcile that file and retry Update.' })];
   const result = compactUpdateResult(repositories, [{ id: 'workspace-build', label: 'Workspace plugins', state: 'deferred', reason: 'workspace source needs attention' }], true);
   assert.equal(result.title, 'Core updated; workspace needs attention');
-  assert.match(result.repositoryLines[1]!, /plugins\/tracker\/src\/main.cpp/);
+  assert.match(result.repositoryLines[1]!, /plugins\/tracker\/src\/main.cpp.*preserve or reconcile that file and retry Update/);
+  assert.doesNotMatch(result.summary, /Resolve repository issues/);
   assert.match(result.nextAction, /Workspace plugins/); assert.match(result.nextAction, /Restart/);
   assert.equal(result.summary.split('\n').length, 3);
   const shown = rebuildPresentation({ id: 1, kind: 'update', state: 'failed', result: { ...result, restartRequired: true, repositories }, lines: ['full detailed output'] });
@@ -41,7 +42,8 @@ test('retained personal defaults are a success with one inspection/adoption line
 test('new UI renders old-server repository outcomes without its repeated full-hash paragraph', () => {
   const repositories = [repo('core'), repo('workspace', { state: 'failed', error: 'Pull: Workspace: Source conflict in a.txt; preserve it and retry Update.' })];
   const shown = rebuildPresentation({ id: 2, kind: 'update', state: 'failed', result: { repositories, restartRequired: true, summary: 'old duplicated full-hash summary' }, lines: ['old summary'] });
-  assert.match(shown.message, /Core: 1234567 → abcdef0/); assert.doesNotMatch(shown.message, /full-hash summary|[0-9a-f]{40}/);
+  assert.match(shown.message, /Core: 1234567 → abcdef0/);
+  assert.match(shown.message, /preserve it and retry Update/); assert.doesNotMatch(shown.message, /full-hash summary|[0-9a-f]{40}/);
   assert.equal(shown.message.split('\n').length, 3); assert.equal(shown.outputHidden, true);
 });
 
