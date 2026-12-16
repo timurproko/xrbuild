@@ -5,4 +5,4 @@
 
 ## 2. Managed agent instructions match the shared delivery templates
 
-- [ ] 2.1 Run `delivery instructions --apply`, review the managed-file diff, and confirm the candidate with `delivery instructions`.
+- [x] 2.1 Run `delivery instructions --apply`, review the managed-file diff, and confirm the candidate with `delivery instructions`.
