@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
+import type { RunState } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
@@ -58,6 +61,60 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.equal(headset.status, 200);
     await open('launcher');
     await until(`!!${tab} && !document.querySelector('.settings-section-tabs [data-tab="render"]')`, 'Headset App tab is independent of Render');
+  });
+});
+
+test('an invalidated manifest removes Start without discarding a draft or blocking Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings } });
+  const runner = f.server.panel.runner as unknown as { s: RunState; state(): RunState; stop(): Promise<void> };
+  const idle = runner.state();
+  const setRun = (run: RunState) => { runner.s = run; f.server.hub.send('run', run); };
+  runner.stop = async () => { setRun(idle); };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const volume = `document.querySelector('[name="appSettings.volume"]')`;
+    const button = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+    const modal = `Array.from(document.querySelectorAll('dialog[open]')).find(dialog => dialog.textContent.includes('Something went wrong'))`;
+    const until = async (js: string, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      document.addEventListener('xrb-events', event => { window.appsEvents = event.detail; });
+      const realFetch = window.fetch;
+      window.startAttempts = 0;
+      window.fetch = async (url, init) => {
+        if (init?.method === 'POST' && /^\\/api\\/projects\\/.*\\/(run|preview)$/.test(new URL(url, location.href).pathname)) {
+          window.startAttempts++;
+          throw new Error('Unexpected Start for the invalid app');
+        }
+        return realFetch(url, init);
+      };` });
+    const launcher = `document.querySelector('#projects [data-id="launcher"]')`;
+    await navigate(f.server.url, `!!${launcher}`);
+    await evaluate(`${launcher}.click()`);
+    await until(`!!${volume} && !${button}.disabled && window.appsEvents?.readyState === EventSource.OPEN`, 'app settings and event stream are ready');
+    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click();
+      ${volume}.focus(); ${volume}.select();`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await evaluate(`${volume}.blur()`);
+    await until(`document.querySelector('#detail').textContent.includes('Enter a finite number')`, 'invalid draft stays editable');
+
+    await fs.writeFile(path.join(f.local, 'xrb-project.json'), 'null');
+    f.server.hub.send('projects-changed', {});
+    await until(`${launcher}.textContent.includes('Error')`, 'inventory shows the invalid manifest');
+    assert.deepEqual(await evaluate(`[${volume}.value, ${button}.hidden, ${button}.disabled]`), ['', true, true]);
+    // Even an event from stale enabled UI must not dispatch Start against the current manifest.
+    await evaluate(`${button}.disabled = false; ${button}.click();`);
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
+    assert.equal(await evaluate('window.startAttempts'), 0);
+
+    setRun({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
+    await until(`!${button}.hidden && !${button}.disabled && ${button}.getAttribute('aria-label') === 'Stop'`, 'the active run can still be stopped');
+    await evaluate(`${button}.click()`);
+    await until(`!!document.querySelector('#detail .errors') && ${button}.hidden`, 'Stop returns to the project-local error');
+    assert.equal(runner.state().phase, 'idle');
+    assert.equal(await evaluate(`${modal}?.textContent ?? null`), null);
   });
 });
 
