@@ -25,7 +25,7 @@
     "./vite": { "types": "./src/vite/app-assets.d.mts", "default": "./src/vite/app-assets.mjs" }
   },
   "scripts": { "test": "node ../../tools/test-runner/run.mjs --exec -- tsx --test test/*.test.ts" },
-  "dependencies": { "lucide": "^1.54.0" },
+  "dependencies": { "lucide": "^1.54.0", "n8ao": "2.1.1", "postprocessing": "6.39.6" },
   "peerDependencies": {
     "three": "0.187.0",
     "react": "19.3.1",

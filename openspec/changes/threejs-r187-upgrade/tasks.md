@@ -14,9 +14,9 @@
 
 ## 3. Opaque-only per-eye WebGL ambient occlusion
 
-- [ ] 3.1 Pin N8AO and lock its compatible peer closure, preserving the upstream licensing notice. Add lazy, eye-local Half/Full passes before the final output path; assert camera, depth, sizing, AA, render-state restoration and resource lifecycle in focused tests, including preserving borrowed depth and releasing the pass-owned atlas and copy material.
-- [ ] 3.2 Implement scene participation/protection for transparent and transmissive draws, UI, hands, cursor and custom layers. Assert that hidden and late-added transparent meshes cannot enable N8AO's own transparency path. Add a public deterministic scene regression for opaque contrast versus protected content in mono and off-axis SBS, and document the opt-out/participation contract and unsupported-path fallback.
-- [ ] 3.3 Keep the existing app-owned and immersive paths intact. Exercise Off, view and projection switches, size changes, rapid live edits and simulated XR enter/exit; check stale pass disposal and that no desktop AO is inserted into the immersive renderer.
+- [x] 3.1 Pin N8AO and lock its compatible peer closure, preserving the upstream licensing notice. Add lazy, eye-local Half/Full passes before the final output path; assert camera, depth, sizing, AA, render-state restoration and resource lifecycle in focused tests, including preserving borrowed depth and releasing the pass-owned atlas and copy material.
+- [x] 3.2 Implement scene participation/protection for transparent and transmissive draws, UI, hands, cursor and custom layers. Assert that hidden and late-added transparent meshes cannot enable N8AO's own transparency path. Add a public deterministic scene regression for opaque contrast versus protected content in mono and off-axis SBS, and document the opt-out/participation contract and unsupported-path fallback.
+- [x] 3.3 Keep the existing app-owned and immersive paths intact. Exercise Off, view and projection switches, size changes, rapid live edits and simulated XR enter/exit; check stale pass disposal and that no desktop AO is inserted into the immersive renderer.
 
 ## Regression proof for handoff
 

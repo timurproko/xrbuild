@@ -3,6 +3,7 @@
 // and drawn into that eye's viewport. three.js's post-processing modules load only when an app chooses such a mode.
 import * as THREE from 'three';
 import type { RenderingSettings } from './rendering-settings.ts';
+import type { OpaqueEyeOcclusion } from './ambient-occlusion.ts';
 
 /** Draws one view of `scene` from `camera` into the renderer's current viewport (and scissor). */
 export interface EyePasses {
@@ -15,15 +16,38 @@ export interface EyePasses {
  * `contextMultisamples`: the WebGL context was created with the browser's multisampling (Auto in a 2D view), which
  * cannot be turned off once made; Off then draws each eye through an unsampled target, so it really has no anti-aliasing.
  */
-export const needsPasses = (settings: RenderingSettings, contextMultisamples = false): boolean =>
+const needsAA = (settings: RenderingSettings, contextMultisamples: boolean): boolean =>
   settings.samples > 0 || settings.filter !== 'none' || contextMultisamples && settings.antialias === 'off';
+export const needsPasses = (settings: RenderingSettings, contextMultisamples = false): boolean =>
+  needsAA(settings, contextMultisamples) || settings.ambientOcclusion === 'half' || settings.ambientOcclusion === 'full';
 
 /**
  * Builds the passes for `settings`, or null when none are needed. Resolves after three.js's post-processing modules
  * load; until then the runtime draws the scene directly.
  */
 export async function createEyePasses(renderer: THREE.WebGLRenderer, settings: RenderingSettings, contextMultisamples = false): Promise<EyePasses | null> {
-  if (!needsPasses(settings, contextMultisamples)) return null;
+  const aa = needsAA(settings, contextMultisamples) ? await createEyeAA(renderer, settings) : null;
+  let ao: OpaqueEyeOcclusion | null = null;
+  try {
+    if (settings.ambientOcclusion === 'half' || settings.ambientOcclusion === 'full') {
+      const { supportsAmbientOcclusion, createEyeOcclusion } = await import('./ambient-occlusion.ts');
+      if (supportsAmbientOcclusion(renderer)) ao = await createEyeOcclusion(settings.ambientOcclusion);
+    }
+  } catch (error) { console.warn('Ambient occlusion unavailable; drawing without it.', error); }
+  if (!ao) return aa;
+  const occlusion = ao;
+  return {
+    render(scene, camera, width, height) {
+      const ratio = renderer.getPixelRatio();
+      occlusion.render(renderer, scene, camera, Math.floor(width * ratio), Math.floor(height * ratio), () => {
+        if (aa) aa.render(scene, camera, width, height); else renderer.render(scene, camera);
+      });
+    },
+    dispose() { occlusion.dispose(); aa?.dispose(); },
+  };
+}
+
+async function createEyeAA(renderer: THREE.WebGLRenderer, settings: RenderingSettings): Promise<EyePasses> {
   const [{ EffectComposer }, { RenderPass }, { OutputPass }, { ShaderPass }, { FXAAShader }, { SMAAPass }] = await Promise.all([
     import('three/examples/jsm/postprocessing/EffectComposer.js'),
     import('three/examples/jsm/postprocessing/RenderPass.js'),

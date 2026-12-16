@@ -96,6 +96,7 @@ export class MouseCursor extends THREE.Group {
   constructor(options: MouseCursorOptions = {}) {
     super();
     this.name = 'app-mouse-cursor';
+    this.userData.ambientOcclusion = false;
     this.requestedStyle = resolveCursorStyle(options.style);
     this._style = resolveEffectiveStyle(this.requestedStyle, { stereo: false, pointerSpansPanel: false });
     this.radius = options.radius ?? 0.006;

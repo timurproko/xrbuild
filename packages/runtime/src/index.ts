@@ -10,6 +10,7 @@
 // both eyes come from the headset and hands from its hand tracking (drive frames with
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
+export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
 import { renderingFromLaunch, resolveRendering, selectRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
@@ -1135,7 +1136,10 @@ export class Runtime {
       && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion) return;
     this._rendering = next;
     if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
-    if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter) this.rebuildPasses();
+    if (previous.ambientOcclusion !== 'off' && previous.ambientOcclusion !== next.ambientOcclusion) {
+      this.view.passes?.dispose(); this.view.passes = null;
+    }
+    if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildPasses();
     for (const listener of this.renderingListeners) listener(next);
   }
 

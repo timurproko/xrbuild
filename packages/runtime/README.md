@@ -36,7 +36,13 @@ app that never chose keeps rendering exactly as before.
   `runtime.rendering.qualityProfile`. Apply the recommendations to your lighting or post-processing code if wanted.
   The runtime does not mutate app lights or add bloom. Unset means no preset.
 - **Ambient Occlusion** (`ambientOcclusion`): `off`, `half` or `full`. Low defaults to Off, Medium to Half and High
-  to Full. Existing apps without a choice or preset stay Off. An explicit Off overrides the preset.
+  to Full. Existing apps without a choice or preset stay Off. An explicit Off overrides the preset. The WebGL pass
+  replays eligible opaque depth for the current eye, then shades supported opaque materials in the normal scene draw.
+  Half traces at half width and half height and upsamples to that eye; Full traces at the eye's render size. Glass,
+  transparency, depth-only markers, built-in UI, hands and the cursor do not participate. For app-authored overlays,
+  call `excludeFromAmbientOcclusion(object)` before mounting them. Custom shader/geometry callbacks and other
+  draws that cannot be replayed safely stay outside the effect. The desktop pass is not used in immersive WebXR,
+  for app-owned passes (`passes: false`), or with unsupported depth modes or GPU capabilities.
 - **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
   supersamples; below 1 saves GPU. Explicit scale (including 100%) overrides the chosen preset. Otherwise the preset
   defaults to 75%, 100% or 125%, or the app's `resolutionScale` applies if no preset is selected.
@@ -59,6 +65,11 @@ const { antialias, samples, filter, renderScale, qualityProfile, ambientOcclusio
 // An app with its own post-processing: multisample its targets with `samples`, apply `filter` itself, and opt out of
 // the runtime's passes with createApp(renderer, { runtime: { rendering: { passes: false } } }).
 ```
+
+The optional pass is pinned to `n8ao@2.1.1` and `postprocessing@6.39.6`. N8AO's npm metadata says ISC while its
+published `LICENSE` and README say CC0; the build includes the exact upstream file, not a substituted licence. The
+runtime's Vite `appAssets()` plugin emits both dependencies' notices when it bundles AO. For other build tools,
+retain the licence files from those packages next to the distributed output.
 
 Create the renderer with `new THREE.WebGLRenderer(rendererOptions())` (`mountApp` does) so `auto` and `off` take effect.
 Three.js transmission and the app's own render targets do not inherit the choice: give them `samples` yourself. A

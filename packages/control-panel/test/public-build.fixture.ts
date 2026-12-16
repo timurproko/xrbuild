@@ -234,6 +234,9 @@ test('public template and embedded apps pass desktop and source targets', { time
       } else {
         const html = await fs.readFile(path.join(relocated, 'app/index.html'), 'utf8');
         assert.match(html, /__APP_RENDERING__=\{"renderScale":1,"quality":"high","ambientOcclusion":"off"\}/);
+        const notices = path.join(relocated, 'app/assets/licenses');
+        assert.match(await fs.readFile(path.join(notices, 'n8ao-LICENSE.txt'), 'utf8'), /CC0 1\.0 Universal/);
+        assert.match(await fs.readFile(path.join(notices, 'postprocessing-LICENSE.txt'), 'utf8'), /This notice may not be removed or altered/);
         const scripts = (await fs.readdir(native.app, { recursive: true })).filter(file => file.endsWith('.js'));
         assert.ok(scripts.length > 0, 'real Vite output required');
         for (const file of scripts) assert.deepEqual(await fs.readFile(path.join(relocated, 'app', file)), await fs.readFile(path.join(native.app, file)), `authored script preserved: ${file}`);

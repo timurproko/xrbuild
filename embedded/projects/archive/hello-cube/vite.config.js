@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { appAssets } from '@app/runtime/vite';
 
 // base './': the build is served from https://app.local/ by app-host (and later from a package).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appAssets()],
   resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] }, base: './',
   build: {
     target: 'es2022',

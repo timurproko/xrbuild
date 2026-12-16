@@ -64,7 +64,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(app, /await api\('PUT', `\$\{projectUrl\(p\.id\)\}\/app-rendering`, patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
   assert.match(runtime, /if \(next\.renderScale !== this\.view\.resolutionScale\) \{ this\.view\.resolutionScale = next\.renderScale; this\.view\.applyCanvasSize\(\); \}/);
-  assert.match(runtime, /if \(next\.antialias !== previous\.antialias \|\| next\.samples !== previous\.samples \|\| next\.filter !== previous\.filter\) this\.rebuildPasses\(\);/);
+  assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);
   // Off on a context made with the browser's multisampling draws each eye through an unsampled target.
   assert.match(runtime, /needsPasses\(this\._rendering, contextMultisamples\)/);
   assert.match(runtime, /createEyePasses\(this\.renderer, this\._rendering, contextMultisamples\)/);

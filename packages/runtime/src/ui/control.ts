@@ -43,6 +43,7 @@ export abstract class Control extends THREE.Group {
   constructor(title: string, labelY: number) {
     super();
     this.userData.control = this;
+    this.userData.ambientOcclusion = false;
     registerVisualStyle(this, { prepare: theme => ({ commit: () => { this.theme = theme; }, discard() {}, refresh: () => this.refreshTheme() }) });
     this.title = new Label(title, { size: 0.0085, weight: 700 });
     this.title.position.set(0, labelY, 0.001);

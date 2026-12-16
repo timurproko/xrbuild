@@ -245,7 +245,13 @@ jobs:
           node tools/test-runner/run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/recorder-browser
-      - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+      - name: Public build, generated dev entry and WebGL render passes
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for public WebGL build checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts packages/control-panel/test/webgl-rendering-browser.test.ts packages/control-panel/test/ambient-occlusion-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
       - name: Upload gate diagnostics on failure

@@ -60,6 +60,7 @@ export class Label extends THREE.Object3D {
   private readonly options: LabelOptions;
   constructor(text: string, options: LabelOptions = {}) {
     super();
+    this.userData.ambientOcclusion = false;
     this.options = options;
     this.o = { size: 0.011, weight: 600, align: 'center', tracking: 0, uppercase: false, lineHeight: 1.3, ...options, color: options.color ?? (options.tone === 'onCap' ? onCapColor(defaultTheme) : options.tone === 'muted' ? COLORS.muted : COLORS.text) };
     this.color = this.o.color;

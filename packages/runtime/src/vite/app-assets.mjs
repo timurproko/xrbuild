@@ -3,6 +3,8 @@
 // Dotfiles and Markdown notes stay out. A file whose path matches a generated chunk stops the build.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 export const APP_ASSETS_FOLDER = 'assets';
 const TYPES = {
@@ -79,6 +81,15 @@ export function appAssets(options = {}) {
         const fileName = `${APP_ASSETS_FOLDER}/${relative}`;
         if (bundle[fileName]) this.error(`${folder}/${relative} has the same path as a generated file; rename it`);
         this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(path.join(dir, relative)) });
+      }
+      // AO is lazy but its chunk is distributed with the build. Include the pinned dependencies' actual notices.
+      if (Object.values(bundle).some(entry => entry.type === 'chunk' && Object.keys(entry.modules).some(id => /[/\\]n8ao[/\\]dist[/\\]N8AO\.js$/.test(id)))) {
+        for (const [dependency, notice] of [['n8ao', 'LICENSE'], ['postprocessing', 'LICENSE.md']]) {
+          const fileName = `${APP_ASSETS_FOLDER}/licenses/${dependency}-LICENSE.txt`;
+          if (bundle[fileName] || files.includes(`licenses/${dependency}-LICENSE.txt`)) this.error(`App asset occupies the dependency notice path ${fileName}`);
+          const directory = path.dirname(path.dirname(require.resolve(dependency)));
+          this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(path.join(directory, notice)) });
+        }
       }
       if (files.length) logger.info(`App assets: ${files.length} file${files.length === 1 ? '' : 's'} from ${folder}/.`);
     },
