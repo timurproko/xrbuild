@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const MAX_EVENTS = 65536;
+const MAX_CAMERA_AGE_PAIRS = MAX_EVENTS;
 const stages = ['paint', 'copy', 'copyComplete', 'present', 'sync', 'camera', 'member', 'inference', 'raw', 'wire', 'admit', 'draw', 'sample', 'anchor', 'direct', 'pageIpc'] as const;
 const [PAINT, COPY, COMPLETE, PRESENT, SYNC, CAMERA, MEMBER, INFERENCE, RAW, WIRE, ADMIT, DRAW, SAMPLE, ANCHOR] = stages.map((_, i) => i + 1);
 type Event = [kind: number, a: number, b: number, c: number, d: number, at: number, end: number];
@@ -60,14 +61,29 @@ export function summarizeHandTimeline(trace: Trace) {
   const draws = keyed(bins[DRAW], e => key2(e[1], e[2])), samples = keyed(bins[SAMPLE], e => key2(e[1], e[2]));
   const submitted = keyed(bins[COPY], e => e[1]), present = keyed(bins[PRESENT], e => e[1]);
   const cameraFrames = keyed(bins[CAMERA], e => `${e[1]}:${e[2]}:${e[3]}`);
-  const members = grouped(bins[MEMBER], e => key2(e[1], e[2]));
+  const memberEdges = new Set<string>(), arrivalsBySet = new Map<string, number[]>();
+  let duplicateCameraMemberships = 0;
+  for (const m of bins[MEMBER]) {
+    const edge = `${m[1]}:${m[2]}:${m[3]}:${m[4]}`;
+    if (memberEdges.has(edge)) { duplicateCameraMemberships++; continue; }
+    memberEdges.add(edge);
+    const frame = cameraFrames.get(`${m[1]}:${m[3]}:${m[4]}`);
+    if (!frame) continue;
+    const set = key2(m[1], m[2]), arrivals = arrivalsBySet.get(set);
+    if (arrivals) arrivals.push(frame[5]);
+    else arrivalsBySet.set(set, [frame[5]]);
+  }
   const matchedImages = new Map<number, Event>(), sampledWires = new Set<number>();
   const cameraAge: number[] = [], sampleAge: number[] = [], drawAge: number[] = [], admissionDelay: number[] = [];
+  let cameraAgePairsOmitted = 0;
   for (const r of bins[RAW]) if (r[3]) {
-    for (const m of members.get(key2(r[1], r[3])) ?? []) {
-      const frame = cameraFrames.get(`${m[1]}:${m[3]}:${m[4]}`);
-      if (frame) cameraAge.push(r[5] - frame[5]);
-    }
+    const arrivals = arrivalsBySet.get(key2(r[1], r[3]));
+    if (!arrivals) continue;
+    // Distinct raw publications may still reference the same set. Bound both the
+    // derived samples and pair evaluations; count the omitted suffix in O(1) per raw row.
+    const take = Math.min(arrivals.length, MAX_CAMERA_AGE_PAIRS - cameraAge.length);
+    for (let i = 0; i < take; i++) cameraAge.push(r[5] - arrivals[i]);
+    cameraAgePairsOmitted += arrivals.length - take;
   }
   for (const a of bins[ADMIT]) {
     const sent = wire.get(a[2]);
@@ -98,7 +114,7 @@ export function summarizeHandTimeline(trace: Trace) {
     agesMs: { inference: stats(bins[INFERENCE].map(e => e[6] - e[5])), cameraToRaw: stats(cameraAge),
       channelToAdmission: stats(admissionDelay), observationAtSample: stats(sampleAge), observationAtDrawReturn: stats(drawAge),
       submitToObservedCompletion: stats(bins[COMPLETE].flatMap(e => { const c = submitted.get(e[1]); return c ? [e[5] - c[5]] : []; })) },
-    counts: { rawWithoutWire: bins[RAW].filter(e => !publishedRaw.has(key2(e[1], e[2]))).length,
+    counts: { duplicateCameraMemberships, cameraAgePairsOmitted, rawWithoutWire: bins[RAW].filter(e => !publishedRaw.has(key2(e[1], e[2]))).length,
       wireWithoutAdmission: bins[WIRE].filter(e => !admittedWire.has(e[3])).length, distinctSampledPublications: sampledWires.size,
       copyWithoutObservedCompletion: bins[COPY].filter(e => !copyCompletions.has(e[1])).length,
       successfulPresentWithoutSync: bins[PRESENT].filter(e => !e[4] && !matchedPresents.has(e[1])).length,

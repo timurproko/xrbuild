@@ -45,6 +45,24 @@ test('export joins only exact IDs and distinguishes unsupported stages, partial 
   assert.equal(missing.agesMs.observationAtDrawReturn.p50, null);
 });
 
+test('camera joins deduplicate repeated membership and bound distinct-pair expansion', () => {
+  const raws = Array.from({ length: 2000 }, (_, i) => [9, 0, i + 1, 9, 0, 115, 0]);
+  const repeated = summarizeHandTimeline(parseHandTimeline(encode({ ...sample, events: [
+    [6, 0, 0, 7, 0, 101, 0], ...Array(2000).fill([7, 0, 9, 0, 7, 103, 0]), ...raws,
+  ] })));
+  assert.deepEqual(repeated.agesMs.cameraToRaw, { count: 2000, p50: 14, p95: 14 });
+  assert.equal(repeated.counts.duplicateCameraMemberships, 1999);
+  assert.equal(repeated.counts.cameraAgePairsOmitted, 0);
+
+  const arrivals = Array.from({ length: 2000 }, (_, i) => [6, 0, 0, i + 1, 0, 101, 0]);
+  const members = Array.from({ length: 2000 }, (_, i) => [7, 0, 9, 0, i + 1, 103, 0]);
+  const saturated = summarizeHandTimeline(parseHandTimeline(encode({ ...sample, events: [...arrivals, ...members, ...raws] })));
+  assert.deepEqual(saturated.agesMs.cameraToRaw, { count: 65536, p50: 14, p95: 14 });
+  assert.equal(saturated.counts.cameraAgePairsOmitted, 4_000_000 - 65536);
+  assert.equal(saturated.counts.duplicateCameraMemberships, 0);
+  assert.equal(saturated.rates.raw.count, 2000, 'capping one join does not discard original records or other summary rows');
+});
+
 test('malformed telemetry and unbounded records cannot reach export', () => {
   assert.throws(() => parseHandTimeline(Buffer.alloc(12 * 1024 * 1024 + 1)), /bound/);
   assert.throws(() => parseHandTimeline(encode({ ...sample, events: Array(65537).fill(sample.events[0]) })), /Invalid/);
