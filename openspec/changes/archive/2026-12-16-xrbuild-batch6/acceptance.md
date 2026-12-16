@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "The Browser Dev wrapper opens with valid near-limit Unicode settings and keeps validating its local target and message scope.",
     "The Hands preset chip shows Running only while the matching tracker reports frames and returns to Ready on stop."
   ],
-  "archiveDigest": "b85d71256e9a496008882d45eeea459f6b350ea8ceb08e5e75870531c4acba1a",
-  "specDigest": "f4c731565b1ecf1e65ccc2dd1fcb4d2afd598fb6febc37226de173b8ee6c1ec7",
+  "archiveDigest": "3b05bba61b45ead2339abd0a4368fd71c2d4f87526fe59accc6a71d940083d6b",
+  "specDigest": "7f8f373cf8033a07dedc934bb1fc7bdf3b49ee80b4f7aed7e71bd4c40c2b170d",
   "tasksDigest": "b5a220a070ed4e0bf490635adc403a44f01bb66f40264eafa4652233fd720819",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
