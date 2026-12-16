@@ -18,7 +18,12 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 #### Scenario: Working copies follow catalog identity through project moves
 - **WHEN** an app with saved working values moves to another section, moves back, or is archived and restored
 - **THEN** each platform still has its latest working values and revision, with no reset or second app working copy
-- **AND** different project roots and bundled versus workspace identities remain isolated; ambiguous catalog ownership is refused
+- **AND** different project roots and bundled versus workspace identities remain isolated
+
+#### Scenario: Duplicate project folders and catalog key reassignment
+- **WHEN** apps in one origin have the same folder name, even if discovery suffixes only one catalog key
+- **THEN** the store refuses all members of that ambiguous group
+- **AND** if a different app later acquires the old key, it cannot read or overwrite the prior owner's working copy
 
 #### Scenario: Existing workflows before cutover
 - **WHEN** a caller uses the existing panel UI, Run, Publish, Build or Export before the new model is adopted
@@ -95,6 +100,10 @@ Each new store SHALL publish validated changes atomically and require its curren
 - **WHEN** a writer dies with its lock still present
 - **THEN** reads still return the last committed snapshot and writes refuse with offline recovery guidance rather than stealing the lock
 - **AND** after all workspace writers are confirmed stopped, an operator can remove the exact abandoned lock and retry without altering the committed document
+
+#### Scenario: A file obstructs a store parent
+- **WHEN** a file or other unsafe entry blocks a required storage directory, even if the leaf reports that it is missing
+- **THEN** both new stores refuse access rather than report empty state and leave the obstruction untouched
 
 #### Scenario: Corrupt new file
 - **WHEN** the library or app working copy is unreadable, malformed, unsupported, oversized or unsafe
