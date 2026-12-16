@@ -65,6 +65,26 @@ An explicit unavailable display, monitor, input, tracker or other applicable sel
 - **WHEN** the person chooses a different valid value, or the original capability returns unchanged
 - **THEN** matching uses the normalized saved intent; replacing the value does not overwrite the old preset, and a restored capability does not require saving the same preset again
 
+### Requirement: Explicit monitor slots require verified placement
+
+Choosing a non-default screen in the existing Desktop or Browser picker SHALL bind an opaque slot to a checked local target and save only the slot in working intent. At placement each managed launcher SHALL verify the admitted target against current display topology and refuse missing, different or ambiguous targets without falling back to primary. Neither the local binding nor its slot SHALL ship in delivery output.
+
+#### Scenario: First selection on a fresh machine
+- **WHEN** a person chooses a verifiable second screen in a fresh workspace
+- **THEN** the picker creates or reuses its local slot binding and acknowledges the working value only after it can resolve that slot; both managed launchers place the app on that screen
+
+#### Scenario: Same index now points elsewhere
+- **WHEN** an explicit bound screen is disconnected or replaced after Run admission and before window placement, even if another screen has the same index
+- **THEN** both launchers fail that attempt with the selected monitor's unavailable reason, do not load the app on a different screen, and preserve the saved choice
+
+#### Scenario: Same target changes index
+- **WHEN** the admitted target remains verifiably the same but its enumeration index changes
+- **THEN** placement follows that verified target, not its old index
+
+#### Scenario: Local values do not ship
+- **WHEN** Build, Publish or Export uses a preset containing an explicit monitor slot
+- **THEN** the slot, its device binding and its current index are absent from staged and final delivery; the destination may use its independent checked display policy
+
 ## MODIFIED Requirements
 
 ### Requirement: Headset input settings
@@ -98,6 +118,7 @@ Headset Hand ray SHALL be off by default, use the existing Headset control and a
 #### Scenario: Hands off
 - **WHEN** Hand ray was on and the person turns Hands off
 - **THEN** Hand ray is unavailable and the projected headset runtime does not point with hands
+- **AND** input toggles preserve saved Hand ray and Controller models choices and restore their effect only when Hands or Controllers respectively are re-enabled
 
 #### Scenario: Invalid value
 - **WHEN** a Headset Hand ray input is not a boolean

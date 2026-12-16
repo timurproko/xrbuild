@@ -20,6 +20,27 @@ An app's portable runtime intent SHALL carry layout references, not enablement, 
 - **WHEN** a Browser or Headset operation is admitted
 - **THEN** it does not load or ship native overlay configuration or assets
 
+### Requirement: An enabled Debug overlay has a shared 64-card limit
+
+Managed launch, authorized live update and hosted delivery SHALL enforce the same maximum of 64 card instances across the enabled, resolved layouts. An over-limit request SHALL refuse the entire overlay change, launch or applicable delivery, report the count and limit with correction guidance, and preserve the saved selection without truncation or implicit disablement.
+
+#### Scenario: Exactly 64 cards
+- **WHEN** two otherwise valid selected layouts contain 32 cards each and Debug is enabled
+- **THEN** all 64 cards can be used in managed Run, a live overlay update or applicable hosted delivery, with no merging of repeated topics
+
+#### Scenario: Over limit at launch or delivery
+- **WHEN** enabled selected layouts contain more than 64 cards in aggregate
+- **THEN** managed Run and applicable hosted delivery refuse before launch, staging or output replacement and report the count, the limit and how to correct it
+- **AND** the app's saved layout selection and named presets stay unchanged
+
+#### Scenario: Over limit during a run
+- **WHEN** an authorized live edit would exceed the aggregate limit
+- **THEN** the edit is refused and the last valid run overlay and visibility, runtime revision and saved choices stay unchanged
+
+#### Scenario: Explicit correction
+- **WHEN** the person chooses fewer layouts, removes enough cards in the library, or explicitly turns Debug off
+- **THEN** the next attempt can use the corrected selection or proceed with Debug Off without erasing the selection; live corrections affect only that run
+
 ## MODIFIED Requirements
 
 ### Requirement: Each app selects a debug preset
