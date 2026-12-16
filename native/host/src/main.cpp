@@ -751,6 +751,7 @@ int main() {
     }
     if (debugShortcut.key) info->SetString("debugJson", fileCfg["debug"].dump());
     if (timeline && timeline->active() && (url.rfind("https://app.local/", 0) == 0 || url.rfind("http://127.0.0.1:", 0) == 0)) {
+      timeline->buffer().markPageTailUnknown();
       info->SetString("handTimelineUrl", url);
       info->SetDouble("handTimelineDeadline", timeline->deadline());
       client->handTimeline = timeline.get();

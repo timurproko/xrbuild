@@ -32,7 +32,9 @@ class Buffer {
   explicit Buffer(size_t max = capacity) : max_(max) { records_.reserve(max); }
   bool active() const { return active_.load(std::memory_order_relaxed); }
   void drop(Kind kind) { ++drops_[kind]; }
-  void losePageTail() { pageTailUnknown_ = true; }
+  // Page IPC has no end-of-stream acknowledgement. Set this before admitting
+  // the bridge, not merely when an overflow notification reaches the browser.
+  void markPageTailUnknown() { pageTailUnknown_ = true; }
   bool pageTailUnknown() const { return pageTailUnknown_.load(); }
   void put(Event e) noexcept {
     if (!active()) return;

@@ -220,10 +220,12 @@ export class HandInput {
       const track = t;
       track.correction = correction ? { policy: correction.policy, held: correction.held.get(wire.id) ?? [] } : undefined;
       const smoothing = this.opts.smoothing && correction?.policy !== 'owns-smoothing';
+      const hadVelocityState = observation !== undefined && track.windowVelocity.some(v => v[0] !== 0 || v[1] !== 0 || v[2] !== 0);
       const windowUpdated = correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window' && this.updateWindowVelocity(track, raw, capturePageMs);
       if (observation !== undefined) {
         const previous = windowUpdated ? track.observation?.anchor ?? 0 : 0;
-        const velocityHistory = windowUpdated && !!track.observation?.previous;
+        // Accumulated velocity can use an older pose even if that callback had no trace identity.
+        const velocityHistory = windowUpdated && hadVelocityState;
         track.observation = { anchor: observation, previous, filtered: !isNew && !!smoothing, velocityHistory };
       } else if (track.observation) delete track.observation;
       track.handedness = wire.handedness;

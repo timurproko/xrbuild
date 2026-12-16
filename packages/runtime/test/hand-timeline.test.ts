@@ -48,6 +48,20 @@ test('unfiltered, unpredicted pose does not report unused recursive velocity sta
   assert.deepEqual(observed, [[15, 0, false]]);
 });
 
+test('recursive velocity history does not require the older input to have a trace ID', () => {
+  const predicted = (olderX: number) => {
+    const input = new HandInput({ smoothing: false });
+    input.push(frame(10, olderX), 100);
+    input.push(frame(15, .02), 120, undefined, 15);
+    input.push(frame(36, .04), 140, undefined, 36);
+    const observed: unknown[] = [];
+    const [pose] = input.sample(150, (...ids) => observed.push(ids));
+    assert.deepEqual(observed, [[36, 15, true]]);
+    return pose.tip[0];
+  };
+  assert.notEqual(predicted(-.02), predicted(.01));
+});
+
 test('default-off SDK and admitted samples emit only clock readings and IDs', () => {
   const events: number[][] = [];
   const hostNow = () => performance.now() + 1000;

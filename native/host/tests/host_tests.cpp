@@ -1075,8 +1075,11 @@ static void testHandTimeline() {
   for (uint32_t i = 0; i < PageQuota::maxRecords; ++i) EXPECT(quota.next() == PageQuota::data);
   EXPECT(quota.next() == PageQuota::unknownTail);
   for (int i = 0; i < 9; ++i) EXPECT(quota.next() == PageQuota::discard);
-  buffer.losePageTail();
-  EXPECT(buffer.pageTailUnknown() && buffer.drops(pageIpc) == 0);
+  Buffer pageTrace;
+  pageTrace.markPageTailUnknown(); // Bridge admitted, but no positive end-of-stream marker.
+  pageTrace.finish();             // Cutoff can precede an in-flight quota notification.
+  EXPECT(pageTrace.pageTailUnknown() && pageTrace.drops(pageIpc) == 0);
+  EXPECT(!buffer.pageTailUnknown()); // No page bridge, so no renderer tail.
   PresentMatches matches;
   matches.present(12, 1); matches.present(13, 3);  // attempt 2 failed
   EXPECT(matches.take(11) == 0 && matches.take(12) == 1 && matches.take(12) == 0);

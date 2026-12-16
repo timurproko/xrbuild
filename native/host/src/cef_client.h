@@ -197,7 +197,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (!shell_.accepts(current, url, nonce)) return true;
     if (name == "app-hand-timeline") {
       if (!handTimeline || !handTimeline->active() || current != handTimelineUrl || !handTimelineDocument) return true;
-      if (values->GetSize() == 2) { handTimeline->buffer().losePageTail(); return true; }
+      if (values->GetSize() == 2) { handTimeline->buffer().markPageTailUnknown(); return true; }
       if (values->GetSize() != 8) return true;
       double n[6]{};
       for (size_t i = 0; i < 6; ++i) {
