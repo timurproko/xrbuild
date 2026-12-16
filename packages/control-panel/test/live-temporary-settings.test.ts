@@ -73,4 +73,12 @@ test('Render and cursor changes during a run are temporary for that run: never s
   assert.equal((await put('app-rendering', { quality: 'cinema' })).status, 400);
   assert.equal((await put('app-rendering', { quality: null, ambientOcclusion: null, renderScale: null, antialias: 'auto' })).status, 200);
   assert.equal((await file()).rendering, undefined, 'reset removes the empty manifest object');
+  // A project may explicitly author Auto to override an app-side FXAA fallback. Unrelated patches must preserve it.
+  await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ ...saved, rendering: { antialias: 'auto', renderScale: 1.75 } }));
+  assert.equal((await put('app-rendering', { quality: 'high' })).status, 200);
+  assert.deepEqual((await file()).rendering, { antialias: 'auto', renderScale: 1.75, quality: 'high' });
+  runner.s = { ...runner.state(), phase: 'running', projectId, startedMs: startedMs + 2 };
+  assert.equal((await temporary({ run: startedMs + 2, rendering: { ambientOcclusion: 'off' } })).status, 200);
+  assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'auto', renderScale: 1.75, quality: 'high', ambientOcclusion: 'off' });
+  runner.s = { ...runner.state(), phase: 'idle', projectId: null, startedMs: null };
 });

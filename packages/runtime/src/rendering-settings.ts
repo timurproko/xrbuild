@@ -82,10 +82,10 @@ export function selectRendering(...sources: unknown[]): RenderingChoice {
   return Object.fromEntries(pairs);
 }
 
-/** Merge validated panel input, keeping the old sparse defaults except where a preset needs an explicit override. */
+/** Merge validated panel input. Normalize Auto only when the patch explicitly selects it. */
 export function patchRendering(base: RenderingChoice | undefined, patch: RenderingPatch): RenderingChoice {
   const choice = selectRendering({ ...base, ...patch });
-  if (choice.antialias === 'auto') delete choice.antialias;
+  if (patch.antialias === 'auto') delete choice.antialias;
   return choice;
 }
 
