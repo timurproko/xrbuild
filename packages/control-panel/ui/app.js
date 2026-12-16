@@ -854,7 +854,7 @@ function renderProjects() {
     ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact"><span class="xrb-tab">Active</span></div>'
     : state.search === null
     ? `<div class="nav-tabs xrb-tabs xrb-tabs-compact" role="tablist" data-xrb-tabs-id="project-inventory">${tab('projects', 'Active', state.projects.length)}${tab('archive', 'Archive', state.archived.length)}
-        <button type="button" class="xrb-icon-button" id="search-open" title="Search projects and the archive" aria-label="Search">${searchIcon}</button></div>`
+        <button type="button" class="xrb-icon-button" id="search-open" title="Search projects" aria-label="Search">${searchIcon}</button></div>`
     : `<div class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-id="project-inventory" data-xrb-tabs-search><span class="xrb-search-icon" aria-hidden="true">${searchIcon}</span><input type="search" class="xrb-search-input" placeholder="Search projects and archive" value="${esc(state.search)}" aria-label="Search projects and archive">
         <button type="button" class="xrb-icon-button xrb-search-close" id="search-close" title="Close search (Esc)" aria-label="Close">${iconSvg('close')}</button></div>`;
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;

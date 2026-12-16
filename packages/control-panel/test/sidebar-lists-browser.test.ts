@@ -68,6 +68,8 @@ test('left list sidebars share Apps geometry without sharing selection or search
     })()`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
     assert.equal(await evaluate(`!!document.querySelector('#projects .xrb-add-action')`), false, 'Archive does not gain a creation action');
+    await evaluate(`document.querySelector('#search-open').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
+    await until(`document.querySelector('.xrb-tooltip')?.textContent === 'Search projects'`);
     await evaluate(`document.querySelector('#search-open').click()`);
     const search = (value: string) => evaluate(`{const input=document.querySelector('.xrb-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await search('no such project');
