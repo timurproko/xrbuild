@@ -23,6 +23,47 @@ test('only managed launch context reports app-owned rendering inputs', t => {
   assert.deepEqual(JSON.parse(String(requests[0].init?.body)), { authored: { antialias: 'off' }, legacyScale: .8 });
 });
 
+test('managed runs report later app-owned changes and keep them behind temporary panel overrides', async t => {
+  const globals = { innerWidth: 800, innerHeight: 450, location: new URL('https://app.local/?app-panel=http%3A%2F%2F127.0.0.1%3A8765&app-project=viewer&app-hand-profile-run=current') };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
+    t.after(() => { if (saved) Object.defineProperty(globalThis, key, saved); else Reflect.deleteProperty(globalThis, key); });
+  }
+  const posts: unknown[] = [];
+  let overrides: { renderScale?: number } = {};
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json(overrides);
+    posts.push(JSON.parse(String(init.body)));
+    return new Response(null, { status: 204 });
+  });
+  const renderer = {
+    domElement: { style: {}, addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }) },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, getPixelRatio() { return 1; }, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  const app = createApp(renderer, { runtime: { pointer: false, rendering: { passes: false } }, autoStart: false });
+  const until = async (condition: () => boolean) => {
+    for (let i = 0; i < 80; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+    assert.fail('Managed rendering was not updated');
+  };
+  try {
+    app.runtime.setRendering({ renderScale: 1.5 });
+    assert.equal(app.runtime.rendering.renderScale, 1.5);
+    await until(() => posts.length === 2);
+    assert.deepEqual(posts, [{ authored: {} }, { authored: { renderScale: 1.5 } }]);
+    overrides = { renderScale: 1.25 };
+    await until(() => app.runtime.rendering.renderScale === 1.25);
+    app.runtime.setRendering({ renderScale: .75 });
+    assert.equal(app.runtime.rendering.renderScale, 1.25, 'the active override still wins');
+    await until(() => posts.length === 3);
+    assert.deepEqual(posts[2], { authored: { renderScale: .75 } });
+    overrides = {};
+    await until(() => app.runtime.rendering.renderScale === .75);
+    assert.equal(posts.length, 3, 'panel changes are not reported as app data');
+  } finally { app.dispose(); }
+});
+
 test('rendering settings resolve each field from the first valid source, defaulting to the long-standing behaviour', () => {
   assert.deepEqual(resolveRendering(), { ...noPreset, antialias: 'auto', samples: 0, filter: 'none', renderScale: 1 });
   assert.deepEqual(resolveRendering({ antialias: 'msaa-8', renderScale: '1.5' }), { ...noPreset, antialias: 'msaa-8', samples: 8, filter: 'none', renderScale: 1.5 });

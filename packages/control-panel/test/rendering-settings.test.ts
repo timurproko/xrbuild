@@ -35,7 +35,8 @@ test('the panel choices and complete recipes agree with the runtime', () => {
 test('runs and deliveries project the preset into existing runtime inputs', () => {
   const panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), server = read('../src/server.ts');
   assert.equal(panel.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
-  assert.equal(panel.match(/rendering: renderForRuntime\(m\)/g)?.length, 3);
+  assert.equal(panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length, 2);
+  assert.match(panel, /rendering: renderForRuntime\(m\)/);
   assert.match(runner, /renderingLaunchParameters\(req\.rendering\)/);
   assert.match(staging, /renderingDocument\(document, options\.rendering\)/);
   assert.match(server, /renderingDocument\(html, renderForRuntime\(usable\(p\)\)\)/);
@@ -47,6 +48,8 @@ test('observations distinguish unknown settings, authored choices and legacy sca
   assert.deepEqual(renderValues({}, {}, { authored: {}, legacyScale: .8 }), { antialias: 'auto', ambientOcclusion: 'off', renderScale: .8 });
   assert.deepEqual(renderValues({}, { quality: 'medium' }, { authored: { ambientOcclusion: 'off', antialias: 'msaa-2' }, legacyScale: .8 }),
     { ambientOcclusion: 'off', antialias: 'msaa-2', renderScale: 1, quality: 'medium' });
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: 'high' }), '', 'the matching tuple cannot mask the actual profile');
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: undefined }), 'low', 'a match without an applied profile can still be displayed');
 });
 
 test('complete presets stay sparse, and clearing a field follows later app and preset changes', () => {

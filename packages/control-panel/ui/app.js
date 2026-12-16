@@ -1370,7 +1370,7 @@ function field(label, name, value, opts = {}) {
   const labels = { ...opts.labels, ...opts.optionLabels };
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
-    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
+    ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" ${opts.placeholder ? `data-placeholder="${esc(opts.placeholder)}"` : ''} data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}"${opts.inputAttributes ? ` ${opts.inputAttributes}` : ''} ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
@@ -3497,6 +3497,7 @@ const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 const pendingRenderEdits = new Map();
+const FOLLOW_RENDERING = '~follow';
 const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 /** Saved Render choices; while running the same controls apply to that run only. */
 function renderingSettingsField(p, { divider = false } = {}) {
@@ -3505,13 +3506,26 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   const live = runOverrides(p);
   const intent = live?.rendering ?? pendingRenderEdits.get(p.id)?.intent ?? renderIntent(m);
-  const { antialias, renderScale, ambientOcclusion } = renderValues(m, intent, live?.renderingBaseline);
-  const selectedQuality = matchingQuality({ antialias, renderScale, ambientOcclusion });
-  const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => field(label, `rendering.${key}`, value, {
-    options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), defaultLabel, disabledOptions,
-    raw: true, disabled: locked, title: title ?? tooltip,
-  });
-  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES, 'Apply a complete rendering preset.', 'Custom');
+  const values = renderValues(m, intent, live?.renderingBaseline);
+  const { antialias, renderScale, ambientOcclusion } = values;
+  const match = matchingQuality(values);
+  // A tuple can match without a complete preset being applied. Give that display-only state its own key so
+  // picking the matching preset still changes the value and applies its profile as well as the three fields.
+  const complete = intent.preset === match && Object.keys(intent).length === 1;
+  const selectedQuality = match && !complete ? `~match:${match}` : match;
+  const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
+  const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => {
+    const follow = key !== 'quality' && Object.hasOwn(intent, key);
+    const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
+    return field(label, `rendering.${key}`, value, {
+      options: options.map(([id]) => id), optionLabels: {
+        ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
+      }, defaultLabel, placeholder: key === 'quality' && matchLabel ? matchLabel : defaultLabel,
+      disabledOptions, raw: true, disabled: locked, title: title ?? tooltip,
+    });
+  };
+  const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
+    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.', 'Custom');
   const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
   const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
   const specialScale = renderScale != null && !RENDER_SCALE_CHOICES.includes(renderScale);
@@ -4303,7 +4317,7 @@ async function saveSettings(p, form, changedName) {
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
     if (!raw) return;
-    return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: key === 'renderScale' ? Number(raw) : raw });
+    return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: raw === FOLLOW_RENDERING ? null : key === 'renderScale' ? Number(raw) : raw });
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
@@ -6006,7 +6020,8 @@ function connect() {
     if (state.run?.phase === 'idle' || state.run?.projectId !== projectId || state.run.startedMs !== startedMs) return;
     const held = state.runtime?.[projectId];
     state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(held?.startedMs === startedMs ? held.values : {}), renderingBaseline: baseline } } };
-    if (selected()?.id === projectId) renderDetailAfterPress(true);
+    // Leave an in-progress settings draft alone; the next safe render reads the updated baseline from state.
+    if (selected()?.id === projectId) renderDetailAfterPress(false);
   });
   on('status', (s) => {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.

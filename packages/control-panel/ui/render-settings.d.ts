@@ -9,6 +9,7 @@ export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<Re
 export function renderIntent(manifest?: RenderManifest): RenderIntent;
 export function withRenderIntent<T extends RenderManifest>(manifest: T, intent: RenderIntent): T;
 export function renderForRuntime(manifest?: RenderManifest, intent?: RenderIntent): RenderingChoice;
+export function renderDeliveryOptions(manifest: RenderManifest): { rendering?: RenderingChoice };
 export function renderValues(manifest: RenderManifest, intent: RenderIntent, report?: RenderBaseline): RenderingChoice;
 export function matchingQuality(values: RenderingChoice): QualityPreset | '';
 export function patchRenderIntent(manifest: RenderManifest, intent: RenderIntent, patch: RenderEdit, report?: RenderBaseline): RenderIntent;

@@ -3,7 +3,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, type RenderingChoice } from '@app/runtime';
-import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/render-settings.js';
+import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/render-settings.js';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -1507,7 +1507,7 @@ export class Panel {
     try {
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
@@ -2706,7 +2706,7 @@ ${target.identity.slug}`;
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
         appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,

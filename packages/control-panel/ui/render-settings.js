@@ -20,6 +20,12 @@ export function renderForRuntime(manifest = {}, intent = renderIntent(manifest))
   return { ...manifest.renderingDefaults, ...RENDER_RECIPES[preset], ...fields };
 }
 
+/** No panel choice means delivery should leave any app-owned document metadata alone. */
+export function renderDeliveryOptions(manifest) {
+  const rendering = renderForRuntime(manifest);
+  return Object.keys(rendering).length ? { rendering } : {};
+}
+
 /** A valid report says which authored options are absent, allowing the actual runtime fallbacks to be resolved. */
 export function renderValues(manifest, intent, report) {
   const values = { ...report?.authored, ...renderForRuntime(manifest, intent) };
@@ -34,7 +40,8 @@ export function renderValues(manifest, intent, report) {
 }
 
 export function matchingQuality(values) {
-  return Object.keys(RENDER_RECIPES).find(name => RENDER_FIELDS.every(key => values[key] === RENDER_RECIPES[name][key])) ?? '';
+  return Object.keys(RENDER_RECIPES).find(name => (!values.quality || values.quality === name)
+    && RENDER_FIELDS.every(key => values[key] === RENDER_RECIPES[name][key])) ?? '';
 }
 
 export function patchRenderIntent(manifest, intent, patch, report) {
