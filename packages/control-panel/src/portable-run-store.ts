@@ -279,3 +279,38 @@ export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(
     (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
   });
 }
+
+// ---- App-local companions ----
+/** One small revisioned document beside the app's working copy: same address, same ownership check, never a preset value. */
+export interface PortableRunCompanion<T> {
+  read(): Promise<{ value: T | null; revision: string }>;
+  replace(revision: string, value: T): Promise<{ value: T; revision: string }>;
+}
+/** `parse` checks the stored fields named by `keys`; a document of another folder that used this name is refused, not shown. */
+export function portableRunCompanion<T extends object>(workspace: string, app: PortableRunAppScope, name: string, label: string, keys: string[], parse: (raw: Record<string, unknown>) => T): PortableRunCompanion<T> {
+  const scope = scopeOf(app), working = workingFile(workspace, scope);
+  const file: PortableFile = { ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 };
+  const valueOf = (bytes: Buffer | null): T | null => {
+    if (!bytes) return null;
+    const { owner, value } = decode(file, bytes, raw => ({ owner: raw.appFingerprint, value: parse(raw) }), ['appFingerprint', ...keys]);
+    if (owner !== scope.fingerprint) throw new HttpError(409, `${label} belongs to another app that used this name`);
+    return value;
+  };
+  return {
+    async read() {
+      await assertCurrent(scope);
+      const { bytes, revision } = await readPortableFile(file);
+      return { value: valueOf(bytes), revision };
+    },
+    async replace(revision, value) {
+      let saved: T;
+      const committed = await replacePortableFile([{ file, revision }], ([current]) => {
+        valueOf(current); // another owner's or an unreadable document is never replaced
+        const bytes = encode({ appFingerprint: scope.fingerprint, ...value });
+        saved = valueOf(bytes)!;
+        return bytes;
+      }, () => assertCurrent(scope));
+      return { value: saved!, revision: committed.revision };
+    },
+  };
+}
