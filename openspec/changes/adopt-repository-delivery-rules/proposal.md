@@ -1,18 +1,18 @@
 ## Why
 
-The shared delivery workflow can now read explicit repository policy instead of relying solely on shared defaults. Adopt the approved core policy so authorized live work can commit its own files and independent plan-free fixes can share a draft batch.
+The shared validator needs both auto-merge state events to recheck a repository-policy pull request when someone arms or disarms auto-merge. The core caller must forward those events before a separate policy opt-in can land.
 
 ## What Changes
 
+- Add the two auto-merge state events to the delivery caller and update the test that pins its event list.
 - Refresh the managed agent instructions with the shared delivery CLI.
-- Adopt the exact documented core manifest: version 1, live agent commits enabled, and small changes batched. Do not select any app default folders or catalog any project skills.
-- Keep adoption blocked until the maintainer has turned off repository auto-merge and the prerequisite delivery caller update has landed on the default branch separately.
+- Leave the policy manifest and repository settings unchanged. The policy belongs in a separate draft, gated on this prerequisite landing and the maintainer disabling repository auto-merge.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `repository-delivery-rules`: accepted delivery-policy selections for the core repository.
+- `repository-delivery-rules`: prerequisites for adopting shared repository delivery policy.
 
 ### Modified Capabilities
 
@@ -20,4 +20,4 @@ None.
 
 ## Impact
 
-Only the repository policy and managed instruction files change in the opt-in. The prerequisite caller update adds only the two auto-merge events without changing permissions or check names. App, runtime, and build behavior are unaffected.
+Only the caller subscription, its test, and the managed instruction files change. Permissions, required check names, app behavior, and build behavior are unaffected.
