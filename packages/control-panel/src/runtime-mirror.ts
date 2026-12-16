@@ -86,7 +86,8 @@ export function mirrorRuntime(o: RuntimeMirrorOptions): RuntimeMirror {
     });
   };
   // Only the vendoring boundary is walked: the copy's node_modules is never read.
-  const boundary = async (root: string) => ['package.json', 'README.md', ...await listFiles(root, 'src')];
+  const metadata = ['package.json', 'README.md'];
+  const boundary = async (root: string) => [...metadata, ...await listFiles(root, 'src')];
   run(async () => [...new Set([...await boundary(o.source), ...await boundary(o.target)])]);
   const watcher = fs.watch(o.source, { recursive: true }, (_event, name) => {
     if (stopped || !name) return;
@@ -94,8 +95,18 @@ export function mirrorRuntime(o: RuntimeMirrorOptions): RuntimeMirror {
     timer ??= setTimeout(flush, o.debounceMs ?? 100);
   });
   watcher.on('error', e => o.log?.(`[panel] runtime: watching stopped: ${e.message}`));
+  // Recursive filesystem watching can miss root metadata edits. Recheck only those two small files,
+  // through the same serial, atomic mirror path. Never walk the source tree again just for this fallback.
+  let metadataTimer: NodeJS.Timeout;
+  const checkMetadata = () => {
+    metadataTimer = setTimeout(() => {
+      run(async () => metadata);
+      void work.then(() => { if (!stopped) checkMetadata(); });
+    }, 1000).unref();
+  };
+  checkMetadata();
   return {
-    stop() { if (stopped) return; stopped = true; if (timer) clearTimeout(timer); timer = null; watcher.close(); },
+    stop() { if (stopped) return; stopped = true; if (timer) clearTimeout(timer); timer = null; clearTimeout(metadataTimer); watcher.close(); },
     settled: () => work,
   };
 }

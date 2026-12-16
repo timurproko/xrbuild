@@ -3994,7 +3994,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET panel':
-        sendJson(res, 200, this.panelFreshness());
+        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation() });
         return true;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.

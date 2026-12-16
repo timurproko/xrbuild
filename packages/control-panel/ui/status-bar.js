@@ -285,17 +285,18 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
     });
-    if (source) void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
   };
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
     const wasSettling = settling;
-    void read('/api/ping', AbortSignal.timeout(2000)).then(ping => activation?.ping(ping));
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
     // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
-    if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
+    if (panel) {
+      activation?.ping({ app: 'xrb-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
+      set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
+    }
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });

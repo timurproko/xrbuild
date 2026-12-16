@@ -675,6 +675,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
       hub.attach(res);
       hub.send('run', panel.runner.state());
+      // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
+      const activation = panel.updateActivation();
+      if (activation) hub.send('update-activation', activation);
       return;
     }
     if (is('GET', 'component-settings')) {
