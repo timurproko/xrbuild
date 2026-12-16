@@ -106,9 +106,22 @@ test('text App inputs commit once on blur or Enter, preserve spaces and reject a
     assert.equal((await f.get()).manifest.appSettingValues?.learnMore, link); assert.equal(writes, 2);
     await open('launcher');
     assert.deepEqual(await evaluate(`[${caption}.value, ${url}.value]`), [text, link]);
+    await evaluate(`(() => {
+      const actual = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await actual(input, init);
+        if (init?.method === 'PUT' && new URL(input, location.href).pathname === '/api/projects/launcher/manifest' && response.status === 400)
+          await new Promise(resolve => { window.__releaseTextRejection = resolve; });
+        return response;
+      };
+    })()`);
     await type(url, 'ftp://example.test/'); await enter();
+    await until('!!window.__releaseTextRejection', 'held validation response');
+    await type(caption, 'unfinished caption');
+    await evaluate('window.__releaseTextRejection()');
     await until(`document.body.textContent.includes('absolute HTTP or HTTPS URL')`, 'validation feedback');
-    assert.equal((await f.get()).manifest.appSettingValues?.learnMore, link);
+    assert.deepEqual(await evaluate(`[${url}.value, ${caption}.value, document.activeElement === ${caption}]`), [link, 'unfinished caption', true]);
+    assert.deepEqual((await f.get()).manifest.appSettingValues, { caption: text, learnMore: link });
     await open('bundled:launcher');
     assert.equal(await evaluate(`${caption}.disabled && ${url}.disabled`), true);
   });

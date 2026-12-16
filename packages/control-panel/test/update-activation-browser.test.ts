@@ -141,6 +141,7 @@ test('a timed-out Update offers a durable Restart that acts on the reachable ori
     await until(async () => attempts === 1 && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'initial restart in progress');
     await evaluate('window.__restartClockOffset = 31_000');
     await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
+    assert.equal(await evaluate(`!!${notice}.querySelector('[aria-label="Dismiss"]')`), false, 'the only working recovery action cannot be dismissed');
     await sleep(5200);
     assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), true);
     await evaluate(click('Restart'));

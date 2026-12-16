@@ -1,4 +1,4 @@
-// An Update restart belongs to its original server. Pages observe it and only POST on explicit app-stop confirmation.
+// An Update restart belongs to its original server. Pages observe it and only POST on an explicit restart action.
 import { waitForRestart } from './restart-wait.js';
 import { toast } from './toast.js';
 
@@ -23,7 +23,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (!repaint && recovery.reachable === reachable) return;
     recovery.reachable = reachable;
     const instruction = reachable ? 'Choose Restart to try again.' : 'Relaunch the panel using the same shortcut or command, then reload this tab.';
-    show({ title: 'The panel did not restart', message: `${instruction}${detail ? ` ${detail}` : ''}`, timeoutMs: 0,
+    show({ title: 'The panel did not restart', message: `${instruction}${detail ? ` ${detail}` : ''}`, timeoutMs: 0, dismissible: false,
       actions: reachable ? [{ label: 'Restart', onClick: () => void retryRecovery() }]
         : [{ label: 'Check again', onClick: () => void checkRecovery(true) }] });
   };

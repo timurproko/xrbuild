@@ -1184,6 +1184,7 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
   const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
+  await s.panel.rememberUpdateStartup();
   await s.panel.loadInitialServices();
   await s.managedTools.prepareConfigured();
   await s.panel.resumeActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`));

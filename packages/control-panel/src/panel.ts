@@ -74,7 +74,7 @@ import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsP
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { pendingUpdateWorkspace, runUpdate, updateStatus, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -936,12 +936,18 @@ export class Panel {
     ].filter(Boolean);
   }
 
-  private updateActivationOrigin() {
-    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin } : undefined;
+  private updateStartup: Promise<LoadedUpdateRevisions> | null = null;
+
+  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> {
+    return this.updateStartup ??= loadedUpdateRevisions(this.repo, this.workspace, this.updateDeps.git);
+  }
+
+  private async updateActivationOrigin() {
+    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
   }
 
   async resumeActivatedWorkspace(): Promise<void> {
-    const replacement = this.updateActivationOrigin();
+    const replacement = await this.updateActivationOrigin();
     if (!replacement) return;
     const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
     if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
@@ -4110,7 +4116,7 @@ ${target.identity.slug}`;
         // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
         sendJson(res, 202, jobSummary(this.startJob('update', null, 'update', async ctx => {
           await this.updateStatusRead?.catch(() => {});
-          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: this.updateActivationOrigin() });
+          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
         })));
         return true;
       }

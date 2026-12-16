@@ -135,13 +135,14 @@ const settingsWriter = new SettingsWriter({
     }
   },
   rolledBack: (id, manifest, error) => {
+    const previous = selected()?.id === id ? selected().manifest : null;
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id) project.manifest = structuredClone(manifest);
     const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
     if (selected()?.id === id) {
       if (appErrors.length) {
+        restoreAppSettingsFields(previous, manifest);
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
-        renderDetailAfterPress(true);
       } else {
         renderDetail(true);
         for (const owner of document.querySelectorAll('#settings .dropdown')) refreshDropdown(owner);
@@ -3512,6 +3513,24 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const resolution = choose('Render scale', 'renderScale', scale, RENDER_SCALE_CHOICES.map(value => [String(value), `${Math.round(value * 100)}%`]),
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', defaultProfile ? `Preset (${defaultProfile.scale})` : 'App default (usually 100%)');
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
+}
+// Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
+function restoreAppSettingsFields(previous, saved) {
+  for (const setting of saved.appSettings ?? []) {
+    const name = setting.id;
+    const optimistic = previous?.appSettingValues?.[name] ?? setting.default;
+    const restored = saved.appSettingValues?.[name] ?? setting.default;
+    if (optimistic === restored) continue;
+    const input = $('#component-settings')?.querySelector(`[name="appSettings.${CSS.escape(name)}"]`);
+    if (!input || input.disabled) continue;
+    if (setting.type === 'toggle') {
+      if (input.checked === optimistic) input.checked = restored;
+    } else if (input.value === String(optimistic)) {
+      input.defaultValue = input.value = String(restored);
+      const dropdown = input.closest('.dropdown');
+      if (dropdown) refreshDropdown(dropdown);
+    }
+  }
 }
 function appSettingsField(p) {
   const settings = p.manifest?.appSettings;

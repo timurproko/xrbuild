@@ -203,9 +203,9 @@ A successful panel Update that changes loaded code restarts the panel in place w
 If an app is running, **Restart now** confirms stopping that app to restart; **Later** dismisses the notice and
 leaves the app running. Restart still happens after Stop, even if you reload or navigate away. Neither automatic
 restart nor that confirmation interrupts blocking maintenance. If workspace plugins need the fresh panel after a
-core update, only that checked work continues after restart, without pulling again. If sources have moved or that
-step fails, **Update** checks the current sources and retries the unfinished work without restarting for revisions
-already loaded by the panel. If automatic restart fails, the notice stays visible: choose **Restart** if the old
+core update, only that checked work continues automatically after restart on the same panel address and revisions.
+If the address or sources changed, or that step fails, **Update** checks the current sources and retries unfinished
+work without restarting for revisions the panel already loaded. If automatic restart fails, the notice stays visible: choose **Restart** if the old
 panel still answers, or relaunch using the same shortcut or command if it exited. Terminal Update reports the
 activation needed but does not restart a running panel.
 
