@@ -15,6 +15,11 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 - **THEN** the Desktop and Headset lists, other working copies, app manifests and delivery settings remain untouched
 - **AND** editing the working copy does not overwrite a named preset, and deleting a library record does not clear working values
 
+#### Scenario: Working copies follow catalog identity through project moves
+- **WHEN** an app with saved working values moves to another section, moves back, or is archived and restored
+- **THEN** each platform still has its latest working values and revision, with no reset or second app working copy
+- **AND** different project roots and bundled versus workspace identities remain isolated; ambiguous catalog ownership is refused
+
 #### Scenario: Existing workflows before cutover
 - **WHEN** a caller uses the existing panel UI, Run, Publish, Build or Export before the new model is adopted
 - **THEN** it neither reads nor writes the new stores and retains its current behavior
@@ -36,6 +41,11 @@ Both new stores SHALL contain only applicable General, Mouse and Render intent, 
 #### Scenario: Round trip explicit intent
 - **WHEN** the values include an explicit false, an empty input or Debug selection, or an explicit Render value equal to an app default
 - **THEN** those values survive the round trip, and the explicit Render value remains distinct from App default or Inherit
+
+#### Scenario: Headset input toggles retain saved choices
+- **WHEN** a Headset preset or working copy has a Hand ray or Controller models selection and Hands, Controllers or both are turned off and on again
+- **THEN** the input edits succeed and neither saved preference is rejected, erased or replaced
+- **AND** the preferences remain saved intent even when the corresponding control or runtime effect does not apply
 
 #### Scenario: Nonportable or inapplicable values
 - **WHEN** a proposed payload includes platform, Dev server, App settings, UI Kit, app controller actions or bindings, package identity or version, Embed, Publish settings, panel appearance, recording, calibration, machine bindings, secrets, paths or values outside the platform's portable schema
@@ -75,6 +85,11 @@ Each new store SHALL publish validated changes atomically and require its curren
 - **WHEN** an attempted update fails before atomic replacement
 - **THEN** readers still see the previous complete state, never a partial document
 - **AND** a caught failure releases the operation's own lock and temporary files
+
+#### Scenario: Atomic replace between the path check and open
+- **WHEN** a valid atomic replacement changes the file identity between a reader's path check and open
+- **THEN** the reader retries once from a fresh guarded path check and accepts only a complete, matching, safe snapshot with its corresponding revision
+- **AND** it refuses a persistent mismatch or an unsafe path instead of returning empty or unchecked state
 
 #### Scenario: An abandoned lock can be removed offline
 - **WHEN** a writer dies with its lock still present
