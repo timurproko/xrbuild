@@ -13,6 +13,12 @@ const stripKey = (list) => `${list.hasAttribute('data-xrb-tabs-order-shared') ? 
 /** A tab's stable identity within its strip. */
 const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
 const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');
+/**
+ * A tab marked `data-xrb-tab-pinned` (Settings' App) keeps its place after the others: it is never dragged, moved or a
+ * drop target, and the order saved for its strip names only the movable tabs.
+ */
+const pinned = (tab) => tab.hasAttribute('data-xrb-tab-pinned');
+const movableOf = (list) => tabsOf(list).filter((tab) => !pinned(tab));
 /** The selection underline follows its tab to the new place: re-announcing the selection makes the strip re-measure. */
 const resyncSelection = (list) => { const selected = list.querySelector(':scope > [role="tab"][aria-selected="true"]'); selected?.setAttribute('aria-selected', 'true'); };
 
@@ -20,13 +26,25 @@ function readOrder(list) {
   try { const value = JSON.parse(localStorage.getItem(STORAGE_PREFIX + stripKey(list)) ?? 'null'); return Array.isArray(value) ? value : null; }
   catch { return null; }
 }
+/**
+ * The saved order after the visible movable tabs took `visible`'s order: a tab not shown now (a section the platform hides)
+ * keeps its saved place, and a tab saved for the first time joins at the end.
+ */
+export function mergedTabOrder(saved, visible) {
+  const shown = new Set(visible), queue = [...visible];
+  const order = [...new Set((Array.isArray(saved) ? saved : []).filter((key) => typeof key === 'string'))].map((key) => shown.has(key) ? queue.shift() : key);
+  return [...order, ...queue];
+}
 function saveOrder(list) {
-  try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(tabsOf(list).map(tabKey))); } catch { /* storage unavailable: this view only */ }
+  const keys = movableOf(list).map(tabKey);
+  // A strip with a pinned tab keeps the places of its hidden tabs; any other strip saves what it shows.
+  const order = tabsOf(list).some(pinned) ? mergedTabOrder(readOrder(list), keys) : keys;
+  try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(order)); } catch { /* storage unavailable: this view only */ }
 }
 
 /** Puts the strip's tabs in the saved order (unknown tabs keep their place after the known ones). Returns true if moved. */
 export function applyTabOrder(list, order = readOrder(list)) {
-  const tabs = tabsOf(list);
+  const tabs = movableOf(list);
   if (!order || tabs.length < 2) return false;
   const rank = (tab) => {
     const key = order.indexOf(tabKey(tab));
@@ -38,6 +56,22 @@ export function applyTabOrder(list, order = readOrder(list)) {
   // Re-insert the tabs as one run where the first tab stood; other children (spacers, actions) keep their places.
   let at = tabs[0].previousSibling;
   for (const tab of sorted) { list.insertBefore(tab, at ? at.nextSibling : list.firstChild); at = tab; }
+  return true;
+}
+
+/**
+ * Moves a movable tab to place `index` among its strip's movable tabs (the keyboard's Alt+Left/Right), as a drop does: the
+ * order is saved and announced, focus and selection stay. Returns whether it moved.
+ */
+export function moveTab(tab, index) {
+  const list = tab.parentElement, tabs = movableOf(list), from = tabs.indexOf(tab);
+  if (from < 0 || index < 0 || index >= tabs.length || index === from) return false;
+  const focused = document.activeElement;
+  list.insertBefore(tab, index > from ? tabs[index].nextSibling : tabs[index]);
+  if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  saveOrder(list);
+  list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+  resyncSelection(list);
   return true;
 }
 
@@ -61,7 +95,7 @@ export function installTabReorder(root = document) {
     if (line.parentElement !== list) list.append(line);
   };
   const prepare = (list) => {
-    for (const tab of tabsOf(list)) if (!tab.draggable) tab.draggable = true;
+    for (const tab of tabsOf(list)) { const movable = !pinned(tab); if (tab.draggable !== movable) tab.draggable = movable; }
     if (applyTabOrder(list)) resyncSelection(list);
   };
   const scan = (node) => {
@@ -75,12 +109,13 @@ export function installTabReorder(root = document) {
    * Where a drop lands, from the pointer's x alone: anywhere on the page counts, so dragging past the last tab
    * puts it last and past the first puts it first; there is no "not allowed" area while a tab is dragged.
    */
-  const slotAt = (event) => horizontalDropSlot(tabsOf(dragged.parentElement), event.clientX);
+  const slotAt = (event) => horizontalDropSlot(movableOf(dragged.parentElement), event.clientX);
   /** Dropping right beside itself (or on itself) leaves the tab where it is. */
-  const unchanged = (slot) => unchangedHorizontalDrop(tabsOf(slot.tab.parentElement), dragged, slot);
+  const unchanged = (slot) => unchangedHorizontalDrop(movableOf(slot.tab.parentElement), dragged, slot);
   const start = (event) => {
     const tab = event.target.closest?.('[role="tab"]');
-    if (!tab || !tab.parentElement?.matches('[role="tablist"]') || tabsOf(tab.parentElement).length < 2) return;
+    if (tab && pinned(tab)) { event.preventDefault(); return; }
+    if (!tab || !tab.parentElement?.matches('[role="tablist"]') || movableOf(tab.parentElement).length < 2) return;
     dragged = tab;
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', tabKey(tab));

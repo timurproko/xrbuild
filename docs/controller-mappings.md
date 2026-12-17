@@ -83,31 +83,32 @@ runtime.onControllerAction((e) => {
 });
 ```
 
-A schema edit reaches a preview on its next load. For Headset, choose **Headset** as the app's platform with a Run preset or Custom settings, then **Publish**: while the app runs on Headset, Publish stamps those input settings and the app's resolved LEFT/RIGHT bindings and revision into the actual published page. While it runs on Desktop or Browser, Publish makes an ordinary page, also when Headset settings are saved. Mapping choice is app-owned, not stored inside the Run preset.
+A schema edit reaches a preview on its next load. For Headset, choose **Headset** as the app's platform and set its inputs in **Settings → General** (or apply a Headset Run preset), then **Publish**: while the app runs on Headset, Publish stamps those input settings and the app's resolved LEFT/RIGHT bindings and revision into the actual published page. While it runs on Desktop or Browser, Publish makes an ordinary page, also when Headset settings are saved. Mapping choice is app-owned, not stored inside the Run preset.
 
 The settings and bindings are taken when Publish, Build or Export is pressed. A schema edited while that job waits reaches the next one.
 
 Changing either controller's bindings (even under the same schema ID), input membership, Controller models or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
 
-## Settings → Controllers
+## Settings → App → Controllers
 
-Headset apps (a WebXR target with a platform) show **Controllers** in their Settings card:
+Headset apps (a WebXR target with a platform) show a **Controllers** part inside the **App** section of their Settings
+card, after the app's own settings and UI Kit, while Controllers is one of the Headset inputs in General:
 
-- The **presets icon in the Settings header**, immediately before its chevron, chooses the app's schema. It stays
-  available in compact Settings too; there is no separate Schema dropdown in the content. The menu opens immediately
-  from the section's cached schemas while any background refresh runs silently. Schemas and rendering dependencies
-  load alongside project data before Settings first renders; cold startup uses the normal page loader, not a
-  separate controller-loading section. A failed schema read shows a local error without hiding the project list.
+- The **schema menu** (the gear on the Controllers heading, named *Controller schemas*) chooses the app's schema. It
+  is not the Run presets icon in the Settings header; Run presets never change a schema or a binding. There is no
+  separate Schema dropdown in the content. The menu opens immediately from the cached schemas while any background
+  refresh runs silently. Schemas and rendering dependencies load alongside project data before Settings first renders;
+  cold startup uses the normal page loader, not a separate controller-loading part. A failed schema read shows a local
+  error without hiding the project list.
 - Right-click a preset in that menu for **Rename**, **Duplicate** and **Delete**; presets can also be dragged to
   reorder. The shipped presets (Default, Left-handed mirror, Trigger only) are ordinary editable presets stored with
   the others, and the menu can restore the shipped defaults. Delete names how many apps fall back to Default.
 - Editing an input while a preset is chosen makes it the app's own **Custom** mapping; a preset is overwritten only
   through Save preset.
-- **Left controller** and **Right controller** are separate Settings sections, stacked when expanded and separate
-  header tabs in compact Settings, alongside the app's other sections. There are no extra dark controller heading
-  bands. Each has a drawing with a field per input, listing None first and then only the choices that fit that input
-  (button or axis) and this app's own actions; an edit saves at once.
-- The presets icon and binding edits are locked while the app runs. No extra Duplicate button or read-only
+- **Left** and **Right** are small groups of the Controllers part, shown together in APP in both the expanded and the
+  compact view; there are no separate LEFT or RIGHT tabs. Each has a drawing with a field per input, listing None first
+  and then only the choices that fit that input (button or axis) and this app's own actions; an edit saves at once.
+- The schema menu and binding edits are locked while the app runs. No extra Duplicate button or read-only
   instructional text is shown in the content; missing-schema and store-error diagnostics are retained.
 
 The drawing and callouts are the shared `controller-map.js` component; see [UI components](ui-components.md#controller-map).

@@ -30,26 +30,20 @@ async function headsetPage(t: TestContext, run: unknown, body: (page: { evaluate
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
     await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-    await until(`!!document.querySelector('#settings [name="headsetInputs"]')`);
+    await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')`);
     await body({ evaluate, until });
   });
 }
 
-test('a field declared for the Build tab shows in the Run dialog on Build and not on Run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('a field declared for the Build tab shows in General on Build and not on Run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const run = declaration(d => d.parameters.push({ id: 'buildCheck', label: 'Build check', control: 'switch', default: false, visibleWhen: { equals: [{ fact: 'surface' }, 'build'] } }));
   await headsetPage(t, run, async ({ evaluate, until }) => {
-    const dialogHas = async () => {
-      await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
-      await until(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]')`);
-      const shown = await evaluate(`!!document.querySelector('.run-adjust-dialog #dialog-act-headset-buildCheck')`);
-      await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
-      await until(`!document.querySelector('.run-adjust-dialog')`);
-      return shown;
-    };
-    assert.equal(await dialogHas(), false, 'Run: the Build-only field is not shown');
+    const shown = () => evaluate(`!!document.querySelector('#component-settings [data-settings-key="general"] #act-headset-buildCheck')`);
+    assert.equal(await shown(), false, 'Run: the Build-only field is not shown');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-    await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && !!document.querySelector('.component-settings-card [data-run-adjust]')`);
-    assert.equal(await dialogHas(), true, 'Build: the Build-only field is shown');
+    await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && !!document.querySelector('#component-settings [name="headsetInputs"]')`);
+    await until(`!!document.querySelector('#component-settings [data-settings-key="general"] #act-headset-buildCheck')`);
+    assert.equal(await shown(), true, 'Build: the Build-only field is shown');
   });
 });
 
@@ -60,7 +54,8 @@ for (const [side, other] of [['right', 'left'], ['left', 'right']] as const) {
       await until(`!!document.querySelector('[data-controller-hand="${side}"]')`);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${other}"]')`), false, `no ${other} section`);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${side}"] [name="controllerMapping"]')`), true, 'the shown side carries the schema choice');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t=>t.dataset.tab).filter(t=>t==='left'||t==='right')`), [side]);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="app"] [data-controller-settings][data-controller-hand]')].map(e=>e.dataset.controllerHand)`), [side], 'App holds only that side');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t=>t.dataset.tab).filter(t=>t==='left'||t==='right')`), [], 'no controller tab');
     });
   });
 }

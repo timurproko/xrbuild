@@ -46,19 +46,18 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
     await evaluate(`document.querySelector('[data-id="sample"]').click()`);
     await wait(`!!document.querySelector('[data-surface="display"]')`);
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
-    await opens('.project-workflow-tabs .run-presets', 'Run tab');
-    await press('[data-run-adjust]');
-    await wait(`!!document.querySelector('.run-adjust-dialog[open]')`);
-    // The header icons share one box and line, so the Run and Hands dialog headers match.
+    await opens('.component-settings-card .settings-owner-heading .run-presets-menu', 'Settings header');
+    for (const surface of ['build', 'display']) {
+      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
+      await wait(`document.querySelector('[data-surface="${surface}"]').getAttribute('aria-selected')==='true' && !!document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]')`);
+      await opens('.component-settings-card .settings-owner-heading .run-presets-menu', `Settings header on ${surface}`);
+    }
+    // The Hands dialog header keeps its icon box.
     const headerIcon = (dialog: string, icon: string) => evaluate(`(()=>{const d=document.querySelector('${dialog}[open]'),i=d.querySelector('${icon}').getBoundingClientRect();return [i.width,i.height,Math.round(i.top-d.getBoundingClientRect().top)]})()`);
-    const runIcon = await headerIcon('.run-adjust-dialog', '.run-adjust-icon');
-    assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog .run-adjust-icon svg circle')`), true, 'Run uses the outlined play-circle icon');
-    await opens('.run-adjust-dialog .run-adjust-presets', 'Run dialog');
-    assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog[open]')`), true, 'closing the menu leaves the dialog open');
-    await evaluate(`document.querySelector('.run-adjust-dialog').close()`);
     await press('[data-hands-adjust]');
     await wait(`!!document.querySelector('.hands-adjust-dialog[open] .hands-adjust-presets [data-presets-button]') && !document.querySelector('.hands-adjust-body.is-loading')`);
-    assert.deepEqual(await headerIcon('.hands-adjust-dialog', '.hands-adjust-icon'), runIcon, 'the Hands and Run header icons line up');
+    const handsIcon = await headerIcon('.hands-adjust-dialog', '.hands-adjust-icon') as number[];
+    assert.ok(handsIcon[0] > 0 && handsIcon[1] > 0, 'the Hands header icon is drawn');
     await opens('.hands-adjust-dialog .hands-adjust-presets', 'Hands dialog');
     await evaluate(`document.querySelector('.hands-adjust-dialog').close()`);
     await navigate(server.url + 'hands/', `!!document.querySelector('.hands-presets [data-presets-button]') && !!document.querySelector('[data-field="sizeFactor"]')?.value`);

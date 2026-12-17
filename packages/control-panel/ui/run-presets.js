@@ -1,13 +1,15 @@
 import { mountPresetMenu } from './preset-menu.js';
 import { CUSTOM_RUN, reorderedPresetIds } from './run-preset-model.js';
 
+const PLATFORM_NAMES = { desktop: 'Desktop', browser: 'Browser', headset: 'Headset' };
+
 /**
  * The presets icon of one app: the presets of its Run platform, and the one its values equal. Choosing one copies its values
  * to the app; only Save, Rename, Delete and reordering change a preset. Every change names the revision the menu showed, so a
  * list changed elsewhere is refused and shown again. `settings` are the page's Run settings (run-settings-state.js);
  * `locked()` tells whether the app runs, when its values stay as they are.
  */
-export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false }) {
+export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false, platform = () => null }) {
   const view = () => {
     const shown = settings.view(projectId), choice = shown?.choice;
     return { presets: shown?.presets ?? [], revision: shown?.libraryRevision ?? '', selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
@@ -33,7 +35,7 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     return view();
   }
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'run', noun: 'Run', onError,
+    classPrefix: 'run', noun: 'Run', onError, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
     load: async () => { await settings.ensure(projectId); return view(); },
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },

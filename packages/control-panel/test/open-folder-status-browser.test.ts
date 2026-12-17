@@ -30,10 +30,10 @@ test('Project tools uses More, contains the surface folder first, opens silently
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;window.__holdOpen=true;window.__failOpen=false;window.__openCalls=[];window.__openingSeen=false;window.fetch=async(...args)=>{if(String(args[0]).endsWith('/open-folder')&&args[1]?.method==='POST'){window.__openCalls.push({url:String(args[0]),body:args[1].body});if(window.__holdOpen)await new Promise(resolve=>window.__releaseOpen=resolve);if(window.__failOpen)return new Response(JSON.stringify({error:'fixture open refused'}),{status:500,headers:{'content-type':'application/json'}});}return read(...args);};new MutationObserver(()=>{if([...document.querySelectorAll('.xrb-action-pill')].some(p=>p.textContent.includes('Opening')))window.__openingSeen=true;}).observe(document,{subtree:true,childList:true,attributes:true});})()` });
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
-    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`); await until(`!!document.querySelector('#project-tools') && !!document.querySelector('[data-run-adjust]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`); await until(`!!document.querySelector('#project-tools') && !!document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]')`);
     assert.equal(await evaluate(`!!document.querySelector('.hero-actions #open-dir,.hero-actions #out-path')`), false);
     assert.equal(await evaluate(`(async()=>{const {iconSvg}=await import('/design-system.js');const template=document.createElement('div');template.innerHTML=iconSvg('more-vertical');return document.querySelector('#project-tools').innerHTML===template.innerHTML;})()`), true);
-    assert.equal(await evaluate(`(async()=>{const {iconSvg}=await import('/design-system.js');const template=document.createElement('div');template.innerHTML=iconSvg('settings');return document.querySelector('[data-run-adjust]').innerHTML===template.innerHTML;})()`), true, 'lower settings gear is unchanged');
+    assert.equal(await evaluate(`(async()=>{const {iconSvg}=await import('/design-system.js');const template=document.createElement('div');template.innerHTML=iconSvg('presets');return document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]').innerHTML===template.innerHTML;})()`), true, 'the lower Settings presets icon is unchanged');
     const labels = () => evaluate(`[...document.querySelectorAll('#project-tools-menu [role="menuitem"]')].map(e=>e.textContent)`);
     const openMenu = async () => { await evaluate(`document.querySelector('#project-tools').click()`); await until(`!document.querySelector('#project-tools-menu').hidden`); };
     const alignment = async () => {
@@ -43,10 +43,11 @@ test('Project tools uses More, contains the surface folder first, opens silently
     await openMenu(); assert.deepEqual(await labels(), ['Open project folder…', 'Export ZIP…', 'Open JSON…']); await alignment();
     const toolsTop = await evaluate(`document.querySelector('#project-tools-menu').getBoundingClientRect().top`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
-    await evaluate(`document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').click()`);
-    await until(`!!document.querySelector('.run-presets .xrb-preset-menu:not([hidden])')`);
-    const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets .xrb-preset-menu').getBoundingClientRect();return {right:Math.abs(m.right-b.right),top:m.top};})()`);
-    assert.ok(presetPlacement.right < 1); assert.ok(Math.abs(presetPlacement.top-toolsTop)<1, 'both header menus share placement and vertical offset');
+    // The Run presets menu (now in the Settings header) keeps the shared placement: end-aligned, the same gap below its button.
+    await evaluate(`document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]').click()`);
+    await until(`!!document.querySelector('.run-presets-menu .xrb-preset-menu:not([hidden])')`);
+    const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.run-presets-menu [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets-menu .xrb-preset-menu').getBoundingClientRect(),t=document.querySelector('#project-tools').getBoundingClientRect();return {right:Math.abs(m.right-b.right),gap:m.top-b.bottom,toolsGap:${toolsTop}-t.bottom};})()`);
+    assert.ok(presetPlacement.right < 1); assert.ok(Math.abs(presetPlacement.gap-presetPlacement.toolsGap)<1, 'both header menus share placement and vertical offset');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await openMenu();
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown' });

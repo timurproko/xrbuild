@@ -12,10 +12,12 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
  * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb' }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
-  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
-    <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="Presets" hidden></div>
+  // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
+  const name = () => escapeHtml(typeof label === 'function' ? label() : label);
+  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="${name()}" aria-haspopup="menu" aria-expanded="false" data-tooltip="${name()}">${iconSvg('presets')}</button>
+    <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="${name()}" hidden></div>
     <div class="menu xrb-preset-context ${classPrefix}-presets-context" role="menu" aria-label="Preset actions" hidden></div>`;
   const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.xrb-preset-menu'), context = slot.querySelector('.xrb-preset-context');
   let reading = null, readSequence = 0;
@@ -28,7 +30,9 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!isCustom()) origin = state.selected; else if (origin && !state.presets.some(p => p.id === origin)) origin = null;
     const custom = isCustom();
     button.classList.toggle('xrb-presets-custom', custom);
-    if (!button.disabled) { const label = custom ? 'Presets: custom values' : 'Presets'; button.setAttribute('aria-label', label); button.dataset.tooltip = custom ? 'Custom values' : 'Presets'; }
+    const text = typeof label === 'function' ? label() : label;
+    menu.setAttribute('aria-label', text);
+    if (!button.disabled) { button.setAttribute('aria-label', custom ? `${text}: custom values` : text); button.dataset.tooltip = custom ? 'Custom values' : text; }
   }
   function clearDrag() { dragging = destination = null; for (const row of menu.querySelectorAll('[data-preset-id]')) { row.removeAttribute('data-drop'); row.removeAttribute('data-dragging'); } }
   const placement = () => ({ anchor: button, align: 'end' });

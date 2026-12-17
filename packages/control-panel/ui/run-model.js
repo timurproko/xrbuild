@@ -394,6 +394,21 @@ export function settingsTabSelection(tabs, remembered) {
   return { active, remember: remembered && active && active !== remembered ? active : null };
 }
 
+/** Settings' movable sections in their default order; APP follows them, pinned. */
+export const SETTINGS_SECTIONS = Object.freeze(['general', 'mouse', 'hands', 'debug', 'render']);
+/**
+ * A saved Settings order in today's sections: RUN became GENERAL, library and controller tabs moved into APP, anything else
+ * unknown or repeated is dropped, and a section not saved yet joins at the end.
+ */
+export function settingsOrder(saved) {
+  const order = [];
+  for (const key of Array.isArray(saved) ? saved : []) {
+    const section = key === 'run' ? 'general' : key;
+    if (SETTINGS_SECTIONS.includes(section) && !order.includes(section)) order.push(section);
+  }
+  return [...order, ...SETTINGS_SECTIONS.filter(section => !order.includes(section))];
+}
+
 // ---- Display option source ----
 
 /**

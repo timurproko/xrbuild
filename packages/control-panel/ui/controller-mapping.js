@@ -72,9 +72,10 @@ function hint(m) {
  * The sections' markup, drawn from the schemas already read (a short loading line before the first read): one section
  * per hand in `hands` (the sides the platform declares), the first carrying the app's schema choice and its notes.
  */
-export function controllerSettingsHtml(p, { running = false, divider = false, hands = ['left', 'right'] } = {}) {
+export function controllerSettingsHtml(p, { running = false, hands = ['left', 'right'] } = {}) {
   const m = p.manifest, first = hands[0];
-  const head = (hand) => `<div class="xrb-stack component-settings-group controller-settings-group${divider || hand !== first ? ' xrb-section-divider' : ''}" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h2>${hand === 'left' ? 'Left' : 'Right'}</h2><p>Controller mapping</p>`;
+  // Each side inside App's Controllers part, under its own small heading; the schema choice is the part's heading menu.
+  const head = (hand) => `<div class="xrb-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h4 class="xrb-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>`;
   if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const { id, schema } = chosen(m), readOnly = running || !store.revision;
   const note = hint(m);
@@ -114,7 +115,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     if (!section.isConnected) return;
     dispose();
     const fresh = document.createElement('div');
-    fresh.innerHTML = controllerSettingsHtml(current, { running, divider: section.classList.contains('xrb-section-divider'), hands: sections.map(part => part.dataset.controllerHand) });
+    fresh.innerHTML = controllerSettingsHtml(current, { running, hands: sections.map(part => part.dataset.controllerHand) });
     // Section elements stay because Settings tabs point at them; only their contents are redrawn.
     for (const part of sections) {
       const next = fresh.querySelector(`[data-controller-hand="${part.dataset.controllerHand}"]`);
@@ -130,7 +131,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
         onChange: (slot, value) => { void saveBinding(slot, value); },
       }));
     }
-    const slot = section.closest('.component-settings-card')?.querySelector('[data-controller-presets]');
+    const slot = (section.closest('[data-controller-group]') ?? section.closest('.component-settings-card'))?.querySelector('[data-controller-presets]');
     const version = ++generation;
     if (slot) void mountMenu(slot, () => version === generation);
   };
@@ -165,7 +166,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     };
     const select = async id => { current.manifest = { ...current.manifest, controllerMapping: id }; await selectSchema(id); };
     const menu = mountPresetMenu(slot, {
-      classPrefix: 'controller', noun: 'Controller mapping', confirmDelete: true,
+      classPrefix: 'controller', noun: 'Controller mapping', label: 'Controller schemas', confirmDelete: true,
       confirmText: (id) => { const n = usedBy(id); return n ? `Delete (${apps(n)} fall back to Default)` : 'Confirm delete'; },
       onError: report,
       load: async () => { await loadControllerMappings(api, true); return listed(); },
