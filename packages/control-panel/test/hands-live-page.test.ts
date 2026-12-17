@@ -13,7 +13,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER, dll = process.env.XRB_TEST_PROVIDER_DLL;
 test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve appearance holds, clear geometry/Stop, and report empty frames honestly', { skip: !worker || !helper || !dll || !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-live-page' }), port = await freePort(), plugin = path.join(workspace, 'plugins/fixture');
-  await fs.mkdir(path.join(plugin, 'bin'), { recursive: true }); const binary = path.join(plugin, 'bin/xrb_session_test.dll'); await fs.copyFile(dll!, binary);
+  await fs.mkdir(path.join(plugin, 'bin'), { recursive: true }); const binary = path.join(plugin, 'bin/app_session_test.dll'); await fs.copyFile(dll!, binary);
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture input', type: 'input', version: '1.0.0', handProviders: [{ version: 1, id: 'fixture', runtimeName: 'session-test', transport: 'native', purpose: 'tracked' }] }));
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   let state = await readHandsState(REPO, workspace); await saveHandsState(REPO, workspace, { owner: 'workspace:fixture', id: 'fixture' }, state.revision);
@@ -68,7 +68,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await evaluate(`(()=>{const f=document.querySelector('[data-field="appearance.opacity"]');f.value='.7';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await wait('livePage.view.profile.appearance.opacity===.7');
       assert.deepEqual(await evaluate('ends'), []); assert.equal(await evaluate('livePage.view.testState.drag.held'), true);
-      const proof = path.join(root, 'proof'); await fs.mkdir(proof, { recursive: true });
+      const proof = path.join(workspace, 'proof'); await fs.mkdir(proof, { recursive: true });
       const dimensions = await evaluate('({outerWidth,outerHeight,innerWidth,innerHeight,devicePixelRatio})');
       await fs.writeFile(path.join(proof, 'hands-live-default-dimensions.json'), JSON.stringify(dimensions, null, 2));
       await fs.writeFile(path.join(proof, 'hands-live-default.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

@@ -2228,7 +2228,13 @@ ${target.identity.slug}`;
    * rechecked by the publisher before it mutates anything. Legacy publishers keep their unversioned publish.
    */
   async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown } & RunAdmission = {}): Promise<Job> {
-    return this.withPluginServices(async () => { const admission = await this.admitDelivery(p, 'publish', body); return this.preparePublish(await this.prepareProject(p), body, admission); });
+    return this.withPluginServices(async () => {
+      // A destination that is not set up is the first thing to say, before the settings the request was made with are checked.
+      const unconfigured = publisherUnconfigured(this.publicationTarget(p).publisher);
+      if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
+      const admission = await this.admitDelivery(p, 'publish', body);
+      return this.preparePublish(await this.prepareProject(p), body, admission);
+    });
   }
   private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown }, admission: DeliveryAdmission): Promise<Job> {
     const { m: own, publisher, identity, snapshot } = this.publicationTarget(p);

@@ -46,16 +46,21 @@ function matched(view) {
  */
 export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
-  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, recovering: null, reloadVersion: 0, stale: false, problem: null }); return apps.get(id); };
+  const of = id => {
+    if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
+      recovering: null, reloadVersion: 0, refreshForReceipt: false, stale: false, problem: null });
+    return apps.get(id);
+  };
   const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
     if (current()) { app.view = view; app.problem = null; }
     return view;
   }, error => { if (current()) app.problem = error; throw error; });
   /** Read again after the writes under way, so an older answer never replaces a newer one. */
-  function reload(id) {
+  function reload(id, { forReceipt = false } = {}) {
     const app = of(id);
     app.stale = true;
     app.reloadVersion++;
+    app.refreshForReceipt ||= forReceipt;
     return app.reading ??= (async () => {
       try {
         while (app.stale) {
@@ -68,7 +73,7 @@ export function createRunSettings({ request, route, changed }) {
           if (app.stale) changed(id);
         }
         return app.view;
-      } finally { app.reading = null; changed(id); }
+      } finally { app.reading = null; app.refreshForReceipt = false; changed(id); }
     })();
   }
   function recoverAfterDiscovery(id, app) {
@@ -89,11 +94,15 @@ export function createRunSettings({ request, route, changed }) {
   const ensure = async id => of(id).view ?? reload(id);
   /** The view once a read under way has answered: what a menu shows after another client changed it. */
   const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
-  /** One write after those before it. `show` is how the page shows it meanwhile. */
-  function write(id, perform, show) {
+  /**
+   * One write after those before it. `show` is how the page shows it meanwhile. `values` marks a write that changes which values the
+   * app has (an edit, Apply, reset, screen or platform), as opposed to its overlay switch or the preset library.
+   */
+  function write(id, perform, show, values = false) {
     const app = of(id), edit = show ? { show } : null;
     if (edit) app.edits.push(edit);
     app.writing += 1;
+    if (values) app.changing += 1;
     const done = app.queue.then(async () => {
       try {
         const view = await perform(app.view ?? await read(id, app));
@@ -110,6 +119,7 @@ export function createRunSettings({ request, route, changed }) {
       } finally {
         if (edit) app.edits.splice(app.edits.indexOf(edit), 1);
         app.writing -= 1;
+        if (values) app.changing -= 1;
         changed(id);
       }
     });
@@ -117,13 +127,15 @@ export function createRunSettings({ request, route, changed }) {
     if (edit) changed(id);
     return done;
   }
-  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }), show);
+  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }), show, true);
   return {
     ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
-    reloadAll: () => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id))),
+    reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id, options))),
     problem: id => apps.get(id)?.problem ?? null,
     saving: id => !!apps.get(id)?.writing,
+    /** A write of the app's values is queued or under way (not its overlay switch or the preset library). */
+    changing: id => !!apps.get(id)?.changing,
     /** The served view with the edits still being saved; null until the first answer. */
     view(id) {
       const app = apps.get(id);
@@ -148,13 +160,23 @@ export function createRunSettings({ request, route, changed }) {
       const preset = view.presets?.find(item => item.id === presetId);
       return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
     }, working),
+    /**
+     * The app's Run documents were left by a former folder of its name (409 `app-replaced`): removes only those, then reads
+     * again. The confirmation is the person's press of Reset Run settings.
+     */
+    async resetReplaced(id) {
+      const app = of(id);
+      await request('POST', `${route(id)}/portable-run/reset`, { confirm: 'replaced-app' });
+      app.problem = null;
+      return reload(id);
+    },
     /** The working revision of what was last served (no edit under way counted). */
     workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
     overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, { enabled, revision: view.localRevision }), view => ({ ...view, debugOverlayEnabled: enabled })),
-    platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision })),
+    platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true),
     /** A change of the presets of the app's platform; `revision` is what the menu showed. Returns the library's answer. */
     async library(id, edit, revision) {
       let saved;
@@ -166,6 +188,15 @@ export function createRunSettings({ request, route, changed }) {
       const app = of(id);
       if (!app.view) await ensure(id);
       while (app.writing) await app.queue;
+      if (app.refreshForReceipt) {
+        // A change notification (including Debug library edits) needs the current receipt. Let a quick refresh
+        // finish, but don't wait indefinitely when its GET is stalled; the action still uses normal server admission.
+        let timer;
+        try {
+          await Promise.race([app.reading.catch(() => {}), new Promise(resolve => { timer = setTimeout(resolve, 1000); })]);
+        } finally { clearTimeout(timer); }
+        while (app.writing) await app.queue;
+      }
       return app.view.receipt;
     },
   };

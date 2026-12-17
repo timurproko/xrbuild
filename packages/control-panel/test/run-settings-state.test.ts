@@ -105,6 +105,36 @@ test('a passive reload cannot hold Build admission or be overwritten by an older
   assert.deepEqual(sends, ['r1'], 'completing discovery never replays Build');
 });
 
+test('a change notification refreshes the next receipt without letting a stalled read hold admission', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const healthy = Promise.withResolvers<any>(), stalled = Promise.withResolvers<any>();
+  const view = (revision: string) => ({ platform: 'desktop', values: {}, receipt: { platform: 'desktop', revision } });
+  const reads = [view('r1'), healthy.promise, stalled.promise];
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request() { return reads.shift(); } });
+  await settings.ensure('sample');
+  const fresh = settings.reloadAll({ forReceipt: true });
+  const sent: string[] = [];
+  const send = () => settings.receipt('sample').then(receipt => sent.push(receipt.revision));
+  const first = send();
+  await flush();
+  assert.deepEqual(sent, [], 'an announced change gets a chance to refresh the receipt');
+  healthy.resolve(view('r2'));
+  await Promise.all([fresh, first]);
+  assert.deepEqual(sent, ['r2']);
+
+  const slow = settings.reloadAll({ forReceipt: true });
+  const second = send();
+  try {
+    await flush();
+    assert.deepEqual(sent, ['r2']);
+    t.mock.timers.tick(1000);
+    await second;
+    assert.deepEqual(sent, ['r2', 'r2'], 'the server checks the last acknowledged receipt if the read is still pending');
+  } finally { stalled.resolve(view('r3')); await slow; }
+  assert.equal((await settings.receipt('sample')).revision, 'r3');
+  assert.deepEqual(sent, ['r2', 'r2'], 'a completed read does not replay the action');
+});
+
 test('an edit of one platform is never written to the platform chosen before it was saved', async () => {
   const w = world({ general: { fullscreen: true } }); await w.settings.ensure('a');
   void w.settings.platform('a', 'browser');
@@ -137,4 +167,19 @@ test('headset inputs keep the hidden ray and model choices, and one field never 
   assert.deepEqual(step('hand', 'controller'), { handRay: false, controllerModels: 'realistic', inputs: ['hand', 'controller'] });
   assert.deepEqual(runGroupValues({ render: { antialias: 'off', renderScale: 2 } } as any, 'render', { antialias: null }), { render: { renderScale: 2 } });
   assert.deepEqual(runGroupValues({ render: { antialias: 'off' } } as any, 'render', { antialias: null }), {});
+});
+test('Run settings a replaced folder left are reset with the confirmation, then read again', async () => {
+  const replaced = Object.assign(new Error('belong to another app'), { status: 409, data: { details: { reason: 'app-replaced' } } });
+  let refuse = true;
+  const sent: any[] = [];
+  const settings = createRunSettings({ route: (id: string) => `/api/projects/${id}`, changed: () => {},
+    request: async (method: string, route: string, body?: any) => {
+      if (method === 'GET') { if (refuse) throw replaced; return { platform: 'desktop', values: {}, workingRevision: 'w1', receipt: { revision: 'r1' } }; }
+      sent.push([method, route, body]); refuse = false; return { reset: ['x'], kept: [] };
+    } });
+  await assert.rejects(settings.ensure('a'));
+  assert.equal(settings.problem('a'), replaced); assert.equal(settings.view('a'), null);
+  const view = await settings.resetReplaced('a');
+  assert.deepEqual(sent, [['POST', '/api/projects/a/portable-run/reset', { confirm: 'replaced-app' }]]);
+  assert.equal(view.workingRevision, 'w1'); assert.equal(settings.problem('a'), null);
 });

@@ -209,6 +209,23 @@ const runSettings = createRunSettings({ request: (method, route, body) => api(me
 } });
 /** Reads an app's Run settings once; a failure is kept, and an action that needs them says it. */
 const ensureRunSettings = (p) => { if (p?.manifest?.kind === 'app' && !runSettings.view(p.id) && !runSettings.problem(p.id)) void runSettings.ensure(p.id).catch(() => {}); };
+/**
+ * Run settings a former folder of this app's name left (the panel refuses them as `app-replaced`): the reason, which names the
+ * document, and Reset Run settings, which removes only those documents. Locked while the app runs.
+ */
+function replacedRunSettingsHtml(p) {
+  const problem = runSettings.problem(p.id);
+  if (problem?.data?.details?.reason !== 'app-replaced') return '';
+  const running = projectRunning(p);
+  return `<div class="run-settings-replaced xrb-stack" role="alert"><p class="field-error">${esc(problem.message)}</p><div><button type="button" class="small" data-run-settings-reset ${running ? 'disabled data-tooltip="Stop the app to reset its Run settings"' : ''}>Reset Run settings</button></div></div>`;
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-run-settings-reset]'), p = selected();
+  if (!button || button.disabled || !p) return;
+  button.disabled = true;
+  runSettings.resetReplaced(p.id).catch(report).finally(() => { button.disabled = false; renderDetail(true); });
+});
+
 /** Runs an action on exactly the Run settings shown. The panel refuses it when they changed since; then the new ones show. */
 async function withRunReceipt(id, send) {
   await platformFlow.settled(id);
@@ -3970,7 +3987,7 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const collapsed = settingsCollapsed();
-  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${lower}</form></section>` : '';
+  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${replacedRunSettingsHtml(p)}${lower}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
@@ -4690,6 +4707,8 @@ function syncRunDot() {
 function renderRun() {
   const r = state.run;
   const s = state.status;
+  // The Run presets icon is unavailable while its app runs, and available again once it stops.
+  runPresetMenu?.refresh();
   const running = r && r.phase !== 'idle';
   const project = selected();
   const pageError = running && !s?.pageFps && activity.runLines().findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
@@ -4720,7 +4739,7 @@ $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.co
 // ---- Debug ---------------------------------------------------------------------------------
 // The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
 // selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
-activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true) });
+activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true), blocker: (p) => runBlocker(p) });
 async function loadDebug() {
   await activity.debug.load();
   renderRun();
@@ -6172,7 +6191,11 @@ function connect() {
   on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
   // The app's Run settings, or a library every app's settings refer to, changed here or in another page.
-  on('run-settings-changed', ({ projectId }) => { if (!projectId) void runSettings.reloadAll(); else if (runSettings.view(projectId)) void runSettings.reload(projectId).catch(() => {}); });
+  on('run-settings-changed', ({ projectId }) => {
+    const options = { forReceipt: true };
+    if (!projectId) void runSettings.reloadAll(options);
+    else if (runSettings.view(projectId)) void runSettings.reload(projectId, options).catch(() => {});
+  });
   on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
   on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); loadPlugins().catch(report); });
   on('plugins-changed', () => {

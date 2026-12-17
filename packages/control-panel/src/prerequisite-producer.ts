@@ -203,7 +203,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // presenter.h/.cpp place the window on that target only, with no primary fallback. The prerequisite dialog, its
 // capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
 // Before these changes the producer fingerprint was 7e48683b7e22d73d5b8e773c1ff56606ef6a3a4e20661b4c7b3c323cb1259735.
-export const REVIEWED_PREREQUISITE_PRODUCER = '4856e7fa7cce7f57c4c82e8281ab25dd5cb374af9ded4353b04bb7c37d6555ad';
+// Reviewed for native-host-ci-repair: delivered_observer.h splits its observer script into three adjacent raw
+// literals below MSVC's C2026 limit; the concatenated script is byte-identical (18180 bytes, SHA-256
+// 921a176222d8ada3c96a234a234155096ef101197e5b23c646318f51e19dc76d). provider-session/CMakeLists.txt only renames
+// its test input DLL to app_session_test.dll. No consumer, resource, dependency pin or build recipe change.
+// Restoring the CMake file alone reproduces 313e2c62252fef24eac8ab88e889cae759db2539ddbe5661214c8e30d7798067;
+// restoring both inputs reproduces 4856e7fa7cce7f57c4c82e8281ab25dd5cb374af9ded4353b04bb7c37d6555ad.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f75d8897578bbbbf3ef5339cf8b94fb4cd4ed6c9bd1f995580a74ef2b2874351';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

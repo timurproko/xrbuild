@@ -114,9 +114,10 @@ export async function readPortableFile(file: PortableFile): Promise<PortableSnap
 export type Retirement = { result: 'absent' | 'retired' } | { result: 'kept'; reason: string };
 /**
  * Removes exactly one document nothing reads any more, without opening it: only a plain file this path holds itself, under its
- * former writer's lock. A link, an obstructed path, a writer's lock or a program holding it leaves everything as it is.
+ * former writer's lock. A link, an obstructed path, a writer's lock or a program holding it leaves everything as it is. With an
+ * expected `revision`, the document is read once under the lock and kept unless it is still exactly that one.
  */
-export async function retirePortableFile(file: PortableFile): Promise<Retirement> {
+export async function retirePortableFile(file: PortableFile, revision?: string): Promise<Retirement> {
   const target = pathOf(file), locks: Owned[] = [];
   const plain = (entry: BigIntStats) => { if (!entry.isFile() || entry.nlink !== 1n) throw unsafe(file); return entry; };
   try {
@@ -125,6 +126,7 @@ export async function retirePortableFile(file: PortableFile): Promise<Retirement
     if (!found) return { result: 'absent' };
     plain(found);
     await lockFile(file, locks);
+    if (revision !== undefined && (await readPortableFile(file)).revision !== revision) throw changed(file);
     for (let attempt = 1; ; attempt++) {
       guard(file);
       const entry = await entryAt(target);

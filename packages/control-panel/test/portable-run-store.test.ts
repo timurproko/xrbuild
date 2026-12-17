@@ -10,7 +10,8 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { archiveProject, unarchiveProject } from '../src/layout.ts';
 import { withPortableFileIo } from '../src/portable-run-files.ts';
 import { admitPortablePluginBlocks, checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
-import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type PortableRunAppScope } from '../src/portable-run-store.ts';
+import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type PortableRunAppScope } from '../src/portable-run-store.ts';
+import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { moveProject } from '../src/projects.ts';
 
 const LIBRARY = 'config/run/portable-presets.json';
@@ -81,6 +82,31 @@ test('snapshots are detached and bad edits change nothing', async t => {
   await assert.rejects(f.edit('visor', saved.revision, { action: 'delete', id: preset }), status(400));
   await assert.rejects(f.edit('browser', undefined, { action: 'delete', id: preset }), status(400, /revision/));
   assert.deepEqual(await fs.readFile(f.file), bytes);
+});
+test('a new or renamed name needs a visible character; a stored invisible one still loads and can be changed', async t => {
+  const f = await fixture(t), saved = await f.add('browser', 'A', {}), preset = saved.createdId!;
+  const bytes = await fs.readFile(f.file);
+  for (const name of ['\u200b', '\u200d\u200b', '\ufeff\u200b', '\u00a0\u200c', '\u0301'])
+    for (const change of [{ action: 'add', name, values: {} }, { action: 'rename', id: preset, name }])
+      await assert.rejects(f.edit('browser', saved.revision, change), status(400, /visible/), JSON.stringify(change));
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+  assert.equal((await f.edit('browser', saved.revision, { action: 'rename', id: preset, name: '\u200bB' })).lists.browser[0].name, '\u200bB');
+  // A name saved before the rule: the library still reads, and the preset can be renamed or deleted.
+  const document = JSON.parse(await fs.readFile(f.file, 'utf8'));
+  document.lists.browser[0].name = '\u200b';
+  await fs.writeFile(f.file, JSON.stringify(document));
+  const legacy = await f.read();
+  assert.equal(legacy.lists.browser[0].name, '\u200b');
+  const renamed = await f.edit('browser', legacy.revision, { action: 'rename', id: preset, name: 'Named' });
+  assert.equal(renamed.lists.browser[0].name, 'Named');
+});
+test('a library edit performs the action it checked, even if the caller changes its edit object meanwhile', async t => {
+  const f = await fixture(t), saved = await f.add('browser', 'A', {}), preset = saved.createdId!;
+  const edit: any = { action: 'rename', id: preset, name: 'B' };
+  const pending = f.edit('browser', saved.revision, edit);
+  edit.action = 'delete';
+  const state = await pending;
+  assert.deepEqual(state.lists.browser.map(item => [item.id, item.name]), [[preset, 'B']]);
 });
 test('a list and the document stay bounded', async t => {
   const f = await fixture(t), presets = Array.from({ length: 64 }, (_, i) => ({ id: id(i), name: `P${i}`, values: {} as object }));
@@ -448,6 +474,41 @@ test('two live folders of one name are both refused, and the name\'s next owner 
   await fs.rm(file); assert.equal((await f.working(demo)).revision, empty.revision);
   await fs.rename(first, aside); await fs.rename(path.join(f.root, 'second'), second);
   assert.notEqual((await f.working(await f.scope())).revision, empty.revision, 'an empty revision belongs to one app too');
+});
+test('a recreated app folder is told which document to review, and Reset removes only what the former folder left', async t => {
+  const f = await apps(t), dir = await f.app('First/demo'), seed = runSlotSeed(manifest as any);
+  const old = await f.scope();
+  await f.write(old, 'browser', BROWSER);
+  await saveRunLocalSettings(f.workspace, old, true, (await readRunLocalSettings(f.workspace, old)).revision);
+  const preset = await f.add('browser', 'A', {}), library = await fs.readFile(f.file);
+  // The folder is deleted and made again under the same name: another folder, so its documents are not its own.
+  await fs.rm(dir, { recursive: true }); await f.app('First/demo');
+  const next = await f.scope();
+  const named = (error: any) => {
+    assert.equal(error.status, 409); assert.equal(error.details?.reason, 'app-replaced');
+    assert.match(error.details.document, /^config\/projects\/[0-9a-f]{24}\/(portable-run-working|run-local)\.json$/);
+    assert.ok(error.message.includes(error.details.document), error.message); assert.match(error.message, /Reset Run settings/);
+    return true;
+  };
+  await assert.rejects(f.working(next), named);
+  await assert.rejects(readRunLocalSettings(f.workspace, next), named);
+  // A document the new folder saves itself (its first Run platform) is its own, and Reset never touches it.
+  const slot = await saveActiveRunSlot(f.workspace, next, 'headset', (await readActiveRunSlot(f.workspace, next, seed)).revision, seed);
+  const own = (await f.documents()).find(name => name.endsWith('active-run-slot.json'))!, ownBytes = await fs.readFile(own);
+  const reset = await resetReplacedPortableRunApp(f.workspace, next, RUN_LOCAL_COMPANIONS);
+  assert.deepEqual(reset.reset.map(name => path.basename(name)), ['portable-run-working.json', 'run-local.json']); assert.deepEqual(reset.kept, []);
+  assert.deepEqual(await fs.readFile(own), ownBytes); assert.deepEqual(await readActiveRunSlot(f.workspace, next, seed), slot);
+  assert.deepEqual((await f.working(next)).entries, {}); assert.equal((await readRunLocalSettings(f.workspace, next)).debugOverlayEnabled, false);
+  assert.deepEqual(await fs.readFile(f.file), library); assert.equal((await f.read()).lists.browser[0].id, preset.createdId);
+  // Nothing of the former folder is left: a second Reset is refused and still leaves the new folder's own document alone.
+  const saved = await f.write(next, 'browser', { general: { fullscreen: true } }), savedBytes = await fs.readFile((await f.documents()).find(name => name.endsWith('portable-run-working.json'))!);
+  await assert.rejects(resetReplacedPortableRunApp(f.workspace, next, RUN_LOCAL_COMPANIONS), status(409, /nothing to reset/));
+  assert.deepEqual(await f.working(next), saved); assert.deepEqual(await fs.readFile(own), ownBytes);
+  assert.deepEqual(await fs.readFile((await f.documents()).find(name => name.endsWith('portable-run-working.json'))!), savedBytes);
+  // An unreadable document is reported and kept, never removed.
+  const local = path.join(path.dirname(own), 'run-local.json'); await fs.writeFile(local, 'not json');
+  await assert.rejects(resetReplacedPortableRunApp(f.workspace, next, RUN_LOCAL_COMPANIONS), status(409, /Nothing was reset: .*cannot be read/));
+  assert.equal(await fs.readFile(local, 'utf8'), 'not json');
 });
 test('a rejected duplicate with a linked manifest blocks the admitted name without becoming an app', async t => {
   const f = await apps(t); await f.app('First/demo');

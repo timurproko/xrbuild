@@ -42,7 +42,7 @@ Bootstrap and Stop are bounded stdin messages. The worker opens the exact parent
 
 `prepareHandSession` checks current profile/registry revisions and the saved source before any acquisition, pins only the already-shown unique-real initial choice through the existing writer, snapshots selected global provider settings, and refuses unsupported sources, unsafe/missing runtime files or changed ownership. The native worker derives `xrb.dataDir` through the very same `logx::dataDir()` function as an app host, rather than overriding the provider's existing calibration/data lookup. New core state remains workspace-owned and no private source or calibration is imported. The actual private provider's data-path/runtime assumptions still require the physical-machine check; a missing prerequisite must remain the provider's visible error, not trigger fallback or migration.
 
-Set `XRB_TEST_PROVIDER_WORKER` to `xrb-provider-session-test.exe` and `XRB_TEST_PROVIDER_DLL` to `xrb_session_test.dll` to run `hand-provider-worker.test.ts` against the test-built ABI DLL and explicitly selected Synthetic. `provider-frame-tests.exe` checks exact raw layout, borrowed-buffer lifetime, invalid output, empty detections and concurrent callback sequences.
+Set `XRB_TEST_PROVIDER_WORKER` to `xrb-provider-session-test.exe` and `XRB_TEST_PROVIDER_DLL` to `app_session_test.dll` to run `hand-provider-worker.test.ts` against the test-built ABI DLL and explicitly selected Synthetic. `provider-frame-tests.exe` checks exact raw layout, borrowed-buffer lifetime, invalid output, empty detections and concurrent callback sequences.
 
 ## Authenticated session service, transport and containment
 
