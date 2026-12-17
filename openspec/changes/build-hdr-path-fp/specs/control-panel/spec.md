@@ -28,6 +28,10 @@ The panel SHALL keep the page and job status usable during plugin discovery. Rea
 - **THEN** the setting rolls back and Build submits the last acknowledged receipt without waiting for either refresh, subject to normal server admission
 - **AND** a late recovery response cannot replace a newer completed reload
 
+#### Scenario: An announced Run settings refresh stalls
+- **WHEN** an action needs a receipt after a change notification and its Run settings refresh has not finished within the one-second wait
+- **THEN** the panel uses the last acknowledged receipt for normal server validation and completing the read never replays the action
+
 ### Requirement: Closing a fullscreen app asks for confirmation
 
 The X SHALL open a centred confirmation rather than close directly. The confirmation SHALL be raised in 3D without hiding the world, suspend app UI as complete groups, and accept mouse, hand poke and hand-ray presses. Cancel SHALL have initial focus. Dismissal SHALL restore the same UI and block the dismissing gesture from reaching the app.
@@ -45,8 +49,8 @@ The X SHALL open a centred confirmation rather than close directly. The confirma
 - **THEN** the finger cannot press a button until the sheet stops moving and the finger exits and re-enters its press zone
 
 #### Scenario: A key is held through modal takeover or dismissal
-- **WHEN** a key held by the app releases in the modal, or a key first claimed by the modal or its dismiss guard remains held
-- **THEN** the app receives its matching release, while modal-owned repeats and releases cannot reach the app
+- **WHEN** the modal takes over while the app holds a key, or a key first claimed by the modal or its dismiss guard remains held
+- **THEN** the original app key target receives a matching release at takeover, while modal-owned repeats and physical releases cannot reach the app
 
 #### Scenario: Composed app UI is suspended
 - **WHEN** the confirmation opens over UI with detached hint art, captions, or graphs present
@@ -65,6 +69,10 @@ The panel SHALL use a shared error dialog for generic errors and failed Updates,
 - **WHEN** an action has a real error that does not have a dedicated recovery flow
 - **THEN** Something went wrong uses the same component with accessible Close and Copy actions and its original diagnostic text
 
+#### Scenario: A generic failure arrives during Update recovery
+- **WHEN** an Update error is open and a generic error arrives
+- **THEN** Update diagnostics and actions remain available until dismissed, and the generic error is presented afterwards
+
 ## MODIFIED Requirements
 
 ### Requirement: Update results are concise and detailed output is not repeated
@@ -78,6 +86,10 @@ A completed Update SHALL show its outcome. Successful results SHALL keep short r
 #### Scenario: Partial success
 - **WHEN** core updated but a genuine workspace source conflict remains
 - **THEN** Update needs attention briefly explains the conflict and preserves Core success, Workspace refusal with all conflicting paths, and recovery or pending activation guidance in the details
+
+#### Scenario: Failed Update still requires restart
+- **WHEN** a failed Update result requires a restart to load updated code
+- **THEN** its dialog offers Restart without removing Close or Retry, and it restarts only after an explicit Restart press
 
 #### Scenario: Blockers require distinct recovery
 - **WHEN** Update fails because a branch diverged, dirty source blocks a pull, or fetching failed
