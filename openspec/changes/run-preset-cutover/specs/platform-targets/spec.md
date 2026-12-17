@@ -240,9 +240,9 @@ Adding an admitted declaration switch or dropdown SHALL extend applicable Run fi
 - **AND** parameter fields stay on Run and in the adjustment dialog, not inside Save preset
 
 #### Scenario: Real preset persistence and restore
-- **WHEN** two opt-in parameters with non-default values are saved, edited and reapplied
-- **THEN** the preset survives workspace storage and restores the checked values in its exact owner's namespace
-- **AND** reset uses declared defaults without affecting another platform's settings
+- **WHEN** two declared parameters with non-default values are saved and the panel is reloaded
+- **THEN** the app keeps the checked values in its exact owner's namespace and Build uses them
+- **AND** a platform a plugin declares has no Run presets, so no portable preset stores or applies them, and Reset uses declared defaults without affecting another platform's settings
 
 #### Scenario: Missing display cache entry has no inherited label
 - **WHEN** a saved display has a prototype-property name, no installed provider and no own cached name

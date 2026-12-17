@@ -109,14 +109,14 @@ supplied data and return data and effects. The page consumes them through thin a
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
 `run-resolver.js` is the typed boundary for saved intent, availability by field and effective Run values. The page and
-server supply observations and already-read settings; the resolver does not read or write stores. Native Run, Browser
-preview, Build/Export and Headset Publish project values at their existing read points, keeping their own admission and
-emission rules. `test/run-resolver.test.ts` covers the pure resolution; `test/package-run-parity.test.ts` checks Build,
-Export and the existing queued Build read timing without building an artifact in the queue test.
+server supply observations and already-read settings; the resolver does not read or write stores. Run, Publish, Build and
+Export take the app's saved Run settings once, when they are accepted (`src/run-settings-api.ts`), and every later step
+uses that copy. `test/run-resolver.test.ts` covers the pure resolution; `test/package-run-parity.test.ts` checks Build
+and Export, including a Build that waits. `test/run-preset-cutover.test.ts` checks that nothing of the earlier Run
+presets is read, imported or used.
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
-Debug module being installed (a fact the declaration reads). Existing record-shaped callers (including Build and
-Export) receive model-projected values. The disabled-provider Fullscreen fact remains field-only, deliberately
+Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only, deliberately
 excluded from snapshots/chips/Custom. A missing provider's field says `(not available)` while its chip keeps the
 previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
 Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
@@ -126,8 +126,7 @@ No declaration means no unchecked preset list or application. The synthetic publ
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
 covers real discovery, UI saving, reload and chips.
-Compatibility exports in `run-presets.js` require the caller's checked registry rather
-than inventing a platform owner. Their table tests run in about a second with no browser, server or files (the
+Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 
 ```bash
