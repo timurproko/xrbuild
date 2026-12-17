@@ -12,6 +12,9 @@ import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
 import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
+import { execFileSync } from 'node:child_process';
+import { platformSource } from './helpers/platform-source.ts';
+import { runOperationFixture } from './run-operation.fixture.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -102,4 +105,103 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     await assert.rejects(stagePackagerInputs({ ...options, debug }, path.join(root, 'collision')), /collides/);
     await assert.rejects(stagePackagerInputs(options, path.join(root, 'none-collision')), /disagree/);
   } finally { await tools.close(); }
+});
+
+const OVERLAY_FILES = ['cards.mjs', 'charts/index.js', 'client.mjs', 'dom-controls.mjs', 'topic-sources.mjs'];
+/** A panel whose desktop target writes what it was given: the host config and every staged file. */
+async function delivery(t: Parameters<typeof runOperationFixture>[0]) {
+  const f = await runOperationFixture(t, { debug: true }), source = await platformSource(path.join(f.workspace, '..')), dir = path.join(f.workspace, 'projects/unsorted/desk');
+  const layout = (id: string, count: number) => ({ id, name: id, cards: Array.from({ length: count }, (_, index) => ({ id: `w${index}`, topic: 'core.frame' })) });
+  await storeDebugLayouts(f.workspace, [layout('half', 32), layout('rest', 32), layout('much', 33), layout('many', 33)]);
+  await fs.cp(path.join(REPO, 'packages/charts/src'), path.join(f.core, 'packages/charts/src'), { recursive: true });
+  await fs.rename(path.join(dir, 'xrb-project.json'), path.join(dir, 'app.json')); await fs.cp(source.sourceDir, dir, { recursive: true }); await fs.copyFile(path.join(source.dependencyRoot, 'package.json'), path.join(f.workspace, 'package.json'));
+  await fs.writeFile(path.join(f.workspace, 'pnpm-lock.yaml'), (await fs.readFile(path.join(source.dependencyRoot, 'pnpm-lock.yaml'), 'utf8')).replaceAll('  app', '  projects/unsorted/desk'));
+  f.panel.preparationNeeded = async () => false; f.panel.workspacePackagesStale = async () => false; f.panel.prepareFor = async () => {}; f.panel.ensureBrowserBuild = async () => {}; f.panel.openInShell = () => {};
+  f.panel.packagers = { found: [{ dir, plugin: { key: 'bundled:desktop' }, packager: { name: 'desktop-package', label: 'Desktop', standalone: true, identityFields: [], validate: () => [],
+    artifact: {
+      plan: (input: any) => ({ version: 1, paths: Object.fromEntries(Object.keys(input.built.files).map(name => [name, name])) }),
+      inspect: async (file: string, visit: any) => { for (const [name, data] of Object.entries<string>(JSON.parse(await fs.readFile(file, 'utf8')))) await visit(name, (async function* () { yield Buffer.from(data, 'base64'); })()); },
+    },
+    build: async (o: any) => {
+      const file = path.join(o.out, 'desk.json'), files = Object.keys(o.stagedTree.files); await fs.mkdir(o.out, { recursive: true });
+      await fs.writeFile(file, JSON.stringify(Object.fromEntries(await Promise.all(files.map(async name => [name, (await fs.readFile(path.join(o.stagedTree.root, name))).toString('base64')]))))); return { file, sizeBytes: 1 };
+    } } }], problems: [] };
+  const run = async () => { const reply = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(reply.status, 200, JSON.stringify(reply.json)); return f.started.at(-1)!.config; };
+  const version = { next: 1 };
+  const build = async () => {
+    const reply = await f.client.act('desk', 'package', { version: `1.0.${version.next++}` }); assert.equal(reply.status, 202, JSON.stringify(reply.json));
+    const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error);
+    const payload: Record<string, string> = JSON.parse(await fs.readFile(job.result.zip, 'utf8')), text = (name: string) => Buffer.from(payload[name], 'base64').toString();
+    return { file: job.result.zip as string, made: { config: JSON.parse(text('config.json')), overlay: Object.keys(payload).filter(name => /debug\//.test(name)).sort(), page: text('app/index.html'), texts: Object.keys(payload).map(text) } };
+  };
+  const exported = async () => {
+    const reply = await f.client.act('desk', 'export-source'); assert.equal(reply.status, 202, JSON.stringify(reply.json));
+    const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error);
+    const out = path.join(f.workspace, '../unpacked', String(version.next++)); await fs.mkdir(out, { recursive: true });
+    execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-x', '-f', job.result.zip, '-C', out], { windowsHide: true });
+    const files = (await fs.readdir(out, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
+    return { files: files.map(file => path.relative(out, file).replaceAll('\\', '/')), texts: await Promise.all(files.map(file => fs.readFile(file, 'utf8'))), zip: job.result.zip as string, at: (name: string) => files.find(file => file.replaceAll('\\', '/').endsWith(name)) };
+  };
+  return { ...f, dir, run, build, exported };
+}
+
+test('the saved Debug switch decides Run and Build; live changes and a running app never change it', async t => {
+  const f = await delivery(t), { run } = f;
+  await f.client.choose('desk', { debug: { layoutIds: ['half'] } }); await f.client.overlay('desk', true);
+  const saved = await f.client.view('desk');
+  assert.equal((await run()).debug.preset.cards.length, 32);
+  f.panel.runner.s.channelUrl = 'ws://127.0.0.1:4567/';
+  const state = f.panel.runner.state(), off = await f.client.request('POST', '/api/debug/overlay', { projectId: 'desk', channelUrl: state.channelUrl, startedMs: state.startedMs, layoutIds: [] });
+  assert.equal(off.status, 200, JSON.stringify(off.json)); assert.equal((await f.client.request('GET', '/api/debug/presets')).status, 200, 'the console keeps its own widgets');
+  f.idle(); assert.deepEqual(await f.client.view('desk'), saved);
+  assert.equal((await run()).debug.preset.cards.length, 32); f.idle();
+  const on = await f.build(); assert.equal(on.made.config.debug.preset.cards.length, 32); assert.deepEqual(on.made.overlay, OVERLAY_FILES.map(name => `app/app-debug/${name}`));
+  // Another page turns it off while nothing runs: off for every later Run and Build, with the layouts still chosen.
+  await f.client.overlay('desk', false);
+  assert.equal((await run()).debug.available, false); f.idle();
+  const none = await f.build(); assert.equal(none.made.config.debug, undefined); assert.deepEqual(none.made.overlay, []);
+  assert.deepEqual((await f.client.view('desk')).values.debug.layoutIds, ['half']);
+});
+
+test('64 cards are staged and read back; 65 and 66 refuse Build and Export before anything is replaced; Off corrects it', { skip: process.platform !== 'win32' }, async t => {
+  const f = await delivery(t), bytes = async () => (await fs.readdir(path.join(f.workspace, 'config'), { recursive: true, withFileTypes: true })).filter(entry => entry.isFile() && /debug/i.test(path.join(entry.parentPath, entry.name))).map(entry => path.join(entry.parentPath, entry.name)).sort();
+  await f.client.choose('desk', { general: { inputs: ['mouse', 'hand'] }, debug: { layoutIds: ['rest', 'half'] }, hands: { presetId: await f.tracker('Tracker', 'simulated', 1) } }); await f.client.overlay('desk', true);
+  const full = await f.build(), cards = full.made.config.debug.preset.cards;
+  assert.deepEqual([cards.length, cards[0].id, cards[63].id], [64, 'half.w0', 'rest.w31']); assert.equal(full.made.overlay.length, OVERLAY_FILES.length);
+  const source = await f.exported();
+  assert.deepEqual(JSON.parse(await fs.readFile(source.at('config.json')!, 'utf8')).debug.preset.cards, cards, 'Export carries the same overlay as Build');
+  assert.deepEqual(source.files.filter(name => /debug\//.test(name)).map(name => name.replace(/^.*debug\//, '')).sort(), OVERLAY_FILES);
+  const kept = await Promise.all([full.file, source.zip].map(file => fs.readFile(file))), libraries = await bytes(), library = await Promise.all(libraries.map(file => fs.readFile(file))), jobs = f.panel.jobs.list().length;
+  assert.ok(libraries.length);
+  for (const [layoutIds, count] of [[['half', 'much'], 65], [['much', 'many'], 66]] as const) {
+    await f.client.choose('desk', { debug: { layoutIds } });
+    for (const action of ['package', 'export-source', 'run']) {
+      const refused = await f.client.act('desk', action, action === 'run' ? { mode: 'built' } : {});
+      assert.deepEqual([refused.status, refused.json.details], [409, { reason: 'debug-card-limit', count, limit: 64 }], action);
+    }
+    assert.deepEqual((await f.client.view('desk')).values.debug.layoutIds.toSorted(), [...layoutIds].sort(), 'nothing is dropped to fit');
+  }
+  assert.equal(f.panel.jobs.list().length, jobs); assert.deepEqual(await Promise.all(libraries.map(file => fs.readFile(file))), library);
+  assert.deepEqual(await Promise.all([full.file, source.zip].map(file => fs.readFile(file))), kept);
+  await f.client.overlay('desk', false);
+  const corrected = await f.build(); assert.equal(corrected.made.config.debug, undefined); assert.deepEqual(corrected.made.overlay, []);
+});
+
+test('a Run on a chosen screen leaves nothing of it, or of this panel, in what Build and Export write', { skip: process.platform !== 'win32' }, async t => {
+  const f = await delivery(t), target = 'b'.repeat(64), screen = { index: 1, device: '\\\\.\\DISPLAY2', name: 'Screen 2', primary: false, width: 100, height: 100, targetKey: target };
+  f.panel.monitors = async () => [{ ...screen, index: 0, device: '\\\\.\\DISPLAY1', name: 'Screen 1', primary: true, targetKey: 'a'.repeat(64) }, screen];
+  const manifest = path.join(f.dir, 'app.json'); await fs.writeFile(manifest, JSON.stringify({ ...JSON.parse(await fs.readFile(manifest, 'utf8')), plugins: { desktop: { monitor: 3 } } }));
+  await f.client.choose('desk', { general: { inputs: ['mouse', 'hand'] }, hands: { presetId: await f.tracker('Tracker', 'simulated', 1) }, render: { quality: 'low' } });
+  const view = await f.client.view('desk'), { handle } = (await f.client.request('GET', '/api/monitors')).json.monitors[1];
+  assert.equal((await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: 'desktop', revision: view.workingRevision, handle })).status, 200);
+  const { values, receipt } = await f.client.view('desk'), { monitor } = values.general; assert.match(monitor, /^slot:/);
+  assert.equal((await f.run()).plugins.desktop.managedMonitor, target); f.idle();
+  const before = await fs.readFile(manifest), built = await f.build(), source = await f.exported();
+  for (const text of [...built.made.texts, ...source.texts]) for (const secret of [target, 'managedMonitor', monitor, handle, receipt.revision, f.workspace, f.workspace.replaceAll('\\', '/')]) assert.equal(text.includes(secret), false, secret);
+  assert.equal(built.made.config.plugins.desktop.monitor, undefined); assert.equal(JSON.parse(await fs.readFile(source.at('config.json')!, 'utf8')).plugins.desktop.monitor, undefined);
+  assert.equal(source.files.some(name => /portable-run|active-run-slot|run-local|presets\.json|signing/.test(name)), false);
+  assert.match(built.made.page, /"quality":"low"/); assert.ok(source.texts.some(text => /__APP_RENDERING__[^<]*"quality":"low"/.test(text)), 'Export starts with the same Render choice');
+  // Build keeps the version it made, and nothing else.
+  const after = JSON.parse(await fs.readFile(manifest, 'utf8')); delete after.plugins['desktop-package'];
+  assert.deepEqual(after, JSON.parse(before.toString()), 'the app\'s own settings are not rewritten');
 });
