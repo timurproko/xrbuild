@@ -96,6 +96,20 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     // A page can force a blocker it knows first.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('update',{needed:true,reason:'New commits',disabled:true,disabledReason:'Read-only workspace'})`);
     assert.deepEqual((await evaluate(state))[2], ['update', 'disabled', 'Read-only workspace']);
+    // A failed Rebuild can be fixed by pulling first. Keep /api/host's stale need rather than clearing it by hand.
+    const recovery = await evaluate(`(()=>{
+      const bar=document.xrbStatusBar, consoleUi=document.xrbConsole, snapshots=[];
+      const visible=()=>[...bar.bar.querySelectorAll('[data-status-item]:not([hidden])')].map(button=>button.dataset.statusItem);
+      bar.set('rebuild',{needed:true,reason:'Host sources changed'});
+      consoleUi.jobs.set(10000,{id:10000,kind:'host-rebuild',state:'failed',title:'Rebuild'}); consoleUi.jobsChanged();
+      snapshots.push(visible());
+      bar.set('update',{needed:true,disabled:null}); snapshots.push(visible());
+      consoleUi.jobs.set(10001,{id:10001,kind:'update',state:'failed',title:'Update'}); bar.syncBlocked();
+      snapshots.push(visible());
+      consoleUi.jobs.delete(10000); consoleUi.jobs.delete(10001); consoleUi.jobsChanged();
+      return snapshots;
+    })()`);
+    assert.deepEqual(recovery, [['rebuild'], ['update'], ['rebuild']], 'only a runnable Update replaces a failed Rebuild');
     // A successful Rebuild restarts the panel when a restart is needed (never forcing), and not otherwise.
     for (const [result, outdated, expected] of [[{ restart: true }, false, 1], [{}, true, 1], [{}, false, 0]] as const) {
       await evaluate(`(async()=>{window.__restarts=[];const original=window.__fetch0??=window.fetch;

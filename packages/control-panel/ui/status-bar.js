@@ -62,9 +62,10 @@ export function updateReason(status) {
   return `New commits on ${roles.join(' and ') || 'the remote'}`;
 }
 
-/** Show at most one chip, using the same order even after a failed Update. */
-export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { panelAssetsChanged = false } = {}) {
+/** A failed Rebuild may need an upstream fix. Keep Restart first and never hide Rebuild for a blocked Update. */
+export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { panelAssetsChanged = false, rebuildFailed = false, updateBlocked = false } = {}) {
   if (restart || panelAssetsChanged) return ['restart'];
+  if (rebuildFailed && update && !updateBlocked) return ['update'];
   return rebuild ? ['rebuild'] : update ? ['update'] : [];
 }
 
@@ -157,10 +158,16 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** Shows only the highest needed action. */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
+    const shared = doc.xrbConsole, jobs = [...(shared?.jobs.values() ?? [])];
+    let last;
+    for (const job of jobs) if ((job.kind === 'update' || job.kind === 'host-rebuild' || job.kind === 'web-build' && job.title?.startsWith('rebuild:'))
+      && (!last || job.id > last.id)) last = job;
+    const updateBlocked = !!shared?.appRunning || !!doc.xrbPanelRestarting || items.get('update').button.getAttribute('aria-disabled') === 'true';
     // A closed session offers no maintenance: the stopped server could not run it.
     // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild; the refresh when its job
     // ends shows it again only if the need remains.
-    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged })
+    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged,
+      rebuildFailed: last?.state === 'failed' && last.kind !== 'update', updateBlocked })
       .filter(id => !((rebuilding || settling) && id === 'rebuild'));
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
   };
@@ -232,8 +239,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     closed = false; doc.xrbSessionClosed = false;
     hideSessionClosed(doc); syncVisible(); paintMore();
   };
-  // Wait for the panel's page-status response before replacing this document, not just a live ping.
-  // Plugin discovery does not block the page shell. Preparation still takes priority and opens the fresh panel itself.
+  // A page-status response, not a ping, permits recovery. A preparation response still takes priority.
   const recover = async () => {
     if (!closed || recovering || !source) return;
     recovering = true;

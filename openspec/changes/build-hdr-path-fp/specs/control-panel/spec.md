@@ -122,6 +122,10 @@ Every panel page SHALL show at most one needed action at bottom-left: Restart, t
 - **WHEN** host sources changed, no restart is needed and Update is available
 - **THEN** only Rebuild shows, with its reason on hover, and clicking it starts Rebuild
 
+#### Scenario: A failed Rebuild can be recovered by Update
+- **WHEN** the latest maintenance attempt was a failed Rebuild, Restart is not needed, and an available Update can run
+- **THEN** Update is the only chip so it can pull the fix and rebuild; when Update is blocked, Rebuild keeps priority
+
 #### Scenario: Rebuild finishes
 - **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
 - **THEN** the panel restarts by itself without forcing, and afterwards Rebuild is no longer shown

@@ -13,6 +13,14 @@ test('maintenance shows only the first needed action: Restart, Rebuild, then Upd
   assert.deepEqual(visibleMaintenance(), []);
 });
 
+test('a runnable Update can recover a failed Rebuild without displacing Restart', () => {
+  const needs = { rebuild: true, update: true }, failed = { rebuildFailed: true };
+  assert.deepEqual(visibleMaintenance(needs, failed), ['update']);
+  assert.deepEqual(visibleMaintenance(needs, { ...failed, updateBlocked: true }), ['rebuild']);
+  assert.deepEqual(visibleMaintenance({ ...needs, restart: true }, failed), ['restart']);
+  assert.deepEqual(visibleMaintenance({ rebuild: true }, failed), ['rebuild']);
+});
+
 test('Restart stays available before Update starts, but waits for an active Update', () => {
   assert.equal(maintenanceBlockers().restart, '');
   assert.deepEqual(maintenanceBlockers(['update']), { restart: 'Update in progress', rebuild: 'Update in progress', update: '' });
