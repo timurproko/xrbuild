@@ -11,7 +11,7 @@ const menu = 'data:text/javascript,' + encodeURIComponent(`export function mount
   slot.options = options; return { refresh() { slot.refreshed = (slot.refreshed ?? 0) + 1; }, close() { slot.closed = true; }, dispose() { slot.disposed = true; } };
 }`);
 const source = (await readFile(file, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, specifier) => `from '${specifier === './preset-menu.js' ? menu : new URL(specifier, file).href}'`);
-const { mountRunPresets } = await import('data:text/javascript,' + encodeURIComponent(source));
+const { mountRunPresets, runPresetNameProblem } = await import('data:text/javascript,' + encodeURIComponent(source));
 const clone = (value: any) => structuredClone(value);
 const stale = () => Object.assign(new Error('changed elsewhere'), { status: 409 });
 
@@ -24,9 +24,11 @@ function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { 
     return clone({ platform, values, presets, previousPresetId: previous, libraryRevision: `lib${library}`, workingRevision: `w${work}`, receipt: { platform, revision: `r${work}.${library}` }, choice: preset ? { kind: 'preset', id: preset.id, name: preset.name } : { kind: 'custom' } });
   };
   const find = (id: string) => { const preset = presets.find(item => item.id === id); if (!preset) throw Object.assign(new Error('Run preset is missing'), { status: 404 }); return preset; };
+  const hooks: { afterLibrary?: () => void; afterRead?: () => void } = {};
   const request = async (method: string, route: string, body?: any) => {
-    if (method === 'GET') return view();
+    if (method === 'GET') { const shown = view(); hooks.afterRead?.(); return shown; }
     trace.push(clone(body));
+    if (route.endsWith('/portable-run/overlay')) return view();
     if (route === '/api/portable-presets') {
       assert.equal(body.platform, platform);
       if (body.revision !== `lib${library}`) throw stale();
@@ -36,7 +38,7 @@ function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { 
       else if (edit.action === 'rename') find(edit.id).name = edit.name;
       else if (edit.action === 'delete') { find(edit.id); presets = presets.filter(item => item.id !== edit.id); }
       else presets = edit.order.map(find);
-      library++; return clone({ createdId, revision: `lib${library}` });
+      library++; hooks.afterLibrary?.(); return clone({ createdId, revision: `lib${library}` });
     }
     if (body.revision !== `w${work}` || body.action === 'apply' && body.libraryRevision !== `lib${library}`) throw stale();
     if (body.action === 'apply') { values = clone(find(body.presetId).values); previous = body.presetId; }
@@ -48,7 +50,9 @@ function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { 
   const mounted = mountRunPresets(slot, { projectId: 'app', settings, onError: () => {}, after: () => { after++; }, locked: () => locked });
   return { trace, slot, settings, mounted, saved: () => clone(values), list: () => clone(presets), after: () => after, lock: () => { locked = true; },
     show: () => slot.options.load(), mutate: async (operation: string, args: any, state?: any) => slot.options.mutate(operation, args, state ?? await slot.options.load()),
-    elsewhere: (edit: () => void) => { edit(); library++; } };
+    elsewhere: (edit: () => void) => { edit(); library++; }, hooks,
+    /** Another client writes the app's values. */
+    writeElsewhere: (next: any) => { values = clone(next); previous = undefined; work++; } };
 }
 const HEADSET = [{ id: 'both', name: 'Both', values: { general: { inputs: ['hand', 'controller'], handRay: true } } }, { id: 'hands', name: 'Hands', values: { general: { inputs: ['hand'] } } }];
 
@@ -135,4 +139,45 @@ test('the menu redraws, closes and goes away with its page', () => {
   const f = fixture('desktop');
   f.mounted.refresh(); f.mounted.close(); f.mounted.dispose();
   assert.deepEqual([f.slot.refreshed, f.slot.closed, f.slot.disposed], [1, true, true]);
+});
+
+test('the menu refuses a name without a visible character before anything is sent', () => {
+  const { slot } = fixture('browser');
+  assert.equal(slot.options.nameProblem, runPresetNameProblem);
+  for (const name of ['\u200b', '\u200d\u200c', '\u00a0', '\u0301']) assert.match(runPresetNameProblem(name), /visible character/, JSON.stringify(name));
+  for (const name of ['A', '\u200bWall', 'Ü']) assert.equal(runPresetNameProblem(name), null, name);
+});
+
+test('the icon is unavailable while the app runs, with the reason, and available again after Stop', () => {
+  const f = fixture('desktop');
+  assert.equal(f.slot.options.disabledReason(), null);
+  f.lock(); assert.equal(f.slot.options.disabledReason(), 'Stop the app to change its Run presets');
+});
+test('after Save, only a queued change of the values skips the Apply; an overlay switch does not', async () => {
+  let f = fixture('desktop'); await f.show();
+  // Each write is queued while the Save's library write is under way, so it is still pending when the Save decides on its Apply.
+  let switched: Promise<unknown> = Promise.resolve();
+  f.hooks.afterLibrary = () => { f.hooks.afterLibrary = undefined; switched = f.settings.overlay('app', true); };
+  const shown = await f.mutate('save', { name: 'Mine' }); await switched;
+  assert.equal(shown.selected, 'new1', 'the preset just saved is the one in use');
+  assert.deepEqual(f.trace.map((body: any) => body.action ?? (body.edit ? `library:${body.edit.action}` : 'overlay')), ['library:add', 'overlay', 'apply']);
+  f = fixture('desktop'); await f.show();
+  const edited = { general: { fullscreen: true, perspective: true } };
+  let edit: Promise<unknown> = Promise.resolve();
+  f.hooks.afterLibrary = () => { f.hooks.afterLibrary = undefined; edit = f.settings.edit('app', () => edited); };
+  await f.mutate('save', { name: 'Mine' }); await edit;
+  assert.deepEqual(f.trace.map((body: any) => body.action ?? `library:${body.edit.action}`), ['library:add', 'write'], 'the queued edit wins and nothing undoes it');
+  assert.deepEqual(f.saved(), edited);
+});
+test('another client\'s write between Save and its Apply makes the fenced Apply stale, which is ignored and undoes nothing', async () => {
+  const f = fixture('desktop'); await f.show();
+  const theirs = { general: { fullscreen: false, perspective: true } };
+  // The Save lands and the page reads its view; right after that read another client writes the app's values.
+  f.hooks.afterLibrary = () => { f.hooks.afterLibrary = undefined; f.hooks.afterRead = () => { f.hooks.afterRead = undefined; f.writeElsewhere(theirs); }; };
+  const shown = await f.mutate('save', { name: 'Mine' });
+  const apply = f.trace.find((body: any) => body.action === 'apply');
+  assert.ok(apply, 'the Apply was sent'); assert.equal(apply.revision, 'w1', 'fenced by the working revision read with the Save');
+  assert.deepEqual(f.saved(), theirs, 'the other client\'s values stay');
+  assert.notEqual(shown.selected, 'new1');
+  assert.equal(f.list().at(-1).name, 'Mine', 'the preset itself was saved');
 });

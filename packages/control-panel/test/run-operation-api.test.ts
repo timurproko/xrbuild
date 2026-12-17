@@ -5,6 +5,7 @@ import test from 'node:test';
 import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
 import { checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
 import { mutatePortableRunLibrary } from '../src/portable-run-store.ts';
+import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
 
@@ -160,4 +161,56 @@ test('emptying the Debug layouts turns the saved overlay Off before it answers; 
   f.idle(); await f.client.choose('desk', { debug: { layoutIds: ['cameras', 'lab'] } }); await f.client.choose('desk', { debug: { layoutIds: ['lab'] } });
   assert.equal((await f.client.view('desk')).debugOverlayEnabled, true);
   await f.client.choose('desk', { debug: { layoutIds: [] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
+});
+test('a Debug library change tells open pages to read Run settings again, so the next Run has a current receipt', async t => {
+  const f = await fixture(t, { debug: true }), sent: unknown[] = [], hub = f.panel.hub, send = hub.send.bind(hub);
+  hub.send = (event: string, data: unknown) => { if (event === 'run-settings-changed') sent.push(data); return send(event, data); };
+  const shown = await f.client.view('desk'), library = (await f.client.request('GET', '/api/debug/presets')).json;
+  assert.deepEqual(sent, [], 'reading the library says nothing');
+  const created = await f.client.request('POST', '/api/debug/presets/create', { revision: library.revision, action: 'add', name: 'Lab' });
+  assert.equal(created.status, 200, JSON.stringify(created.json)); assert.deepEqual(sent, [{}], 'every open page reads its Run settings again');
+  // The receipt shown before the change is outdated; the one read on that event starts the Run.
+  const stale = await f.client.request('POST', '/api/projects/desk/run', { mode: 'built', receipt: shown.receipt }); assert.equal(stale.status, 409);
+  const reread = await f.client.view('desk'); assert.notEqual(reread.receipt.revision, shown.receipt.revision);
+  const run = await f.client.request('POST', '/api/projects/desk/run', { mode: 'built', receipt: reread.receipt }); assert.ok([200, 202].includes(run.status), JSON.stringify(run.json));
+  // A refused change (an outdated library revision) changes nothing and says nothing.
+  sent.length = 0;
+  assert.equal((await f.client.request('POST', '/api/debug/presets/create', { revision: library.revision, action: 'add', name: 'Late' })).status, 409); assert.deepEqual(sent, []);
+});
+test('choosing layouts after none saves the overlay Off first, so a refused choice leaves it Off; a stale one changes nothing', async t => {
+  const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
+  const outdated = (await f.client.view('desk')).workingRevision;
+  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await f.client.overlay('desk', true);
+  // The chosen layout is deleted in Debug: nothing is shown, while the saved switch still says On.
+  const library = (await f.client.request('GET', '/api/debug/presets')).json;
+  assert.equal((await f.client.request('PUT', '/api/debug/presets', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => p.id !== 'lab') } })).status, 200);
+  let shown = await f.client.view('desk'); assert.deepEqual(shown.missingLayouts, ['lab']); assert.equal(shown.debugOverlayEnabled, true);
+  const local = path.join(f.workspace, 'config/projects'), switchFile = async () => {
+    const name = (await fs.readdir(local, { recursive: true })).find(entry => entry.endsWith('run-local.json'))!;
+    return fs.readFile(path.join(local, name), 'utf8');
+  };
+  const put = (body: object) => f.client.request('PUT', '/api/projects/desk/portable-run', { platform: 'desktop', ...body });
+  // A stale choice is refused before anything is written, the switch included.
+  const switchBefore = await switchFile();
+  assert.equal((await put({ action: 'write', revision: outdated, values: { debug: { layoutIds: ['cameras'] } } })).status, 409);
+  assert.equal(await switchFile(), switchBefore);
+  // A current choice that is then refused for its values: the switch was saved Off first and the selection is unchanged.
+  shown = await f.client.view('desk');
+  const refused = await put({ action: 'write', revision: shown.workingRevision, values: { debug: { layoutIds: ['cameras'] }, general: { fullscreen: 'yes' } } });
+  assert.equal(refused.status, 400, JSON.stringify(refused.json));
+  const after = await f.client.view('desk'); assert.equal(after.debugOverlayEnabled, false); assert.deepEqual(after.values.debug.layoutIds, ['lab']);
+  // Choosing again keeps it Off until it is switched on.
+  await f.client.choose('desk', { debug: { layoutIds: ['cameras'] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
+});
+test('emptying the layouts still saves the overlay Off when the switch was written meanwhile', async t => {
+  const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
+  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await f.client.overlay('desk', true);
+  const api = f.panel.runSettings, view = api.view.bind(api), { scope } = await api.app('desk'), shown = await f.client.view('desk');
+  let calls = 0;
+  // The edit reads the view before and after its write; right after the second read, another write changes the switch's revision.
+  api.view = async (p: unknown) => { const read = await view(p); if (++calls === 2) await saveRunLocalSettings(f.workspace, scope, true, read.localRevision); return read; };
+  const emptied = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'write', platform: 'desktop', revision: shown.workingRevision, values: { debug: { layoutIds: [] } } });
+  api.view = view;
+  assert.equal(emptied.status, 200, JSON.stringify(emptied.json)); assert.equal(emptied.json.debugOverlayEnabled, false);
+  assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
 });
