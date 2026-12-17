@@ -61,13 +61,48 @@ test('slow discovery rolls back a refused save immediately and refreshes out of 
     assert.equal(refused, refusal);
     assert.equal(settings.saving('sample'), false);
     assert.equal(settings.view('sample').values.general.fullscreen, false);
-    assert.equal((await settings.receipt('sample')).revision, 'r1', 'receipt-based actions can reach the server freshness gate');
+    const sends: string[] = [];
+    const build = settings.receipt('sample').then(receipt => { sends.push(receipt.revision); });
+    await flush();
+    assert.deepEqual(sends, ['r1'], 'Build reaches its send boundary with the saved receipt while recovery remains stalled');
+    await build;
     await settings.edit('sample', fullscreen(true));
     assert.equal(writes, 2, 'the next edit did not wait for the recovery read');
   } finally { staleRecovery.resolve(previous); await attempt; }
   await flush();
   assert.ok(reads >= 3, 'the obsolete recovery answer was replaced with a fresh read');
   assert.equal(settings.view('sample').receipt.revision, 'r2', 'a late read cannot overwrite the next save');
+});
+
+test('a passive reload cannot hold Build admission or be overwritten by an older recovery response', async () => {
+  const recovery = Promise.withResolvers<any>(), refresh = Promise.withResolvers<any>();
+  const view = (fullscreen: boolean, revision: string) => ({ platform: 'desktop', values: { general: { fullscreen } },
+    workingRevision: revision, receipt: { platform: 'desktop', revision } });
+  const old = view(false, 'r1'), saved = view(true, 'r2'), reads = [old, recovery.promise, refresh.promise];
+  const refusal = Object.assign(new Error('Plugin discovery is still running.'), { status: 503, data: { details: { code: 'plugin-discovery-pending' } } });
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method) {
+    if (method === 'GET') return reads.shift();
+    throw refusal;
+  } });
+  await settings.ensure('sample');
+  await assert.rejects(settings.edit('sample', fullscreen(true)), err => err === refusal);
+  await flush();
+  assert.equal(reads.length, 1, 'recovery GET started');
+  const reload = settings.reload('sample');
+  const sends: string[] = [];
+  const build = settings.receipt('sample').then(receipt => { sends.push(receipt.revision); });
+  try {
+    await flush();
+    assert.equal(reads.length, 0, 'normal GET is also in flight');
+    assert.deepEqual(sends, ['r1'], 'Build submits the acknowledged receipt without waiting for either GET');
+    refresh.resolve(saved);
+    await reload;
+    assert.equal(settings.view('sample').receipt.revision, 'r2');
+  } finally { refresh.resolve(saved); recovery.resolve(old); await Promise.all([build, reload]); }
+  await flush();
+  assert.equal(settings.view('sample').values.general.fullscreen, true, 'the old recovery response cannot undo the newer reload');
+  assert.equal((await settings.receipt('sample')).revision, 'r2');
+  assert.deepEqual(sends, ['r1'], 'completing discovery never replays Build');
 });
 
 test('an edit of one platform is never written to the platform chosen before it was saved', async () => {

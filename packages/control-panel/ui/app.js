@@ -32,7 +32,7 @@ import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
 import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
-import { isPanelNetworkError, PanelNetworkError } from './panel-availability.js';
+import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
 import {setHeaderRunStatus as setRunStatus} from './run-status.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
@@ -142,8 +142,6 @@ const nextPluginDelay = ms => Math.min(ms * 2, 5000);
 const paintPluginDiscovery = () => {
   pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
 };
-const isPluginDiscoveryPending = error => error?.status === 503 && (error.data?.details?.code === 'plugin-discovery-pending'
-  || /^Plugin discovery is still running\b/i.test(error.message));
 
 // A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
 function watchPluginDiscovery(path) {
@@ -215,7 +213,7 @@ async function withRunReceipt(id, send) {
   await platformFlow.settled(id);
   try { return await send(await runSettings.receipt(id)); }
   catch (error) {
-    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') await runSettings.reload(id).catch(() => {});
+    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void runSettings.reload(id).catch(() => {});
     throw error;
   }
 }

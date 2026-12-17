@@ -46,7 +46,7 @@ function matched(view) {
  */
 export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
-  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, recovering: null, stale: false, problem: null }); return apps.get(id); };
+  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, recovering: null, reloadVersion: 0, stale: false, problem: null }); return apps.get(id); };
   const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
     if (current()) { app.view = view; app.problem = null; }
     return view;
@@ -55,6 +55,7 @@ export function createRunSettings({ request, route, changed }) {
   function reload(id) {
     const app = of(id);
     app.stale = true;
+    app.reloadVersion++;
     return app.reading ??= (async () => {
       try {
         while (app.stale) {
@@ -71,13 +72,16 @@ export function createRunSettings({ request, route, changed }) {
     })();
   }
   function recoverAfterDiscovery(id, app) {
+    const version = app.reloadVersion;
+    const superseded = () => app.reading || version !== app.reloadVersion;
     app.recovering ??= (async () => {
       let queue;
       do {
         queue = app.queue;
         await queue;
-        if (app.reading) return; // A normal reload already owns this read.
-        if (queue === app.queue) await read(id, app, () => queue === app.queue && !app.reading);
+        // A normal reload supersedes this recovery even once it has finished.
+        if (superseded()) return;
+        if (queue === app.queue) await read(id, app, () => queue === app.queue && !superseded());
       } while (queue !== app.queue);
       changed(id);
     })().catch(() => { changed(id); }).finally(() => { app.recovering = null; });
@@ -157,11 +161,11 @@ export function createRunSettings({ request, route, changed }) {
       await write(id, async view => { saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null; });
       return saved;
     },
-    /** Once nothing is being saved: the receipt of exactly what is shown. An action that needs it fails with the reason. */
+    /** Wait for local saves, not a passive refresh: the server checks the last acknowledged receipt on admission. */
     async receipt(id) {
       const app = of(id);
-      await ensure(id);
-      while (app.writing || app.reading) { await app.queue; await app.reading; }
+      if (!app.view) await ensure(id);
+      while (app.writing) await app.queue;
       return app.view.receipt;
     },
   };

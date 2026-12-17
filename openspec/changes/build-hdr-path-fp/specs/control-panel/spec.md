@@ -23,6 +23,11 @@ The panel SHALL keep the page and job status usable during plugin discovery. Rea
 - **WHEN** a fresh-service action reaches its discovery deadline
 - **THEN** the action refuses with instructions to wait and retry, without repeating the action or suggesting a restart merely for slowness
 
+#### Scenario: Build after a refused Run setting edit
+- **WHEN** an edit is refused during discovery and Run settings are still refreshing
+- **THEN** the setting rolls back and Build submits the last acknowledged receipt without waiting for either refresh, subject to normal server admission
+- **AND** a late recovery response cannot replace a newer completed reload
+
 ### Requirement: Closing a fullscreen app asks for confirmation
 
 The X SHALL open a centred confirmation rather than close directly. The confirmation SHALL be raised in 3D without hiding the world, suspend app UI as complete groups, and accept mouse, hand poke and hand-ray presses. Cancel SHALL have initial focus. Dismissal SHALL restore the same UI and block the dismissing gesture from reaching the app.
