@@ -171,6 +171,8 @@ export class RunSettings {
     this.changed(p);
     return reset;
   }
+  /** The Debug layout library changed: every Desktop receipt binds its revision, so every open page reads its Run settings again. */
+  debugLibraryChanged(): void { this.hub.send('run-settings-changed', {}); }
   async editLibrary(body: unknown): Promise<PortableRunLibrary & { createdId?: string }> {
     const { platform, revision, edit } = fields(body, ['platform', 'revision', 'edit']);
     const saved = await mutatePortableRunLibrary(this.core, this.workspace, platformOf(platform), text(revision, 'Run preset library revision'), object(edit) as unknown as LibraryEdit);

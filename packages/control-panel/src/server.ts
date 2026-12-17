@@ -466,7 +466,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       if (await debugTools.handle(req, res)) {
         // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
-        if (method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets') && res.statusCode >= 200 && res.statusCode < 300) hub.send('run-settings-changed', {});
+        if (method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets') && res.statusCode >= 200 && res.statusCode < 300) panel.runSettings.debugLibraryChanged();
         return;
       }
       throw new HttpError(404, 'not found');
