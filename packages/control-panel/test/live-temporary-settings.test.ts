@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { barrier, runOperationFixture } from './run-operation.fixture.ts';
 
 // Item 31: a run starts with the saved settings, a change while it runs is temporary (that run reads it live, nothing is
 // saved), and when the run ends the saved settings are back. Render settings and the cursor follow the same rule.
@@ -92,4 +93,25 @@ test('Render and cursor changes during a run are temporary for that run: never s
   assert.equal((await temporary({ run: startedMs + 2, rendering: { ambientOcclusion: 'off' } })).status, 200);
   assert.deepEqual(server.panel.appRendering(await project()), { antialias: 'auto', renderScale: 1.75, quality: 'high', ambientOcclusion: 'off' });
   runner.s = { ...runner.state(), phase: 'idle', projectId: null, startedMs: null };
+});
+
+test('a run starts from what was admitted; edits are its own until it ends, and no other app or later run sees them', async t => {
+  const f = await runOperationFixture(t), project = async (id: string) => (await discoverProjectCatalog(f.core, f.workspace, f.panel.projects)).projects.find(({ project }: any) => project.id === id)!.project;
+  const saved = { mouse: { cursor: 'ring', cursorScale: 1.5 }, render: { renderScale: .5, antialias: 'fxaa' } }; await f.client.choose('desk', saved); const before = await f.client.view('desk');
+  const edit = (run: number, body: object, id = 'desk') => f.client.request('PUT', `/api/projects/${id}/runtime-settings`, { run, ...body }), read = async (id = 'desk') => [await f.panel.appCursor(await project(id)), f.panel.appRendering(await project(id))];
+  assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); const first = f.panel.runner.state().startedMs, admitted = [{ cursor: 'ring', cursorScale: 1.5 }, { renderScale: .5, antialias: 'fxaa' }];
+  assert.deepEqual(await read(), admitted);
+  // Saved meanwhile for the next run: this one keeps what it has.
+  await f.client.choose('desk', { mouse: { cursor: 'arrow' }, render: { renderScale: 2 } }); assert.deepEqual(await read(), admitted); await f.client.choose('desk', saved);
+  assert.equal((await edit(first, { cursor: { cursorScale: 2 }, rendering: { renderScale: 1 } })).status, 200); assert.deepEqual(await read(), [{ cursor: 'ring', cursorScale: 2 }, { renderScale: 1, antialias: 'fxaa' }]);
+  assert.equal((await edit(first, { cursor: { cursor: 'arrow' } }, 'page')).status, 409, 'another app, also one opened from this one, is not this run'); assert.deepEqual((await read('page'))[0].cursorScale, 1);
+  assert.deepEqual((await f.client.view('desk')).values, before.values, 'nothing is saved');
+  // The edit is read while the run ends and another starts: it belongs to neither.
+  const held = barrier(), reached = barrier();
+  const set = f.panel.setRunSettings.bind(f.panel); f.panel.setRunSettings = async (...args: unknown[]) => { reached.open(); await held.opened; return set(...args); };
+  const late = edit(first, { cursor: { cursorScale: 2 } }); await reached.opened; f.idle(); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); held.open(); assert.equal((await late).status, 409); f.panel.setRunSettings = set;
+  assert.deepEqual(await read(), admitted, 'the next run starts with the saved settings'); assert.equal((await edit(first, { rendering: { renderScale: 1 } })).status, 409);
+  // A run that never came up leaves nothing behind either.
+  f.idle(); const start = f.panel.runner.start; f.panel.runner.start = async () => { throw new Error('fixture start'); }; assert.notEqual((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); f.panel.runner.start = start;
+  assert.deepEqual([f.panel.activeRun, f.panel.runtime, f.panel.runHands, f.panel.previewProjection], [null, null, null, null]);
 });

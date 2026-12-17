@@ -295,14 +295,14 @@ packager that declares nothing. A declaration that omits `capabilities` takes th
 metadata, else its target's, when it is checked: the served declaration is the platform's one capability answer.
 Forced values see each other's forced values, whatever the parameter order.
 
-Values are stored by their owner. In an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`; in
-the workspace's `config/run/presets.json` (still version 1) a plugin platform's preset is
-`{ "id", "name", "runPlatform": "<origin key>/<platform>", "parameters": { "<id>": value } }`. Development-only parameters
-(`preset: false`) are never stored in a preset. Desktop, Browser and Headset presets keep their existing record shapes,
-and reading never rewrites the file. A preset whose platform is not available now (plugin disabled or removed) is kept
-exactly as stored through rename, reorder and delete of presets, but cannot be overwritten or used to build until its
-owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
-after saving a plugin platform preset is not supported (delete that preset first).
+Values are stored by their owner: in an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`. A
+platform a plugin declares itself has no Run presets and is not a Run platform of its own: its fields show as the app's
+Custom values and its Build uses them. Run presets exist for Desktop, Browser and Headset.
+
+The `presets` section of a declaration (`kind`, `legacy`, `record`, `reservedMarkers`) is still checked, so declarations
+written for earlier versions stay valid, but nothing is read or written through it: the earlier preset file
+`config/run/presets.json` is not imported. The panel removes that one file at start when it is a plain file nothing else
+holds, without reading it; otherwise it leaves it and says so in its log.
 
 The page now consumes that same checked declaration for fields, feature tabs, preset lifecycle, current values,
 application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order
@@ -410,11 +410,15 @@ from checked current owner sources: it must not need package installation or gen
 resolution retains declared aliases, enabled-owner selection and containment checks, but does not consult shared
 service receipts or fall back to stale installed output. Debug browser assets therefore need no rebuild; ordinary
 installed service resolution remains unchanged. Its module exports `createDebugTools(context)`
-returning `{ handle(req, res), status?(), close?(), resolvePreset?(choice), overlayDirectory?() }`; the last two
-provide a resolved preset (or null for None) and the directory containing standalone `cards.mjs` and `client.mjs`.
+returning `{ handle(req, res), status?(), close?(), resolveLayouts?(ids?), resolvePreset?(choice), overlayDirectory?() }`.
+`resolveLayouts` answers from one read with the stored layouts an app names, the overlay options and the ids that name nothing;
+`resolvePreset` serves the running overlay's own toolbar. `overlayDirectory` is the directory containing standalone `cards.mjs` and `client.mjs`.
 These files and core's shared chart entry are checked and frozen for hosted packagers. The instance serves its
-browser modules under `/debug/tools/` and the preset API under `/api/debug/presets` (`GET` → `{ revision, document, problem? }`, `PUT { revision, document }`,
-`POST /api/debug/presets/reset { revision }`; a stale revision is a 409). `GET /api/debug` reports availability and
+browser modules under `/debug/tools/` and the preset API under `/api/debug/presets` (`GET` → `{ revision, document, stored, problem? }`, `PUT { revision, document }`,
+`POST /api/debug/presets/create { revision, action: 'add' | 'duplicate' | 'save', source?, name }` → also `createdId`,
+`POST /api/debug/presets/initialize { revision }`, `POST /api/debug/presets/reset { revision }`; a stale revision is a 409).
+Only `create`, `initialize` and `reset` make presets: `PUT` edits, reorders or removes existing ones and refuses an id that is not stored.
+`stored: false` means the built-in presets are only shown; the first change stores them and answers with their new ids as `ids`. `GET /api/debug` reports availability and
 the module URLs. With no owner, or more than one, the page, menu entry, app page card and preset API are unavailable.
 
 Browser modules: `cards.mjs` (card library, `createCards(charts)` / `loadCards()`), `client.mjs` (topic client),
@@ -423,8 +427,9 @@ so another surface can load them without the board. Every card follows one read-
 `mount(element, declaration)`, `update(values)`, `dispose()`; cards draw charts only through `/charts/index.js`.
 
 Presets: `<workspace>/config/plugins/debug/presets.json` holds
-`{ version: 1, defaultPreset, presets: [{ id, name, cards: [topic, ...], overlay: { position, opacity, size } }] }`, written atomically (staged file, flush,
-rename). A preset may list a topic nothing publishes; its card stays in place, marked unavailable.
+`{ version: 2, allocator: { epoch, next }, templates, defaultPreset, presets: [{ id, name, cards: [topic, ...] }], overlay: { position, opacity, size } }`,
+written atomically (staged file, flush, rename) under `presets.json.lock`. New ids come from `allocator`, saved with the preset, and are never
+used twice; `templates` says which preset is which built-in. A version 1 file is read as it is, and its ids stay. A preset may list a topic nothing publishes; its card stays in place, marked unavailable.
 
 Topics travel on the host channel (16-byte header, version 2):
 

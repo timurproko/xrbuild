@@ -161,16 +161,18 @@ void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* t
   wc.hIconSm = iconSmall;
   RegisterClassExW(&wc);
   int w = rect.right - rect.left, h = rect.bottom - rect.top;
+  const DWORD visible = holdWindow ? 0 : WS_VISIBLE;
+  fullscreen_ = fullscreen, fullscreenRect_ = rect;
   if (fullscreen) {
     // A selected fullscreen display is a presentation surface: keep it above the panel,
     // taskbar, notifications, and other ordinary windows until the host exits.
-    hwnd_ = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, title, WS_POPUP | WS_VISIBLE, rect.left, rect.top, w, h,
+    hwnd_ = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, title, WS_POPUP | visible, rect.left, rect.top, w, h,
                             nullptr, nullptr, wc.hInstance, nullptr);
   } else {
     RECT r{0, 0, w, h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     if (windowedOnMonitor) windowedRect_ = windowedRectOn(rect, windowW > 0 ? windowW : 1520, windowH > 0 ? windowH : 856);
-    hwnd_ = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+    hwnd_ = CreateWindowExW(0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW | visible,
                             windowedOnMonitor ? windowedRect_.left : CW_USEDEFAULT,
                             windowedOnMonitor ? windowedRect_.top : CW_USEDEFAULT,
                             windowedOnMonitor ? windowedRect_.right - windowedRect_.left : r.right - r.left,
@@ -186,6 +188,10 @@ void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* t
   GetClientRect(hwnd_, &client);
   clientW_ = client.right - client.left;
   clientH_ = client.bottom - client.top;
+  if (!holdWindow) showWindow();
+}
+
+void Presenter::showWindow() {
   if (hidden) {
     ShowWindow(hwnd_, SW_HIDE);
     return;
@@ -201,7 +207,8 @@ void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* t
   const DWORD foregroundThread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
   const bool attached = foregroundThread && foregroundThread != currentThread &&
                         AttachThreadInput(currentThread, foregroundThread, TRUE);
-  if (fullscreen) SetWindowPos(hwnd_, HWND_TOPMOST, rect.left, rect.top, w, h, SWP_SHOWWINDOW);
+  if (fullscreen_) SetWindowPos(hwnd_, HWND_TOPMOST, fullscreenRect_.left, fullscreenRect_.top, fullscreenRect_.right - fullscreenRect_.left,
+                                fullscreenRect_.bottom - fullscreenRect_.top, SWP_SHOWWINDOW);
   BringWindowToTop(hwnd_);
   SetForegroundWindow(hwnd_);
   SetActiveWindow(hwnd_);

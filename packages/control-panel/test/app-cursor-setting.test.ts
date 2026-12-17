@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateManifest } from '../src/projects.ts';
 import { validateRunOverrides, withRunSettings } from '../src/project-run-settings.ts';
+import { parsePortableRunValues } from '../src/portable-run-values.ts';
 import { CURSOR_STYLES } from '@app/runtime';
 
 const app = { name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse'] };
@@ -17,20 +18,23 @@ test("an app's cursor scale is 1 to 5 in steps of 0.1; one stored below 1 from b
   const errors = (cursorScale: unknown) => validateManifest({ ...app, cursorScale }, '.').filter(e => e.field === 'cursorScale').length;
   for (const value of [1, 1.5, 2.5, 5, 0.5]) assert.equal(errors(value), 0, String(value));
   for (const value of [5.1, 1.05, 0, -1, '2', null]) assert.equal(errors(value), 1, String(value));
-  assert.deepEqual(validateRunOverrides({ cursorScale: 2.5 }), { cursorScale: 2.5 });
-  assert.throws(() => validateRunOverrides({ cursorScale: 9 }));
+  // The app's chosen scale is a Run setting (Mouse) now, checked the same way; a bundled app's personal settings refuse it.
+  assert.deepEqual(parsePortableRunValues('desktop', { mouse: { cursorScale: 2.5 } }), { mouse: { cursorScale: 2.5 } });
+  assert.throws(() => parsePortableRunValues('desktop', { mouse: { cursorScale: 9 } }));
+  assert.throws(() => validateRunOverrides({ cursorScale: 2.5 }), /unsupported field/);
   const project = { id: 'sample', origin: 'bundled', readOnly: true, manifest: { ...app, cursorScale: 2 } } as any;
   const values = { inputs: ['mouse'], display: 'desktop', fullscreen: false, monitor: 0 } as any;
-  assert.equal(withRunSettings(project, { revision: 'r', defaults: values, overrides: {}, values: { ...values, cursorScale: 3 } } as any).manifest!.cursorScale, 3, 'the personal scale wins');
+  assert.equal(withRunSettings(project, { revision: 'r', defaults: values, overrides: {}, values: { ...values, cursorScale: 3 } } as any).manifest!.cursorScale, 2, 'a scale stored there before is ignored');
 });
 
-test("a read-only app's cursor override is validated and applied over its manifest", () => {
-  assert.deepEqual(validateRunOverrides({ cursor: 'ring-dot' }), { cursor: 'ring-dot' });
-  assert.throws(() => validateRunOverrides({ cursor: 'laser' }));
+test("a read-only app's cursor is chosen in its Run settings; a personal override stored before is ignored", () => {
+  assert.deepEqual(parsePortableRunValues('browser', { mouse: { cursor: 'ring-dot' } }), { mouse: { cursor: 'ring-dot' } });
+  assert.throws(() => parsePortableRunValues('browser', { mouse: { cursor: 'laser' } }));
+  assert.throws(() => validateRunOverrides({ cursor: 'ring-dot' }), /unsupported field/, 'the cursor is a Run setting now, not a personal one');
   const project = { id: 'sample', origin: 'bundled', readOnly: true, manifest: { ...app, cursor: 'ring' } } as any;
   const values = { inputs: ['mouse'], display: 'desktop', fullscreen: false, monitor: 0 } as any;
   const settings = (cursor?: string) => ({ revision: 'r', defaults: values, overrides: {}, values: { ...values, ...(cursor ? { cursor } : {}) } });
-  assert.equal(withRunSettings(project, settings('ring-dot')).manifest!.cursor, 'ring-dot', 'the override wins');
+  assert.equal(withRunSettings(project, settings('ring-dot')).manifest!.cursor, 'ring', 'one stored there before is ignored');
   assert.equal(withRunSettings(project, settings()).manifest!.cursor, 'ring', 'no override keeps the manifest value');
   assert.equal('cursor' in withRunSettings({ ...project, manifest: app }, settings()).manifest!, false, 'unset stays unset');
 });

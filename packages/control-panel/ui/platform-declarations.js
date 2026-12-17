@@ -103,7 +103,7 @@ export const BUILTIN_RUN_ENTRIES = Object.freeze([
   Object.freeze({ declaration: BUILTIN_RUN_DECLARATIONS.browser, runPlatform: 'core:browser', ownerKey: 'browser', builds: null }),
 ]);
 /**
- * Legacy record markers of reviewed compatibility owners (src/run-declarations.ts admits them): their stored presets
- * stay theirs while the owner is unavailable, in the server and in the panel before its plugins load.
+ * Record markers of reviewed compatibility owners (src/run-declarations.ts admits them). Declarations written for earlier
+ * versions still name them and stay valid; no stored preset is read through them.
  */
 export const RESERVED_RUN_MARKERS = Object.freeze(['headset']);

@@ -112,7 +112,7 @@ export function runFieldViews(view, { sources = {}, live = {}, dialog = false, f
  * to set. A multi-select keeps a saved choice the platform does not offer now (Hands with no hand provider here) for
  * where it is offered; a dropdown of a compound projection writes only what that choice sets.
  * @param {{ checked?: boolean, value?: string }} input the switch's state, or the dropdown's value (a multi-select's JSON list)
- * @returns {{ param: object, manifest: object, preference: { name: string, value: boolean } | null } | null}
+ * @returns {{ param: object, value: unknown, manifest: object, preference: { name: string, value: boolean } | null } | null}
  */
 export function runParameterEdit(view, id, input, { manifest, runDefaults = null }) {
   const param = view.entry.declaration.parameters.find(candidate => candidate.id === id);
@@ -128,7 +128,7 @@ export function runParameterEdit(view, id, input, { manifest, runDefaults = null
     value = projection ? projection.fromOption(input.value, stored) : input.value;
   }
   const written = writeParameter(param, value, manifest, { ownerKey: view.entry.ownerKey, runDefaults, edit: true });
-  return { param, ...written };
+  return { param, value, ...written };
 }
 
 /**

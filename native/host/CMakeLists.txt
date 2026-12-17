@@ -52,6 +52,7 @@ set(HOST_SOURCES
   src/plugins.cpp
   src/providers.cpp
   src/builtin_providers.cpp
+  src/builtin_placement.cpp
   src/builtin_inputs.cpp
   src/host_config.cpp
   src/hand_recording.cpp
@@ -102,7 +103,7 @@ add_custom_command(TARGET app-host POST_BUILD
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
 add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/status_report.cpp src/plugins.cpp
-  src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp src/recorded_mouse.cpp
+  src/providers.cpp src/builtin_providers.cpp src/builtin_placement.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp src/recorded_mouse.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
 set_source_files_properties("${XRB_PLUGIN_SDK}/tests/abi_check.c" PROPERTIES COMPILE_OPTIONS "/std:c11")

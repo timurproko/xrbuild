@@ -22,7 +22,7 @@ test('the PlatformWrite type fixture compiles strictly, with every expected erro
 
 /** Every stored write has exactly the declared discriminated shape. */
 function assertDeclaredShape(write: any) {
-  assert.deepEqual(Object.keys(write).filter(key => !['choice', 'requests', 'queued', 'rebasing', 'carried'].includes(key)), []);
+  assert.deepEqual(Object.keys(write).filter(key => !['surface', 'choice', 'requests', 'queued', 'rebasing', 'carried'].includes(key)), []);
   if (write.rebasing === null) assert.equal(Object.hasOwn(write, 'carried'), false);
   else { assert.equal(typeof write.rebasing, 'string'); assert.ok(Array.isArray(write.carried)); }
 }
@@ -30,12 +30,12 @@ function assertDeclaredShape(write: any) {
 test('platformSaveReducer stores normal writes without receipts and rebases with their carried receipts', () => {
   let state = createPlatformSaves();
   const send = (event: any) => { state = platformSaveReducer(state, event).state as any; const write = (state.writes as any).a; if (write) assertDeclaredShape(write); return write; };
-  assert.deepEqual(send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p1' }), { choice: 'host:', requests: ['p1'], queued: null, rebasing: null });
-  send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p2' });
+  assert.deepEqual(send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'p1' }), { surface: 'display', choice: 'host:', requests: ['p1'], queued: null, rebasing: null });
+  send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p2' });
   assert.deepEqual(send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }),
-    { choice: 'host:', requests: ['p1'], queued: null, rebasing: 'webxr:', carried: ['p2'] });
-  assert.deepEqual(send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p3' }),
-    { choice: 'host:', requests: ['p1'], queued: { choice: 'webxr:headset', requests: ['p3'] }, rebasing: 'webxr:', carried: ['p2'] });
+    { surface: 'display', choice: 'host:', requests: ['p1'], queued: null, rebasing: 'webxr:', carried: ['p2'] });
+  assert.deepEqual(send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p3' }),
+    { surface: 'display', choice: 'host:', requests: ['p1'], queued: { surface: 'display', choice: 'webxr:headset', requests: ['p3'] }, rebasing: 'webxr:', carried: ['p2'] });
   // The newer choice pressed during the rebase starts a fresh, unrebased write.
-  assert.deepEqual(send({ type: 'rebase-settled', projectId: 'a' }), { choice: 'webxr:headset', requests: ['p3'], queued: null, rebasing: null });
+  assert.deepEqual(send({ type: 'rebase-settled', projectId: 'a' }), { surface: 'display', choice: 'webxr:headset', requests: ['p3'], queued: null, rebasing: null });
 });

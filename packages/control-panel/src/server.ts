@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { automaticDevLaunch } from '@xr-build/dev-panel';
 import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
+import { retireOldRunPresets } from './portable-run-store.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
@@ -63,7 +64,6 @@ import { handPolicyDocument } from './hand-policy-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
 import { renderForRuntime } from '../ui/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
-import { listMonitors } from './monitors.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
@@ -427,11 +427,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
       };
       if (method === 'POST') {
-        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; preset: string }>(req);
-        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || typeof body.preset !== 'string' || body.preset.length > 48 || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'preset'].includes(key))) throw new HttpError(400, 'Invalid live Debug selection');
+        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
+        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
+          || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
         if (!matches(body)) throw new HttpError(409, 'The selected app run has changed');
         const binding = { ...body, pid: current().pid };
-        const config = await debugTools.resolve(body.preset, url.origin) ?? null;
+        // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
+        const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
         if (!matches(binding)) throw new HttpError(409, 'The selected app run has changed');
         liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
         return sendJson(res, 200, { revision: liveDebugOverlay.revision });
@@ -556,7 +558,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
         const controllers = await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, renderForRuntime(usable(p)));
+        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
         res.end(previewNoticesDocument(html)); return;
@@ -659,7 +661,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
     }
     if (is('GET', 'workspace')) return sendJson(res, 200, { path: projects, integrationPath: workspace, exists: await isWorkspace(projects), kind: workspaceKind, autoRoute: !!autoRoute });
-    if (is('GET', 'monitors')) return sendJson(res, 200, { monitors: await listMonitors() });
+    if (is('GET', 'monitors')) return sendJson(res, 200, { monitors: await panel.runSettings.monitors() });
+    if (is('PUT', 'portable-presets')) return sendJson(res, 200, await panel.runSettings.editLibrary(await readJson(req)));
     if (is('POST', 'workspace', 'open-folder')) {
       assertWritablePath(core, projects);
       await fs.mkdir(projects, { recursive: true });
@@ -809,6 +812,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       let p = await findProject(id);
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
+      const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
+      if (runSettings !== undefined) return sendJson(res, 200, runSettings);
       if (rest.length === 1 && rest[0] === 'run-settings') {
         if (p.workingRoot) throw new HttpError(409, 'Personal choices were imported into normal project settings; use the normal controls or Open JSON…');
         if (method === 'GET') return sendJson(res, 200, await readProjectRunSettings(core, workspace, p));
@@ -1037,7 +1042,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
     }).finally(() => { if (mutation) activeMutations--; });
   });
-  server.once('listening', () => { panel.remoteUpdates.start(); panel.watchPackages(); });
+  let retirement: Promise<void> | null = null;
+  server.once('listening', () => {
+    panel.remoteUpdates.start(); panel.watchPackages();
+    retirement = retireOldRunPresets(panel.repo, panel.workspace).then(outcome => { if (outcome.result === 'kept') log(`[panel] config/run/presets.json is no longer used and was left as it is: ${outcome.reason}`); });
+  });
   panel.onQuit = () => void closeServer();
   panel.onRestart = () => void closeServer();
   let closeWork: Promise<void> | null = null;
@@ -1048,6 +1057,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       hub.closeAll();
+      await retirement;
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();

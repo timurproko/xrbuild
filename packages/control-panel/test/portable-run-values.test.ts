@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parsePortableRunValues, type RunPlatform } from '../src/portable-run-values.ts';
+import { PortableRunValueError } from '../src/portable-run-plugins.ts';
+
+const show = (value: unknown) => { try { return JSON.stringify(value); } catch { return String(value); } };
+const refused = (platform: RunPlatform, raw: unknown, label = show(raw)) =>
+  assert.throws(() => parsePortableRunValues(platform, raw), PortableRunValueError, `${platform} must refuse ${label}`);
+const freeze = <T>(value: T): T => { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
+const block = { owner: 'workspace:tracker', schema: 'smoothing', schemaVersion: '1.0.0', values: { enabled: false } };
+const FULL = {
+  browser: { general: { monitor: 'primary', inputs: ['mouse', 'hand'], fullscreen: false, perspective: true }, mouse: { cursor: 'ring-dot', cursorScale: 1.5 },
+    hands: { presetId: 'p-office' }, render: { antialias: 'auto', ambientOcclusion: 'off', renderScale: 1, quality: 'high', preset: 'low' }, plugins: [block] },
+  desktop: { general: { display: 'provider:stereo-panel', monitor: 'slot:left-wall', inputs: ['keyboard'], fullscreen: true, perspective: false }, mouse: { cursor: 'arrow', cursorScale: 5 },
+    hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'] }, render: { renderScale: 0.5 }, plugins: [block] },
+  headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, plugins: [block] },
+};
+
+test('each platform keeps its complete payload as detached intent', () => {
+  for (const platform of ['browser', 'desktop', 'headset'] as const) {
+    const input = freeze(structuredClone(FULL[platform])), parsed = parsePortableRunValues(platform, input) as any;
+    assert.deepEqual(parsed, FULL[platform]);
+    parsed.plugins[0].values.enabled = true; parsed.general.inputs.length = 0;
+    assert.deepEqual(input, FULL[platform]);
+    assert.deepEqual(parsePortableRunValues(platform, JSON.parse(JSON.stringify(input))), FULL[platform]);
+    assert.deepEqual(parsePortableRunValues(platform, {}), {});
+  }
+});
+test('explicit false, empty and default-looking choices survive; only empty groups are dropped', () => {
+  const explicit = { general: { inputs: [], fullscreen: false, perspective: false }, debug: { layoutIds: [] }, render: { antialias: 'auto', ambientOcclusion: 'off', renderScale: 1 } };
+  assert.deepEqual(parsePortableRunValues('desktop', explicit), explicit);
+  assert.deepEqual(parsePortableRunValues('desktop', { general: {}, mouse: {}, render: {}, plugins: [] }), {});
+  assert.deepEqual(parsePortableRunValues('browser', { render: { renderScale: 1 } }), { render: { renderScale: 1 } }, 'Inherit stays absent beside an explicit choice');
+});
+test('inputs, layouts and scales have one stored form', () => {
+  assert.deepEqual(parsePortableRunValues('browser', { general: { inputs: ['hand', 'keyboard', 'mouse'] } }).general!.inputs, ['mouse', 'keyboard', 'hand']);
+  assert.deepEqual(parsePortableRunValues('headset', { general: { inputs: ['controller', 'hand'] } }).general!.inputs, ['hand', 'controller']);
+  assert.deepEqual(parsePortableRunValues('desktop', { debug: { layoutIds: ['b', 'a', 'b'] } }).debug!.layoutIds, ['a', 'b']);
+  assert.equal(parsePortableRunValues('browser', { mouse: { cursorScale: 1.1 + 0.1 } }).mouse!.cursorScale, 1.2);
+});
+test('saved ray and model choices survive every input subset', () => {
+  let saved: any = parsePortableRunValues('headset', { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } });
+  for (const inputs of [['hand'], ['controller'], [], ['hand', 'controller']]) {
+    saved = parsePortableRunValues('headset', { ...saved, general: { ...saved.general, inputs } });
+    assert.deepEqual(saved, { general: { inputs, handRay: true, controllerModels: 'off' } });
+  }
+  const withoutInputs = { general: { handRay: true, controllerModels: 'off' } };
+  assert.deepEqual(parsePortableRunValues('headset', withoutInputs), withoutInputs);
+});
+test('cursor and render choices follow the runtime validators', () => {
+  for (const cursor of ['auto', 'system', 'ring', 'ring-dot', 'arrow']) assert.deepEqual(parsePortableRunValues('desktop', { mouse: { cursor } }), { mouse: { cursor } });
+  for (const cursorScale of [1, 5, 2.3]) assert.deepEqual(parsePortableRunValues('desktop', { mouse: { cursorScale } }), { mouse: { cursorScale } });
+  for (const cursorScale of [0.9, 5.1, 1.05, NaN, Infinity, '2', null]) refused('desktop', { mouse: { cursorScale } }, `cursorScale ${cursorScale}`);
+  for (const bad of [{ cursor: 'pointer' }, { cursor: 1 }, { preview: true }, { dot: true }]) refused('browser', { mouse: bad });
+  for (const antialias of ['auto', 'off', 'msaa-2', 'msaa-4', 'msaa-8', 'fxaa', 'smaa']) assert.deepEqual(parsePortableRunValues('browser', { render: { antialias } }), { render: { antialias } });
+  for (const bad of [{ antialias: 'taa' }, { antialias: null }, { ambientOcclusion: 'quarter' }, { renderScale: 0.6 }, { renderScale: 2.25 }, { renderScale: '1' }, { quality: 'ultra' }, { preset: 'custom' }, { preset: null }, { shadows: true }]) refused('browser', { render: bad });
+});
+test('Hands and Debug references are checked by shape only', () => {
+  assert.deepEqual(parsePortableRunValues('browser', { hands: { presetId: 'p-deleted-long-ago' } }), { hands: { presetId: 'p-deleted-long-ago' } });
+  assert.deepEqual(parsePortableRunValues('desktop', { debug: { layoutIds: ['deleted-layout'] } }), { debug: { layoutIds: ['deleted-layout'] } });
+  for (const presetId of ['default', 'custom', '', 'office', `p-${'a'.repeat(65)}`, null, 3]) refused('desktop', { hands: { presetId } });
+  refused('desktop', { hands: {} }); refused('desktop', { hands: { presetId: 'p-1', smoothing: 1 } });
+  for (const id of ['none', '~custom', 'Upper', '', '../x', 'a'.repeat(49), 4]) refused('desktop', { debug: { layoutIds: [id] } });
+  refused('desktop', { debug: {} }); refused('desktop', { debug: { layoutIds: ['a'], cards: [] } });
+  const many = Array.from({ length: 65 }, (_, i) => `l${i}`);
+  assert.equal(parsePortableRunValues('desktop', { debug: { layoutIds: many.slice(1) } }).debug!.layoutIds.length, 64);
+  refused('desktop', { debug: { layoutIds: many } }, '65 layouts');
+});
+test('display and monitor choices are logical identities, never hardware', () => {
+  for (const display of ['desktop', 'provider:stereo-panel']) assert.deepEqual(parsePortableRunValues('desktop', { general: { display } }), { general: { display } });
+  for (const display of ['desktop:0', 'provider:', 'provider:Panel', 'provider:a/b', `provider:${'a'.repeat(49)}`, 'stereo-panel', 0, null]) refused('desktop', { general: { display } });
+  for (const monitor of [0, 1, '1', 'desktop:0', 'slot:', 'slot:1', 'slot:SN_123', 'primary ', null]) refused('browser', { general: { monitor } });
+});
+test('fields outside the portable payload are refused, not stripped', () => {
+  const excluded = ['platform', 'runPlatform', 'dev', 'devServer', 'settings', 'appSettings', 'uiKit', 'controllerMapping', 'bindings', 'actions', 'id', 'title', 'version', 'embed',
+    'publish', 'deployment', 'appearance', 'theme', 'recording', 'calibration', 'serial', 'secrets', 'path', 'parameters', 'headset', 'renderingDefaults', 'renderingPreset', 'flat', 'display', 'input', 'cameraView', 'closeButton'];
+  for (const platform of ['browser', 'desktop', 'headset'] as const) for (const key of excluded) {
+    refused(platform, { [key]: 'x' });
+    refused(platform, { general: { [key]: true } });
+  }
+  for (const plugins of [{ desktop: { monitor: 1 } }, { tracker: { serial: 'x' } }, 'x', null]) refused('desktop', { plugins });
+  refused('browser', { general: { display: 'desktop' } }); refused('browser', { debug: { layoutIds: [] } });
+  for (const key of ['mouse', 'hands', 'debug', 'render']) refused('headset', { [key]: (FULL.desktop as any)[key] });
+  for (const key of ['monitor', 'fullscreen', 'perspective']) refused('headset', { general: { [key]: (FULL.desktop.general as any)[key] } });
+  for (const key of ['handRay', 'controllerModels']) refused('desktop', { general: { [key]: (FULL.headset.general as any)[key] } });
+});
+test('wrong types, nesting and prototype tricks are refused', () => {
+  for (const raw of [null, undefined, [], 'x', 1, new Date(), new Map(), Object.create({ general: {} })]) refused('browser', raw);
+  for (const general of [null, [], 'x', { fullscreen: 'yes' }, { perspective: 1 }, { inputs: 'mouse' }, { inputs: ['mouse', 'mouse'] }, { inputs: ['controller'] }, { inputs: ['none'] }, { inputs: [['mouse']] }]) refused('browser', { general });
+  for (const general of [{ inputs: ['mouse'] }, { inputs: ['hand', 'hand'] }, { handRay: 'on' }, { handRay: null }, { controllerModels: 'ghost' }, { controllerModels: true }]) refused('headset', { general });
+  refused('browser', JSON.parse('{"__proto__":{"general":{}}}'), '__proto__');
+  refused('browser', JSON.parse('{"general":{"__proto__":{"fullscreen":true}}}'), 'nested __proto__');
+  refused('browser', { constructor: {} }); refused('browser', { general: { toString: true } }, 'toString');
+  refused('browser', { general: { fullscreen: undefined } }, 'undefined'); refused('browser', { general: { get fullscreen() { return true; } } }, 'accessor');
+  refused('browser', { general: { inputs: new Array(2) } }, 'sparse list'); refused('browser', { [Symbol('x')]: 1 }, 'symbol');
+  for (const platform of ['Browser', 'visor', '', 'constructor', undefined]) refused(platform as RunPlatform, {}, `platform ${platform}`);
+});
+test('refusals do not repeat supplied values', () => {
+  for (const raw of [{ general: { monitor: 'SECRET-1' } }, { 'SECRET-1': 1 }, { plugins: [{ ...block, values: { note: 'SECRET-1' } }] }])
+    assert.throws(() => parsePortableRunValues('desktop', raw), (error: Error) => !error.message.includes('SECRET-1'));
+});

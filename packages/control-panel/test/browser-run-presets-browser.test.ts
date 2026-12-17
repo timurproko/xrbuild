@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 // Browser (WebXR preview, no packager platform) runs from presets like Desktop and Headset: its own list, its own values.
 test('Run > Browser has its own Run presets, RUN first and chips of the values its fields show', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const f = await componentSettingsFixture(t);
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
   // A native display choice saved for Desktop must not leak into Browser's chips or presets.
@@ -44,9 +45,9 @@ test('Run > Browser has its own Run presets, RUN first and chips of the values i
     await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Browser wall';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
-    await until(`fetch('/api/run/presets').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Browser wall'))`);
-    const stored = (await f.request('GET', '/api/run/presets')).json.presets.find((preset: any) => preset.name === 'Browser wall');
-    assert.equal(stored.platform, 'browser'); assert.equal(stored.display, 'desktop'); assert.deepEqual(stored.inputs, ['mouse']);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Browser wall'))`);
+    const stored = (await client.presets('launcher')).find(preset => preset.name === 'Browser wall')!;
+    assert.deepEqual(stored.values, {}, 'a preset holds what was chosen on Run; the app\'s own Input stays the app\'s');
     await until(`document.querySelector('#settings [name="runPreset"], .run-settings-group [name="runPreset"]')?.value==='${stored.id}'`);
 
     // Editing a field makes the app Custom; choosing the preset puts its values back.

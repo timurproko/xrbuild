@@ -1,0 +1,135 @@
+// The app's Run settings as the panel serves them: one view per app with its receipt, and one scoped, revision-checked action
+// per edit. The service finds the app again in the current catalog for every call, so a moved or replaced folder is noticed.
+import type { DebugOperationState } from './debug-layouts.ts';
+import { discoverProjectCatalog } from './extension-catalog.ts';
+import type { HandRegistry } from './hand-providers.ts';
+import { HttpError, type EventHub } from './http.ts';
+import type { Monitor } from './monitors.ts';
+import { deliveryChoice, manifestOn } from '../ui/portable-run-adapter.js';
+import { isRunPlatform } from './portable-run-plugins.ts';
+import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary } from './portable-run-store.ts';
+import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
+import { liveId, type Manifest, type Project } from './projects.ts';
+import type { RunRegistry } from './run-declarations.ts';
+import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
+import { readActiveRunSlot, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
+import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
+
+/** What the panel knows of the machine; each is asked for again whenever it decides something. */
+export interface RunCapabilitySources {
+  owners(): RunRegistry;
+  hands(): Promise<HandRegistry>;
+  displays(): Promise<RunDisplay[]>;
+  monitors(): Promise<Monitor[]>;
+  debug(): Promise<DebugOperationState | null>;
+}
+const object = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Run settings request must be an object');
+  return value as Record<string, unknown>;
+};
+/** The request's fields, all of them named by the action. */
+function fields(value: unknown, allowed: string[]): Record<string, unknown> {
+  const body = object(value);
+  if (Object.keys(body).some(key => !allowed.includes(key))) throw new HttpError(400, 'Run settings request contains an unsupported field');
+  return body;
+}
+const text = (value: unknown, label: string): string => { if (typeof value !== 'string') throw new HttpError(400, `${label} required`); return value; };
+const platformOf = (value: unknown): RunPlatform => { if (!isRunPlatform(value)) throw new HttpError(400, 'Run platform is invalid'); return value; };
+
+export class RunSettings {
+  private readonly core: string;
+  private readonly workspace: string;
+  private readonly projects: string;
+  private readonly hub: Pick<EventHub, 'send'>;
+  private readonly machine: RunCapabilitySources;
+  private readonly handles = new MonitorHandles();
+  /** Whether this app runs now: its saved overlay switch then stays as it is. */
+  private readonly running: (projectId: string) => boolean;
+  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean }) {
+    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running } = options);
+  }
+  private async app(id: string) {
+    const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
+    if (!selected) throw new HttpError(404, `no project ${id}`);
+    return { scope: await checkPortableRunAppScope(this.core, this.projects, selected, catalog), key: liveId(selected.key), project: selected.project };
+  }
+  private sources(p: Project): RunOperationSources {
+    return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id), ...this.machine };
+  }
+  private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
+
+  view(p: Project): Promise<RunSettingsView> { return readRunIntentView(this.sources(p)); }
+  /** The app with its saved Run choices, for a page opened without a launch. */
+  savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
+  /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
+  capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
+  recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }
+
+  /** The app on the platform Build makes from its saved Run platform, with its own settings there. */
+  async deliveryManifest(p: Project): Promise<Manifest> {
+    const manifest = p.manifest!, { platform } = await this.slot(p);
+    return manifestOn(manifest, deliveryChoice(manifest, platform));
+  }
+  async slot(p: Project): Promise<ActiveRunSlot> {
+    const { scope, project } = await this.app(p.key ?? p.id);
+    return readActiveRunSlot(this.workspace, scope, runSlotSeed(project.manifest));
+  }
+  async saveSlot(p: Project, body: unknown): Promise<ActiveRunSlot> {
+    const { platform, revision } = fields(body, ['platform', 'revision']), { scope, project } = await this.app(p.key ?? p.id);
+    const saved = await saveActiveRunSlot(this.workspace, scope, platform, revision, runSlotSeed(project.manifest));
+    this.changed(p);
+    return saved;
+  }
+
+  /** One edit of one platform's own values. A named preset is only ever copied from, never written here. */
+  async edit(p: Project, body: unknown): Promise<RunSettingsView> {
+    const { action } = object(body), keys: Record<string, string[]> = { write: ['values'], clear: [], apply: ['presetId', 'libraryRevision'], monitor: ['handle'] };
+    if (typeof action !== 'string' || !Object.hasOwn(keys, action)) throw new HttpError(400, 'Run settings action is invalid');
+    const request = fields(body, ['action', 'platform', 'revision', ...keys[action]]), platform = platformOf(request.platform), revision = text(request.revision, 'App Run settings revision');
+    const { scope } = await this.app(p.key ?? p.id);
+    if (action === 'apply') await copyPortableRunPresetToWorkingCopy(this.workspace, scope, platform, { presetId: text(request.presetId, 'Run preset'), libraryRevision: text(request.libraryRevision, 'Run preset library revision') }, revision);
+    else if (action === 'clear') await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'clear' });
+    else {
+      const entry = (await readPortableRunWorkingCopy(this.workspace, scope)).entries[platform];
+      const values = action === 'monitor' ? await this.withMonitor(platform, entry?.values ?? {}, request.handle) : request.values;
+      await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'write', values, ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}) });
+    }
+    this.changed(p);
+    return this.view(p);
+  }
+  /** The values with a screen picked from this panel's list. The screen is remembered first, so a saved slot always means one. */
+  private async withMonitor(platform: RunPlatform, saved: PortableRunValues, handle: unknown): Promise<PortableRunValues> {
+    if (platform === 'headset') throw new HttpError(400, 'A headset has no monitor choice');
+    const monitor = handle === 'primary' ? 'primary' : (await bindMonitor(this.core, this.workspace, this.handles.resolve(handle, await this.machine.monitors()))).slotId;
+    const values = saved as PortableRunValues<'desktop'>;
+    return { ...values, general: { ...values.general, ...(platform === 'desktop' ? { display: 'desktop' as const } : {}), monitor: monitor as MonitorChoice } };
+  }
+  async saveOverlay(p: Project, body: unknown): Promise<RunSettingsView> {
+    const { enabled, revision } = fields(body, ['enabled', 'revision']);
+    if (this.running(p.id)) throw new HttpError(409, 'The app is running; its saved Debug overlay changes only while it is stopped');
+    await saveRunLocalSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, enabled, revision);
+    this.changed(p);
+    return this.view(p);
+  }
+  async editLibrary(body: unknown): Promise<PortableRunLibrary & { createdId?: string }> {
+    const { platform, revision, edit } = fields(body, ['platform', 'revision', 'edit']);
+    const saved = await mutatePortableRunLibrary(this.core, this.workspace, platformOf(platform), text(revision, 'Run preset library revision'), object(edit) as unknown as LibraryEdit);
+    this.hub.send('run-settings-changed', {});
+    return saved;
+  }
+  async monitors(): Promise<MonitorOption[]> {
+    const [monitors, { bindings }] = await Promise.all([this.machine.monitors(), readMonitorBindings(this.core, this.workspace)]);
+    return this.handles.options(monitors, bindings);
+  }
+
+  /** Routes under /api/projects/<id>/; undefined when this is not one of them. */
+  async projectRoute(method: string, p: Project, rest: string[], body: () => Promise<unknown>): Promise<unknown> {
+    const route = `${method} ${rest.join('/')}`;
+    if (route === 'GET active-run-slot') return this.slot(p);
+    if (route === 'PUT active-run-slot') return this.saveSlot(p, await body());
+    if (route === 'GET portable-run') return this.view(p);
+    if (route === 'PUT portable-run') return this.edit(p, await body());
+    if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
+    return undefined;
+  }
+}

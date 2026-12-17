@@ -37,8 +37,8 @@ test('advanced run options bind actual provider ownership/schema, inherit defaul
   assert.deepEqual(projected.manifest!.plugins!.tracker, { quality: 9, mode: 'fast', debug: true });
   assert.deepEqual(f.p.manifest!.plugins!.tracker, { quality: 2 }); assert.deepEqual(await fs.readFile(path.join(f.p.dir, 'xrb-project.json')), source);
   assert.equal(saved.providerSchemas![0].values.quality, 9);
-  const inactive = await saveProjectRunSettings(f.core, f.workspace, f.p, { inputs: [], providerSettings: { tracker: record } }, saved.revision, f.options);
-  assert.equal(withRunSettings(f.p, inactive).manifest!.plugins!.tracker.quality, 2, 'inactive saved choices are retained but never applied');
+  const inactive = await readProjectRunSettings(f.core, f.workspace, f.p, { ...f.options, selection: { inputs: [] } });
+  assert.equal(withRunSettings({ ...f.p, manifest: { ...f.p.manifest!, inputs: [] } }, inactive).manifest!.plugins!.tracker.quality, 2, 'inactive saved choices are retained but never applied');
 });
 
 test('unknown, secret, text/path, out-of-range and forged schema values preserve saved settings', async t => {
@@ -69,11 +69,10 @@ test('advanced hand options use first-named fallback and explicit app choices, n
   assert.deepEqual(await fs.readFile(manifest), before);
   assert.deepEqual(await fs.readFile(presetsFile), presetsBefore);
   await assert.rejects(fs.access(projectRunSettingsFile(f.core, f.workspace, f.p)), /ENOENT/, 'resolution alone never creates personal settings');
-  const browser = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: browserId }, initial.revision, f.options);
+  const browser = await readProjectRunSettings(f.core, f.workspace, f.p, { ...f.options, selection: { handPreset: browserId } });
   assert.equal(browser.providerSchemas, undefined, 'an explicitly chosen WebXR preset has no native hand settings');
-  const saved = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: id }, browser.revision, f.options);
+  const saved = await readProjectRunSettings(f.core, f.workspace, f.p, { ...f.options, selection: { handPreset: id } });
   assert.equal(saved.providerSchemas![0].provider, 'tracker'); assert.equal(saved.providerSchemas![0].owner, 'workspace:input-tracker');
-  assert.equal(withRunSettings(f.p, saved).manifest!.handPreset, id);
   assert.equal((await readHandPresetsState(f.core, f.workspace)).selected, browserId, 'app choices never retarget the idle Hands editor');
   assert.deepEqual(await fs.readFile(manifest), before, 'embedded sources remain immutable after explicit choices');
 });

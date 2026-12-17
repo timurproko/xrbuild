@@ -317,3 +317,43 @@ test('exit code 3 right after start: another host is running', async t => {
   assert.match(st.warning!, /another host is already running: Demo App\.exe \(pid 4242\)/);
   assert.equal(st.foreign.length, 1);
 });
+
+/** Runs one fake host that must prove its screen; `script` can print with `say(record)` and knows its own launch token. */
+async function placementRun(t: TestContext, script: string, limitMs = 8000) {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' }); await fs.writeFile(path.join(entry, 'index.html'), 'x');
+  const host = await fakeHost(t, `const launch = process.env.APP_MONITOR_PLACEMENT, say = (record, to = process.stdout) => to.write('@monitor-placement ' + JSON.stringify(record) + '\\n');\n${script}`);
+  const kills: number[] = [], runner = new HostRunner(async () => [], async pid => { kills.push(pid); try { process.kill(pid); } catch { /* already gone */ } });
+  runner.placementTimeoutMs = limitMs; onTeardown(t, () => runner.stop(10));
+  const start = (placement: { label?: string } | undefined = { label: 'Right screen' }) => runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host], ...(placement ? { placement } : {}) });
+  return { runner, kills, start, entry };
+}
+const alive = 'setInterval(() => {}, 1000);';
+test('a run on a chosen screen has started only when its host proves the screen', async t => {
+  const f = await placementRun(t, `say({ v: 1, launch: 'f'.repeat(32), ok: false, code: 'mismatch' }); say({ v: 1, launch, ok: false, code: 'mismatch' }, process.stderr); console.log('@channel ws://127.0.0.1:1/?token=t');
+    setTimeout(() => { process.stdout.write('[clien'); say({ v: 1, launch, ok: true }); say({ v: 1, launch, ok: false, code: 'mismatch' }); }, 400); ${alive}`);
+  const phases: string[] = []; f.runner.on('state', (state: any) => { if (phases.at(-1) !== state.phase) phases.push(state.phase); });
+  let settled = false; const starting = f.start().then(() => { settled = true; });
+  await new Promise<void>(resolve => { const look = () => f.runner.state().channelUrl ? resolve() : void setTimeout(look, 10); look(); });
+  assert.equal(settled, false, 'a started process and its channel are not yet a started run'); assert.equal(f.runner.state().phase, 'starting');
+  await starting; assert.equal(f.runner.state().phase, 'running'); assert.deepEqual(phases, ['starting', 'running']);
+  assert.ok(f.runner.logLines().includes('[clien')); assert.ok(!f.runner.logLines().some(line => line.includes('"ok":')&&!line.includes('mismatch')), 'the answer itself is not log text');
+});
+test('a refused, missing or unusable answer about the screen ends only that host with a clear reason', async t => {
+  const refused = /^Right screen \(not available\)/, unconfirmed = /^Right screen: .*could not confirm.*rebuild the host/;
+  for (const [script, reason, limit] of [
+    [`say({ v: 1, launch, ok: false, code: 'unavailable' }); ${alive}`, refused], [`say({ v: 1, launch, ok: false, code: 'ambiguous' }); process.exitCode = 1;`, refused],
+    [`say({ v: 1, launch, ok: false, code: 'C:/secret' }); ${alive}`, unconfirmed], [`say({ v: 2, launch, ok: true }); ${alive}`, unconfirmed], [`say({ v: 1, launch, ok: true, path: 'x' }); ${alive}`, unconfirmed],
+    [`process.stdout.write('@monitor-placement {broken\\n'); ${alive}`, unconfirmed], [`process.exitCode = 0;`, unconfirmed], [alive, unconfirmed, 300], [`say({ v: 1, launch: 'a'.repeat(32), ok: true }); ${alive}`, unconfirmed, 500],
+  ] as Array<[string, RegExp, number?]>) {
+    const f = await placementRun(t, script, limit);
+    await assert.rejects(f.start(), (error: any) => { assert.match(error.message, reason, script); assert.equal(error.status, 409); assert.ok(!error.message.includes('secret')); return true; });
+    const state = f.runner.state(); assert.equal(state.phase, 'idle'); assert.equal(state.pid, null); assert.match(state.warning!, reason); assert.ok(f.kills.length <= 1);
+  }
+  const busy = await placementRun(t, 'process.exit(3);'); await assert.rejects(busy.start(), /another host is already running/);
+});
+test('Stop before the host has answered cancels the start; a late answer reaches neither it nor the next run', async t => {
+  const f = await placementRun(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); process.on('message', () => {}); setTimeout(() => say({ v: 1, launch, ok: true }), 1500); ${alive}`);
+  const first = f.start(); first.catch(() => {}); await new Promise<void>(resolve => { const look = () => f.runner.state().channelUrl ? resolve() : void setTimeout(look, 10); look(); });
+  const pid = f.runner.state().pid!; await f.runner.stop(2000); await assert.rejects(first, /cancelled/); assert.equal(f.runner.state().phase, 'idle'); assert.deepEqual([...new Set(f.kills)], [pid]);
+  await f.start(undefined); assert.equal(f.runner.state().phase, 'running', 'a run on the primary screen needs no answer'); assert.notEqual(f.runner.state().pid, pid);
+});

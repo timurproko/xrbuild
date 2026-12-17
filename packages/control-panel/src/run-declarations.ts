@@ -15,7 +15,7 @@ export type { RunRegistry } from '../ui/run-model.js';
 const COMPATIBILITY: Record<string, RunDeclarationAdmission & { marker: string }> = {
   'bundled:platform-headset/headset': { paths: ['headset'], legacyRecords: true, marker: 'headset' },
 };
-/** Legacy record markers of reviewed owners: their records stay theirs while the owner is unavailable (the panel's list). */
+/** Record markers of reviewed owners, still checked in declarations written for earlier versions (the panel's list). No preset is read through them. */
 export const RESERVED_RUN_MARKERS: readonly string[] = PANEL_RESERVED_MARKERS;
 for (const { marker } of Object.values(COMPATIBILITY)) if (!RESERVED_RUN_MARKERS.includes(marker)) throw new Error(`Run marker ${marker} is not reserved in the panel`);
 /** What a declaring owner may bind beyond its own namespace; nothing unless reviewed. */

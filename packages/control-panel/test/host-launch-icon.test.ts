@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { hostSelection } from './host-selection.ts';
 
 // Item 28: the native host creates its window with the app's icon, so the launch must carry it: the app's own icon, a
 // generated default for any colour or shape but the blue sphere, and nothing for the blue sphere (the host's built-in icon).
@@ -26,7 +27,7 @@ test('a desktop run hands the host its icon at launch: the app icon, a generated
   const iconArg = async (manifest: object) => {
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(manifest));
     const p = (await discoverProjectCatalog(REPO, workspace, panel.projects)).projects.find(({ project }: any) => project.id === 'sample')!.project;
-    const args: string[] = await panel.hostArgs(p, p.manifest);
+    const args: string[] = await panel.hostArgs(p, p.manifest, undefined, await hostSelection(panel, p.manifest));
     return args.find(arg => arg.startsWith('--icon='))?.slice('--icon='.length);
   };
   assert.equal(await iconArg({ ...app, icon: 'icon.png' }), path.join(dir, 'icon.png'), 'the app icon');

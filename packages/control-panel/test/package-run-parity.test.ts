@@ -1,126 +1,141 @@
+// Build and Export package what RUN shows: one admitted copy of the app's Run settings, taken when the action is accepted.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { discoverProjectCatalog } from '../src/extension-catalog.ts';
-import { portableHostConfig } from '../src/package-content.ts';
 import { readProject } from '../src/projects.ts';
-import { mutateRunPresets, readRunPresets } from '../src/run-presets-state.ts';
-import { recordOf } from '../ui/run-model.js';
-import { resolveRun } from '../ui/run-resolver.js';
+import { portableHostConfig } from '../src/package-content.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { barrier } from './run-operation.fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
-type Recorded = { config: any; plugins: string[]; selection: any };
+type Recorded = { config: any; plugins: string[]; selection: any; m: any };
+const provider = (name: string, role: string) => ({ name, role, builtin: false, path: null, description: '', version: '1' });
 
-// Build and Export package what the RUN section shows: the same Run preset (or Custom values) gives the same display,
-// inputs, fullscreen, monitor, 2D/3D, display fallback, the app's cursor and its scale and plugin set, through both entry points.
-test('Build and Export package the same run configuration from the same Run preset or Custom values', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'run-parity' });
-  const dir = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
-  const server = createServer({ repo: REPO, workspace, port: await freePort() });
-  server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  onTeardown(t, () => server.close());
-  const panel = server.panel as any;
+/** A real panel whose deliveries stop at the missing host; what each one resolved to package is recorded. */
+async function fixture(t: TestContext, manifest: object) {
+  const workspace = await temporaryDirectory(t, { prefix: 'run-parity' }), dir = path.join(workspace, 'projects/unsorted/sample'), file = path.join(dir, 'app.json');
+  await fs.mkdir(path.join(dir, 'dist'), { recursive: true }); await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
+  const app = (value: object) => fs.writeFile(file, JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', ...value }));
+  await app(manifest);
+  const server = createServer({ repo: REPO, workspace, port: await freePort() }), panel = server.panel as any;
+  const providers = [provider('stereo-panel', 'display'), provider('station', 'platform')];
+  panel.nativeProviders = async () => ({ providers, error: null, rejected: [] });
   // No workspace dependencies to prepare here: each entry point goes straight to resolving what it packages.
   panel.preparationNeeded = async () => false;
-  // Each entry point's resolved run configuration, as it hands it on to packaging.
-  let recorded: Recorded | null = null;
-  const shared = panel.packageRunInputs.bind(panel);
-  panel.packageRunInputs = async (...args: unknown[]) => { const result = await shared(...args); recorded = structuredClone({ config: result.config, plugins: result.plugins, selection: result.selection }); return result; };
-  const through = async (start: () => Promise<unknown>) => {
-    recorded = null;
-    // Each entry point goes on to need a built host, package tools or a lockfile, which this workspace does not have.
-    await start().catch(error => { if (process.env.PARITY_DEBUG) console.log("entry point:", error.message); });
-    for (let i = 0; i < 50 && !recorded; i++) await new Promise(r => setTimeout(r, 20));
-    assert.ok(recorded, 'the entry point resolved its run configuration');
-    // A job it started ends (it stops at the missing host) before the next entry point runs.
-    for (let i = 0; i < 200 && panel.jobs.list().some((job: any) => job.state === 'running' || job.state === 'queued'); i++) await new Promise(r => setTimeout(r, 25));
-    return recorded as Recorded;
+  await panel.remoteUpdates.pause();
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); onTeardown(t, () => server.close());
+  const recorded: Recorded[] = [], shared = panel.deliveryInputs.bind(panel), client = runSettingsClient(server.url);
+  panel.deliveryInputs = async (...args: unknown[]) => { const result = await shared(...args); recorded.push(structuredClone({ config: result.config, plugins: result.plugins, selection: result.selection, m: result.m })); return result; };
+  const settled = async () => { for (const job of panel.jobs.active()) await panel.jobs.wait(job); };
+  const through = async (action: 'package' | 'export-source') => {
+    recorded.length = 0;
+    const reply = await client.act('sample', action); await settled();
+    assert.equal(recorded.length, 1, `${action} resolved its run configuration once: ${JSON.stringify(reply.json)}`);
+    return recorded[0];
   };
-  const project = async () => (await discoverProjectCatalog(REPO, workspace, panel.projects)).projects.find(({ project }: any) => project.id === 'sample')!.project;
-  const view = (r: Recorded) => ({ display: r.config.display, inputs: r.config.inputs, platform: r.config.platform || '', fullscreen: r.config.plugins.desktop?.fullscreen, monitor: r.config.plugins.desktop?.monitor,
-    view: r.config.view, cameraProjection: r.config.cameraProjection, displayFallback: r.config.displayFallback, cursor: r.config.cursor, cursorScale: r.config.cursorScale, plugins: [...r.plugins].sort() });
+  return { workspace, dir, file, app, server, panel, providers, recorded, client, settled, through };
+}
+const packaged = (r: Recorded) => portableHostConfig({ plugins: r.plugins, selection: r.selection, config: r.config } as any) as any;
+
+test('Build and Export package the same run configuration from a Run preset and from Custom values', async t => {
+  const f = await fixture(t, {});
   const cases = [
-    { name: 'stereo-panel Run preset', app: { display: 'stereo-panel', inputs: ['mouse', 'keyboard'], cursor: 'ring-dot', cursorScale: 2.5 }, run: { display: 'stereo-panel', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false },
-      expected: { display: 'stereo-panel', cursor: 'ring-dot', cursorScale: 2.5, fullscreen: undefined, view: undefined, cameraProjection: undefined, displayFallback: 'desktop', plugins: ['stereo-panel'] } },
-    { name: 'desktop Run preset, fullscreen and 2D', app: { display: 'desktop', inputs: ['mouse'], cursor: 'ring', plugins: { desktop: { monitor: 1 } } }, run: { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true },
-      expected: { display: 'desktop', cursor: 'ring', cursorScale: undefined, fullscreen: true, monitor: 1, view: undefined, cameraProjection: 'orthographic', displayFallback: undefined, plugins: [] } },
-    { name: 'Custom values: desktop, windowed, 3D', app: { display: 'desktop', inputs: ['mouse', 'keyboard'] }, run: { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false },
-      expected: { display: 'desktop', cursor: undefined, cursorScale: undefined, fullscreen: false, monitor: 0, view: undefined, cameraProjection: undefined, displayFallback: undefined, plugins: [] } },
-    { name: 'stereo-panel 2D', app: { display: 'stereo-panel', inputs: ['mouse'] }, run: { display: 'stereo-panel', monitor: 0, inputs: ['mouse'], fullscreen: true, flat: true },
-      expected: { display: 'stereo-panel', view: '2d', cameraProjection: 'orthographic', displayFallback: 'desktop', plugins: ['stereo-panel'] } },
+    { name: 'stereo-panel', named: true, app: { display: 'desktop', inputs: ['mouse', 'keyboard'], cursor: 'ring-dot', cursorScale: 2.5 }, values: { general: { display: 'provider:stereo-panel', inputs: ['mouse', 'keyboard'], perspective: true } },
+      expected: { display: 'stereo-panel', cursor: 'ring-dot', cursorScale: 2.5, view: undefined, cameraProjection: undefined, displayFallback: 'desktop' }, desktop: undefined },
+    { name: 'desktop, fullscreen and 2D', named: true, app: { display: 'stereo-panel', inputs: ['mouse', 'keyboard'], plugins: { desktop: { monitor: 1 } } }, values: { general: { display: 'desktop', inputs: ['mouse'], fullscreen: true, perspective: false }, mouse: { cursor: 'ring' } },
+      expected: { display: 'desktop', cursor: 'ring', cursorScale: undefined, view: undefined, cameraProjection: 'orthographic', displayFallback: undefined, inputs: ['mouse'] }, desktop: { fullscreen: true } },
+    { name: 'desktop, windowed', named: false, app: { inputs: ['mouse', 'keyboard'], plugins: { desktop: { fullscreen: true } } }, values: { general: { fullscreen: false, monitor: 'primary' } },
+      expected: { display: 'desktop', view: undefined, cameraProjection: undefined, displayFallback: undefined, inputs: ['mouse', 'keyboard'] }, desktop: { fullscreen: false } },
+    { name: 'the app\'s own values', named: false, app: { inputs: ['mouse'], plugins: { desktop: { fullscreen: true } } }, values: {}, expected: { display: 'desktop', inputs: ['mouse'] }, desktop: { fullscreen: true } },
+    { name: 'stereo-panel 2D', named: false, app: { inputs: ['mouse'] }, values: { general: { display: 'provider:stereo-panel', perspective: false } },
+      expected: { display: 'stereo-panel', view: '2d', cameraProjection: 'orthographic', displayFallback: 'desktop' }, desktop: undefined },
   ];
   for (const c of cases) {
-    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', ...c.app }));
-    // The same Run preset for both, saved in the workspace as the RUN section saves it.
-    const store = await fetch(`${server.url}api/run/presets`).then(r => r.json());
-    const added = await fetch(`${server.url}api/run/presets`, { method: 'POST', headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: c.name, values: c.run, revision: store.revision }) }).then(r => r.json());
-    const body = c.name.startsWith('Custom') ? { run: c.run } : { runPreset: added.id, run: c.run };
-    const built = await through(async () => panel.packageBuild(await project(), body));
-    const exported = await through(async () => panel.sourceExport(await project(), body));
-    assert.deepEqual(view(exported), view(built), `${c.name}: Export packages what Build packages`);
-    for (const [key, value] of Object.entries(c.expected)) assert.deepEqual((view(built) as Record<string, unknown>)[key], value, `${c.name}: ${key}`);
-    // The packaged host configuration keeps only the selected providers' sections: a 3D display carries no desktop
-    // fullscreen or monitor (those are the desktop display's settings), and 3D is the default, written as no view.
-    const packaged = (r: Recorded) => portableHostConfig({ plugins: r.plugins, selection: r.selection, config: r.config } as any);
-    assert.deepEqual(packaged(exported), packaged(built), `${c.name}: the same packaged host configuration`);
-    const host = packaged(built) as any;
-    if (c.run.display === 'desktop') assert.deepEqual([host.plugins.desktop?.fullscreen, host.plugins.desktop?.monitor], [c.run.fullscreen, c.run.monitor], `${c.name}: desktop fullscreen and monitor are packaged`);
-    else assert.equal(host.plugins.desktop, undefined, `${c.name}: no desktop settings for a 3D display`);
-    // The app's own Cursor setting is packaged, so the built app starts with the cursor it runs with.
-    assert.equal(host.cursor, (c.app as { cursor?: string }).cursor, `${c.name}: the app's cursor is packaged`);
-    assert.equal(host.cursorScale, (c.app as { cursorScale?: number }).cursorScale, `${c.name}: the app's cursor scale is packaged`);
+    await f.app(c.app); const bytes = await fs.readFile(f.file);
+    if (c.named) await f.client.addPreset('sample', 'desktop', c.name, c.values);
+    await f.client.choose('sample', c.values);
+    assert.equal((await f.client.view('sample')).choice.kind, c.named ? 'preset' : 'custom', c.name);
+    const built = await f.through('package'), exported = await f.through('export-source'), host = packaged(built);
+    assert.deepEqual(packaged(exported), host, `${c.name}: Export packages what Build packages`);
+    assert.deepEqual(exported.plugins, built.plugins, c.name); assert.deepEqual(built.plugins, c.expected.display === 'desktop' ? [] : [c.expected.display]);
+    for (const [key, value] of Object.entries(c.expected)) assert.deepEqual(host[key], value, `${c.name}: ${key}`);
+    // Only the selected display's section ships, without a screen of this machine.
+    assert.deepEqual(host.plugins.desktop, c.desktop, `${c.name}: desktop section`);
+    assert.deepEqual(await fs.readFile(f.file), bytes, `${c.name}: the app is not rewritten`);
   }
 });
 
-test('Build queued behind a host rebuild still reads the selected Run values at start', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'queued-run' });
-  const dir = path.join(workspace, 'projects/unsorted/sample');
-  await fs.mkdir(dir, { recursive: true });
-  const manifest = { name: 'Sample', kind: 'app', inputs: ['mouse'] };
-  const file = path.join(dir, 'app.json'), bytes = JSON.stringify(manifest);
-  await fs.writeFile(file, bytes);
-  const project = (await readProject(dir, 'sample', 'unsorted'))!;
-  const server = createServer({ repo: REPO, workspace, port: await freePort() });
-  onTeardown(t, () => server.close());
-  const panel = server.panel as any;
-  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  // Exercise the real queue and package resolver without building an artifact.
-  const captures: unknown[] = [];
-  panel.preparePackageBuild = async (p: typeof project, body: object) => {
-    const { config } = await panel.packageRunInputs(p.manifest, body);
-    return { work: async () => { captures.push([config.plugins.desktop.monitor, config.plugins.desktop.fullscreen, config.cameraProjection]); } };
-  };
-  const registry = server.panel.runRegistry();
-  const current = (fullscreen: boolean, monitor: number) => {
-    const view = resolveRun({ operation: 'view', registry, manifest: { ...manifest, plugins: { desktop: { monitor } } }, preferences: { fullscreen, flat: fullscreen } })!;
-    return recordOf(view.entry, view.snapshot.effective);
-  };
-  const initial = await readRunPresets(REPO, workspace, registry);
-  const added = await mutateRunPresets(REPO, workspace, 'add', undefined, { name: 'Desktop work', values: current(false, 0), revision: initial.revision }, registry);
-  await panel.remoteUpdates.pause();
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate);
-  let job: Awaited<ReturnType<typeof server.panel.packageBuild>> | undefined;
-  try {
-    assert.equal(rebuild.state, 'running');
-    job = await server.panel.packageBuild(project, { runPreset: added.id, run: current(false, 0) });
-    assert.equal(job.state, 'queued');
-    assert.deepEqual(captures, []);
-    await mutateRunPresets(REPO, workspace, 'overwrite', added.id, { values: current(true, 3), revision: added.revision }, registry);
-  } finally {
-    release();
-    await panel.jobs.wait(rebuild);
-    if (job) await panel.jobs.wait(job);
+test('an app on Browser builds and exports for Station: the shared choices go along, Station keeps its own display and fullscreen', async t => {
+  const f = await fixture(t, { target: 'webxr', platform: '', inputs: ['mouse'] });
+  await f.client.platform('sample', 'browser');
+  await f.client.choose('sample', { general: { inputs: ['keyboard'], fullscreen: true, perspective: false, monitor: 'primary' }, mouse: { cursor: 'ring' }, render: { quality: 'low' } });
+  // Chosen here, built from another page after a reload: the saved platform decides, not the page.
+  for (const action of ['package', 'export-source'] as const) {
+    const r = await f.through(action), host = packaged(r);
+    assert.deepEqual([host.platform, host.display, host.cursor, host.cameraProjection, host.plugins.desktop.fullscreen], ['station', 'desktop', 'ring', 'orthographic', false], action);
+    assert.deepEqual(host.inputs, ['keyboard'], action); assert.equal(r.m.rendering.quality, 'low');
   }
-  assert.equal(job?.state, 'done', job?.error);
-  assert.deepEqual(captures, [[3, true, 'orthographic']]);
-  assert.equal(await fs.readFile(file, 'utf8'), bytes, 'resolution did not persist the projected settings');
+  assert.equal((await f.client.view('sample')).platform, 'browser', 'building does not choose a platform');
+  assert.equal(JSON.parse(await fs.readFile(f.file, 'utf8')).target, 'webxr');
+});
+
+for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiting for a ${wait} packages the settings it was accepted with`, async t => {
+  const f = await fixture(t, { inputs: ['mouse'] }), gate = barrier(), { client, panel } = f; t.after(() => gate.open());
+  const values = { general: { fullscreen: false, perspective: true, inputs: ['mouse'] } }, preset = await client.addPreset('sample', 'desktop', 'Desktop work', values);
+  await client.choose('sample', values);
+  let rebuild: any;
+  if (wait === 'host rebuild') rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate.opened);
+  else { panel.preparationNeeded = async () => true; panel.prepareFor = () => gate.opened; }
+  const reply = await client.act('sample', 'package');
+  assert.equal(reply.status, 202, JSON.stringify(reply.json)); assert.deepEqual(f.recorded, []);
+  // Everything it was made from changes while it waits.
+  const { libraryRevision } = await client.view('sample');
+  assert.equal((await client.request('PUT', '/api/portable-presets', { platform: 'desktop', revision: libraryRevision, edit: { action: 'delete', id: preset } })).status, 200);
+  await client.choose('sample', { general: { fullscreen: true, perspective: false, inputs: ['keyboard'] }, mouse: { cursor: 'ring' } });
+  await client.platform('sample', 'browser');
+  gate.open(); if (rebuild) await panel.jobs.wait(rebuild);
+  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id)), [made] = f.recorded, host = packaged(made);
+  assert.equal(f.recorded.length, 1); assert.equal(made.selection.platform, '');
+  assert.deepEqual([host.plugins.desktop.fullscreen, host.cameraProjection, host.inputs, host.cursor], [false, undefined, ['mouse'], undefined]);
+  assert.equal(job.state, 'failed', 'this workspace has no host to package');
+});
+
+test('a Build or Export of other settings than the panel has is refused before anything starts, also after a confirmation', async t => {
+  const f = await fixture(t, { inputs: ['mouse'] }), { client, panel } = f, { receipt } = await client.view('sample');
+  for (const action of ['package', 'export-source']) {
+    for (const body of [{}, { run: { display: 'desktop' } }, { receipt, runPreset: 'r-00000000-0000-4000-8000-000000000001' }, { receipt, run: {} }, { receipt, debugPreset: 'cameras' }]) assert.equal((await client.request('POST', `/api/projects/sample/${action}`, body)).status, 400, JSON.stringify(body));
+  }
+  await client.choose('sample', { general: { fullscreen: true } });
+  for (const [action, body] of [['package', {}], ['package', { confirm: ['replace-version'] }], ['export-source', {}]] as const) {
+    const stale = await client.request('POST', `/api/projects/sample/${action}`, { receipt, ...body });
+    assert.deepEqual([stale.status, stale.json.details?.stale], [409, 'run-settings']);
+  }
+  assert.deepEqual(f.recorded, []); assert.equal(panel.jobs.list().length, 0);
+});
+
+test('a chosen display that is gone stops Build and Export, also one that goes away while the Build waits', async t => {
+  const f = await fixture(t, { inputs: ['mouse'] }), { client, panel } = f, gate = barrier(); t.after(() => gate.open());
+  await client.choose('sample', { general: { display: 'provider:stereo-panel' } });
+  panel.preparationNeeded = async () => true; panel.prepareFor = () => gate.opened;
+  const reply = await client.act('sample', 'package'); assert.equal(reply.status, 202);
+  f.providers.length = 0; gate.open();
+  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id));
+  assert.equal(job.state, 'failed'); assert.match(job.error, /stereo-panel/);
+  for (const action of ['package', 'export-source']) { const refused = await client.act('sample', action); assert.equal(refused.status, 409, action); assert.match(refused.json.error, /stereo-panel/); }
+});
+
+// What a Headset build packages carries no host configuration, so no cursor or cursor scale; a host build carries both.
+test('a Headset build packages no host configuration, and the discovered owner publishes the declaration its settings use', async t => {
+  const f = await fixture(t, { target: 'webxr', platform: 'headset', cursor: 'arrow', cursorScale: 3 }); await f.panel.loadPackagers();
+  const plugins = (await f.client.request('GET', '/api/plugins')).json;
+  assert.deepEqual(plugins.platformRuns.headset, JSON.parse(JSON.stringify(HEADSET_DECLARATION)), 'the bundled packager publishes exactly the fixture declaration');
+  await f.client.choose('sample', { general: { inputs: ['controller'], controllerModels: 'simple' } });
+  const own = (await readProject(f.dir, 'sample', 'unsorted'))!, admission = await f.panel.admitDelivery(own, 'build', {}), made = await f.panel.deliveryInputs(own.manifest, admission);
+  assert.equal(made.config, undefined); assert.deepEqual(made.plugins, []);
+  assert.deepEqual(made.selection.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }); assert.equal(made.selection.handPolicy, 'off');
 });

@@ -1,6 +1,6 @@
 // Types of the Run page's pure decisions (run-page-model.js).
 import type { CheckedRunDeclarationV1, CheckedRunParameterV1 } from './run-declaration.js';
-import type { RunFieldDescriptor, RunOptionSource, RunRegistry } from './run-model.js';
+import type { PickedMonitor, RunFieldDescriptor, RunOptionSource, RunRegistry } from './run-model.js';
 import type { ResolvedRunView, RunViewSource } from './run-resolver.js';
 
 export interface PlatformRunOwner { runPlatform: string; builds?: { target: string; platform?: string } | null }
@@ -12,9 +12,10 @@ export function runPreferenceRead(keys: string[], saved: (string | null)[]): { v
 
 export type RunView = ResolvedRunView;
 export function runView(registry: RunRegistry, source: Omit<RunViewSource, 'operation' | 'registry'>): RunView | null;
-export function runOptionSources(view: RunView, observed: { monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean }): Record<string, RunOptionSource>;
+export function runOptionSources(view: RunView, observed: { monitor?: PickedMonitor; monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean }): Record<string, RunOptionSource>;
 
 export interface RunSummaryObserved {
+  monitor?: PickedMonitor;
   monitors?: Array<{ index: number; name: string }>;
   providers?: Array<{ name: string; role?: string; screenName?: string; displayMode?: string }>;
   known?: Record<string, string>;
@@ -27,7 +28,7 @@ export function runFieldDom(entry: Readonly<RunRegistryEntry>, field: Pick<RunFi
 export interface RunFieldView extends RunFieldDescriptor { dom: RunFieldDom }
 export function runFieldViews(view: RunView, context?: { sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean }): RunFieldView[];
 
-export interface RunEdit<M extends object = object> { param: CheckedRunParameterV1; manifest: M; preference: { name: string; value: boolean } | null }
+export interface RunEdit<M extends object = object> { param: CheckedRunParameterV1; value: unknown; manifest: M; preference: { name: string; value: boolean } | null }
 export function runParameterEdit<M extends object>(view: RunView, id: string, input: { checked?: boolean; value?: string }, target: { manifest: M; runDefaults?: Record<string, boolean> | null }): RunEdit<M> | null;
 export type RunEditEffects =
   | { kind: 'preference'; live: boolean; render: boolean }

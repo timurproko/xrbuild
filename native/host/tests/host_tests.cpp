@@ -14,6 +14,7 @@
 #include "json_util.h"
 #include "app_scheme.h"
 #include "args.h"
+#include "builtin_placement.h"
 #include "host_channel.h"
 #include "hand_profile.h"
 #include "hand_recording.h"
@@ -1104,6 +1105,77 @@ static void testHandTimeline() {
   EXPECT(trace.size() == 7 && trace[4].b == trace[5].c && trace[5].b == trace[6].b);
 }
 
+// The selected screen of a managed run, with scripted observations: what Windows says changes between the steps.
+static void testMonitorPlacement() {
+  using placement::Outcome;
+  const std::wstring panelA = L"\\\\?\\DISPLAY#AAA0001#5&1&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+  const std::string a = placement::targetKey(panelA), b = placement::targetKey(L"\\\\?\\DISPLAY#BBB0002#5&1&0&UID2#{e6f07b5f}");
+  std::wstring lower = panelA;
+  for (wchar_t& c : lower) if (c >= L'A' && c <= L'Z') c = wchar_t(c + 32);
+  // The same value as monitorTargetKey() in the control panel (monitors.test.ts holds the same pair).
+  EXPECT(placement::targetKey(L"\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}") == "f8486f64e2438a3eaf16df0f1dad802093949fb4c9fa7f066b8f125c6c5fa171");
+  EXPECT(placement::validKey(a) && a != b && placement::targetKey(lower) == a);
+  EXPECT(placement::targetKey(L"").empty() && placement::targetKey(L"short").empty() && placement::targetKey(L"with a space in it").empty() && placement::targetKey(std::wstring(128, L'x')).empty());
+  const RECT left{0, 0, 1920, 1080}, right{1920, 0, 3840, 1080};
+  const placement::Screen one{left, L"\\\\.\\DISPLAY1", a}, two{right, L"\\\\.\\DISPLAY2", b}, unknown{left, L"\\\\.\\DISPLAY1", ""};
+  EXPECT(placement::resolve(a, {two, one}).outcome == Outcome::ok && placement::resolve(b, {one, two}).rect.left == 1920);
+  EXPECT(placement::resolve(a, {two}).outcome == Outcome::unavailable && placement::resolve(a, {unknown}).outcome == Outcome::unavailable);
+  EXPECT(placement::resolve(a, {one, {right, L"\\\\.\\DISPLAY2", a}}).outcome == Outcome::ambiguous);
+  EXPECT(placement::resolve("", {unknown}).outcome == Outcome::unavailable && placement::resolve("0", {one}).outcome == Outcome::unavailable);
+
+  struct Run { Outcome outcome; int created = 0, shown = 0; RECT rect{}; };
+  // screens[n] is what the n-th look finds (the last one stays); the window is on `device` at each look at it.
+  auto run = [&](std::vector<std::vector<placement::Screen>> screens, std::vector<std::wstring> device) {
+    Run r; size_t look = 0, at = 0;
+    const placement::Observations observe{[&] { return screens[(std::min)(look++, screens.size() - 1)]; }, [&](HWND) { return device[(std::min)(at++, device.size() - 1)]; }};
+    r.outcome = placement::place(b, observe, [&](const RECT& rect) { r.created++; r.rect = rect; return HWND(1); }, [&] { r.shown++; }).outcome;
+    return r;
+  };
+  Run r = run({{one, two}}, {L"\\\\.\\display2"});
+  EXPECT(r.outcome == Outcome::ok && r.created == 1 && r.shown == 1 && r.rect.left == 1920);
+  // Renumbered: the same display under another name and position.
+  r = run({{{left, L"\\\\.\\DISPLAY1", b}, {right, L"\\\\.\\DISPLAY2", a}}}, {L"\\\\.\\DISPLAY1"});
+  EXPECT(r.outcome == Outcome::ok && r.rect.left == 0);
+  // Gone or replaced under the same name since the display opened: no window at all.
+  r = run({{one}}, {L"\\\\.\\DISPLAY1"});
+  EXPECT(r.outcome == Outcome::unavailable && !r.created && !r.shown);
+  r = run({{one, {right, L"\\\\.\\DISPLAY2", a}}}, {L"\\\\.\\DISPLAY2"});
+  EXPECT(r.outcome == Outcome::unavailable && !r.created);
+  // Replaced, cloned or disconnected once the window exists: it is never shown.
+  r = run({{one, two}, {one, {right, L"\\\\.\\DISPLAY2", ""}}}, {L"\\\\.\\DISPLAY2"});
+  EXPECT(r.outcome == Outcome::unavailable && r.created == 1 && !r.shown);
+  r = run({{one, two}, {{left, L"\\\\.\\DISPLAY1", b}, two}}, {L"\\\\.\\DISPLAY2"});
+  EXPECT(r.outcome == Outcome::ambiguous && !r.shown);
+  // Windows put the window elsewhere, or moved it while it was shown.
+  r = run({{one, two}}, {L"\\\\.\\DISPLAY1"});
+  EXPECT(r.outcome == Outcome::mismatch && !r.shown);
+  r = run({{one, two}}, {L"\\\\.\\DISPLAY2", L"\\\\.\\DISPLAY1"});
+  EXPECT(r.outcome == Outcome::mismatch && r.shown == 1);
+  r = run({{one, two}}, {L""});
+  EXPECT(r.outcome == Outcome::mismatch && !r.shown);
+
+  const std::string launch(32, 'a');
+  EXPECT(placement::record(launch, Outcome::ok) == "@monitor-placement {\"v\":1,\"launch\":\"" + launch + "\",\"ok\":true}");
+  EXPECT(placement::record(launch, Outcome::mismatch) == "@monitor-placement {\"v\":1,\"launch\":\"" + launch + "\",\"ok\":false,\"code\":\"mismatch\"}");
+  EXPECT(placement::validLaunch(launch) && !placement::validLaunch("a") && !placement::validLaunch(std::string(32, 'G')));
+
+  // The built-in display itself: a managed screen that is not there refuses to open, the primary and a number still open.
+  if (placement::live().screens().empty()) return;  // no display in this session
+  plugins::Catalog catalog;
+  providers::Sink sink;
+  auto open = [&](const std::string& config, XrbDisplayInfo* info, std::string* error) {
+    providers::Display display;
+    return providers::openDisplay("desktop", "desktop", catalog, [&](const std::string&) { return config; }, &sink, &display, info, error);
+  };
+  XrbDisplayInfo info{};
+  std::string error;
+  EXPECT(open("{}", &info, &error) && info.has_monitor == 1);
+  const int primaryLeft = info.monitor_left, primaryRight = info.monitor_right;
+  EXPECT(open("{\"monitor\":99}", &info, &error) && info.monitor_left == primaryLeft && info.monitor_right == primaryRight);
+  EXPECT(!open("{\"monitor\":0,\"managedMonitor\":\"" + std::string(64, '0') + "\"}", &info, &error) && error.find("selected monitor") != std::string::npos);
+  EXPECT(!open("{\"managedMonitor\":0}", &info, &error));
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
     testArgs();
@@ -1136,6 +1208,7 @@ int main(int argc, char** argv) {
   testRecordReplay();
   testPluginCatalog();
   testHostConfig();
+  testMonitorPlacement();
   testProviderFailures();
   testStatusReport();
   testWebSocket();

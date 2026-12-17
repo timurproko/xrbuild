@@ -233,7 +233,7 @@ test('a job link opens the console on that job, expanded and in view, on Apps an
 test('Apps Settings omits the Hands group on Headset and keeps it on Desktop, Station and Browser', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
-    for (const [label, change, hands] of [['Desktop', {}, true], ['Station', { platform: 'station' }, true], ['Browser', { target: 'webxr' }, true], ['Headset', { target: 'webxr', platform: 'fixture-headset' }, false]] as const) {
+    for (const [label, change, hands] of [['Desktop', {}, true], ['Station', { platform: 'station' }, true], ['Browser', { target: 'webxr' }, true], ['Headset', { target: 'webxr', platform: 'headset' }, false]] as const) {
       const p = await f.get('plain'), manifest: any = { ...p.manifest, ...change };
       if (!('platform' in change)) delete manifest.platform;
       if (!('target' in change)) delete manifest.target;

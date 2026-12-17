@@ -9,6 +9,7 @@ import { FakeSocket, handsMessage, openHand } from './fixtures.ts';
 import { createProject } from '@xr-build/control-panel/dev';
 import { readProject, saveManifest } from '@xr-build/control-panel/dev';
 import { Panel } from '@xr-build/control-panel/dev';
+import { hostSelection } from '@xr-build/control-panel/testing';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const core = path.resolve(import.meta.dirname, '../../..');
@@ -42,13 +43,13 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
     ] }));
     const panel = new Panel(core, root, { send() {} } as ConstructorParameters<typeof Panel>[2]);
     panel.nativeProviders = async () => ({ error: null, rejected: [], providers: [{ name: 'fixture', role: 'input', builtin: false, path: path.join(plugin, 'bin/fixture.dll'), description: 'fake', version: '1' }] });
-    const args = await panel.hostArgs(project, project.manifest!);
+    const args = await panel.hostArgs(project, project.manifest!, undefined, await hostSelection(panel, project.manifest!));
     const config = JSON.parse(await fs.readFile(args[0].slice('--config='.length), 'utf8'));
     assert.equal(config.input, 'fixture'); assert.deepEqual(config.inputs, ['mouse', 'fixture']);
     assert.equal(config.handPolicy, 'native');
     const embedded = (await readProject(path.join(core, 'embedded/projects/core/ui-kit'), 'bundled:ui-kit', 'core'))!;
     const embeddedManifest = { ...embedded.manifest!, inputs: ['mouse', 'hand'] };
-    const embeddedArgs = await panel.hostArgs({ ...embedded, origin: 'bundled', readOnly: true }, embeddedManifest);
+    const embeddedArgs = await panel.hostArgs({ ...embedded, origin: 'bundled', readOnly: true }, embeddedManifest, undefined, await hostSelection(panel, embeddedManifest));
     const embeddedConfig = JSON.parse(await fs.readFile(embeddedArgs[0].slice('--config='.length), 'utf8'));
     assert.deepEqual(embeddedConfig.inputs, config.inputs, 'Unsorted and embedded apps use the same resolved input path');
 

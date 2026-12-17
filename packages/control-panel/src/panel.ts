@@ -40,11 +40,10 @@ import { assertEditableProject, assertUserRoot, assertWritablePath } from './pro
 import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
-import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
+import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 import { DEFAULT_SCHEMA_ID } from '@app/runtime';
-import { readRunPresets, mutateRunPresets, runPresetValues, withRunPresetValues as withPackageRun, type RunPresetValues } from './run-presets-state.ts';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
@@ -79,7 +78,6 @@ import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus,
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
-import { classifyRecord } from '../ui/run-model.js';
 import { resolveRun } from '../ui/run-resolver.js';
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
@@ -90,14 +88,14 @@ import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts'
 import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
-import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '@app/runtime/core';
+import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '@app/runtime/core';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
+import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
@@ -105,6 +103,12 @@ import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
+import { listMonitors } from './monitors.ts';
+import { RunSettings } from './run-settings-api.ts';
+import { launchPreviewBrowser } from './preview-browser.ts';
+import type { MonitorPlacement } from './run-local-bindings.ts';
+import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
+import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
@@ -117,61 +121,40 @@ export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
-/** Resolves the requesting browser and starts one panel-owned preview window on the selected monitor. */
-export function launchPreviewBrowser(url: string, clientPort: number, monitor: number, fullscreen: boolean, execute: typeof execFile = execFile, start: typeof spawn = spawn): Promise<ChildProcess> {
-  if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) return Promise.reject(new Error('cannot identify the requesting browser'));
-  const screen = Number.isInteger(monitor) && monitor >= 0 && monitor <= 255 ? monitor : 0;
-  const script = [
-    `$p = Get-NetTCPConnection -State Established -LocalPort ${clientPort} -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess;`,
-    'if ($p) {',
-    '  $exe = (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath;',
-    '  Add-Type -AssemblyName System.Windows.Forms;',
-    '  $all = @([System.Windows.Forms.Screen]::AllScreens);',
-    '  $ordered = @($all | Where-Object Primary) + @($all | Where-Object { -not $_.Primary } | Sort-Object DeviceName);',
-    `  $i = if (${screen} -lt $ordered.Count) { ${screen} } else { 0 };`,
-    '  $bounds = $ordered[$i].Bounds; $primary = $ordered[0].Bounds;',
-    // Screen.Bounds can mix physical origins with effective sizes on mixed-DPI desktops. Chromium expects effective coordinates.
-    '  $horizontal = @($all | Where-Object { $_.Bounds.Y -lt ($bounds.Y + $bounds.Height) -and ($_.Bounds.Y + $_.Bounds.Height) -gt $bounds.Y });',
-    '  $vertical = @($all | Where-Object { $_.Bounds.X -lt ($bounds.X + $bounds.Width) -and ($_.Bounds.X + $_.Bounds.Width) -gt $bounds.X });',
-    '  $left = if ($bounds.X -gt $primary.X) { ($horizontal | Where-Object { $_.Bounds.X -ge $primary.X -and $_.Bounds.X -lt $bounds.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } elseif ($bounds.X -lt $primary.X) { -($horizontal | Where-Object { $_.Bounds.X -ge $bounds.X -and $_.Bounds.X -lt $primary.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } else { 0 };',
-    '  $top = if ($bounds.Y -gt $primary.Y) { ($vertical | Where-Object { $_.Bounds.Y -ge $primary.Y -and $_.Bounds.Y -lt $bounds.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } elseif ($bounds.Y -lt $primary.Y) { -($vertical | Where-Object { $_.Bounds.Y -ge $bounds.Y -and $_.Bounds.Y -lt $primary.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } else { 0 };',
-    '  [PSCustomObject]@{ executable = $exe; left = $left; top = $top; width = $bounds.Width; height = $bounds.Height } | ConvertTo-Json -Compress;',
-    '}',
-  ].join(' ');
-  return new Promise((resolve, reject) => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, (error, stdout) => {
-      let resolved: { executable?: string; left?: number; top?: number; width?: number; height?: number } | null = null;
-      try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
-      const executable = resolved?.executable?.trim();
-      if (error || !executable) return reject(new Error('cannot identify the requesting browser executable or display'));
-      try {
-        const profile = path.join(os.tmpdir(), `xr-build-preview-${randomUUID()}`);
-        const screenLeft = Math.trunc(Number(resolved?.left) || 0), screenTop = Math.trunc(Number(resolved?.top) || 0);
-        const screenWidth = Math.max(320, Math.trunc(Number(resolved?.width) || 1520)), screenHeight = Math.max(240, Math.trunc(Number(resolved?.height) || 856));
-        // Windowed browser previews match the native host's 1520 x 856 outer target, while retaining
-        // a safety margin when the selected display is smaller.
-        const width = fullscreen ? screenWidth : Math.max(320, Math.min(1520, screenWidth - 80));
-        const height = fullscreen ? screenHeight : Math.max(240, Math.min(856, screenHeight - 80));
-        const left = fullscreen ? screenLeft : screenLeft + Math.floor((screenWidth - width) / 2);
-        const top = fullscreen ? screenTop : screenTop + Math.floor((screenHeight - height) / 2);
-        const firefox = path.basename(executable).toLowerCase().startsWith('firefox');
-        const geometry = firefox
-          ? ['--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height)]
-          : [`--window-position=${left},${top}`, `--window-size=${width},${height}`];
-        const args = firefox
-          ? ['--new-instance', '--profile', profile, ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
-          : [`--user-data-dir=${profile}`, '--no-first-run', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
-        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
-        const child = start(executable, args, { detached: true, stdio: 'ignore', windowsHide: false });
-        child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
-        resolve(child);
-      } catch (launchError) { reject(launchError); }
-    });
-  });
-}
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
 const OPEN_FOLDER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'open-folder.ps1');
 const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle.ps1');
+
+/** How an action is admitted: with the receipt of the page it was started from, or already captured. Without either, as saved now. */
+export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
+export interface RunOptions extends RunAdmission {
+  cameraView?: boolean; handTimeline?: boolean;
+  /** The Build platform whose version this run shows (a run started from Build). */
+  versionFrom?: string;
+}
+/** An action's body: its receipt and its own named options. The values it uses are never sent. */
+export function actionBody<T extends object>(raw: unknown, options: readonly (keyof T & string)[]): T & { receipt: RunSettingsReceipt } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'The request must be an object');
+  const unknown = Object.keys(raw).find(key => key !== 'receipt' && !(options as readonly string[]).includes(key));
+  if (unknown) throw new HttpError(400, `Unsupported field ${unknown.slice(0, 40)}; the app's saved Run settings are used`);
+  return { ...raw as T, receipt: parseRunReceipt((raw as { receipt?: unknown }).receipt) };
+}
+/** The runtime's view of the admitted inputs and Hands. A Hands preset without a Hand input changes nothing. */
+function admittedSelection(settings: AdmittedRunSettings) {
+  const { selection, hands, revision } = settings, tracked = hands?.runtimeName ? [hands.runtimeName] : [];
+  return { input: tracked[0] ?? 'none', inputs: [...selection.inputs.filter(input => input !== 'hand'), ...tracked], display: selection.display, platform: selection.platform,
+    handPolicy: hands?.policy ?? 'off' as const, handSource: hands ? { ...hands.source } : null, handPresetId: hands?.presetId ?? 'default', handPresetName: hands?.presetName ?? 'Default',
+    handRevision: hands ? hands.baseRevision ?? hands.libraryRevision : revision, handProfile: structuredClone(hands?.profile ?? handProfile()), handPostprocessing: structuredClone(hands?.postprocessing ?? meshChoice(undefined)), handCorrection: structuredClone(hands?.correction) };
+}
+
+/** What Publish, Build and Export make, taken once when the action is started: its Run settings and the app's controller bindings. */
+interface DeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }
+/** The Run settings a delivery uses, for its log. */
+function deliveryLines({ settings, controllers }: DeliveryAdmission): string[] {
+  const { choice, platform, selection, flat, fullscreen } = settings, name = platform[0].toUpperCase() + platform.slice(1);
+  const values = settings.target.startsWith('host:') ? [selection.display, flat ? '2D' : '3D', fullscreen ? 'fullscreen' : 'windowed'] : [];
+  return [`Run settings: ${[`${name}, ${choice.kind === 'preset' ? `preset "${choice.name}"` : 'Custom'}`, ...values].join(', ')}`, ...settings.notices, ...(controllers ? controllerMappingLog(controllers) : [])];
+}
 
 const jobSummary = (j: Job) => ({ ...j, lines: undefined });
 
@@ -306,9 +289,6 @@ export interface RuntimeSettings {
   cursor?: AppCursor;
 }
 
-/** One log line for a run or publication that goes without Hand input on this platform. */
-const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without hand input.`;
-
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
@@ -368,7 +348,6 @@ export class Panel {
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
   /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
-  private runVersionFrom = new Map<string, string>();
   private savingHands = false;
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
@@ -543,13 +522,19 @@ export class Panel {
   launchBrowser: typeof launchPreviewBrowser = launchPreviewBrowser;
   /** Metadata probe injection for device-free fixtures. */
   nativeProviders: typeof listProviders = listProviders;
+  /** Screen enumeration injection for device-free fixtures. */
+  monitors: typeof listMonitors = listMonitors;
+  /** Every app's Run settings, and the one admission of Run, Publish, Build and Export. */
+  readonly runSettings: RunSettings;
   /** Device-free transport injection for native control/ack fixtures. */
   nativeHandSocket: typeof WebSocket = WebSocket;
   private liveHands: LiveHands | null = null;
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
   private stopPackageWatch: () => void = () => {};
-  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; monitor: number; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr' } | null = null;
+  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
+  /** The app that runs, as it was admitted: the base of its live values until the run ends. */
+  private activeRun: { projectId: string; manifest: Manifest } | null = null;
 
   constructor(repo: string, workspace: string, hub: EventHub, projects = workspace, bootstrapPackageLock = false) {
     assertUserRoot(repo, workspace);
@@ -571,6 +556,9 @@ export class Panel {
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub;
+    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
+      owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
+      monitors: () => this.monitors(), debug: () => this.debugTools.operationState() } });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
@@ -626,7 +614,7 @@ export class Panel {
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
     this.runner.on('state', (s) => {
-      if (s.phase === 'idle') { this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
+      if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
       if (s.phase === 'idle') void this.remoteUpdates.checkWhenStarted();
       // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
@@ -717,6 +705,8 @@ export class Panel {
     this.liveHands?.close(); this.nativeHandObserver?.close(); this.nativeHandObserver = null; this.liveHands = live;
     this.runHands = live ? new HandsRunOverrides(live, this.activeHandSource, postprocessing, context ?? { projectId: '', projectName: 'Running app', presetId: this.activeHandPresetId, presetName: 'Default' }, correction) : null;
   }
+  /** What a run was admitted with and every temporary change made in it go with the run. */
+  private endRun(): void { this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -1181,7 +1171,7 @@ export class Panel {
    * host or preview) is stopped too, so a cancelled Run never ends up running.
    */
   private async cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>): Promise<T> {
-    const stop = () => { this.previewProjection = null; void this.runner.stop().catch(() => {}); };
+    const stop = () => { this.endRun(); void this.runner.stop().catch(() => {}); };
     ctx.signal?.addEventListener('abort', stop, { once: true });
     try {
       const result = await launch();
@@ -1412,55 +1402,52 @@ export class Panel {
     await saveManifest(p.dir, next, p.manifestMtimeMs);
   }
 
-  /** Disabled display/platform legacy fallbacks; Hand always resolves its one selected source without substitution. */
-  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handCorrection: unknown; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null; handSkipped?: string; headsetInputs?: XrInputs }> {
-    const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;
-    const disabled = new Set(prefs.disabled);
-    const all = await this.nativeProviders(this.repo, this.workspace, true);
-    for (const provider of all.providers) {
-      if (provider.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, provider.path!)))
-        disabled.add(provider.name);
-    }
+  /** Every discovered display provider with the plugin that owns it; one that is disabled or cannot load is not available. */
+  private async runDisplays(): Promise<RunDisplay[]> {
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), all = await this.nativeProviders(this.repo, this.workspace, true);
+    const off = new Set([...catalog.prefs.disabled, ...disabledPluginReferences(catalog, catalog.prefs).map(reference => (pluginByReference(catalog, reference)?.id ?? reference).replace(/^display-/, ''))]);
+    return all.providers.filter(provider => provider.role === 'display' && !provider.builtin).map(({ name, path: file }) => {
+      const plugin = file ? catalog.selected.find(item => pluginOwnsPath(item, file)) : undefined;
+      return { name, owner: plugin?.key ?? `host:${name}`, label: plugin?.meta.panelProviderNames?.[name] ?? plugin?.meta.title ?? name,
+        available: !all.unsafe && !off.has(name) && (!plugin || pluginEnabled(plugin, catalog.prefs) && !plugin.nativeProblem) };
+    });
+  }
+
+  /** A platform whose plugin is off is never left out silently. */
+  private async requirePlatform(platform: string): Promise<void> {
+    if (platform && (await this.disabledProviders()).has(platform)) throw new HttpError(409, `${platform} (not available): its plugin is disabled. Enable it or choose another platform`, { reason: 'platform-unavailable' });
+  }
+  private async disabledProviders(): Promise<Set<string>> {
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs, disabled = new Set(prefs.disabled);
+    for (const provider of (await this.nativeProviders(this.repo, this.workspace, true)).providers)
+      if (provider.path && catalog.selected.some(plugin => !pluginEnabled(plugin, prefs) && pluginOwnsPath(plugin, provider.path!))) disabled.add(provider.name);
     for (const reference of disabledPluginReferences(catalog, prefs)) {
       const folder = pluginByReference(catalog, reference)?.id ?? reference;
-      for (const prefix of ['input-', 'display-', 'platform-'])
-        if (folder.startsWith(prefix)) disabled.add(folder.slice(prefix.length));
+      for (const prefix of ['input-', 'display-', 'platform-']) if (folder.startsWith(prefix)) disabled.add(folder.slice(prefix.length));
     }
-    const selected = selectionOf(m);
-    const preset = await resolveAppHandPreset(this.repo, this.workspace, m);
-    const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-    // A headset build takes the headset's own WebXR hands (unless the app turns them off), not the Hands preset's source.
-    const headset = context === 'webxr' && isHeadsetBuild(m);
-    const hands = headset ? resolveHeadsetInput(selected.inputs ?? [], headsetInputsOf(m).hands, registry) : resolveHandInput(selected.inputs ?? [], preset.state, registry, context);
-    let revision = preset.state.revision;
-    if (!headset && hands.source && !preset.provider) {
-      const saved = await saveHandsState(this.repo, this.workspace, { owner: hands.source.owner, id: hands.source.id }, revision, this.presetWriter(preset.presetId));
-      revision = saved.revision;
-    }
-    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handCorrection: preset.correction, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, ...(headset ? { headsetInputs: headsetInputsOf(m) } : {}), ...(hands.skipped ? { handSkipped: handSkippedNotice(hands.skipped) } : {}), handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
-      display: disabled.has(selected.display) ? 'desktop' : selected.display,
-      platform: disabled.has(selected.platform) ? '' : selected.platform };
+    return disabled;
   }
-
   /** Read-only HTML/launcher preview policy. No provider is started or settings written. */
   async browserHandPolicy(m: Manifest): Promise<'off' | 'webxr'> {
-    if (!selectionOf(m).inputs?.includes('hand')) return 'off';
-    const resolved = resolveHandInput(selectionOf(m).inputs ?? [], (await resolveAppHandPreset(this.repo, this.workspace, m)).state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'webxr');
-    return resolved.policy === 'off' ? 'off' : 'webxr';
+    return selectionOf(m).inputs?.includes('hand') && (await this.savedHandInput(m, 'webxr')).policy !== 'off' ? 'webxr' : 'off';
   }
 
-  /** Managed documents keep their launch decision; unscoped previews use effective personal inputs. */
-  async previewHandPolicy(p: Project, url: URL): Promise<'off' | 'native' | 'webxr'> {
+  /** The page was opened by the active browser run, for its own app or (`child`) for one a launcher opened from it. */
+  private inActivePreview(url: URL): boolean {
     const scope = launchParameters(url.searchParams), active = this.previewProjection;
-    if (active && (active.projectId === p.id || scope.get('app-hand-project') === active.projectId) && active.handPolicy !== undefined
-      && scope.get('app-preview-token') === active.token && scope.get('app-preview-session') === active.session
-      && scope.get('app-preview-route') === active.route) {
-      const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
-      return active.projectId === p.id || selectionOf(this.manifestOf(effective)).inputs?.includes('hand') ? active.handPolicy : 'off';
-    }
-    const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
-    const m = this.manifestOf(effective);
-    if (!selectionOf(m).inputs?.includes('hand')) return 'off';
+    return !!active && scope.get('app-preview-token') === active.token && scope.get('app-preview-session') === active.session && scope.get('app-preview-route') === active.route;
+  }
+  /** The app a served page shows: what its run was admitted with, or, opened without one, its saved Run choices. */
+  async previewManifest(p: Project, url: URL): Promise<Manifest> {
+    if (this.activeRun?.projectId === p.id && this.inActivePreview(url)) return this.activeRun.manifest;
+    return this.runSettings.savedManifest(p);
+  }
+  /** Managed documents keep their launch decision; unscoped previews use the app's saved inputs. */
+  async previewHandPolicy(p: Project, url: URL): Promise<'off' | 'native' | 'webxr'> {
+    const active = this.previewProjection, m = await this.previewManifest(p, url), takesHand = selectionOf(m).inputs?.includes('hand');
+    if (active && this.inActivePreview(url) && (active.projectId === p.id || launchParameters(url.searchParams).get('app-hand-project') === active.projectId))
+      return active.projectId === p.id || takesHand ? active.handPolicy : 'off';
+    if (!takesHand) return 'off';
     const nativeActive = this.runner.busy && this.nativeHandPolicy !== null;
     if (isNativeLauncherDocument(url.href, new URL(this.panelUrl ?? url.origin).origin, nativeActive)) {
       if (nativeActive) {
@@ -1468,18 +1455,21 @@ export class Panel {
         return 'native'; // Reuse the host's captured source, never open or resolve another one mid-run.
       }
       // A read-only native Launcher link can be inspected without a host; it never starts capture.
-      const resolved = resolveHandInput(selectionOf(m).inputs ?? [], (await resolveAppHandPreset(this.repo, this.workspace, m)).state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native');
-      return resolved.policy === 'off' ? 'off' : 'native';
+      return (await this.savedHandInput(m, 'native')).policy === 'off' ? 'off' : 'native';
     }
     return this.browserHandPolicy(m);
   }
+  private async savedHandInput(m: Manifest, context: HandContext) {
+    const hands = await resolveOperationHands(this.repo, this.workspace, m.handPreset);
+    if (!hands) throw new HttpError(409, 'The selected Hands preset was deleted; choose another one in Settings > Hands', { reason: 'hands-unavailable' });
+    return resolveHandInput(selectionOf(m).inputs ?? [], { exists: hands.provider !== null, provider: hands.provider, profile: hands.profile, revision: hands.libraryRevision, raw: {} }, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), context);
+  }
 
   async previewHandProfile(url: URL, project?: Project): Promise<HandProfile> {
-    const q = launchParameters(url.searchParams), active = this.previewProjection;
     if (this.liveHands && (this.nativeHandPolicy !== null && isNativeLauncherDocument(url.href, new URL(this.panelUrl ?? url.origin).origin, this.runner.busy)
-      || active && q.get('app-preview-token') === active.token && q.get('app-preview-session') === active.session && q.get('app-preview-route') === active.route)) return this.liveHands.envelope.profile;
-    const effective = project?.readOnly ? withRunSettings(project, await readProjectRunSettings(this.repo, this.workspace, project)) : project;
-    return (await resolveAppHandPreset(this.repo, this.workspace, effective?.manifest ?? {})).profile;
+      || this.inActivePreview(url))) return this.liveHands.envelope.profile;
+    const manifest = project ? await this.previewManifest(project, url) : null;
+    return (await resolveOperationHands(this.repo, this.workspace, manifest?.handPreset))?.profile ?? handProfile();
   }
 
   /**
@@ -1535,7 +1525,7 @@ export class Panel {
     try { return await use(inputs.app); } finally { await inputs.dispose(); }
   }
 
-  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
+  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
     const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
     const catalog = await resolvePluginCatalog(this.workspace, this.repo), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace);
@@ -1546,11 +1536,11 @@ export class Panel {
       const fields = plugin.meta.settings ?? [];
       if (fields.length) plugins[provider.name] = { ...effectiveSettings(fields, pluginPreferenceValues(plugin, prefs)), ...((plugins[provider.name] as Record<string, unknown> | undefined) ?? {}) };
     }
-    const desktopSettings = (plugins.desktop as Record<string, unknown> | undefined) ?? {};
-    if (selection.display === 'desktop' && m.display && m.display !== 'desktop')
-      plugins.desktop = { ...desktopSettings, fullscreen: desktop?.fullscreen ?? false, monitor: 0 };
-    else if (desktop && selection.display === 'desktop')
-      plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: desktop.monitor };
+    const desktopSettings = { ...plugins.desktop as Record<string, unknown> | undefined };
+    // Only an admitted placement names a screen of this machine; an app never does.
+    delete desktopSettings.managedMonitor;
+    if (desktop && selection.display === 'desktop')
+      plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: 0, ...(desktop.monitor?.kind === 'bound' ? { managedMonitor: desktop.monitor.targetKey } : {}) };
     const { selectedPluginDebugTopics } = await import('./debug-topic-contract.ts');
     return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen) };
   }
@@ -1559,8 +1549,9 @@ export class Panel {
    * app-host options from the manifest: the providers and their plugin sections as a config file
    * (--config; the host reads `{ input, display, platform, plugins }`), the host section and the icon.
    */
-  async hostArgs(p: Project, m: Manifest, desktop?: { fullscreen: boolean; monitor: number }, effective?: RoleSelection): Promise<string[]> {
+  async hostArgs(p: Project, m: Manifest, desktop: { fullscreen: boolean; monitor?: MonitorPlacement } | undefined, selection: RoleSelection, versionFrom?: string): Promise<string[]> {
     const h = m.host ?? {};
+    if (h.args?.some(arg => /^--plugin\.desktop\.managedMonitor/.test(arg))) throw new HttpError(409, 'Choose the monitor in Run, not in the host arguments');
     if (h.args?.some(arg => /^--(?:input|config)=/.test(arg))) throw new HttpError(409, 'Choose the hand provider in Hands, not host input/config arguments');
     if (p.readOnly && h.args?.length) throw new HttpError(409, 'Prepare embedded working state before using custom host arguments');
     const key = projectStateKey(this.repo, p);
@@ -1568,10 +1559,8 @@ export class Panel {
     const config = path.join(state, `${this.instanceId}.json`);
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
-    const selection = effective ?? await this.effectiveSelection(m, 'native');
     // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
     // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
-    const versionFrom = this.runVersionFrom.get(p.id);
     const packaging = (versionFrom ? this.packagingChoicesOf(m)[versionFrom] : undefined) ?? this.packagingOf(m);
     const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields, packaging.publishedOnly).version
       : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
@@ -2213,36 +2202,26 @@ ${target.identity.slug}`;
    * stable version above its highest retained one; the decision (version, catalog revision) is captured now and
    * rechecked by the publisher before it mutates anything. Legacy publishers keep their unversioned publish.
    */
-  async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown; runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
-    return this.withPluginServices(async () => this.preparePublish(await this.prepareProject(p), body));
+  async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown } & RunAdmission = {}): Promise<Job> {
+    return this.withPluginServices(async () => { const admission = await this.admitDelivery(p, 'publish', body); return this.preparePublish(await this.prepareProject(p), body, admission); });
   }
-  private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown; runPreset?: unknown; run?: unknown }): Promise<Job> {
+  private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown }, admission: DeliveryAdmission): Promise<Job> {
     const { m: own, publisher, identity, snapshot } = this.publicationTarget(p);
-    // Publish sits on the Run platform, not the selected Build slot. Project only a checked published WebXR owner;
-    // never accept a caller's manifest, change the saved platform or substitute Browser/Desktop Run values.
-    const run = await this.packageRun(body);
-    let m = own;
-    if (run) {
-      const registry = this.runRegistry(), found = classifyRecord(registry, run.values);
-      const build = 'entry' in found ? found.entry.builds : null;
-      const packager = build?.platform ? packagerFor(this.packagers, build.platform)?.packager : undefined;
-      if (!build?.platform || build.target !== 'webxr' || !packager || !publishedOnly(packager))
-        throw new HttpError(400, 'Publication Run values require an available published Headset platform');
-      const choice = `${build.target}:${build.platform}`;
-      // Project onto the checked Build owner on a copy, then use the same binding resolver as Build/Export.
-      m = withPackageRun(switchRunSettings(own, selectPlatform(own, choice), choice), run.values, registry);
-    }
+    // A destination that is not set up is refused whatever settings come with the request.
     const unconfigured = publisherUnconfigured(publisher);
     if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
+    const { settings, controllers } = admission;
+    // Publish follows the Run platform, on a copy: the app's Build platform, route and saved choices stay as they are.
+    const published = projectRunOperation(own, settings), headset = settings.platform === 'headset';
+    const packager = headset ? packagerFor(this.packagers, published.platform ?? '')?.packager : undefined;
+    if (headset && (!packager || !publishedOnly(packager))) throw new HttpError(409, 'Headset (not available): its platform plugin cannot use a published app', { reason: 'platform-unavailable' });
+    const m = headset ? published : own;
     const errors = publisher.validate(identity);
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
-    const selection = await this.effectiveSelection(m, 'webxr');
-    const controllers = await this.appControllerMapping(m);
+    const selection = await this.deliverySelection(published, settings);
     const build = async (ctx: JobContext) => {
-      if (run) ctx.line(run.source);
-      if (run?.warning) ctx.line(`Warning: ${run.warning}`);
-      if (selection.handSkipped) ctx.line(selection.handSkipped);
-      if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
+      await this.runSettings.recheck(settings);
+      for (const line of deliveryLines(admission)) ctx.line(line);
       if (m.scripts?.build) {
         ctx.line('Building current source before publishing.');
         await this.rebuildBrowserOutput(p, m, ctx);
@@ -2252,7 +2231,7 @@ ${target.identity.slug}`;
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
       return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
-        return this.withPublicationInputs(ctx, p, m, selection, controllers, undefined, async app => publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line }));
+        return this.withPublicationInputs(ctx, p, published, selection, controllers, undefined, async app => publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line }));
       }, 'publish', snapshot);
     }
     const version = body.version;
@@ -2269,7 +2248,7 @@ ${target.identity.slug}`;
     const release = { version: version as string, expectedRevision: catalog.revision };
     return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
-      return this.withPublicationInputs(ctx, p, m, selection, controllers, release.version, async app => this.retained(ctx, await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line })));
+      return this.withPublicationInputs(ctx, p, published, selection, controllers, release.version, async app => this.retained(ctx, await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line })));
     }, operation, snapshot, release);
   }
 
@@ -2392,22 +2371,23 @@ ${target.identity.slug}`;
     }));
   }
 
-  private selectedPackager(p: Project) {
-    const packaging = this.packagingOf(this.editableManifest(p));
+  private selectedPackager(m: Manifest) {
+    const packaging = this.packagingOf(m);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     return packagerFor(this.packagers, packaging.platform)!.packager;
   }
 
-  async packageSetupStatus(p: Project): Promise<PackagerSetupStatus> {
-    return this.withPluginServices(() => this.checkPackageSetupStatus(p));
+  /** The package tools of the platform the app builds for; a Build that is under way asks for the one it was accepted with (`m`). */
+  async packageSetupStatus(p: Project, m?: Manifest): Promise<PackagerSetupStatus> {
+    return this.withPluginServices(async () => { this.manifestOf(p); return this.checkPackageSetupStatus(m ?? await this.runSettings.deliveryManifest(p)); });
   }
-  private async checkPackageSetupStatus(p: Project): Promise<PackagerSetupStatus> {
-    const packaging = this.packagingOf(this.manifestOf(p));
+  private async checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> {
+    const packaging = this.packagingOf(m);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     if (!packager.setupStatus) return { state: 'ready' };
     let status: unknown;
-    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(this.manifestOf(p), packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
+    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
     catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
     if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
     // Only the documented fields reach the browser.
@@ -2420,9 +2400,10 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms, step));
   }
   private async preparePackageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
-    const packager = this.selectedPackager(p);
+    this.editableManifest(p);
+    const m = await this.runSettings.deliveryManifest(p), packager = this.selectedPackager(m);
     if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
-    const status = await this.packageSetupStatus(p);
+    const status = await this.packageSetupStatus(p, m);
     if (step !== undefined) {
       // One checklist step: only a missing step the packager marked installable, after its own license.
       const target = status.steps?.find(item => item.id === step);
@@ -2446,7 +2427,7 @@ ${target.identity.slug}`;
     return this.startJob('packager-setup', p.id, `set up package tools (${packager.name})`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       await packager.setup!({ log: ctx.line, acceptTerms });
-      const ready = await this.packageSetupStatus(p);
+      const ready = await this.packageSetupStatus(p, m);
       if (ready.state !== 'ready') throw new Error(ready.reason ?? 'packager prerequisites are not ready after setup');
       ctx.line('Package tools are ready. Build package is available.');
       return { platform: packager.name };
@@ -2454,25 +2435,24 @@ ${target.identity.slug}`;
   }
 
   /**
-   * Source delivery is independent of any platform packager or publication identity. It runs with what the RUN section
-   * shows, exactly as Build packages it (packageRunInputs): the chosen Run preset, else the current Run values.
+   * Source delivery is independent of any platform packager or publication identity. It runs with the app's Run settings,
+   * exactly as Build packages them (deliveryInputs).
    */
-  async sourceExport(p: Project, body: { runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
+  async sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> {
     this.refuseIfBusy(p.id);
     return this.withPluginServices(async () => {
-      const cursor = await this.appCursorOf(p);
+      const admission = await this.admitDelivery(p, 'export', body), { settings } = admission;
       p = await this.prepareProject(p);
       const own = this.editableManifest(p);
       if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
-      const { run, m, selection, plugins: runPlugins, config, controllers } = await this.packageRunInputs(own, body, cursor);
+      const { m, selection, plugins: runPlugins, config, controllers } = await this.deliveryInputs(own, admission);
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
-        await this.checkHandPackageSupport(m);
-        if (run?.warning) ctx.line(`Warning: ${run.warning}`);
-        if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
-        // The platform is the app's own Build tab choice (Desktop: none; Station: station), never a Run preset's.
-        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}, from the app's Build tab`);
-        if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
+        await this.runSettings.recheck(settings);
+        await this.checkHandPackageSupport(settings);
+        for (const line of deliveryLines(admission)) ctx.line(line);
+        // Desktop: none; Browser's paired Build platform is Station.
+        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}`);
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
         const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
@@ -2491,7 +2471,7 @@ ${target.identity.slug}`;
           }
           await this.ensureBrowserBuild(p, m, ctx);
           const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
-          native = { workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
+          native = { debug: await this.deliveryDebug(settings), workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
             handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
             handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config,
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
@@ -2501,118 +2481,99 @@ ${target.identity.slug}`;
         // Named like the app's package: its package title, else the app name.
         const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
         const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
-        const result = await this.withStage('source', ctx.line, stage => exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(stage.root, 'inputs'), out, workDir));
+        const result = await this.withStage('source', ctx.line, stage => exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, ...renderDeliveryOptions(m), ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(stage.root, 'inputs'), out, workDir));
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
       });
     });
   }
 
-  private async checkHandPackageSupport(m: Manifest) {
-    if (buildTargetOf(m) === 'webxr' || !selectionOf(m).inputs?.includes('hand')) return;
-    const preset = await resolveAppHandPreset(this.repo, this.workspace, m);
+  /** Hand processing chosen for this delivery can be packaged; a web page never processes hands. */
+  private async checkHandPackageSupport({ target, hands }: AdmittedRunSettings) {
+    if (!target.startsWith('host:') || !hands) return;
     const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-    const support = handPackageSupport(preset.postprocessing, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
+    const support = handPackageSupport(hands.postprocessing, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
     const reason = support.reason;
     if (reason) throw new HttpError(409, reason);
   }
 
+  /** The settings a delivery uses, taken once before it waits or prepares anything. */
+  private async admitDelivery(p: Project, operation: 'publish' | 'build' | 'export', { settings, receipt }: RunAdmission): Promise<DeliveryAdmission> {
+    const admitted = settings ?? await this.runSettings.capture(p, operation, receipt), own = this.manifestOf(p);
+    // A page keeps its own bindings; a headset's are those of the app on that headset.
+    return { settings: admitted, controllers: structuredClone(await this.appControllerMapping(operation === 'publish' && admitted.platform !== 'headset' ? own : projectRunOperation(own, admitted))) };
+  }
+  /** The admitted inputs as a delivery takes them. A headset uses its own WebXR hands, never a Hands preset or a desktop tracker. */
+  private async deliverySelection(m: Manifest, settings: AdmittedRunSettings): Promise<ReturnType<typeof admittedSelection> & { headsetInputs?: XrInputs }> {
+    const selection = admittedSelection(settings);
+    if (settings.platform !== 'headset') return selection;
+    const headsetInputs = headsetInputsOf(m), hands = resolveHeadsetInput(selectionOf(m).inputs ?? [], headsetInputs.hands, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders));
+    return { ...selection, input: hands.input, inputs: hands.inputs, platform: selectionOf(m).platform, handPolicy: hands.policy, headsetInputs };
+  }
+  /** The admitted Debug overlay with the files it needs offline; nothing when it is off or empty of layouts. */
+  private async deliveryDebug({ debug }: AdmittedRunSettings) { return debug?.preset ? this.debugTools.portableConfig(debug, debug.preset) : undefined; }
   /**
-   * What a package runs with: the chosen Run preset, else the current Run values the page sent (also when the chosen
-   * preset was deleted, with a warning). Without either the app's own settings are packaged, as before.
+   * What a package runs with, for Build and Export alike: the app with its admitted Run settings on a copy, the plugins they
+   * need and the host configuration. The platform is the one Build makes from the Run platform; a screen of this machine never ships.
    */
-  /**
-   * What a package runs with, exactly as the RUN section shows it, for Build and Export alike: the app with the chosen Run
-   * preset's values (else the current Run values the page sent) applied, its effective selection, the plugins that
-   * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
-   * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
-   */
-  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, appCursor: AppCursor = {}) {
-    const run = buildTargetOf(own) === 'webxr' && !own.platform ? null : await this.packageRun(body);
-    const m = withPackageRun(own, run?.values, this.runRegistry());
-    const packaging = this.packagingOf(m);
+  private async deliveryInputs(own: Manifest, { settings, controllers }: DeliveryAdmission) {
+    // A delivery that waited finds here that something it was accepted with is gone.
+    await this.runSettings.recheck(settings);
+    const m = projectRunOperation(own, settings), packaging = this.packagingOf(m);
     const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
-    const headset = buildTargetOf(m) === 'webxr';
-    const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
-    const controllers = await this.appControllerMapping(m);
+    const headset = buildTargetOf(m) === 'webxr', selection = await this.deliverySelection(m, settings);
+    await this.requirePlatform(selection.platform);
     const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && found?.standalone) delete config.plugins[packaging.platform];
     if (config) {
-      const runtime = resolveRun({ operation: 'host-runtime', backend: 'package', display: selection.display, run: run?.values,
-        forcedFullscreen: found?.fullscreen, platformFullscreen: m.plugins?.[packaging.platform]?.fullscreen });
-      if (selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined), fullscreen: runtime.desktopFullscreen };
+      // Only Desktop chooses how a native window opens; built from Browser, the platform keeps its own choice.
+      const chosen = settings.platform === 'desktop' ? (settings.intent as PortableRunValuesByPlatform['desktop']).general?.fullscreen : undefined;
+      const fullscreen = chosen ?? (settings.fullscreen || m.plugins?.[packaging.platform]?.fullscreen === 'true');
+      const runtime = resolveRun({ operation: 'host-runtime', backend: 'package', display: selection.display, run: { fullscreen, flat: settings.flat }, forcedFullscreen: found?.fullscreen });
+      const { managedMonitor: _screen, monitor: _index, ...desktop } = (config.plugins.desktop ?? {}) as Record<string, unknown>;
+      if (selection.display === 'desktop') config.plugins.desktop = { ...desktop, fullscreen: runtime.desktopFullscreen };
+      else if (config.plugins.desktop) config.plugins.desktop = desktop;
       Object.assign(config, runtime.config);
+      // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
+      if (isCursorStyle(m.cursor)) Object.assign(config, { cursor: m.cursor });
+      if (isCursorScale(m.cursorScale)) Object.assign(config, { cursorScale: m.cursorScale });
     }
-    // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
-    if (config && isCursorStyle(appCursor.cursor)) Object.assign(config, { cursor: appCursor.cursor });
-    if (config && isCursorScale(appCursor.cursorScale)) Object.assign(config, { cursorScale: appCursor.cursorScale });
-    return { run, m, selection, plugins, config, packaging, controllers };
-  }
-  /** An app's cursor style and scale: a bundled app's personal choice (its run settings), else its manifest's. */
-  private async appCursorOf(p: Project): Promise<AppCursor> {
-    const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values : undefined;
-    return { cursor: personal?.cursor ?? p.manifest?.cursor, cursorScale: personal?.cursorScale ?? p.manifest?.cursorScale };
+    return { m, selection, plugins, config, packaging, controllers };
   }
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
-  private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
-    const registry = this.runRegistry(), current = body.run === undefined || body.run === null ? null : runPresetValues(body.run, registry);
-    if (typeof body.runPreset === 'string' && body.runPreset) {
-      const preset = (await readRunPresets(this.repo, this.workspace, registry)).presets.find(entry => entry.id === body.runPreset);
-      if (preset) return { values: runPresetValues(preset, registry), source: `Run preset "${preset.name}"` };
-      if (current) return { values: current, source: 'current Run values', warning: 'The chosen Run preset no longer exists; packaging the current Run values instead.' };
-      throw new HttpError(409, 'The chosen Run preset no longer exists; choose another one');
-    }
-    return current ? { values: current, source: 'current Run values' } : null;
-  }
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }): Promise<Job> {
-    validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
-    // A host Rebuild in progress replaces the host, the plugins and the service catalogs: the Build waits behind it in
-    // the queue and reads all of them, and asks nothing, when it starts.
-    if (this.jobs.running().some(job => job.kind === 'host-rebuild')) {
-      const cursor = await this.appCursorOf(p), name = this.manifestOf(p)?.name ?? p.id;
-      return this.startJob('package', p.id, `build package: ${name}`, async ctx => this.withPluginServices(async () => {
-        const run = await this.packageRun(body), own = this.manifestOf(p);
-        if (own) await this.checkHandPackageSupport(withPackageRun(own, run?.values, this.runRegistry()));
-        const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
-        return recipe.work(ctx);
-      }));
-    }
-    const run = await this.packageRun(body);
-    // During refresh the service catalogs are deliberately empty: refuse admission before
-    // inspecting project or publication state, just as the other service consumers do.
-    if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const own = this.manifestOf(p), manifest = own ? withPackageRun(own, run?.values, this.runRegistry()) : own;
-    if (manifest) {
-      const platform = this.packagingOf(manifest).platform;
-      await this.checkHandPackageSupport(manifest);
-      try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
-      catch (error) { throw new HttpError(409, (error as Error).message); }
-    }
-    // Read before preparing: a bundled app keeps its cursor as a personal choice of the original project.
-    const cursor = await this.appCursorOf(p);
-    if (await this.preparationNeeded({ action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' })) {
+  async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+    // During refresh the service catalogs are deliberately empty: refuse admission before inspecting project or publication
+    // state, just as the other service consumers do. A host Rebuild running or queued is waited for in the queue instead.
+    const waiting = this.jobs.active().some(job => job.kind === 'host-rebuild');
+    if (!waiting && (this.changingPlugins || this.preparingRebuild)) throw this.servicesRefusal('Plugin services are changing; retry after the update');
+    // What is packaged is decided now, also for a Build that waits; only the host, plugins and compiled output are those found then.
+    const admission = await this.admitDelivery(p, 'build', body), { settings } = admission, manifest = projectRunOperation(this.manifestOf(p), settings);
+    await this.checkHandPackageSupport(settings);
+    const prepare = () => this.withPluginServices(async () => this.preparePackageBuild(await this.prepareProject(p), body, admission));
+    if (waiting) return this.startJob('package', p.id, `build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
+    const platform = this.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
+    try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
+    catch (error) { throw new HttpError(409, (error as Error).message); }
+    if (await this.preparationNeeded({ action: 'package', native })) {
       p = await this.prepareProject(p);
       return this.startJob('package', p.id, `build package: ${p.manifest?.name ?? p.id}`, async ctx => {
-        await this.prepareFor(ctx, { action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' });
-        return this.withPluginServices(async () => {
-          const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
-          return recipe.work(ctx);
-        });
+        await this.prepareFor(ctx, { action: 'package', native });
+        return (await prepare()).work(ctx);
       });
     }
     return this.withPluginServices(async () => {
-      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
+      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, admission);
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: AppCursor) {
-    const own = this.editableManifest(p);
-    const { run, m, selection, plugins, config, packaging, controllers } = await this.packageRunInputs(own, body, cursor);
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }, admission: DeliveryAdmission) {
+    const own = this.editableManifest(p), { settings } = admission;
+    const { m, selection, plugins, config, packaging, controllers } = await this.deliveryInputs(own, admission);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
-    const setup = await this.packageSetupStatus(p);
+    const setup = await this.packageSetupStatus(p, m);
     if (setup.state !== 'ready') throw new HttpError(409, setup.reason ?? 'package tools are not ready: run Setup before building', { needsSetup: setup.state });
     const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager));
     const str = (k: string) => baseIdentity[k];
@@ -2666,11 +2627,12 @@ ${target.identity.slug}`;
     // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
     if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
-    const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     const { embed, launchUrl } = publication;
+    // The overlay's files ship beside the app, so a package that opens the published page has none.
+    const debug = embed === false ? undefined : await this.deliveryDebug(settings);
     const selectedMesh = meshChoice(mesh?.choice);
     if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
       try { await checkPublishedAddress(launchUrl); }
@@ -2680,6 +2642,7 @@ ${target.identity.slug}`;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
       throwIfJobCancelled(ctx);
+      await this.runSettings.recheck(settings);
       // Explicit Build only: private machine resources are ready before staging or replacing old output.
       await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => ctx.line(line), signal: ctx.signal });
       throwIfJobCancelled(ctx);
@@ -2695,9 +2658,7 @@ ${target.identity.slug}`;
         }
       }
       await this.ensureBrowserBuild(p, m, ctx);
-      if (run?.warning) ctx.line(`Warning: ${run.warning}`);
-      if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
-      if (controllers) for (const line of controllerMappingLog(controllers)) ctx.line(line);
+      for (const line of deliveryLines(admission)) ctx.line(line);
       ctx.line(headset
         ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
         : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
@@ -2717,7 +2678,7 @@ ${target.identity.slug}`;
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
-        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, controllerMapping: options.controllerMapping, log: options.log };
+        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, rendering: options.rendering, controllerMapping: options.controllerMapping, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
       // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
@@ -2779,7 +2740,7 @@ ${target.identity.slug}`;
 
   /** The cursor style and scale a running app reads live (GET /api/app-cursor): this run's temporary choice, else the saved one. */
   async appCursor(p: Project): Promise<AppCursor> {
-    const cursor = this.runtimeSettings(p.id)?.cursor ?? await this.appCursorOf(p);
+    const cursor = this.runtimeSettings(p.id)?.cursor ?? this.runningManifest(p);
     return { cursor: resolveCursorStyle(cursor.cursor), cursorScale: isCursorScale(cursor.cursorScale) ? cursor.cursorScale : CURSOR_SCALE.default };
   }
 
@@ -2831,7 +2792,7 @@ ${target.identity.slug}`;
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
   appRendering(p: Project): RenderingChoice {
-    return renderForRuntime(p.manifest ?? undefined, this.runtimeSettings(p.id)?.rendering);
+    return renderForRuntime(this.runningManifest(p), this.runtimeSettings(p.id)?.rendering);
   }
 
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
@@ -2924,15 +2885,15 @@ ${target.identity.slug}`;
   }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  async preview(p: Project, mode: RunMode, flat: boolean | undefined, token: string, options: { fullscreen?: boolean; monitor?: number; clientPort: number }, prepared?: JobContext): Promise<string | Job> {
-    if (p.manifest?.target === 'webxr' && p.manifest.platform) throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number }, prepared?: JobContext): Promise<string | Job> {
+    const settings = await this.admitLaunch(p, 'browser-preview', options), launch = { clientPort: options.clientPort, settings };
     if (!prepared && await this.preparationNeeded({ action: 'browser' }))
-      return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, flat, token, options, ctx) })));
+      return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     this.refuseIfLaunchBlocked(p, this.launchState(p));
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
+    this.refuseDuringUpdate();
     if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
     this.refuseCaptureConflict();
     this.preparingPreview = true;
@@ -2940,10 +2901,29 @@ ${target.identity.slug}`;
       return await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
         const effective = mode === 'dev' || p.workingRoot ? await this.prepareProject(p) : p;
         await this.prepareCatalogIcons(effective, prepared);
-        return this.preparePreview(effective, mode, flat ?? effective.runDefaults?.flat, token, options);
+        return this.preparePreview(effective, mode, settings, token, options.clientPort);
       }, release => this.holdProjectRun(release));
     }
     finally { this.preparingPreview = false; }
+  }
+  /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
+  private async admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
+    if (settings) return settings;
+    this.refuseDuringUpdate();
+    this.refuseCaptureConflict();
+    await this.waitForPluginChange(undefined, () => this.changingPlugins);
+    this.refuseIfLaunchBlocked(p, { restartPending: this.restartPending, changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache });
+    return this.runSettings.capture(p, operation, receipt);
+  }
+  private refuseDuringUpdate(): void {
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
+  }
+  /** The app as a launch uses it: its own settings, a bundled app's personal ones, and over them the admitted Run choices. */
+  private async launchManifest(p: Project, settings: AdmittedRunSettings): Promise<Manifest> {
+    const manifest = projectRunOperation(this.manifestOf(p), settings);
+    if (!p.readOnly) return manifest;
+    const personal = await readProjectRunSettings(this.repo, this.workspace, p, { selection: { inputs: manifest.inputs, display: manifest.display, handPreset: settings.hands?.presetId } });
+    return projectRunOperation(withRunSettings(p, personal).manifest!, settings);
   }
 
   /**
@@ -2970,7 +2950,7 @@ ${target.identity.slug}`;
     const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
     if (body.rendering !== undefined) {
       if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
-      const manifest = this.manifestOf(p);
+      const manifest = this.runningManifest(p);
       next.rendering = patchRenderIntent(manifest, current.rendering ?? renderIntent(manifest), this.renderEdit(body.rendering), current.renderingBaseline);
     }
     if (body.cursor !== undefined) {
@@ -2978,7 +2958,7 @@ ${target.identity.slug}`;
       if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'cursor must be an object');
       if (c.cursor !== undefined && !isCursorStyle(c.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
       if (c.cursorScale !== undefined && !isCursorScale(c.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
-      const base = current.cursor ?? await this.appCursorOf(p);
+      const { cursor, cursorScale } = this.runningManifest(p), base = current.cursor ?? { cursor, cursorScale };
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
@@ -2996,6 +2976,8 @@ ${target.identity.slug}`;
     }
     return this.setRuntimeSettings(p.id, next);
   }
+  /** The running app as it was admitted; another app as it is. */
+  private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
     const run = this.runner.state();
     if (!this.runner.busy || run.projectId !== projectId || run.startedMs === null) throw new HttpError(409, 'The app is not running; settings save normally');
@@ -3012,12 +2994,8 @@ ${target.identity.slug}`;
     return this.nativeHandPolicy !== null && !!this.liveHands && query.get('run') === this.liveHands.envelope.runId;
   }
 
-  private async preparePreview(p: Project, mode: RunMode, flat: boolean | undefined, token: string, options: { fullscreen?: boolean; monitor?: number; clientPort: number }): Promise<string> {
-    const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
-    if (settings) p = withRunSettings(p, settings);
-    const { flat: launchFlat, desktop: browser, projection } = resolveRun({ operation: 'managed-launch', backend: 'preview',
-      requested: { flat, desktop: options }, personal: settings?.values });
-    const m = this.manifestOf(p);
+  private async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: number): Promise<string> {
+    const m = await this.launchManifest(p, settings), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
@@ -3031,12 +3009,14 @@ ${target.identity.slug}`;
     // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
     const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     const session = randomUUID();
-    const selection = await this.effectiveSelection(m, 'webxr');
-    const mouseEnabled = selection.inputs?.includes('mouse') ?? true;
+    await this.runSettings.recheck(settings);
+    const selection = admittedSelection(settings);
+    const mouseEnabled = selection.inputs.includes('mouse');
     this.activeHandSource = selection.handSource;
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    this.previewProjection = { route, token, session, fullscreen: browser.fullscreen, monitor: browser.monitor, projection,
+    this.activeRun = { projectId: p.id, manifest: m };
+    this.previewProjection = { route, token, session, fullscreen, projection,
       projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr' };
     this.activeHandPresetId = selection.handPresetId;
     const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
@@ -3045,7 +3025,20 @@ ${target.identity.slug}`;
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: launchFlat }, mode, async (devUrl) => {
+      const open = async (address: string, started: (child: ChildProcess) => void) => {
+        const monitors = () => this.monitors();
+        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors });
+        // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
+        const hold = new URL('/preview-hold.html', this.panelUrl!);
+        hold.searchParams.set('token', token);
+        hold.searchParams.set('session', session);
+        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel });
+        const current = this.previewProjection;
+        if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
+        current.release = address;
+        return child;
+      };
+      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat }, mode, async (devUrl, started) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3061,32 +3054,32 @@ ${target.identity.slug}`;
         for (const [key, value] of renderingLaunchParameters(renderForRuntime(m))) url.searchParams.set(key, value);
         for (const [key, value] of appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues))) url.searchParams.set(key, value);
         url.searchParams.set('app-preview-session', session);
-        url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
+        url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
-        if (!devUrl) return this.launchBrowser(href, options.clientPort, browser.monitor, browser.fullscreen);
+        if (!devUrl) return open(href, started);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
         wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
-        return this.launchBrowser(wrapper.href, options.clientPort, browser.monitor, browser.fullscreen);
+        return open(wrapper.href, started);
       });
     } catch (e) {
-      if (this.previewProjection?.token === token) { this.previewProjection = null; this.setLiveHands(null); }
-      throw new HttpError(400, (e as Error).message);
+      if (this.previewProjection?.token === token && this.previewProjection.session === session) this.endRun();
+      throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
     }
     return href;
   }
 
   /** flat: Orthographic managed camera; non-desktop displays also start mono and may switch live. */
-  async run(p: Project, mode: RunMode, flat?: boolean, cameraView?: boolean, desktop?: { fullscreen?: boolean; monitor?: number }, prepared?: JobContext, debugPreset?: string, handTimeline = false): Promise<void | Job> {
-    if (p.manifest && buildTargetOf(p.manifest) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
+  async run(p: Project, mode: RunMode, options: RunOptions = {}, prepared?: JobContext): Promise<void | Job> {
+    const settings = await this.admitLaunch(p, 'native-run', options), launch = { ...options, settings };
     if (!prepared && await this.preparationNeeded({ action: 'run', native: true })) {
       if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
       return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
-        await this.run(p, mode, flat, cameraView, desktop, ctx, debugPreset, handTimeline);
+        await this.run(p, mode, launch, ctx);
         return { launched: true };
       }));
     }
@@ -3112,10 +3105,7 @@ ${target.identity.slug}`;
           }
         } else if (mode === 'dev' || p.workingRoot) p = await this.prepareProject(p);
         await this.prepareCatalogIcons(p, prepared);
-        const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
-        const run = resolveRun({ operation: 'managed-launch', backend: 'native', requested: { flat, desktop, debugPreset }, personal: settings?.values, runDefaults: p.runDefaults });
-        // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
-        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, run.flat, cameraView ?? false, run.desktop, run.debugPreset, handTimeline);
+        await this.runNative(p, mode, launch);
       }, release => this.holdProjectRun(release));
     }
     finally { this.preparingNativeRun = false; }
@@ -3133,8 +3123,7 @@ ${target.identity.slug}`;
       const prefix = projectPreviewRoute(p);
       let enabledKinds: string[] = [], label = p.manifest.name;
       if (page.pathname.startsWith(prefix)) {
-        const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
-        const m = this.manifestOf(effective); enabledKinds = nativeInputKinds(selectionOf(m).inputs ?? []); label = m.name;
+        const m = await this.runSettings.savedManifest(p); enabledKinds = nativeInputKinds(selectionOf(m).inputs ?? []); label = m.name;
       }
       children.push({ prefix, generations: p.origin === 'bundled', appId: p.id,
         label: label.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App', enabledKinds });
@@ -3142,8 +3131,8 @@ ${target.identity.slug}`;
     return nativeInputDocumentPolicy(url, root, origin, children);
   }
 
-  private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string, handTimeline = false): Promise<void> {
-    const m = this.manifestOf(p);
+  private async runNative(p: Project, mode: RunMode, { settings, cameraView = false, handTimeline = false, versionFrom }: RunOptions & { settings: AdmittedRunSettings }): Promise<void> {
+    const m = await this.launchManifest(p, settings), { flat } = settings;
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
@@ -3151,9 +3140,11 @@ ${target.identity.slug}`;
     const fresh = await resolvedHostFreshness(this.repo, this.workspace);
     if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
-    const selection = await this.effectiveSelection(m, 'native');
+    await this.runSettings.recheck(settings);
+    const selection: ReturnType<typeof admittedSelection> & { handProfileRun?: RoleSelection['handProfileRun'] } = admittedSelection(settings);
+    await this.requirePlatform(selection.platform);
     const runtime = resolveRun({ operation: 'host-runtime', backend: 'native', display: selection.display, flat });
-    const debug = await this.debugTools.nativeConfig(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
+    const debug = settings.debug && this.debugTools.managedConfig(settings.debug, settings.debug.preset, this.panelUrl ?? 'http://127.0.0.1:5180/');
     this.activeHandSource = selection.handSource;
     const chosen = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
     const missing = await this.missingPlugins(chosen);
@@ -3164,6 +3155,7 @@ ${target.identity.slug}`;
     const attemptedAt = Date.now();
     // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
     const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
+    this.activeRun = { projectId: p.id, manifest: m };
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
@@ -3197,7 +3189,7 @@ ${target.identity.slug}`;
     }
     try {
       await this.runner.start({
-        projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', handTimeline, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -3206,14 +3198,16 @@ ${target.identity.slug}`;
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
-        hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
+        hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, { fullscreen: settings.fullscreen, monitor: settings.bindings.monitor }, nativeSelection, versionFrom)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
+        ...(settings.bindings.monitor?.kind === 'bound' ? { placement: { label: settings.bindings.monitorLabel } } : {}),
       });
       // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
       this.meshRun?.appStarted();
     } catch (e) {
-      this.nativeHandPolicy = null; this.setLiveHands(null); await this.stopMesh();
+      if (!this.activeRun || this.activeRun.manifest === m) { this.endRun(); await this.stopMesh(); }
       const last = this.runner.state().last;
       const output = last?.projectId === p.id && last.endedMs >= attemptedAt ? last.lines : null;
+      if (e instanceof HttpError) throw e;
       throw new HttpError(400, (e as Error).message, output?.length ? output.join('\n') : undefined);
     }
   }
@@ -3223,9 +3217,9 @@ ${target.identity.slug}`;
    * wait for it instead of refusing. A restart, or an update still running after the limit, is refused as before.
    */
   pluginChangeWaitMs = PLUGIN_CHANGE_WAIT_MS;
-  private async waitForPluginChange(limitMs = this.pluginChangeWaitMs): Promise<void> {
+  private async waitForPluginChange(limitMs = this.pluginChangeWaitMs, changing = () => this.changingPlugins || this.preparingRebuild): Promise<void> {
     const until = Date.now() + limitMs;
-    while ((this.changingPlugins || this.preparingRebuild) && !this.restartPending && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 200));
+    while (changing() && !this.restartPending && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 200));
   }
 
   private launchState(p: Project): LaunchState {
@@ -3466,10 +3460,10 @@ ${target.identity.slug}`;
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
         return true;
       case 'export-source':
-        sendJson(res, 202, jobSummary(await this.sourceExport(p, await readJson(req))));
+        sendJson(res, 202, jobSummary(await this.sourceExport(p, actionBody<RunAdmission>(await readJson(req), []))));
         return true;
       case 'package':
-        sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));
+        sendJson(res, 202, jobSummary(await this.packageBuild(p, actionBody<{ version?: string; confirm?: string[] }>(await readJson(req), ['version', 'confirm']))));
         return true;
       case 'package-setup': {
         const body = await readJson<{ acceptTerms?: unknown; step?: unknown }>(req);
@@ -3479,7 +3473,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'publish':
-        sendJson(res, 202, jobSummary(await this.publish(p, await readJson(req))));
+        sendJson(res, 202, jobSummary(await this.publish(p, actionBody<{ version?: unknown; expectedRevision?: unknown }>(await readJson(req), ['version', 'expectedRevision']))));
         return true;
       case 'activate':
         sendJson(res, 202, jobSummary(await this.activate(p, await readJson(req))));
@@ -3522,14 +3516,11 @@ ${target.identity.slug}`;
         sendJson(res, 200, { opened: true });
         return true;
       case 'preview': {
-        const selected = this.manifestOf(p);
-        if (selected.target === 'webxr' && selected.platform) throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');
-        const { mode, flat, fullscreen, token, monitor } = await readJson<{ mode?: RunMode; flat?: boolean; fullscreen?: boolean; token?: string; monitor?: number }>(req);
-        if (p.readOnly) validateRunOverrides(Object.fromEntries(Object.entries({ flat, fullscreen, monitor }).filter(([, value]) => value !== undefined)));
+        const { receipt, mode, token } = actionBody<{ mode?: RunMode; token?: string }>(await readJson(req), ['mode', 'token']);
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
         const runMode: RunMode = mode;
         const previewToken = typeof token === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(token) ? token : randomUUID();
-        const screen = Number.isInteger(monitor) && monitor! >= 0 && monitor! <= 255 ? monitor! : 0;
+        const admitted = { settings: await this.admitLaunch(p, 'browser-preview', { receipt }), clientPort: req.socket.remotePort ?? 0 };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && p.origin === 'bundled' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {
             if (ctx) {
@@ -3541,10 +3532,7 @@ ${target.identity.slug}`;
             }
             p = await this.reloadPreparedProject(p);
           }
-          return this.preview(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, previewToken, {
-            fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true,
-            monitor: p.readOnly && monitor === undefined ? undefined : screen, clientPort: req.socket.remotePort ?? 0,
-          }, ctx);
+          return this.preview(p, runMode, previewToken, admitted, ctx);
         });
         // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
         if (await this.preparationNeeded({ action: 'browser' }) || this.jobs.conflict('preview-run', p.id)) {
@@ -3553,20 +3541,16 @@ ${target.identity.slug}`;
           sendJson(res, 202, jobSummary(job)); return true;
         }
         const url = await launch();
-        sendJson(res, typeof url === 'string' ? 200 : 202, typeof url === 'string' ? { url, fullscreen: this.previewProjection?.fullscreen ?? false, monitor: this.previewProjection?.monitor ?? 0 } : jobSummary(url));
+        sendJson(res, typeof url === 'string' ? 200 : 202, typeof url === 'string' ? { url, fullscreen: this.previewProjection?.fullscreen ?? false } : jobSummary(url));
         return true;
       }
       case 'run': {
-        if (buildTargetOf(this.manifestOf(p)) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
-        const { mode, flat, cameraView, fullscreen, monitor, debugPreset, versionFrom, handTimeline } = await readJson<{ mode?: RunMode; flat?: boolean; cameraView?: boolean; fullscreen?: boolean; monitor?: number; debugPreset?: string; versionFrom?: unknown; handTimeline?: unknown }>(req);
-        if (handTimeline !== undefined && typeof handTimeline !== 'boolean') throw new HttpError(400, 'handTimeline must be a boolean');
-        // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
-        if (typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p))) this.runVersionFrom.set(p.id, versionFrom);
-        else this.runVersionFrom.delete(p.id);
-        validateRunOverrides(Object.fromEntries(Object.entries({ debugPreset }).filter(([, value]) => value !== undefined)));
-        if (p.readOnly) validateRunOverrides(Object.fromEntries(Object.entries({ flat, cameraView, fullscreen, monitor }).filter(([, value]) => value !== undefined)));
+        const { receipt, mode, cameraView, versionFrom, handTimeline } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline']);
+        for (const [name, value] of Object.entries({ handTimeline, cameraView })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
         const runMode = mode === 'dev' ? 'dev' : 'built';
-        const screen = Number.isInteger(monitor) && monitor! >= 0 && monitor! <= 255 ? monitor! : 0;
+        // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
+        const admitted: RunOptions = { settings: await this.admitLaunch(p, 'native-run', { receipt }), cameraView, handTimeline,
+          ...(typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p)) ? { versionFrom } : {}) };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {
             if (ctx) {
@@ -3578,8 +3562,7 @@ ${target.identity.slug}`;
             }
             if (p.origin === 'bundled') p = await this.reloadPreparedProject(p);
           }
-          return this.run(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, p.readOnly && cameraView === undefined ? undefined : cameraView === true,
-            { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset, handTimeline === true);
+          return this.run(p, runMode, admitted, ctx);
         });
         // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
         if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
@@ -3741,16 +3724,6 @@ ${target.identity.slug}`;
       const saved = await mutateControllerMappings(this.repo, this.workspace, action, ['duplicate', 'reorder', 'custom', 'save', 'reset'].includes(action) ? undefined : api[2], await readJson<Record<string, unknown>>(req));
       this.hub.send('controller-mappings-changed', {});
       sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
-      return true;
-    }
-    if (api[0] === 'run' && api[1] === 'presets') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await readRunPresets(this.repo, this.workspace, this.runRegistry())); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
-      if (!action) return false;
-      const saved = await mutateRunPresets(this.repo, this.workspace, action, action === 'add' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req), this.runRegistry());
-      this.hub.send('run-presets-changed', {});
-      sendJson(res, 200, saved);
       return true;
     }
     if (api[0] === 'hands' && api[1] === 'presets') {
@@ -4157,6 +4130,11 @@ ${target.identity.slug}`;
           live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision, ...(correction ? { correction } : {}) });
         }
         res.setHeader('cache-control', 'no-store'); sendJson(res, 200, live.envelope); return true;
+      }
+      case 'GET preview/hold': {
+        const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams, current = this.previewProjection;
+        if (!current || !this.runner.busy || query.get('token') !== current.token || query.get('session') !== current.session) throw new HttpError(404, 'The preview is not waiting');
+        res.setHeader('cache-control', 'no-store'); sendJson(res, 200, { href: current.release ?? null }); return true;
       }
       case 'GET preview/projection': {
         const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;

@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DebugOverlayConfig } from '@app/runtime/core';
+import { composeDebugLayouts } from './debug-layouts.ts';
+import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
 import { readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
 import { validShortcut } from '../ui/shortcut.js';
 import { PANEL_DIR } from './env.ts';
@@ -12,7 +14,7 @@ import { pluginServiceContext } from './plugin-service.ts';
 import { readJson, sendJson, HttpError } from './http.ts';
 
 export const DEBUG_EXPORT = 'debug-module';
-interface Instance { listPresets?(): Promise<{id:string;name:string}[]>; overlayDirectory?(): string; resolvePreset?(choice?: string): Promise<DebugOverlayConfig['preset'] | null>; handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
+interface Instance { resolveLayouts?(ids?: readonly string[]): Promise<{ revision: string; layouts: DebugLayout[]; overlay: DebugOverlayOptions; missingIds: string[] }>; listPresets?(): Promise<{id:string;name:string}[]>; overlayDirectory?(): string; resolvePreset?(choice?: string): Promise<DebugOverlayConfig['preset'] | null>; handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
 
 /**
  * The Debug module: the core owns the /debug/ page, its route and menu entry; the enabled plugin that exports
@@ -73,20 +75,33 @@ export class DebugTools {
     if (!preset) return undefined;
     return { shortcut: await this.shortcut(), module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset) };
   }
-  async nativeConfig(choice: string | undefined, panelUrl: string): Promise<DebugOverlayConfig | undefined> {
-    const config=await this.resolve(choice,panelUrl);
-    if(config || choice !== 'none' || !(await this.available()))return config;
-    // Keep the shell shortcut registered so availability can change mid-run even without Keyboard input.
-    return {available:false,shortcut:await this.shortcut(),module:new URL('/debug/tools/cards.mjs',panelUrl).href,charts:new URL('/charts/index.js',panelUrl).href,preset:{cards:[]}};
+  /** What an app operation may use of Debug, read once: every stored layout and the shortcut. Null without a usable owner. */
+  async operationState(): Promise<DebugOperationState | null> {
+    let instance: Instance;
+    try { instance = await this.get(); } catch (error) { if ((error as { code?: string }).code === 'plugin-unavailable') return null; throw error; }
+    if (!instance.resolveLayouts) return null;
+    const { owner, state } = await this.shortcutState(), shortcut = state.values.shortcut ?? 'Ctrl+KeyD';
+    if (!validShortcut(shortcut)) throw new HttpError(409, 'The Debug overlay shortcut is invalid; choose another one in Debug');
+    const { revision, layouts, overlay } = await instance.resolveLayouts();
+    return { owner: owner.key, libraryRevision: revision, shortcutRevision: state.revision, shortcut: shortcut as string, layouts, overlay };
   }
-  async listPresets() { return (await this.get()).listPresets?.() ?? []; }
-  async packageSnapshot(choice?: string) {
-    const config = await this.resolve(choice, 'http://127.0.0.1/');
-    if (!config) return undefined;
+  /** The overlay a panel-owned run shows; without a preset only the shortcut is registered, so a layout can be chosen mid-run. */
+  managedConfig(state: Pick<DebugOperationState, 'shortcut'>, preset: DebugOverlayConfig['preset'] | null, panelUrl: string): DebugOverlayConfig {
+    return { ...(preset ? {} : { available: false }), shortcut: state.shortcut, module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset ?? { cards: [] }) };
+  }
+  /** Several layouts as one overlay for a running app; null when none of them exists. */
+  async composed(layoutIds: readonly string[], panelUrl: string): Promise<DebugOverlayConfig | null> {
+    const state = await this.operationState();
+    const preset = state && composeDebugLayouts(state.layouts.filter(layout => layoutIds.includes(layout.id)), state.overlay);
+    return state && preset ? this.managedConfig(state, preset, panelUrl) : null;
+  }
+  /** The same overlay for delivery, with the files it needs offline. */
+  async portableConfig(state: Pick<DebugOperationState, 'shortcut'>, preset: DebugOverlayConfig['preset']) {
     const cardsDir = (await this.get()).overlayDirectory?.();
     if (!cardsDir) throw new Error('The Debug plugin cannot provide portable overlay files.');
-    return { config: { ...config, module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js' }, cardsDir, chartsDir: path.join(this.core, 'packages/charts/src') };
+    return { config: { ...this.managedConfig(state, preset, 'http://127.0.0.1/'), module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js' }, cardsDir, chartsDir: path.join(this.core, 'packages/charts/src') };
   }
+  async listPresets() { return (await this.get()).listPresets?.() ?? []; }
   async available(): Promise<boolean> { try { await this.get(); return true; } catch { return false; } }
   async status() {
     try {

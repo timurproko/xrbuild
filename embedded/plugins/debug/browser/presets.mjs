@@ -2,7 +2,8 @@
 // built-in defaults and the pure edits the presets menu and the board make. Shared by the panel-side store and
 // the browser; no dependencies.
 
-export const PRESETS_VERSION = 1;
+// Version 2: presets have ids only the store issues (preset-store.mjs); version 1 made them from names. Both read the same.
+export const PRESETS_VERSION = 2;
 export const MAX_PRESETS = 64;
 export const MAX_CARDS = 64;
 export const NONE = 'none';
@@ -15,7 +16,7 @@ export const validTopic = (value) => typeof value === 'string' && value.length <
 export const validPresetId = (value) => typeof value === 'string' && ID.test(value) && value !== NONE;
 const validName = (value) => typeof value === 'string' && value.trim().length > 0 && value.length <= 60 && !/[\x00-\x1f\x7f]/.test(value);
 
-/** The built-in presets; Reset to defaults restores these and keeps user presets. */
+/** The built-in presets; Reset to defaults restores these and keeps user presets. Their ids name the template, not a stored preset. */
 const PERFORMANCE_OVERLAY = Object.freeze({ position: 'bottom', opacity: 0.35, size: 'medium' });
 export const BUILTIN_PRESETS = Object.freeze([
   Object.freeze({ id: 'performance', name: 'Performance', cards: Object.freeze(['core.frame', 'core.renderer', 'core.session', 'core.machine']), overlay: PERFORMANCE_OVERLAY }),
@@ -40,7 +41,7 @@ export function defaultPresets() {
 export function validatePresets(value) {
   const fail = (reason) => { throw Object.assign(new Error(`Invalid debug presets: ${reason}`), { code: 'invalid-presets' }); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('not an object');
-  if (value.version !== PRESETS_VERSION) fail('unsupported version');
+  if (value.version !== 1 && value.version !== PRESETS_VERSION) fail('unsupported version');
   if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'overlay', 'custom'].includes(key))) fail('unknown field');
   let custom;
   if (value.custom !== undefined) {
@@ -80,24 +81,25 @@ export function validatePresets(value) {
   return { version: PRESETS_VERSION, defaultPreset: presets[0]?.id ?? null, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
 }
 
-/** Restores the built-in presets' names and cards, keeps every user preset, and keeps a valid default. */
-export function resetPresets(document) {
-  const current = document ? validatePresets(document) : defaultPresets();
-  const builtins = new Map(BUILTIN_PRESETS.map(p => [p.id, p]));
-  const presets = current.presets.map(p => builtins.has(p.id) ? copy(builtins.get(p.id)) : copy(p));
-  for (const p of BUILTIN_PRESETS) if (!presets.some(existing => existing.id === p.id)) presets.push(copy(p));
-  presets.splice(MAX_PRESETS);
-  const defaultPreset = presets[0].id;
-  return { version: PRESETS_VERSION, defaultPreset, presets, overlay: { ...current.overlay }, ...(current.custom ? { custom: current.custom } : {}) };
+/**
+ * Restores the built-in presets and keeps every user preset. `templates` says which preset is which built-in (by its key):
+ * one that is still there is restored in place, a deleted one comes back as a new preset with an id from `issue`.
+ */
+export function resetPresets(document, templates, issue) {
+  const current = validatePresets(document), keys = new Map(Object.entries(templates).map(([key, id]) => [id, key])), next = { ...templates };
+  const restored = (key, id) => ({ ...copy(BUILTIN_PRESETS.find(p => p.id === key)), id });
+  const presets = current.presets.map(p => keys.has(p.id) ? restored(keys.get(p.id), p.id) : copy(p));
+  const missing = BUILTIN_PRESETS.filter(p => !presets.some(existing => existing.id === next[p.id]));
+  if (presets.length + missing.length > MAX_PRESETS) throw Object.assign(new Error(`The built-in presets do not fit: at most ${MAX_PRESETS} presets. Delete ${presets.length + missing.length - MAX_PRESETS} and reset again.`), { code: 'preset-limit' });
+  for (const { id: key } of missing) presets.push(restored(key, next[key] = issue()));
+  return { templates: next, document: validatePresets({ version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...current.overlay }, ...(current.custom ? { custom: current.custom } : {}) }) };
+}
+/** The same document with other preset ids (a preview of the built-in presets that becomes a stored library). */
+export function renumberPresets(document, ids) {
+  const id = value => ids[value] ?? value;
+  return validatePresets({ ...document, defaultPreset: id(document.defaultPreset), presets: document.presets.map(p => ({ ...p, id: id(p.id) })) });
 }
 
-/** A new preset id from a name, distinct from the existing ones. */
-export function presetId(name, existing) {
-  const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'preset';
-  const taken = new Set(existing), start = base === NONE ? 'preset' : base;
-  if (!taken.has(start)) return start;
-  for (let i = 2; ; i++) if (!taken.has(`${start}-${i}`)) return `${start}-${i}`;
-}
 export function uniqueName(name, presets) {
   const taken = new Set(presets.map(p => p.name.toLowerCase()));
   if (!taken.has(name.toLowerCase())) return name;
@@ -115,7 +117,7 @@ export function forkCustom(doc, id) {
   if (!source) throw new Error('No such preset.');
   return validatePresets({ ...doc, custom: { cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } });
 }
-/** Save preset: the shown values (custom, or a preset's) replace preset `target.id`, or become a new preset named `target.name`. */
+/** Save preset: the shown values (custom, or a preset's) replace preset `target.id`, or become the new preset `target.newId` named `target.name`. */
 export function savePresetFrom(doc, sourceId, target) {
   const source = sourceId === CUSTOM ? doc.custom ?? { cards: [] } : doc.presets.find(p => p.id === sourceId);
   if (!source) throw new Error('Nothing to save.');
@@ -124,18 +126,18 @@ export function savePresetFrom(doc, sourceId, target) {
     return { document: withPresets(doc, doc.presets.map(p => p.id === target.id ? { ...p, cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } : p), doc.defaultPreset), id: target.id };
   }
   const existing = doc.presets.find(p => p.id === doc.defaultPreset)?.overlay;
-  return addPreset(doc, target.name, copyCards(source.cards), existing ?? DEFAULT_OVERLAY, source.camera);
+  return addPreset(doc, target.newId, target.name, copyCards(source.cards), existing ?? DEFAULT_OVERLAY, source.camera);
 }
-export function addPreset(doc, name, cards = [], overlay = DEFAULT_OVERLAY, camera) {
+/** `id` comes from the store: a preset's id is never used again, also not after it was deleted. */
+export function addPreset(doc, id, name, cards = [], overlay = DEFAULT_OVERLAY, camera) {
   if (doc.presets.length >= MAX_PRESETS) throw new Error('At most 64 presets.');
   const label = uniqueName(String(name).trim() || 'Preset', doc.presets);
-  const id = presetId(label, doc.presets.map(p => p.id));
   return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay }, ...(camera ? { camera: { ...camera } } : {}) }]), id };
 }
-export function duplicatePreset(doc, id) {
+export function duplicatePreset(doc, id, newId, name) {
   const source = doc.presets.find(p => p.id === id);
   if (!source) throw new Error('No such preset.');
-  return addPreset(doc, `${source.name} copy`, source.cards, source.overlay, source.camera);
+  return addPreset(doc, newId, name ?? `${source.name} copy`, source.cards, source.overlay, source.camera);
 }
 export function renamePreset(doc, id, name) {
   if (!validName(name)) throw new Error('Enter a name of up to 60 characters.');

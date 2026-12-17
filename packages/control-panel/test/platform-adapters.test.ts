@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPlatformAdapters } from '../ui/platform-adapters.js';
 import { PLATFORM_SLOT_MAPPING } from '../ui/platform-declarations.js';
+import { platformSlotFor } from '../ui/platform-order.js';
 
-const SLOT = (id: string) => `panel.platformSlot.${id}`;
+/** Where this fake page keeps what the panel has saved as an app's slot. */
+const SLOT = (id: string) => `slot.${id}`;
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 const httpError = (status: number, fields?: unknown) => Object.assign(new Error(`HTTP ${status}`), { status, fields });
 
@@ -17,20 +19,21 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
   let run: any = null, layout: any = { revision: 1, sections: [] };
   const answer = (kind: string, args: any) => new Promise((resolve, reject) => { requests.push({ kind, ...args, resolve, reject }); trace.push([kind, ...Object.values(args)]); });
   const io: any = {
-    storage: { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => store.set(k, v), remove: (k: string) => store.delete(k) },
+    storage: { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => store.set(k, v) },
+    slot: (id: string) => store.get(SLOT(id)) ?? null,
     mapping: () => PLATFORM_SLOT_MAPPING,
     project: (id: string) => projects.get(id) ?? null,
-    preferenceId: (p: any) => p.id,
     facts: (p: any) => ({ id: p.id, kind: 'app', current: p.current, publishShown: true, headsetChoices: ['webxr:headset'],
       options: { display: ['host:', 'webxr:'], build: ['host:', 'host:station', 'webxr:headset'] } }),
     run: () => run, jobs: () => [],
     render: (id: string) => trace.push(['render', id]),
     preview: (p: any, choice: string) => { p.current = choice; trace.push(['preview', p.id, choice]); },
+    present: (p: any, choice: string) => { p.current = choice; trace.push(['present', p.id, choice]); },
     snapshot: (p: any) => ({ project: p, current: p.current }),
     restore: (base: any) => { base.project.current = base.current; trace.push(['restore', base.project.id, base.current]); },
     // The page's writes reload the projects before they settle: the fake applies the saved choice on success.
-    writeChoice: (id: string, choice: string) => answer('write', { id, choice }),
-    rebaseChoice: (id: string, choice: string) => answer('rebase', { id, choice }),
+    writeChoice: (id: string, surface: string, choice: string) => answer('write', { id, choice, surface }),
+    rebaseChoice: (id: string, surface: string, choice: string) => answer('rebase', { id, choice, surface }),
     failure: (e: any) => e.status ? { status: e.status, needsConfirm: false, ...(e.fields ? { fields: e.fields } : {}) } : {},
     reloadProjects: async () => { trace.push(['reload']); for (const p of projects.values()) p.current = p.saved; },
     fieldErrors: (fields: unknown) => trace.push(['field-errors', fields]),
@@ -48,13 +51,15 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
     const request = requests.shift();
     assert.ok(request, 'a request is open');
     if (outcome === 'ok') {
-      if (request.kind === 'write' || request.kind === 'rebase') { const p = projects.get(request.id)!; p.saved = request.choice; p.current = request.choice; }
+      if (request.kind === 'write' || request.kind === 'rebase') { const p = projects.get(request.id)!; p.saved = request.choice; p.current = request.choice; store.set(SLOT(request.id), platformSlotFor(request.choice, request.surface, PLATFORM_SLOT_MAPPING)!); }
       request.resolve(value);
     } else request.reject(outcome);
     await flush();
     return request;
   };
-  return { platform, store, projects, trace, requests, settle, project: (id = 'a') => projects.get(id)!,
+  /** The slot the page shows: the pressed one while it saves, else the saved one. */
+  const slot = (id = 'a') => Object.keys(PLATFORM_SLOT_MAPPING).find(key => (PLATFORM_SLOT_MAPPING as any)[key].build === platform.slotChoice(projects.get(id) as any, 'build')) ?? null;
+  return { slot, platform, store, projects, trace, requests, settle, project: (id = 'a') => projects.get(id)!,
     setRun: (r: any) => { run = r; }, layout: () => layout };
 }
 
@@ -64,9 +69,9 @@ test('rapid presses: one write at a time, the newest queued choice is written ne
   const press = (surface: string, choice: string) => w.platform.press(w.project(), surface, choice).then(() => settled.push(choice));
   void press('display', 'webxr:'); void press('build', 'host:station'); void press('build', 'webxr:headset');
   await flush();
-  assert.deepEqual(w.trace.filter(t => (t as any)[0] !== 'render'), [['preview', 'a', 'webxr:'], ['preview', 'a', 'host:station'], ['preview', 'a', 'webxr:headset'], ['write', 'a', 'webxr:']],
+  assert.deepEqual(w.trace.filter(t => (t as any)[0] !== 'render'), [['preview', 'a', 'webxr:'], ['preview', 'a', 'host:station'], ['preview', 'a', 'webxr:headset'], ['write', 'a', 'webxr:', 'display']],
     'every press previews at once; only the first starts a write');
-  assert.equal(w.store.get(SLOT('a')), 'headset', 'the slot follows the newest press at once');
+  assert.equal(w.slot('a'), 'headset', 'the slot follows the newest press at once');
   assert.equal(w.platform.saving('a'), true); assert.equal(w.platform.pendingChoice('a'), 'webxr:headset');
   let idle = false; void w.platform.settled('a').then(() => { idle = true; });
   await w.settle('ok');
@@ -75,7 +80,7 @@ test('rapid presses: one write at a time, the newest queued choice is written ne
   await w.settle('ok');
   assert.equal(idle, true); assert.equal(w.platform.saving('a'), false); assert.equal(w.platform.pendingChoice('a'), null);
   assert.deepEqual(settled, ['webxr:', 'host:station', 'webxr:headset']);
-  assert.equal(w.store.get(SLOT('a')), 'headset', 'the saved newest press keeps its slot');
+  assert.equal(w.slot('a'), 'headset', 'the saved newest press keeps its slot');
   assert.deepEqual(w.platform.states().saves, { writes: {} });
 });
 
@@ -84,10 +89,10 @@ test('a refused (400) write restores the project, shows the field errors and put
   let result: unknown = 'pending';
   void w.platform.press(w.project(), 'display', 'webxr:').then(() => { result = 'resolved'; }, e => { result = e; });
   await flush();
-  assert.equal(w.store.get(SLOT('a')), 'alt'); assert.equal(w.project().current, 'webxr:');
+  assert.equal(w.slot('a'), 'alt'); assert.equal(w.project().current, 'webxr:');
   await w.settle(httpError(400, [{ field: 'platform', message: 'Not here' }]));
   assert.equal(result, 'resolved');
-  assert.equal(w.project().current, 'host:'); assert.equal(w.store.get(SLOT('a')), 'desktop');
+  assert.equal(w.project().current, 'host:'); assert.equal(w.slot('a'), 'desktop');
   assert.deepEqual(w.trace.filter(t => ['restore', 'field-errors'].includes((t as any)[0])), [['restore', 'a', 'host:'], ['field-errors', [{ field: 'platform', message: 'Not here' }]]]);
 });
 
@@ -97,7 +102,7 @@ test('a thrown write rejects its press after the rollback ran; a stale (409) wri
   let caught: unknown = null;
   void thrown.platform.press(thrown.project(), 'display', 'webxr:').catch(e => { caught = e; });
   await flush(); await thrown.settle(failure);
-  assert.equal(caught, failure); assert.equal(thrown.project().current, 'host:'); assert.equal(thrown.store.get(SLOT('a')), 'desktop');
+  assert.equal(caught, failure); assert.equal(thrown.project().current, 'host:'); assert.equal(thrown.slot('a'), 'desktop');
 
   const w = world({ [SLOT('a')]: 'desktop' });
   const settled: unknown[] = [];
@@ -110,8 +115,8 @@ test('a thrown write rejects its press after the rollback ran; a stale (409) wri
   assert.deepEqual(settled, ['first'], 'the rebase settles only the presses it carried');
   assert.deepEqual(w.requests.map(r => [r.kind, r.choice]), [['write', 'host:station']], 'the newer press is written after the rebase');
   await w.settle('ok');
-  assert.deepEqual(settled, ['first', 'during']); assert.equal(w.project().saved, 'host:station'); assert.equal(w.store.get(SLOT('a')), 'alt');
-  assert.deepEqual(w.trace.filter(t => ['write', 'rebase'].includes((t as any)[0])), [['write', 'a', 'webxr:'], ['rebase', 'a', 'webxr:'], ['write', 'a', 'host:station']]);
+  assert.deepEqual(settled, ['first', 'during']); assert.equal(w.project().saved, 'host:station'); assert.equal(w.slot('a'), 'alt');
+  assert.deepEqual(w.trace.filter(t => ['write', 'rebase'].includes((t as any)[0])), [['write', 'a', 'webxr:', 'display'], ['rebase', 'a', 'webxr:', 'display'], ['write', 'a', 'host:station', 'build']]);
 });
 
 test('independent projects write in parallel and each completion settles only its own project', async () => {
@@ -124,48 +129,41 @@ test('independent projects write in parallel and each completion settles only it
   w.requests.push(b, a);
   await w.settle(httpError(400, [{ field: 'platform', message: 'no' }]));
   assert.equal(w.platform.saving('a'), true); assert.equal(w.platform.saving('b'), false);
-  assert.equal(w.store.get(SLOT('b')), 'desktop'); assert.equal(w.store.get(SLOT('a')), 'alt');
+  assert.equal(w.slot('b'), 'desktop'); assert.equal(w.slot('a'), 'alt');
   await w.settle('ok');
   assert.equal(w.platform.saving('a'), false); assert.equal(w.project('a').saved, 'webxr:'); assert.equal(w.project('b').current, 'host:');
 });
 
-test('a surface switch saves that surface\'s platform and puts the tab back when the save fails', async () => {
+test('a surface switch shows that surface\'s platform and saves nothing', async () => {
   const w = world({ [SLOT('a')]: 'alt', 'panel.surface': 'display' });
-  let caught: unknown = null;
-  void w.platform.switchSurface(w.project(), 'build').catch(e => { caught = e; });
-  await flush();
-  assert.equal(w.store.get('panel.surface'), 'build'); assert.deepEqual(w.requests.map(r => r.choice), ['host:station']);
-  const failure = new Error('down');
-  await w.settle(failure);
-  assert.equal(caught, failure); assert.equal(w.store.get('panel.surface'), 'display'); assert.equal(w.store.get(SLOT('a')), 'alt', 'a switch never moves the slot');
+  await w.platform.switchSurface(w.project(), 'build');
+  assert.equal(w.store.get('panel.surface'), 'build'); assert.equal(w.project().current, 'host:station'); assert.equal(w.project().saved, 'host:');
+  assert.deepEqual(w.requests, []); assert.equal(w.slot(), 'alt');
 });
 
-test('a Run press from Build pins the tab, starts after the Run platform saves, and gives Build its platform back when the run ends', async () => {
-  const w = world({ [SLOT('a')]: 'alt', 'panel.surface': 'build' });
-  Object.assign(w.project(), { current: 'host:station', saved: 'host:station' });
-  const started: string[] = [];
-  const press = w.platform.runPress(w.project(), () => { started.push(w.project().saved); w.setRun({ phase: 'running', projectId: 'a' }); return 'run'; });
-  await flush();
-  assert.equal(w.platform.surface(w.project()), 'build', 'the pin keeps Build shown');
-  assert.deepEqual(w.requests.map(r => r.choice), ['webxr:']); assert.deepEqual(started, []);
-  await w.settle('ok');
-  assert.equal(await press, 'run'); assert.deepEqual(started, ['webxr:'], 'the run reads the saved Run platform');
-  assert.equal(w.platform.pinned(), true, 'the running app holds the pin');
-  w.setRun({ phase: 'idle', projectId: 'a' });
-  void w.platform.releasePins(); await flush();
-  assert.deepEqual(w.requests.map(r => r.choice), ['host:station'], 'Build gets its platform back while still pinned');
-  assert.equal(w.platform.pinned(), true);
-  await w.settle('ok');
-  assert.equal(w.platform.pinned(), false); assert.equal(w.project().saved, 'host:station');
+test('a slot another page saved shows once nothing of this page is being saved', async () => {
+  const w = world({ [SLOT('a')]: 'desktop' });
+  void w.platform.press(w.project(), 'display', 'webxr:'); await flush();
+  assert.equal(w.slot(), 'alt'); await w.settle('ok'); assert.equal(w.slot(), 'alt');
+  w.store.set(SLOT('a'), 'headset'); assert.equal(w.slot(), 'headset');
+});
 
-  // A failed Run platform save still ends the pin, and the run does not start.
+test('a Run press from Build keeps the tab, waits for a platform save, saves none itself and ends the pin with the run', async () => {
+  const w = world({ [SLOT('a')]: 'desktop', 'panel.surface': 'build' });
+  void w.platform.press(w.project(), 'build', 'host:station'); await flush();
+  let started = 0;
+  const press = w.platform.runPress(w.project(), () => { started++; w.setRun({ phase: 'running', projectId: 'a' }); return 'run'; });
+  await flush();
+  assert.equal(w.platform.surface(w.project()), 'build'); assert.equal(started, 0, 'the platform is still being saved');
+  await w.settle('ok');
+  assert.equal(await press, 'run'); assert.deepEqual(w.requests, []); assert.equal(w.platform.pinned(), true, 'the running app holds the pin');
+  w.setRun({ phase: 'idle', projectId: 'a' }); await w.platform.releasePins();
+  assert.equal(w.platform.pinned(), false); assert.equal(w.project().current, 'host:station'); assert.deepEqual(w.requests, []);
+
   const f = world({ [SLOT('a')]: 'alt', 'panel.surface': 'build' });
   Object.assign(f.project(), { current: 'host:station', saved: 'host:station' });
-  let ran = false, caught: unknown = null;
-  const failing = f.platform.runPress(f.project(), () => { ran = true; }).catch(e => { caught = e; });
-  await flush(); await f.settle(new Error('no'));
-  await failing;
-  assert.equal(ran, false); assert.equal((caught as Error).message, 'no'); assert.equal(f.platform.pinned(), false);
+  await assert.rejects(f.platform.runPress(f.project(), () => { throw new Error('refused'); }), /refused/);
+  assert.equal(f.platform.pinned(), false, 'a refused start ends the pin');
 });
 
 test('slot order: a drop shows at once, a load begun before it keeps the dropped order, and a failed write recovers the saved order', async () => {

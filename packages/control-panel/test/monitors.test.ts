@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {monitorNames,listMonitors} from '../src/monitors.ts';
+import {monitorNames,monitorTargetKey,listMonitors} from '../src/monitors.ts';
 
 const screen={index:0,device:'\\\\.\\DISPLAY5',name:'',primary:true,width:1920,height:1080};
 test('monitor labels preserve routing identities and indices while naming confirmed internal panels',()=>{
   const [monitor]=monitorNames({...screen,internal:true,name:'Hardware panel code'});
-  assert.deepEqual(monitor,{...screen,internal:true,name:'Built-in display'});
+  assert.deepEqual(monitor,{...screen,internal:true,name:'Built-in display',targetKey:null});
 });
 test('external friendly names are kept even on a primary screen, without guessing laptop topology',()=>{
   const monitors=monitorNames([{...screen,name:'Example panel',internal:false},{...screen,index:1,device:'\\\\.\\DISPLAY2',name:'Second panel',primary:false}]);
@@ -20,6 +20,17 @@ test('missing, generic or technical monitor names use readable fallbacks without
 });
 test('a cloned GDI source is not mislabeled as one physical internal panel',()=>{
   assert.equal(monitorNames({...screen,internal:true,mirrored:true,name:'Panel'})[0].name,'Mirrored displays');
+});
+test('a screen is identified by its one active device path only, and the path itself is dropped',()=>{
+  const path='\\\\?\\DISPLAY#ABC1234#5&1a2b3c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}';
+  const [monitor]=monitorNames({...screen,name:'Panel',devicePath:path} as never);
+  assert.match(monitor.targetKey!,/^[0-9a-f]{64}$/);assert.equal(monitor.targetKey,monitorTargetKey(path.toUpperCase()));
+  assert.equal(JSON.stringify(monitor).includes('UID4352'),false);
+  assert.notEqual(monitorTargetKey(path),monitorTargetKey(path.replace('4352','4353')));
+  assert.equal(monitorNames({...screen,mirrored:true,devicePath:path} as never)[0].targetKey,null);
+  // The native host computes the same value (host_tests.cpp holds the same pair).
+  assert.equal(monitorTargetKey('\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}'),'f8486f64e2438a3eaf16df0f1dad802093949fb4c9fa7f066b8f125c6c5fa171');
+  for(const bad of ['',undefined,null,7,'short','with space in it','x'.repeat(128)])assert.equal(monitorTargetKey(bad),null);
 });
 test('invalid probe rows are discarded and singleton Windows JSON remains supported',()=>{
   assert.deepEqual(monitorNames(null),[]);assert.deepEqual(monitorNames([null,{},'bad',{...screen,index:-1},{...screen,width:'1920'}]),[]);

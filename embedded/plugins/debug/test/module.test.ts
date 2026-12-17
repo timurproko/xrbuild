@@ -34,18 +34,19 @@ test('built-in presets, validation and reset keep user presets', () => {
   const doc = presets.defaultPresets();
   assert.deepEqual(doc.presets.map((p: any) => p.id), ['performance', 'cameras', 'everything']);
   assert.equal(doc.defaultPreset, 'performance');
-  assert.throws(() => presets.validatePresets({ ...doc, version: 2 }), /version/);
+  assert.throws(() => presets.validatePresets({ ...doc, version: 3 }), /version/);
   assert.throws(() => presets.validatePresets({ ...doc, defaultPreset: 'missing' }), /default/);
   assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['core.frame', 'core.frame'] }], defaultPreset: 'a' }), /distinct/);
   assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['other.x'] }], defaultPreset: 'a' }), /topic/);
   let edited = presets.setCards(doc, 'performance', ['core.cameras']);
   edited = presets.renamePreset(edited, 'cameras', 'Mine');
-  const added = presets.addPreset(edited, 'Mine', ['core.frame']);
-  assert.equal(added.id, 'mine-2');
-  const reset = presets.resetPresets(presets.setDefaultPreset(added.document, added.id));
+  const added = presets.addPreset(edited, 'l-user', 'Mine', ['core.frame']), same = { performance: 'performance', cameras: 'cameras', everything: 'everything' };
+  assert.equal(added.id, 'l-user');
+  const { document: reset, templates } = presets.resetPresets(presets.setDefaultPreset(added.document, added.id), same, () => assert.fail('nothing is missing'));
+  assert.deepEqual(templates, same);
   assert.deepEqual(reset.presets.slice(1), presets.defaultPresets().presets, 'built-ins return to their cards and names');
-  assert.deepEqual(reset.presets[0], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
-  assert.equal(reset.defaultPreset, 'mine-2');
+  assert.deepEqual(reset.presets[0], { id: 'l-user', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
+  assert.equal(reset.defaultPreset, 'l-user');
 });
 
 test('built-in Performance and System presets are the shipped defaults; edited presets keep theirs', async t => {
@@ -72,7 +73,7 @@ test('built-in Performance and System presets are the shipped defaults; edited p
 
 test('presets menu edits: add, rename, duplicate, delete', () => {
   let doc = presets.defaultPresets();
-  const dup = presets.duplicatePreset(doc, 'cameras');
+  const dup = presets.duplicatePreset(doc, 'cameras', 'cameras-copy');
   assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }], overlay: presets.DEFAULT_OVERLAY });
   doc = presets.renamePreset(dup.document, 'cameras-copy', '  Lab  ');
   assert.equal(doc.presets.at(-1).name, 'Lab');
@@ -89,7 +90,7 @@ test('presets menu edits: add, rename, duplicate, delete', () => {
   assert.equal(custom.id, presets.CUSTOM); assert.deepEqual(custom.preset.cards, ['core.frame'], 'the deleted preset values stay as Custom');
   assert.equal(presets.resolveAppPreset(none, 'a').fallback, true);
   assert.deepEqual(presets.resolveAppPreset(presets.validatePresets({ version: 1, presets: [] }), '').preset.cards, []);
-  const saved = presets.savePresetFrom(presets.validatePresets({ version: 1, presets: [] }), presets.CUSTOM, { name: 'Again' });
+  const saved = presets.savePresetFrom(presets.validatePresets({ version: 1, presets: [] }), presets.CUSTOM, { newId: 'again', name: 'Again' });
   assert.equal(saved.document.defaultPreset, saved.id, 'Save preset from an empty list works');
 });
 
@@ -134,7 +135,7 @@ test('old presets gain overlay defaults; overlay edits and duplicates survive va
   assert.deepEqual(doc.presets[0].overlay, { position: 'top', opacity: .7, size: 'medium' });
   const options = { position: 'right', opacity: .25, size: 'large' };
   const edited = presets.setOverlay(doc, 'old', options);
-  const duplicated = presets.duplicatePreset(edited, 'old');
+  const duplicated = presets.duplicatePreset(edited, 'old', 'old-copy');
   assert.deepEqual(duplicated.document.overlay, options);
   for (const preset of duplicated.document.presets) assert.deepEqual(presets.resolveAppPreset(duplicated.document, preset.id).preset.overlay, options, 'all presets use shared defaults');
   assert.deepEqual(presets.validatePresets(edited), edited);
@@ -151,34 +152,86 @@ test('preset store: defaults, atomic writes, conflicts, corrupt files and interr
   assert.equal(first.revision, 'missing');
   assert.deepEqual(first.document, presets.defaultPresets());
   await assert.rejects(fs.stat(path.join(dir, 'presets.json')), /ENOENT/, 'reading never creates the file');
+  assert.equal(first.stored, false);
   const edited = presets.setCards(first.document, 'performance', ['core.session', 'core.frame']);
-  const saved = await store.write(edited, first.revision);
-  assert.deepEqual(saved.document, edited);
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'presets.json'), 'utf8')), edited);
+  const saved = await store.write(edited, first.revision), ids = saved.ids;
+  assert.deepEqual(saved.document, presets.renumberPresets(edited, ids), 'the shown built-in presets became stored ones with ids of their own'); assert.equal(saved.stored, true);
+  for (const id of Object.values(ids)) assert.match(id as string, ISSUED);
   await assert.rejects(store.write(first.document, first.revision), (e: any) => e.status === 409);
   await assert.rejects(store.write({ version: 1 }, saved.revision), /Invalid debug presets/);
 
-  // An interrupted save (the rename never happens) leaves the previous file readable and no staged file.
+  // An interrupted save (the rename never happens) leaves the previous file readable and no staged file or lock.
   const failing = createPresetStore(dir, { open: fs.open, rename: async () => { throw new Error('power loss'); } });
-  await assert.rejects(failing.write(presets.setCards(edited, 'performance', []), saved.revision), /power loss/);
-  assert.deepEqual((await store.read()).document, edited);
-  assert.deepEqual((await fs.readdir(dir)).filter(f => f.endsWith('.tmp')), []);
+  await assert.rejects(failing.write(presets.setCards(saved.document, ids.performance, []), saved.revision), /power loss/);
+  assert.deepEqual((await store.read()).document, saved.document);
+  assert.deepEqual(await fs.readdir(dir), ['presets.json']);
 
   // A corrupt file reads as the defaults with a problem; the next save keeps a copy and replaces it.
   await fs.writeFile(path.join(dir, 'presets.json'), '{ not json');
   const corrupt = await store.read();
-  assert.match(corrupt.problem, /could not be read/);
+  assert.match(corrupt.problem, /could not be read/); assert.equal(corrupt.stored, false);
   assert.deepEqual(corrupt.document, presets.defaultPresets());
   const repaired = await store.reset(corrupt.revision);
   assert.equal(repaired.problem, undefined);
   assert.equal(await fs.readFile(path.join(dir, 'presets.corrupt.json'), 'utf8'), '{ not json');
+  for (const preset of repaired.document.presets) { assert.match(preset.id, ISSUED); assert.ok(!Object.values(ids).includes(preset.id), 'recovery brings no earlier id back'); }
 
-  // Reset restores the built-ins and keeps user presets.
-  const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
-  const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
+  // Reset restores the built-ins in place and keeps user presets.
+  const lab = await store.create({ revision: repaired.revision, action: 'add', name: 'Lab' }), system = repaired.document.presets[2].id;
+  const withUser = await store.write(presets.setCards(lab.document, system, []), lab.revision);
   const reset = await store.reset(withUser.revision);
-  assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
-  assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
+  assert.deepEqual(reset.document.presets.find((p: any) => p.id === system).cards, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
+  assert.ok(reset.document.presets.some((p: any) => p.id === lab.createdId));
+});
+
+const ISSUED = /^l-[0-9a-f]{32}-[0-9a-z]{12}$/;
+test('a deleted preset\'s id is never used again: not by name, not by Reset, not by a document sent back', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'debug-identity' }), file = path.join(dir, 'presets.json'), store = createPresetStore(dir);
+  const old = { version: 1, defaultPreset: 'performance', presets: [...presets.defaultPresets().presets, { id: 'lab', name: 'Lab', cards: ['core.frame'] }] };
+  await fs.writeFile(file, JSON.stringify(old));
+  let state = await store.read(); assert.equal(state.stored, true); assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(old), 'reading converts nothing');
+  assert.deepEqual((await store.initialize(state.revision)).document, state.document, 'a stored library is left as it is');
+  // The first explicit change keeps the ids that exist and gives the library its counter.
+  state = await store.write(presets.renamePreset(state.document, 'lab', 'Bench'), state.revision);
+  assert.deepEqual(state.document.presets.map((p: any) => p.id), ['performance', 'cameras', 'everything', 'lab']);
+  const raw = async () => JSON.parse(await fs.readFile(file, 'utf8')); let { allocator } = await raw(); assert.match(allocator.epoch, /^[0-9a-f]{32}$/); assert.equal(allocator.next, 1);
+  assert.equal('allocator' in state.document || 'templates' in state.document, false, 'a page never sees or sends the counter');
+  // Delete a user preset and a built-in, then try every way back.
+  const before = state.document; state = await store.write(presets.deletePreset(presets.deletePreset(before, 'lab'), 'cameras'), state.revision);
+  for (const document of [before, { ...state.document, presets: [...state.document.presets, { id: 'lab', name: 'Bench', cards: [] }] }, { ...state.document, presets: [...state.document.presets, { id: `l-${allocator.epoch}-000000000009`, name: 'Forged', cards: [] }] }])
+    await assert.rejects(store.write(document, state.revision), (error: any) => error.status === 409 && /not in the library/.test(error.message));
+  await assert.rejects(store.write({ ...state.document, allocator: { ...allocator, next: 1 } }, state.revision), /unknown field/);
+  const bench = await store.create({ revision: state.revision, action: 'add', name: 'Bench' }); assert.match(bench.createdId, ISSUED);
+  const restored = await store.reset(bench.revision), cameras = restored.document.presets.find((p: any) => p.name === 'Cameras'); assert.match(cameras.id, ISSUED); assert.notEqual(cameras.id, bench.createdId);
+  assert.deepEqual(restored.document.presets.filter((p: any) => BUILTIN.includes(p.name)).map((p: any) => p.id).slice(0, 2), ['performance', 'everything'], 'the built-ins that were still there keep their ids');
+  // Deleting never turns the counter back, and a restored built-in is restored in place from then on.
+  let next = await store.write(presets.deletePreset(restored.document, cameras.id), restored.revision); next = await store.reset(next.revision); const again = next.document.presets.find((p: any) => p.name === 'Cameras').id;
+  assert.notEqual(again, cameras.id); assert.equal((await store.reset(next.revision)).document.presets.find((p: any) => p.name === 'Cameras').id, again);
+  assert.equal((await raw()).allocator.epoch, allocator.epoch); assert.equal((await raw()).allocator.next, 4);
+  // Copies and Save As get new ids too; a missing source refuses, and a refused or stale change issues nothing.
+  state = await store.read(); const copy = await store.create({ revision: state.revision, action: 'duplicate', source: 'performance', name: 'Performance 2' });
+  assert.deepEqual(copy.document.presets.at(-1).cards, copy.document.presets[0].cards);
+  await assert.rejects(store.create({ revision: copy.revision, action: 'duplicate', source: 'lab', name: 'X' }), (e: any) => e.status === 409); await assert.rejects(store.create({ revision: state.revision, action: 'add', name: 'X' }), (e: any) => e.status === 409);
+  for (const bad of [{ action: 'other', name: 'X' }, { action: 'add' }, { action: 'save', name: 'X' }]) await assert.rejects(store.create({ revision: copy.revision, ...bad }), (e: any) => e.status === 400);
+  assert.equal((await raw()).allocator.next, 5);
+  const forked = await store.write(presets.setCards(presets.forkCustom(copy.document, 'performance'), presets.CUSTOM, ['core.session']), copy.revision), saved = await store.create({ revision: forked.revision, action: 'save', source: presets.CUSTOM, name: 'Mine' });
+  assert.deepEqual(saved.document.presets.at(-1).cards, ['core.session']); assert.deepEqual((await createPresetStore(dir).read()).document, saved.document, 'another panel reads the same');
+  // Full or exhausted: refused with a reason, nothing dropped.
+  const full = { ...await raw() }; full.presets = [...full.presets.filter((p: any) => p.name !== 'Cameras')]; full.templates = { performance: 'performance', everything: 'everything' };
+  while (full.presets.length < 64) full.presets.push({ id: `user-${full.presets.length}`, name: `U${full.presets.length}`, cards: [] });
+  await fs.writeFile(file, JSON.stringify(full)); state = await store.read(); await assert.rejects(store.reset(state.revision), (e: any) => e.status === 409 && /Delete 1/.test(e.message)); assert.deepEqual(await store.read(), state);
+  full.presets.pop(); full.allocator.next = Number.MAX_SAFE_INTEGER; await fs.writeFile(file, JSON.stringify(full)); state = await store.read(); await assert.rejects(store.create({ revision: state.revision, action: 'add', name: 'Last' }), /No more/);
+  // A counter behind its own presets would issue an id twice: that file is damaged, not usable.
+  full.presets.push({ id: `l-${full.allocator.epoch}-00000000000z`, name: 'Ahead', cards: [] }); full.allocator.next = 3; await fs.writeFile(file, JSON.stringify(full)); assert.match((await store.read()).problem, /counter/);
+});
+const BUILTIN = ['Performance', 'Cameras', 'System'];
+test('two panels on one library take turns, and a writer that died is named instead of overwritten', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'debug-writers' }), one = createPresetStore(dir), two = createPresetStore(dir), start = await one.initialize('missing');
+  const results = await Promise.allSettled([one, two, one, two].map((store, index) => store.create({ revision: start.revision, action: 'add', name: `P${index}` })));
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1); for (const result of results) if (result.status === 'rejected') assert.equal(result.reason.status, 409);
+  await fs.writeFile(path.join(dir, 'presets.json.lock'), 'dead'); const state = await two.read();
+  await assert.rejects(two.create({ revision: state.revision, action: 'add', name: 'Late' }), (e: any) => e.status === 409 && /remove presets\.json\.lock/.test(e.message)); assert.equal((await two.read()).revision, state.revision);
+  assert.equal(await fs.readFile(path.join(dir, 'presets.json.lock'), 'utf8'), 'dead');
 });
 
 // ---- topic client
@@ -352,7 +405,7 @@ test('widget widths are binary, survive edits and legacy migration, and reach re
   document = presets.setWidth(document, 'performance', 'core.machine', 'fill');
   let widget = document.presets[0].cards.at(-1);
   assert.deepEqual(widget, { id: 'core.machine', topic: 'core.machine', width: 'fill' });
-  const duplicate = presets.duplicatePreset(document, 'performance');
+  const duplicate = presets.duplicatePreset(document, 'performance', 'performance-copy');
   assert.equal(duplicate.document.presets.at(-1).cards.at(-1).width, 'fill');
   assert.throws(() => presets.setWidth(document, 'performance', 'core.machine', '540px'), /valid topics/);
   document = presets.setWidth(document, 'cameras', 'core.cameras', 'fill');
@@ -377,7 +430,7 @@ test('independent camera instances preserve options through presets, duplication
   document = presets.setCamera(document, 'cameras', cards[1].id, { device: 'Camera 2', mode: 'ir' });
   const saved = presets.validatePresets(JSON.parse(JSON.stringify(document))).presets.find((p: any) => p.id === 'cameras');
   assert.deepEqual(saved.cards.map((c: any) => c.camera.mode), ['rgb', 'ir']);
-  const duplicate = presets.duplicatePreset(document, 'cameras');
+  const duplicate = presets.duplicatePreset(document, 'cameras', 'cameras-copy');
   assert.deepEqual(duplicate.document.presets.at(-1).cards, saved.cards);
   assert.equal(presets.removeCard(saved.cards, cards[0].id).length, 1);
   assert.deepEqual(presets.moveCard(saved.cards, cards[0].id, cards[1].id).map((c: any) => c.id), [cards[1].id, cards[0].id]);
@@ -533,8 +586,19 @@ test('board edits fork a preset into custom values; only Save preset writes a pr
   const overwrite = presets.savePresetFrom(doc, presets.CUSTOM, { id: 'performance' });
   assert.equal(overwrite.id, 'performance');
   assert.deepEqual(overwrite.document.presets.find(p => p.id === 'performance').cards, doc.custom.cards);
-  const added = presets.savePresetFrom(doc, presets.CUSTOM, { name: 'Mine' });
+  const added = presets.savePresetFrom(doc, presets.CUSTOM, { newId: 'mine', name: 'Mine' });
   assert.deepEqual(added.document.presets.find(p => p.id === added.id).cards, doc.custom.cards);
-  assert.deepEqual(presets.resetPresets(doc).custom, doc.custom);
+  assert.deepEqual(presets.resetPresets(doc, {}, (() => { let n = 0; return () => `new-${n++}`; })()).document.custom, doc.custom);
   assert.throws(() => presets.validatePresets({ ...doc, custom: { cards: ['bad topic'] } }), /custom/);
+});
+
+test('the layouts an app names come from one read, in library order; what is only shown or was deleted resolves to nothing', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'debug-layouts' }), { createDebugTools } = await import('../debug-tools.mjs'), tools = createDebugTools({ workspace }) as any;
+  const shown = await tools.resolveLayouts(['performance']); assert.deepEqual([shown.layouts, shown.missingIds], [[], ['performance']], 'the built-in presets shown before anything is stored are nobody\'s layouts');
+  let state = await tools.store.initialize('missing'); const cards = Array.from({ length: 32 }, (_, index) => ({ id: `w${index}`, topic: 'core.frame' })), ids: string[] = [];
+  for (const name of ['Left', 'Right']) { state = await tools.store.create({ revision: state.revision, action: 'add', name }); ids.push(state.createdId); state = await tools.store.write(presets.setCards(state.document, state.createdId, cards), state.revision); }
+  state = await tools.store.write(presets.setOverlay(state.document, ids[0], { position: 'top', size: 'small', opacity: .5 }), state.revision);
+  const both = await tools.resolveLayouts([ids[1], 'gone', ids[0]]); assert.deepEqual(both.layouts.map((layout: any) => [layout.id, layout.cards.length]), [[ids[0], 32], [ids[1], 32]]); assert.deepEqual(both.missingIds, ['gone']);
+  assert.equal(both.revision, state.revision); assert.deepEqual(both.overlay, state.document.overlay); both.layouts[0].cards.length = 0; assert.equal((await tools.resolveLayouts([ids[0]])).layouts[0].cards.length, 32, 'an answer is a copy');
+  await tools.store.write(presets.deletePreset(state.document, ids[0]), state.revision); assert.deepEqual((await tools.resolveLayouts(ids)).missingIds, [ids[0]]); assert.equal((await tools.resolveLayouts()).layouts.some((layout: any) => layout.id === ids[0]), false);
 });

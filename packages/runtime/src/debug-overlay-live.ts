@@ -1,5 +1,5 @@
 import { componentSettingsEndpoint } from './component-settings-client.ts';
-import { validDebugWidget, validCameraOptions, type DebugOverlayConfig, type DebugOverlayLiveControls } from './debug-overlay.ts';
+import { MAX_DEBUG_OVERLAY_CARDS, validDebugWidget, validCameraOptions, type DebugOverlayConfig, type DebugOverlayLiveControls } from './debug-overlay.ts';
 
 /** Managed native launches only; packages and ordinary browser pages have no live authority. */
 export function liveOverlayEndpoint(href: string, channelUrl: string): URL | null {
@@ -15,7 +15,7 @@ function validConfig(value: unknown, endpoint: URL): value is DebugOverlayConfig
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const config = value as DebugOverlayConfig, preset = config.preset, overlay = preset?.overlay;
   return config.module === new URL('/debug/tools/cards.mjs', endpoint).href && config.charts === new URL('/charts/index.js', endpoint).href &&
-    typeof config.shortcut === 'string' && config.shortcut.length <= 80 && Array.isArray(preset?.cards) && preset.cards.length <= 64 && preset.cards.every(validDebugWidget) &&
+    typeof config.shortcut === 'string' && config.shortcut.length <= 80 && Array.isArray(preset?.cards) && preset.cards.length <= MAX_DEBUG_OVERLAY_CARDS && preset.cards.every(validDebugWidget) &&
     new Set(preset.cards.map(card => typeof card === 'string' ? card : card.id)).size === preset.cards.length &&
     (preset.camera === undefined || validCameraOptions(preset.camera)) && (!overlay || ['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) && ['small', 'medium', 'large'].includes(overlay.size) &&
       (overlay.align === undefined || ['center','left','right'].includes(overlay.align)) && typeof overlay.opacity === 'number' && Number.isFinite(overlay.opacity) && overlay.opacity >= 0 && overlay.opacity <= 1);

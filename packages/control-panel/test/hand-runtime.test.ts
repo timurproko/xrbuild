@@ -10,6 +10,7 @@ import { stagePackagerInputs } from '../src/package-staging.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import type { ProviderList } from '../src/host-build.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { hostSelection } from './host-selection.ts';
 
 test('native/dev host config resolves every old input to the global source and retains provider settings', async t => {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'hand-runtime' }));
@@ -25,7 +26,7 @@ test('native/dev host config resolves every old input to the global source and r
     await saveHandAdjustments(core, workspace, { sizeFactor: .75, offsetMm: { z: 30 } }, (await readHandsState(core, workspace)).revision, { owner: 'workspace:input-example', id: 'live' });
     for (const [id, inputs] of [['old', ['mouse', 'historical']], ['multi', ['keyboard', 'first-old', 'second-old']]] as Array<[string, string[]]>) {
       const manifest = { name: id, kind: 'app' as const, inputs, plugins: { live: { gain: 0.8, nativeGrab: true }, unused: { gain: 99 } } };
-      const args = await panel.hostArgs({ id, dir: root, manifest } as Parameters<Panel['hostArgs']>[0], manifest);
+      const args = await panel.hostArgs({ id, dir: root, manifest } as Parameters<Panel['hostArgs']>[0], manifest, undefined, await hostSelection(panel, manifest));
       const config = JSON.parse(await fs.readFile(args[0].slice('--config='.length), 'utf8'));
       assert.equal(config.input, 'live'); assert.equal(config.inputs.filter((n: string) => !['mouse', 'keyboard'].includes(n)).length, 1);
       assert.deepEqual(config.plugins.live, { gain: 0.8, nativeGrab: true });
@@ -40,11 +41,11 @@ test('native/dev host config resolves every old input to the global source and r
     assert.deepEqual(state.provider, { owner: 'workspace:input-example', id: 'live' });
     assert.equal(await panel.browserHandPolicy({ name: 'Browser', kind: 'app', target: 'webxr', input: 'historical' }), 'off', 'a Desktop-only provider is skipped in the browser');
     list.providers = [];
-    await assert.rejects(panel.hostArgs({ id: 'missing', dir: root } as Parameters<Panel['hostArgs']>[0], { name: 'Missing', kind: 'app', inputs: ['hand'] }), /missing|rejected/);
+    await assert.rejects(hostSelection(panel, { name: 'Missing', kind: 'app', inputs: ['hand'] }), /missing|rejected/);
     await saveHandsState(core, workspace, { owner: 'core', id: 'webxr' }, state.revision);
     assert.equal(await panel.browserHandPolicy({ name: 'Browser', kind: 'app', inputs: ['hand'] }), 'webxr');
     assert.equal(await panel.browserHandPolicy({ name: 'Off', kind: 'app', inputs: [] }), 'off');
-    await assert.rejects(panel.hostArgs({ id: 'bad', dir: root } as Parameters<Panel['hostArgs']>[0], { name: 'Bad', kind: 'app', host: { args: ['--input=other'] } }), /Choose the hand provider in Hands/);
+    await assert.rejects(panel.hostArgs({ id: 'bad', dir: root } as Parameters<Panel['hostArgs']>[0], { name: 'Bad', kind: 'app', host: { args: ['--input=other'] } }, undefined, { input: 'none', inputs: [], display: 'desktop', platform: '' }), /Choose the hand provider in Hands/);
   }
 });
 

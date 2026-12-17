@@ -134,7 +134,7 @@ test('regression: reserving Update before status yields excludes real launches a
   assert.equal((await f.request('POST', '/api/host/rebuild')).status, 409);
   f.server.panel.synchronizePluginServices = async () => {};
   await assert.rejects(f.server.panel.run(f.project, 'built'), /wait for the update to finish/);
-  await assert.rejects(f.server.panel.preview(f.project, 'built', false, 'token', { clientPort: f.server.port }), /wait for the update to finish/);
+  await assert.rejects(f.server.panel.preview(f.project, 'built', 'token', { clientPort: f.server.port }), /wait for the update to finish/);
   await assert.rejects(f.server.panel.saveRunSettings(f.project, {}, null), /wait for the update to finish/);
   await assert.rejects(f.server.panel.packageSetupStatus(f.project), /wait for the update to finish/);
   scan.release(); await status;
@@ -145,6 +145,8 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
   const f = await serverFixture(t), checked = gate(), check = gate(), launchEntered = gate(), launch = gate();
   f.onCleanup(() => { check.release(); launch.release(); });
   await f.core.publish(); const before = f.core.head();
+  // This gate is about preparation and Update; which settings a launch is admitted with has its own tests.
+  f.server.panel.runSettings.capture = async () => ({}) as never;
   f.server.panel.synchronizePluginServices = async () => {};
   let first = true;
   f.server.panel.desktopSetup = { isBusy: async () => {
@@ -165,7 +167,7 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
     return;
   }
   const starting = kind === 'native' ? f.server.panel.run(f.project, 'built')
-    : f.server.panel.preview(f.project, 'built', false, 'token', { clientPort: f.server.port });
+    : f.server.panel.preview(f.project, 'built', 'token', { clientPort: f.server.port });
   await launchEntered.wait; check.release();
   const response = await update;
   assert.equal(response.status, 409); assert.match(response.data.error, /starting/);

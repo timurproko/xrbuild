@@ -35,11 +35,13 @@ test('the panel choices and complete recipes agree with the runtime', () => {
 test('runs and deliveries project the preset into existing runtime inputs', () => {
   const panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), server = read('../src/server.ts');
   assert.equal(panel.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
-  assert.equal(panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length, 2);
+  // Publish, Build and Export.
+  assert.equal(panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length, 3);
   assert.match(panel, /rendering: renderForRuntime\(m\)/);
   assert.match(runner, /renderingLaunchParameters\(req\.rendering\)/);
   assert.match(staging, /renderingDocument\(document, options\.rendering\)/);
-  assert.match(server, /renderingDocument\(html, renderForRuntime\(usable\(p\)\)\)/);
+  // The preview page takes Render from the run's admitted settings.
+  assert.match(server, /renderingDocument\(html, renderForRuntime\(await panel\.previewManifest\(p, url\)\)\)/);
 });
 
 test('observations distinguish unknown settings, authored choices and legacy scale', () => {

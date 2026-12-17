@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "app_icon.h"
+#include "builtin_placement.h"
 #include "app_scheme.h"
 #include "args.h"
 #include "debug_topics.h"
@@ -108,6 +109,10 @@ int main() {
   wchar_t timelineTicket[33]{};
   const DWORD timelineTicketSize = GetEnvironmentVariableW(L"APP_HAND_TIMELINE_TICKET", timelineTicket, _countof(timelineTicket));
   if (timelineTicketSize) SetEnvironmentVariableW(L"APP_HAND_TIMELINE_TICKET", nullptr);
+  // A managed run on a chosen screen: the panel waits for one line with this token (builtin_placement.h).
+  wchar_t placementTicket[65]{};
+  const bool placementAsked = GetEnvironmentVariableW(L"APP_MONITOR_PLACEMENT", placementTicket, _countof(placementTicket)) > 0;
+  if (placementAsked) SetEnvironmentVariableW(L"APP_MONITOR_PLACEMENT", nullptr);
   int argc = 0;
   wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -264,6 +269,14 @@ int main() {
   int32_t nextHandId = 0;
   bool inputsStopped = false;
   providers::Platform platform;
+  bool managedMonitor = false;
+  auto reportPlacement = [&](placement::Outcome outcome) {
+    LOGI("[host] selected monitor: %s", placement::text(outcome));
+    const std::string launch = narrow(placementTicket);
+    if (!placement::validLaunch(launch)) return;
+    printf("%s\n", placement::record(launch, outcome).c_str());
+    fflush(stdout);
+  };
   try {
     // ---- which provider runs each role, and their configuration
     nlohmann::json fileCfg = nlohmann::json::object();
@@ -317,6 +330,19 @@ int main() {
         if (topics != entry->end()) pluginTopics.configure(source, jsonOr(*entry, "id", ""), topics->dump());
       }
     }
+    // ---- the screen this run was started for (managed desktop runs only)
+    for (const auto& option : args.pluginOptions)
+      if (option.plugin == "desktop" && option.key.rfind("managedMonitor", 0) == 0) throw std::runtime_error("the selected monitor cannot be set by an option");
+    const nlohmann::json desktopConfig = hostcfg::pluginConfig(fileCfg, "desktop", args);
+    managedMonitor = desktopConfig.contains("managedMonitor");
+    const std::string monitorKey = managedMonitor ? jsonOr(desktopConfig, "managedMonitor", std::string()) : "";
+    if (managedMonitor || placementAsked) {
+      if (!managedMonitor || sel.display != "desktop" || iconRender || args.background) {
+        reportPlacement(placement::Outcome::unavailable);
+        throw std::runtime_error("the selected monitor cannot be confirmed for this run");
+      }
+      sel.displayFallback.clear();
+    }
     auto configFor = [&](const std::string& name) {
       nlohmann::json c = hostcfg::pluginConfig(fileCfg, name, args);
       std::wstring pluginDir = dir;
@@ -332,8 +358,10 @@ int main() {
     // the app runs (the page or the control panel asks over the channel).
     XrbDisplayInfo dinfo{};
     std::string err;
-    if (!providers::openDisplay(sel.display, sel.displayFallback, catalog, configFor, &sink, &display, &dinfo, &err))
+    if (!providers::openDisplay(sel.display, sel.displayFallback, catalog, configFor, &sink, &display, &dinfo, &err)) {
+      if (managedMonitor) reportPlacement(placement::resolve(monitorKey, placement::live().screens()).outcome);
       throw std::runtime_error(err);
+    }
     const bool switchable = dinfo.can_switch != 0;
     bool stereo = dinfo.can_stereo && dinfo.layout == XRB_LAYOUT_SBS && sel.view != "2d";
     bool orthographic = sel.cameraProjection == "orthographic";
@@ -362,9 +390,21 @@ int main() {
     const WindowIcons windowIcons = loadWindowIcons(args.icon.empty() ? dir + L"\\app-icon.png" : args.icon);
     presenter.iconBig = windowIcons.bigIcon;
     presenter.iconSmall = windowIcons.smallIcon;
-    presenter.createWindow(monitor, fullscreen, args.title.c_str(), display.name == "desktop",
-                           display.name == "desktop" ? args.windowW : 0,
-                           display.name == "desktop" ? args.windowH : 0);
+    const auto createWindow = [&](const RECT& rect) {
+      presenter.createWindow(rect, fullscreen, args.title.c_str(), display.name == "desktop",
+                             display.name == "desktop" ? args.windowW : 0,
+                             display.name == "desktop" ? args.windowH : 0);
+      return presenter.hwnd();
+    };
+    if (managedMonitor) {
+      // Nothing is seen and no page is loaded before the window is proven to be on the chosen screen.
+      presenter.holdWindow = true;
+      const placement::Outcome placed = placement::place(monitorKey, placement::live(), createWindow, [&] { presenter.showWindow(); }).outcome;
+      reportPlacement(placed);
+      if (placed != placement::Outcome::ok) throw std::runtime_error(placement::text(placed));
+    } else {
+      createWindow(monitor);
+    }
     LOGI("[host] window icon %s", windowIcons.source.c_str());
     if (display.api->start(display.self, stereo ? 1 : 0, &dinfo) != 0)
       throw std::runtime_error("display " + display.name + ": " + display.error());

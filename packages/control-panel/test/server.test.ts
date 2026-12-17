@@ -9,8 +9,11 @@ import { DEFAULT_PORT, EXPLICIT_WORKSPACE_PORT, panelPort, shortcutWorkspace, wo
 import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, launch, recoverStaleShortcutPanel, shortcutLaunchFromArgs, shortcutRecoveryPatterns, silentRestartInvocation, type PanelServer } from '../src/server.ts';
-import { launchPreviewBrowser, Panel } from '../src/panel.ts';
+import { Panel } from '../src/panel.ts';
+import { launchPreviewBrowser } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
+import { runSettingsClient } from './run-settings.client.ts';
+import { withReceipt } from './run-settings.client.ts';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -35,7 +38,8 @@ async function write(rel: string, data: string | Buffer) {
 }
 
 /** Raw request with explicit headers (fetch would set Host and Origin itself). */
-function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
+async function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
+  if (opts.body === '{}') opts = { ...opts, body: JSON.stringify(await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, {})) };
   return new Promise<{ status: number; body: string; json: any; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
     const headers: Record<string, string> = { host: opts.host ?? `127.0.0.1:${port}` };
     if (opts.origin !== null && (method !== 'GET' || opts.origin !== undefined)) headers.origin = opts.origin ?? `http://127.0.0.1:${port}`;
@@ -1123,7 +1127,8 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
     launched = { executable, args, options };
     return child;
   }) as any;
-  assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, 1, false, execute, start), child);
+  const launch = { started() {}, monitors: async () => [], execute, start };
+  assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
   assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--new-window', '--window-position=2760,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
@@ -1131,7 +1136,7 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   assert.match(resolveScript, /\$horizontal[\s\S]*ForEach-Object \{ \$_\.Bounds\.Width \}/);
 
   launched = null;
-  await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, 1, true, execute, start);
+  await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, launch);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--new-window', '--window-position=2560,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
 });
 
@@ -1142,17 +1147,18 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       scripts: { dev: 'dev' }, inputs: ['mouse'], display: 'desktop', cursor: id === 'browser-run' ? 'ring' : 'ring-dot' }));
     await write(`projects/Apps/${id}/dist/index.html`, `<h1>${id}</h1>`);
   }
-  const browser = await request('POST', '/api/projects/browser-run/run', { body: JSON.stringify({ mode: 'built' }) });
-  assert.equal(browser.status, 409, browser.body);
-  assert.match(browser.json.error, /WebXR headset app: open it in a browser/);
+  const client = runSettingsClient(panel.url);
+  const browser = await client.act('browser-run', 'run', { mode: 'built' });
+  assert.equal(browser.status, 409);
+  assert.match(browser.json.error, /Run platform is Browser/);
   assert.equal((await request('GET', '/preview/browser-run/')).status, 200);
   const previewRunner = panel.panel.runner;
   const originalLaunchBrowser = panel.panel.launchBrowser;
   const originalKill = (previewRunner as any).kill;
   let browserChild: any = null;
   let launched: any = null;
-  panel.panel.launchBrowser = async (url, clientPort, monitor, fullscreen) => {
-    launched = { url, clientPort, monitor, fullscreen };
+  panel.panel.launchBrowser = async (url, clientPort, placement, fullscreen) => {
+    launched = { url, clientPort, placement, fullscreen };
     browserChild = Object.assign(new EventEmitter(), { pid: 43210, exitCode: null });
     return browserChild;
   };
@@ -1171,8 +1177,9 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.equal(choices.default, DEFAULT_CURSOR_STYLE);
     assert.equal(choices.styles.find((style: { value: string }) => style.value === 'ring-dot').label, 'Ring with hover dot');
     const builtToken = 'built-preview-token-1234';
-    const builtPreview = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', flat: true, fullscreen: true, monitor: 1, token: builtToken }) });
-    assert.equal(builtPreview.status, 200, builtPreview.body);
+    await client.choose('browser-run', { general: { perspective: false, fullscreen: true } });
+    const builtPreview = await client.act('browser-run', 'preview', { mode: 'built', token: builtToken });
+    assert.equal(builtPreview.status, 200, JSON.stringify(builtPreview.json));
     assert.equal(new URL(builtPreview.json.url).searchParams.get('app-camera'), 'orthographic');
     assert.equal(new URL(builtPreview.json.url).searchParams.get('app-mouse'), '1');
     assert.equal(new URL(builtPreview.json.url).searchParams.get('app-cursor'), 'ring');
@@ -1200,7 +1207,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     const foreignProjection = await request('POST', '/api/preview/projection', { body: JSON.stringify({ route: '/preview/browser-run/', token: 'other-preview-token', projection: 'orthographic' }) });
     assert.equal(foreignProjection.status, 409);
     assert.equal((await request('GET', '/api/run')).json.state.flat, false, 'a foreign preview cannot change the checkbox');
-    assert.equal(launched.monitor, 1);
+    assert.deepEqual(launched.placement, { kind: 'primary' });
     assert.equal(launched.fullscreen, true);
     assert.equal(new URL(launched.url).pathname, '/preview/browser-run/');
     assert.equal(launched.url, builtPreview.json.url);
@@ -1212,17 +1219,19 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify(closeScope) })).status, 409);
     assert.equal((await request('GET', projectionPath)).status, 404);
     assert.equal((await request('POST', '/api/preview/projection', { body: JSON.stringify({ route: '/preview/browser-run/', token: builtToken, projection: 'orthographic' }) })).status, 409, 'a stopped preview cannot restore its old camera state');
-    assert.equal((await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'unexpected' }) })).status, 400);
+    assert.equal((await client.act('browser-run', 'preview', { mode: 'unexpected' })).status, 400);
 
     await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop', cursor: 'ring' }));
-    const noMouse = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', token: 'no-mouse-preview-1234' }) });
-    assert.equal(noMouse.status, 200, noMouse.body);
+    await client.choose('browser-run', {});
+    const noMouse = await client.act('browser-run', 'preview', { mode: 'built', token: 'no-mouse-preview-1234' });
+    assert.equal(noMouse.status, 200, JSON.stringify(noMouse.json));
     assert.equal(new URL(noMouse.json.url).searchParams.get('app-mouse'), '0', 'deselecting Mouse disables the shared cursor on the next launch');
     assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify({ route: closeScope.route, token: 'no-mouse-preview-1234', session: new URL(noMouse.json.url).searchParams.get('app-preview-session') }) })).status, 409, 'windowed previews cannot close through Escape');
     await request('POST', '/api/run/stop', { body: '{}' });
 
-    const relaunched = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', fullscreen: true, token: builtToken }) });
-    assert.equal(relaunched.status, 200, relaunched.body);
+    await client.choose('browser-run', { general: { fullscreen: true } });
+    const relaunched = await client.act('browser-run', 'preview', { mode: 'built', token: builtToken });
+    assert.equal(relaunched.status, 200, JSON.stringify(relaunched.json));
     assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify(closeScope) })).status, 409, 'even a reused route and token cannot authorize an old page');
     await request('POST', '/api/run/stop', { body: '{}' });
 
@@ -1235,8 +1244,8 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     };
     panel.panel.ensureInstalled = async () => {};
     try {
-      const dev = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'dev', token: 'preview-token-1234' }) });
-      assert.equal(dev.status, 200, dev.body);
+      const dev = await client.act('browser-run', 'preview', { mode: 'dev', token: 'preview-token-1234' });
+      assert.equal(dev.status, 200, JSON.stringify(dev.json));
       assert.equal(new URL(dev.json.url).origin, 'http://127.0.0.1:54321');
       assert.equal(new URL(dev.json.url).searchParams.get('app-preview-route'), '/preview/browser-run/');
       assert.equal(new URL(dev.json.url).searchParams.get('app-preview-token'), 'preview-token-1234');
@@ -1267,8 +1276,8 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
   panel.panel.repo = repo; // use the scratch core so the Node-only CI lane does not need a host build
   runner.start = async (options) => { started = options; };  // no physical host launched in CI
   try {
-    const native = await request('POST', '/api/projects/native-run/run', { body: JSON.stringify({ mode: 'built' }) });
-    assert.equal(native.status, 200, native.body);
+    const native = await client.act('native-run', 'run', { mode: 'built' });
+    assert.equal(native.status, 200, JSON.stringify(native.json));
     assert.equal(started?.projectId, 'native-run');
     assert.equal(started?.mode, 'built');
     assert.ok(started?.hostExe.endsWith('app-host.exe'));

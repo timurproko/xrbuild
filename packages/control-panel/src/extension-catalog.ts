@@ -37,6 +37,9 @@ export interface CatalogProject {
   readOnly: boolean;
   project: Project;
 }
+/** A project folder discovery found but did not admit: never selectable, yet its folder name is still taken. */
+export interface RejectedProjectCandidate { origin: ExtensionOrigin; folder: string }
+export interface ProjectCatalog { projects: CatalogProject[]; problems: string[]; rejectedCandidates: RejectedProjectCandidate[] }
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 export function withinRoot(root: string, file: string): boolean {
   const relative = path.relative(root, file);
@@ -182,10 +185,10 @@ export async function pluginPackageDirs(plugin: ResolvedPlugin): Promise<string[
 }
 
 /** Qualified project identities do not replace legacy IDs in existing editable-workspace APIs. */
-export async function discoverProjectCatalog(core: string, workspace: string, projects = workspace): Promise<{ projects: CatalogProject[]; problems: string[] }> {
-  const found: CatalogProject[] = [], problems: string[] = [];
+export async function discoverProjectCatalog(core: string, workspace: string, projects = workspace): Promise<ProjectCatalog> {
+  const found: CatalogProject[] = [], problems: string[] = [], rejectedCandidates: RejectedProjectCandidate[] = [];
   if (withinRoot(await futurePath(path.join(core, 'embedded')), await futurePath(projects)))
-    return { projects: [], problems: ['Editable projects must be outside embedded product sources'] };
+    return { projects: [], problems: ['Editable projects must be outside embedded product sources'], rejectedCandidates };
   let embeddedRoot: string | null = null;
   const layout = await readSavedLayout(projects);
   for (const { origin, root } of roots(core, projects)) {
@@ -203,9 +206,12 @@ export async function discoverProjectCatalog(core: string, workspace: string, pr
           const owned = { ...project, id: readOnly ? key : project.id, key, origin, readOnly };
           const effective = readOnly ? withEmbeddedPlacement(await effectiveEmbeddedProject(core, workspace, projects, owned), layout) : { ...owned, organizationRevision: undefined };
           found.push({ key: readOnly ? effective.key! : key, origin, workspaceRoot, readOnly, project: effective });
-        } catch (error) { problems.push(`${origin}:${project.id}: ${(error as Error).message}`); }
+        } catch (error) {
+          problems.push(`${origin}:${project.id}: ${(error as Error).message}`);
+          rejectedCandidates.push({ origin, folder: path.basename(project.dir) });
+        }
       }
     } catch (error) { problems.push(`${origin}: ${(error as Error).message}`); }
   }
-  return { projects: found, problems };
+  return { projects: found, problems, rejectedCandidates };
 }

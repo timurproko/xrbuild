@@ -9,6 +9,7 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import { isAppVersion } from '@app/runtime/core';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { hostSelection } from './host-selection.ts';
 
 // The app's version reaches the runtime's host info (`appVersion`) through the host configuration: a package carries
 // the version it is built with, a run from the panel the version its package would be built with (app.json, else the Build tab's default), else none.
@@ -44,10 +45,10 @@ test('a run carries the manifest version of its Build platform; a package build 
   const platform = panel.packagingOf(app).platform as string;
   assert.ok(platform, 'a desktop app builds with the standalone packager');
   const project = async () => (await discoverProjectCatalog(REPO, workspace, panel.projects)).projects.find(({ project }: any) => project.id === 'sample')!.project;
-  const runConfig = async (manifest: object) => {
+  const runConfig = async (manifest: object, versionFrom?: string) => {
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(manifest));
     const p = await project();
-    const args: string[] = await panel.hostArgs(p, p.manifest);
+    const args: string[] = await panel.hostArgs(p, p.manifest, undefined, await hostSelection(panel, p.manifest), versionFrom);
     return JSON.parse(await fs.readFile(args.find(arg => arg.startsWith('--config='))!.slice('--config='.length), 'utf8'));
   };
   assert.equal((await runConfig({ ...app, plugins: { [platform]: { version: '0.1.6' } } })).appVersion, '0.1.6', 'a run shows the Build platform version from app.json');
@@ -58,10 +59,7 @@ test('a run carries the manifest version of its Build platform; a package build 
     identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
     validate: () => [], build: async () => { throw new Error('fixture: no build'); } } });
   const both = { ...app, plugins: { [platform]: { version: '0.1.6' }, station: { version: '0.1.11' } } };
-  const fromBuild = (await project()).id;
-  panel.runVersionFrom.set(fromBuild, 'host:station');
-  assert.equal((await runConfig(both)).appVersion, '0.1.11', "a run from Build shows Build's own platform version");
-  panel.runVersionFrom.delete(fromBuild);
+  assert.equal((await runConfig(both, 'host:station')).appVersion, '0.1.11', "a run from Build shows Build's own platform version");
   assert.equal((await runConfig(both)).appVersion, '0.1.6', 'a run from Run shows the Run platform version');
   panel.packagers.found.pop();
   const unpackaged = panel.packagers; panel.packagers = { found: [], problems: [] };
@@ -73,9 +71,9 @@ test('a run carries the manifest version of its Build platform; a package build 
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ ...app, plugins: { [platform]: { version: '0.1.6', id: 'sample', title: 'Sample' } } }));
   panel.packageSetupStatus = async () => ({ state: 'ready' });
   let config: any = null;
-  const shared = panel.packageRunInputs.bind(panel);
-  panel.packageRunInputs = async (...args: unknown[]) => { const result = await shared(...args); config = result.config; return result; };
-  await panel.preparePackageBuild(await project(), { version: '0.1.7' }).catch(() => {});
+  const shared = panel.deliveryInputs.bind(panel);
+  panel.deliveryInputs = async (...args: unknown[]) => { const result = await shared(...args); config = result.config; return result; };
+  await panel.preparePackageBuild(await project(), { version: '0.1.7' }, await panel.admitDelivery(await project(), 'build', {})).catch(() => {});
   assert.ok(config, 'the build resolved its configuration');
   assert.equal(config.appVersion, '0.1.7', 'a package carries the version it is built with');
   assert.equal((portableHostConfig({ plugins: [], selection: config, config } as any) as { appVersion?: string }).appVersion, '0.1.7');

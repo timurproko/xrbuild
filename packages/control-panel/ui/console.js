@@ -642,6 +642,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       run = r; debug.setRun(r); renderLogs(); syncItems();
     });
     // A plugin change may add or remove the Debug module; reload it if this page already uses it.
+    on('run-settings-changed', ({ projectId }) => debug.settingsChanged(projectId));
     on('plugins-changed', () => { if (debug.loaded) void debug.load().catch(() => {}); });
     detach = () => ctl.abort();
   }

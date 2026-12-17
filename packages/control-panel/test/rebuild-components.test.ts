@@ -10,6 +10,8 @@ import { runUpdate, UpdateFailure } from '../src/update.ts';
 import type { JobContext } from '../src/jobs.ts';
 import { readProject } from '../src/projects.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
+import { withReceipt } from './run-settings.client.ts';
 
 /** `reload` is the demo package's `xrBuild.reload`; `publisher` writes its module for a label (default: the plain one). */
 async function components(t: TestContext, options: { reload?: string | null; publisher?: (label: string) => string; tool?: boolean } = {}) {
@@ -48,6 +50,7 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   (server.panel as unknown as { runNative: () => Promise<void> }).runNative = async () => { launches++; };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   const request = async (route: string, method = 'POST', body?: unknown) => {
+    body = await withReceipt(server.url, method, route, body as object);
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() as any };
   };
@@ -129,10 +132,11 @@ for (const origin of ['workspace', 'bundled']) for (const action of ['rebuild', 
   assert.equal((await f.request('/api/host', 'GET')).body.componentsNeedRebuild, true);
   const project = origin === 'bundled' ? path.join(f.core, 'embedded/projects/core/demo') : path.join(f.user, 'projects/unsorted/demo');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', ...(action === 'package' || action === 'preview' ? { target: 'webxr' } : {}) }));
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', ...(action === 'package' || action === 'preview' ? { target: 'webxr' } : {}), ...(action === 'package' ? { platform: 'demo-pack' } : {}) }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
   (f.server.panel as unknown as { preparePreview: () => Promise<string> }).preparePreview = async () => 'http://127.0.0.1/fixture';
-  const response = await f.request(action === 'rebuild' ? '/api/host/rebuild' : `/api/projects/${origin === 'bundled' ? 'bundled%3Ademo' : 'demo'}/${action === 'build' ? 'build-web' : action}`, 'POST', { mode: 'built' });
+  const launch = action === 'run' || action === 'preview' ? await runSettingsClient(f.server.url).act(origin === 'bundled' ? 'bundled:demo' : 'demo', action, { mode: 'built' }) : null;
+  const response = launch ? { status: launch.status, body: launch.json } : await f.request(action === 'rebuild' ? '/api/host/rebuild' : `/api/projects/${origin === 'bundled' ? 'bundled%3Ademo' : 'demo'}/${action === 'build' ? 'build-web' : action}`, 'POST', action === 'package' ? {} : { mode: 'built' });
   assert.equal(response.status, 202, JSON.stringify(response.body));
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(response.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n'));
@@ -170,7 +174,7 @@ test(`catalog ${mode} launch tolerates an unrelated icon build failure with ${pr
   panel.executeBrowserBuild = async () => { iconAttempts++; throw new Error('Unrelated app build failed'); };
   panel.preparePreview = async () => { previews++; return 'http://127.0.0.1/fixture'; };
   const result = mode === 'native' ? await f.server.panel.run(p, 'built')
-    : await f.server.panel.preview(p, 'built', false, 'catalog-preview-token-1234', { clientPort: 1 });
+    : await f.server.panel.preview(p, 'built', 'catalog-preview-token-1234', { clientPort: 1 });
   if (preparation !== 'current') {
     assert.ok(result && typeof result === 'object');
     const job = await f.server.panel.jobs.wait(result);
@@ -205,7 +209,7 @@ test('Run rebuilds missing native output before launching in the same job', asyn
   const project = path.join(f.user, 'projects/unsorted/demo'); await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist' }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
-  const started = await f.request('/api/projects/demo/run', 'POST', { mode: 'built' });
+  const started = await runSettingsClient(f.server.url).act('demo', 'run', { mode: 'built' }).then(reply => ({ status: reply.status, body: reply.json }));
   assert.equal(started.status, 202);
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n'));
@@ -509,7 +513,7 @@ test('Rebuild runs a plugin contribution that is not current while the current h
   const project = path.join(f.user, 'projects/unsorted/demo'); await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist' }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
-  const run = await f.request('/api/projects/demo/run', 'POST', { mode: 'built' });
+  const run = await runSettingsClient(f.server.url).act('demo', 'run', { mode: 'built' }).then(reply => ({ status: reply.status, body: reply.json }));
   assert.ok(run.status < 300, JSON.stringify(run.body));
   await Promise.all(f.server.panel.jobs.list().map(job => f.server.panel.jobs.wait(job)));
   assert.equal(asked.length, 0); assert.equal(options.length, 2, "Run compiled nothing");

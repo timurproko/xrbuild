@@ -5,7 +5,7 @@
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, forkCustom, savePresetFrom } from './presets.mjs';
+import { addCard, deletePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, forkCustom, savePresetFrom } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -100,11 +100,16 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   function save(document, redraw = true) {
     saving = saving.then(async () => {
       try { store = await api('PUT', '/api/debug/presets', { revision: store.revision, document: typeof document === 'function' ? document(store.document) : document }); }
-      catch (error) { notify(error.status === 409 ? 'Presets changed elsewhere; showing the current presets.' : `Could not save presets: ${error.message}`, 'warn'); await load().catch(() => {}); return; }
+      catch (error) { notify(error.status === 409 ? error.message || 'Presets changed elsewhere; showing the current presets.' : `Could not save presets: ${error.message}`, 'warn'); await load().catch(() => {}); return; }
+      keepShown();
       if (redraw) render();
     });
     return saving;
   }
+  /** The built-in presets shown before anything was stored get their own ids with the first save. */
+  const keepShown = () => { if (Object.hasOwn(store.ids ?? {}, active)) { active = store.ids[active]; try { localStorage.setItem(activeKey, active); } catch { /* ignore */ } } };
+  /** A new preset is made by the store, which alone issues ids; returns it. */
+  const create = async (request) => { store = await api('POST', '/api/debug/presets/create', { revision: store.revision, ...request }); return store.createdId; };
   // Custom is always there: with no saved preset, it is what the board shows and edits.
   const preset = () => active === CUSTOM ? (store.document.custom || !store.document.presets.length ? { id: CUSTOM, name: 'Custom', cards: [], ...store.document.custom } : null) : store.document.presets.find(p => p.id === active);
   const fallback = () => store.document.defaultPreset ?? CUSTOM;
@@ -249,8 +254,8 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       else if (operation === 'rename') await save(renamePreset(store.document, args.id, args.name));
       else if (operation === 'reorder') await save(reorderPreset(store.document, args.id, args.index), false);
       else if (operation === 'save') {
-        const result = savePresetFrom(store.document, active, args);
-        active = result.id; await save(result.document); select(active);
+        if (args.id) { const result = savePresetFrom(store.document, active, args); active = result.id; await save(result.document); select(active); }
+        else select(await create({ action: 'save', source: active, name: args.name }));
       }
       else if (operation === 'delete') {
         // Deleting the preset in use keeps what the board shows: its values become Custom.
@@ -258,15 +263,14 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         if (inUse) active = CUSTOM;
         await save(next); select(active);
       } else {
-        const result = operation === 'duplicate' ? duplicatePreset(store.document, args.id) : addPreset(store.document, args.name);
-        const document = operation === 'duplicate' ? renamePreset(result.document, result.id, args.name) : result.document;
-        active = result.id; await save(document); select(active);
+        select(await create(operation === 'duplicate' ? { action: 'duplicate', source: args.id, name: args.name } : { action: 'add', name: args.name }));
       }
       return menuState();
     },
     reset: async () => {
       await saving;
       store = await api('POST', '/api/debug/presets/reset', { revision: store.revision });
+      keepShown();
       if (!preset()) active = fallback();
       select(active);
     },

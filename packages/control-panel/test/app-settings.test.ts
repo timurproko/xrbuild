@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { appSettingsLaunchParameters, connectAppSettings, type AppSetting } from '@app/runtime';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { readProject } from '../src/projects.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 const appSettings = [
   { id: 'palette', label: 'Palette', type: 'enum', choices: [{ id: 'warm', label: 'Warm' }, { id: 'cool', label: 'Cool' }], default: 'warm' },
@@ -123,17 +124,19 @@ test('managed launch producers carry saved App values in built and dev modes', a
   await fs.writeFile(exe, 'Inert fixture; launch intercepted');
   const native = (await readProject(f.local, 'launcher', 'unsorted'))!;
   const web = { ...native, manifest: { ...native.manifest!, target: 'webxr' as const } };
-  const saved = { palette: 'warm', music: false, volume: 0.5, learnMore: savedUrl };
+  const saved = { palette: 'warm', music: false, volume: 0.5, learnMore: savedUrl }, run = runSettingsClient(f.server.url);
   for (const mode of ['built', 'dev'] as const) {
     panel.runner.startPreview = async (_request: unknown, _mode: unknown, launch: (url: string | null) => Promise<unknown>) => {
       await launch(mode === 'dev' ? 'http://127.0.0.1:7777' : null);
     };
-    const href = await panel.preparePreview(web, mode, false, 'preview-token', { clientPort: 0 });
+    await run.platform('launcher', 'browser');
+    const href = await panel.preparePreview(web, mode, await panel.runSettings.capture(web, 'browser-preview'), 'preview-token', 0);
     assert.deepEqual(JSON.parse(new URL(href).searchParams.get('app-settings')!), saved);
     panel.previewProjection = null;
     let request: Parameters<typeof f.server.panel.runner.start>[0] | undefined;
     f.server.panel.runner.start = async req => { request = req; };
-    await panel.runNative(native, mode, false, false);
+    await run.platform('launcher', 'desktop');
+    await panel.runNative(native, mode, { settings: await panel.runSettings.capture(native, 'native-run') });
     assert.deepEqual(request?.appSettings, saved);
     if (mode === 'built') assert.deepEqual(JSON.parse(new URL(request!.builtUrl!).searchParams.get('app-settings')!), saved);
   }

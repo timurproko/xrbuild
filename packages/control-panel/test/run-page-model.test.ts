@@ -96,7 +96,7 @@ test('a 3D display forces Fullscreen with no DOM target; a disabled provider sho
   // The values Run starts, summarizes and compares with still count the saved external display as fullscreen.
   assert.equal(v.snapshot.effective.fullscreen, b.current.fullscreen);
   assert.equal('displayUnavailable' in v.valueFacts, false);
-  assert.equal(runOptionSources(v, { disabled: ['sr-display'], loaded: true }).displays.value, 'desktop:0');
+  assert.equal(runOptionSources(v, { disabled: ['sr-display'], loaded: true }).displays.value, 'sr-display', 'the saved display stays selected, never replaced');
 });
 
 test('Browser fields read monitors only and keep Desktop wording-free names', () => {
@@ -178,21 +178,21 @@ test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right 
   assert.deepEqual(runSettingsFeatures(null), []);
 });
 
-// A selected value the platform no longer offers renders with exactly main's wording (PR 182), in Run and in the Run
-// dialog: a missing display provider by its own label, never offered; the rest as main showed them.
+// A selected value the platform no longer offers stays selected, named as not available and never offered, in Run and in
+// the Run dialog alike.
 const MAIN_SCREEN = { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true };
 const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts?: object; fields: object[] }> = [
   { name: 'a display provider that is not installed', manifest: { kind: 'app', target: 'host', display: 'missing-display' }, observed: MAIN_SCREEN, facts: { handsAvailable: true },
-    fields: [{ id: 'display', value: 'missing-display', valueLabel: 'missing-display (unavailable)', options: [{ value: 'desktop:0', label: 'Main' }] },
+    fields: [{ id: 'display', value: 'missing-display', valueLabel: 'missing-display (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands' }] }] },
-  { name: 'a disabled display provider shows the primary monitor', manifest: { kind: 'app', target: 'host', display: 'lg' }, observed: { ...MAIN_SCREEN, disabled: ['lg'] },
-    fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
+  { name: 'a disabled display provider stays selected', manifest: { kind: 'app', target: 'host', display: 'lg' }, observed: { ...MAIN_SCREEN, disabled: ['lg'] },
+    fields: [{ id: 'display', value: 'lg', valueLabel: 'lg (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
-  { name: 'a Desktop monitor no longer connected stays a choice', manifest: { kind: 'app', target: 'host', display: 'desktop', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
-    fields: [{ id: 'display', value: 'desktop:3', options: [{ value: 'desktop:0', label: 'Main' }, { value: 'desktop:3', label: 'Missing monitor (desktop)' }] },
+  { name: 'a Desktop monitor no longer connected stays selected', manifest: { kind: 'app', target: 'host', display: 'desktop', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
+    fields: [{ id: 'display', value: 'desktop:3', valueLabel: 'Selected monitor (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
-  { name: 'a Browser monitor no longer connected stays a choice', manifest: { kind: 'app', target: 'webxr', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
-    fields: [{ id: 'display', value: 'desktop:3', options: [{ value: 'desktop:0', label: 'Main' }, { value: 'desktop:3', label: 'Missing monitor (desktop)' }] },
+  { name: 'a Browser monitor no longer connected stays selected', manifest: { kind: 'app', target: 'webxr', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
+    fields: [{ id: 'display', value: 'desktop:3', valueLabel: 'Selected monitor (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
   { name: 'saved Hands with no hand provider here is neither shown nor offered', manifest: { kind: 'app', target: 'host', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
     fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
@@ -201,7 +201,7 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
     fields: [{ id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }] }] },
 ];
-test('selected values the platform does not offer keep main\'s wording in Run and the Run dialog', () => {
+test('selected values the platform does not offer stay selected and say so, in Run and the Run dialog', () => {
   for (const c of UNOFFERED) for (const dialog of [false, true]) {
     const view = runView(registry, { manifest: c.manifest, facts: c.facts ?? {} })!;
     const fields = runFieldViews(view, { sources: runOptionSources(view, c.observed), dialog }).filter(f => f.group === 'dropdowns')

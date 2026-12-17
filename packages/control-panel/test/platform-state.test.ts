@@ -3,18 +3,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  createPlatformOrder, createPlatformSaves, createPlatformSelection, legacySurfaceChoiceKey, platformOrderReducer, platformSaveReducer,
-  platformSelectionReducer, platformSlotKey, projectSurface, runPlatformChoice, sharedPlatformSlot, slotChoice, surfacePlatformChoice,
+  createPlatformOrder, createPlatformSaves, createPlatformSelection, platformOrderReducer, platformSaveReducer,
+  platformSelectionReducer, projectSurface, runPlatformChoice, slotChoice, surfacePlatformChoice,
 } from '../ui/platform-state.js';
 import { platformOrderFor, platformSlotsAfterDrop } from '../ui/platform-order.js';
 
 const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
-const SLOT = 'panel.platformSlot.a';
+/** Where this test's fake page keeps the app's slot. */
+const SLOT = 'slot.a';
 const project = (over: any = {}) => freeze({ id: 'a', kind: 'app', current: 'host:', publishShown: true, headsetChoices: ['webxr:headset'],
   options: { display: ['host:', 'webxr:'], build: ['host:', 'host:station', 'webxr:headset'] }, ...over });
 const render = { type: 'render', projectId: 'a' };
 const set = (key: string, value: string) => ({ type: 'storage-set', key, value });
-const save = (choice: string, request: string, projectId = 'a') => ({ type: 'save-platform', projectId, choice, request });
+const slotTo = (slot: string | null, projectId = 'a') => ({ type: 'slot', projectId, slot });
+const present = (choice: string, projectId = 'a') => ({ type: 'present-platform', projectId, choice });
+const save = (surface: string, choice: string, request: string, projectId = 'a') => ({ type: 'save-platform', projectId, surface, choice, request });
 
 /** Runs events against frozen state, applying storage effects to a frozen snapshot like the adapter would. */
 function selection(storage: Record<string, string> = {}) {
@@ -22,12 +25,12 @@ function selection(storage: Record<string, string> = {}) {
   return {
     get state() { return state; }, get storage() { return store; },
     send(event: any, context: any = {}) {
-      const result = platformSelectionReducer(state, freeze(event), freeze({ storage: store, ...context }));
+      const result = platformSelectionReducer(state, freeze(event), freeze({ storage: store, slot: store[`slot.${event.projectId}`] ?? null, ...context }));
       state = freeze(result.state);
       const next: Record<string, string> = { ...store };
       for (const effect of result.effects) {
         if (effect.type === 'storage-set') next[effect.key] = effect.value;
-        if (effect.type === 'storage-remove') delete next[effect.key];
+        if (effect.type === 'slot') { if (effect.slot) next[`slot.${effect.projectId}`] = effect.slot; else delete next[`slot.${effect.projectId}`]; }
       }
       store = freeze(next);
       return result.effects;
@@ -35,30 +38,16 @@ function selection(storage: Record<string, string> = {}) {
   };
 }
 
-test('shared slot reads the stored slot, else old per-surface choices Run first then Build, never writing them', () => {
-  const rows: [string, Record<string, string>, string | null][] = [
-    ['nothing stored', {}, null],
-    ['stored slot', { [SLOT]: 'headset', [legacySurfaceChoiceKey('display', 'a')]: 'webxr:' }, 'headset'],
-    ['unknown stored slot falls back to old keys', { [SLOT]: 'gone', [legacySurfaceChoiceKey('build', 'a')]: 'host:station' }, 'alt'],
-    ['Run old key before Build', { 'panel.surfaceChoice.display.a': 'host:', 'panel.surfaceChoice.build.a': 'webxr:headset' }, 'desktop'],
-    ['Build old key when Run has none', { 'panel.surfaceChoice.build.a': 'webxr:headset' }, 'headset'],
-    ['unmapped Run old key gives way to Build', { 'panel.surfaceChoice.display.a': 'webxr:unknown', 'panel.surfaceChoice.build.a': 'host:station' }, 'alt'],
-    ['old key of a surface reads that surface', { 'panel.surfaceChoice.display.a': 'host:station' }, null],
-    ['prototype names are not slots', { [SLOT]: 'constructor' }, null],
-  ];
-  for (const [name, storage, slot] of rows) assert.equal(sharedPlatformSlot(freeze(storage), 'a'), slot, name);
-  const legacy = freeze({ 'panel.surfaceChoice.display.a': 'webxr:' });
-  assert.deepEqual(['display', 'build', 'publish'].map(surface => slotChoice(legacy, 'a', surface)), ['webxr:', 'host:station', 'webxr:']);
-  assert.equal(slotChoice(freeze({}), 'a', 'build'), null);
+test('the slot names one platform on each surface; an unknown one names none', () => {
+  assert.deepEqual(['display', 'build', 'publish'].map(surface => slotChoice('alt', surface)), ['webxr:', 'host:station', 'webxr:']);
+  for (const slot of [null, 'gone', 'constructor']) assert.equal(slotChoice(slot, 'build'), null);
 });
 
-test('a press on legacy data rolls back by removing the new key and leaves the old keys alone', () => {
-  const s = selection({ 'panel.surfaceChoice.display.pref-a': 'webxr:' });
-  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', preferenceId: 'pref-a', surface: 'display', choice: 'host:', request: 'p1' }),
-    [set('panel.platformSlot.pref-a', 'desktop'), save('host:', 'p1')]);
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: false }), [{ type: 'storage-remove', key: 'panel.platformSlot.pref-a' }, render]);
-  assert.deepEqual(s.storage, { 'panel.surfaceChoice.display.pref-a': 'webxr:' });
-  assert.equal(sharedPlatformSlot(s.storage, 'pref-a'), 'alt');
+test('a press before the slot is known rolls back to not known', () => {
+  const s = selection({});
+  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'host:', request: 'p1' }), [slotTo('desktop'), save('display', 'host:', 'p1')]);
+  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: false }), [slotTo(null), render]);
+  assert.deepEqual(s.storage, {});
 });
 
 test('the surface shown follows a pin, then a fitting stored tab, then the app platform', () => {
@@ -73,63 +62,54 @@ test('the surface shown follows a pin, then a fitting stored tab, then the app p
     ['stored Run does not fit Station', { current: 'host:station' }, { 'panel.surface': 'display' }, null, 'build'],
     ['per-project old key', { current: 'host:station' }, { 'panel.surface.a': 'build' }, null, 'build'],
     ['nothing fits', { current: 'x' }, {}, null, 'display'],
+    ['a stored Run fits where the slot has a Run platform', { current: 'host:station' }, { 'panel.surface': 'display', slot: 'alt' }, null, 'display'],
   ];
-  for (const [name, over, storage, pin, surface] of rows) assert.equal(projectSurface(project(over), freeze(storage), pin && freeze(pin)), surface, name);
+  for (const [name, over, storage, pin, surface] of rows) assert.equal(projectSurface(project(over), freeze(storage), pin && freeze(pin), storage.slot), surface, name);
 });
 
 test('a surface lacking the slot platform shows its first option without writing the slot', () => {
   const s = selection({ [SLOT]: 'headset', 'panel.surface': 'build' });
   const p = project({ current: 'webxr:headset' });
-  assert.equal(surfacePlatformChoice(p, s.storage, 'display'), 'host:');
-  assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: 'display', request: 's1' }, { project: p }),
-    [set('panel.surface', 'display'), save('host:', 's1')]);
+  assert.equal(surfacePlatformChoice(p, 'headset', 'display'), 'host:');
+  assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: 'display' }, { project: p }),
+    [set('panel.surface', 'display'), present('host:'), render], 'shown, not saved');
   assert.deepEqual(s.storage, { [SLOT]: 'headset', 'panel.surface': 'display' });
-  assert.equal(slotChoice(s.storage, 'a', 'build'), 'webxr:headset', 'Build still shows the slot platform');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 's1', saved: 'host:' }), [render]);
+  assert.equal(slotChoice(s.storage[SLOT], 'build'), 'webxr:headset', 'Build still shows the slot platform');
+  assert.deepEqual(s.state.requests, {});
   const fresh = selection({});
-  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's2' }, { project: project({ current: 'host:' }) }),
+  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ current: 'host:' }) }),
     [set('panel.surface', 'build'), render], 'no slot: the app platform if offered, no save');
-  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's3' }, { project: project({ options: { display: ['host:'], build: [] } }) }), [],
+  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ options: { display: ['host:'], build: [] } }) }), [],
     'a surface with no platforms changes nothing but still counts as a switch');
   assert.equal(fresh.state.projects.a.switches, 2);
-  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's4' }, { project: project({ current: 'webxr:', componentsPending: true }) }),
+  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ current: 'webxr:', componentsPending: true }) }),
     [set('panel.surface', 'build'), render], 'locked Build keeps the app platform');
-  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'publish', request: 's5' }, { project: project({ publishShown: false }) }), []);
-});
-
-test('a switch whose own save fails restores the previous tab and rethrows', () => {
-  const error = new Error('down');
-  for (const [previous, restore] of [['display', set('panel.surface', 'display')], [null, { type: 'storage-remove', key: 'panel.surface' }]] as const) {
-    const s = selection({ [SLOT]: 'alt', ...(previous ? { 'panel.surface': previous } : {}) });
-    assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's1' }, { project: project() }),
-      [set('panel.surface', 'build'), save('host:station', 's1')]);
-    assert.deepEqual(s.send({ type: 'platform-settled', request: 's1', saved: false, error }), [restore, render, { type: 'raise', error }]);
-  }
+  assert.deepEqual(fresh.send({ type: 'surface-switch', projectId: 'a', surface: 'publish' }, { project: project({ publishShown: false }) }), []);
 });
 
 // Presses x surface switches x settlements: only the latest press owns rollback, and a switch never becomes a press.
 const SWITCHES = [
   { name: 'none', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: null, effects: [] },
   { name: 'Run->Build', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: 'build', current: 'webxr:',
-    effects: [set('panel.surface', 'build'), save('host:station', 's1')] },
+    effects: [set('panel.surface', 'build'), present('host:station'), render] },
   { name: 'Build->Run', storage: { [SLOT]: 'desktop', 'panel.surface': 'build' }, press: ['build', 'host:station'], to: 'display', current: 'host:station',
-    effects: [set('panel.surface', 'display'), save('webxr:', 's1')] },
+    effects: [set('panel.surface', 'display'), present('webxr:'), render] },
   { name: 'Publish', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: 'publish', current: 'webxr:',
     effects: [set('panel.surface', 'publish'), render] },
 ] as const;
 const error = new Error('500');
 const SETTLEMENTS = [
   { name: 'saved its own choice', settle: (own: string) => ({ saved: own }), effects: () => [] },
-  { name: 'saved a different choice', settle: () => ({ saved: 'host:' }), effects: (switched: boolean) => switched ? [] : [set(SLOT, 'desktop'), render] },
-  { name: 'refused (400/409): false', settle: () => ({ saved: false }), effects: () => [set(SLOT, 'desktop'), render] },
-  { name: 'thrown error', settle: () => ({ saved: false, error }), effects: () => [set(SLOT, 'desktop'), render, { type: 'raise', error }] },
+  { name: 'saved a different choice', settle: () => ({ saved: 'host:' }), effects: (switched: boolean) => switched ? [] : [slotTo('desktop'), render] },
+  { name: 'refused (400/409): false', settle: () => ({ saved: false }), effects: () => [slotTo('desktop'), render] },
+  { name: 'thrown error', settle: () => ({ saved: false, error }), effects: () => [slotTo('desktop'), render, { type: 'raise', error }] },
 ];
 for (const row of SWITCHES) for (const outcome of SETTLEMENTS) {
   test(`press, switch ${row.name}, ${outcome.name}`, () => {
     const s = selection(row.storage);
     const [surface, choice] = row.press;
-    assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface, choice, request: 'p1' }), [set(SLOT, 'alt'), save(choice, 'p1')]);
-    if (row.to) assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: row.to, request: 's1' }, { project: project({ current: row.current }) }), row.effects);
+    assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface, choice, request: 'p1' }), [slotTo('alt'), save(surface, choice, 'p1')]);
+    if (row.to) assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: row.to }, { project: project({ current: row.current }) }), row.effects);
     assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', ...outcome.settle(choice) }), outcome.effects(!!row.to));
     assert.deepEqual(s.state.projects.a, { latestPress: 'p1', switches: row.to ? 1 : 0, hasConfirmed: false, confirmed: null });
     assert.equal(s.state.requests.p1, undefined);
@@ -139,11 +119,11 @@ for (const row of SWITCHES) for (const outcome of SETTLEMENTS) {
 test('an older failure never undoes a newer press; an earlier press saved becomes the rollback target', () => {
   const s = selection({ [SLOT]: 'desktop' });
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'build', choice: 'webxr:headset', request: 'p2' }), [set(SLOT, 'headset'), save('webxr:headset', 'p2')]);
+  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'build', choice: 'webxr:headset', request: 'p2' }), [slotTo('headset'), save('build', 'webxr:headset', 'p2')]);
   assert.equal(s.state.projects.a.confirmed, 'desktop', 'the slot before the first pending press');
   assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: 'webxr:' }), []);
   assert.equal(s.state.projects.a.confirmed, 'alt');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p2', saved: false }), [set(SLOT, 'alt'), render]);
+  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p2', saved: false }), [slotTo('alt'), render]);
 
   const t = selection({ [SLOT]: 'desktop' });
   t.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
@@ -155,36 +135,34 @@ test('an older failure never undoes a newer press; an earlier press saved become
   assert.deepEqual(t.send({ type: 'platform-settled', request: 'p2', saved: false }), [], 'a settled request settles once');
 });
 
-test('a failed press followed by a surface switch still rolls back, even after the switch save lands', () => {
+test('a failed press followed by a surface switch still rolls back', () => {
   const s = selection({ [SLOT]: 'desktop', 'panel.surface': 'display' });
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-  s.send({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's1' }, { project: project({ current: 'webxr:' }) });
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 's1', saved: 'host:station' }), [render], 'a switch save is not a press');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: false }), [set(SLOT, 'desktop'), render]);
+  s.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ current: 'webxr:' }) });
+  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: false }), [slotTo('desktop'), render]);
   assert.deepEqual(s.storage, { [SLOT]: 'desktop', 'panel.surface': 'build' });
 });
 
 test('independent projects keep their own presses, switches and rollback', () => {
-  const s = selection({ [SLOT]: 'desktop', 'panel.platformSlot.b': 'headset' });
+  const s = selection({ [SLOT]: 'desktop', 'slot.b': 'headset' });
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'a1' });
-  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'b', surface: 'display', choice: 'host:', request: 'b1' }), [set('panel.platformSlot.b', 'desktop'), save('host:', 'b1', 'b')]);
-  s.send({ type: 'surface-switch', projectId: 'b', surface: 'publish', request: 'bs' }, { project: project({ id: 'b', current: 'host:' }) });
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'a1', saved: false }), [set(SLOT, 'desktop'), render]);
+  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'b', surface: 'display', choice: 'host:', request: 'b1' }), [slotTo('desktop', 'b'), save('display', 'host:', 'b1', 'b')]);
+  s.send({ type: 'surface-switch', projectId: 'b', surface: 'publish' }, { project: project({ id: 'b', current: 'host:' }) });
+  assert.deepEqual(s.send({ type: 'platform-settled', request: 'a1', saved: false }), [slotTo('desktop'), render]);
   assert.deepEqual(s.state.projects.b, { latestPress: 'b1', switches: 1, hasConfirmed: true, confirmed: 'headset' });
   assert.deepEqual(s.send({ type: 'platform-settled', request: 'b1', saved: 'webxr:' }), [], 'switched since: a different saved choice keeps the slot');
-  assert.deepEqual(s.storage, { [SLOT]: 'desktop', 'panel.platformSlot.b': 'desktop', 'panel.surface': 'publish' });
+  assert.deepEqual(s.storage, { [SLOT]: 'desktop', 'slot.b': 'desktop', 'panel.surface': 'publish' });
 });
 
 test('Run from Build pins the tab through starting, running and queued jobs, then Build gets its own platform back', () => {
   const s = selection({ [SLOT]: 'alt', 'panel.surface': 'build' });
   const station = project({ current: 'host:station' });
-  assert.equal(runPlatformChoice(station, s.storage, 'build'), 'webxr:');
-  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'pin1', request: 'r1' }, { project: station }), [save('webxr:', 'r1')]);
-  assert.deepEqual(s.state.pins.a, { id: 'pin1', surface: 'build', choice: 'host:station', starting: true, releasing: false });
+  assert.equal(runPlatformChoice(station, 'alt', 'build'), 'webxr:');
+  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'pin1' }, { project: station }), [], 'the run reads the saved slot; nothing is saved for it');
+  assert.deepEqual(s.state.pins.a, { id: 'pin1', surface: 'build', choice: 'host:station', starting: true });
   assert.equal(projectSurface(project({ current: 'webxr:' }), s.storage, s.state.pins.a), 'build', 'the pin holds the tab on the Run platform');
   const browser = { a: project({ current: 'webxr:' }) }, idle = { phase: 'idle', projectId: 'a' };
   assert.deepEqual(s.send({ type: 'release-pins' }, { run: null, jobs: [], projects: browser }), [], 'starting holds the pin');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'r1', saved: 'webxr:' }), []);
   assert.deepEqual(s.send({ type: 'run-started', projectId: 'a', pin: 'pin1' }, { run: { phase: 'running', projectId: 'a' }, jobs: [], projects: browser }), []);
   assert.equal(s.state.pins.a.starting, false);
   for (const jobs of [[{ kind: 'run', projectId: 'a', state: 'queued' }], [{ kind: 'preview-run', projectId: 'a', state: 'running' }]]) {
@@ -192,28 +170,24 @@ test('Run from Build pins the tab through starting, running and queued jobs, the
   }
   assert.deepEqual(s.send({ type: 'release-pins' }, { run: { phase: 'running', projectId: 'a' }, jobs: [], projects: browser }), []);
   assert.deepEqual(s.send({ type: 'release-pins' }, { run: idle, jobs: [{ kind: 'run', projectId: 'a', state: 'done' }, { kind: 'run', projectId: 'b', state: 'queued' }], projects: browser }),
-    [save('host:station', 'pin1')]);
-  assert.equal(s.state.pins.a.releasing, true);
-  assert.deepEqual(s.send({ type: 'release-pins' }, { run: idle, jobs: [], projects: browser }), [], 'a releasing pin is not released twice');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'pin1', saved: 'host:station' }), [render]);
+    [present('host:station'), render]);
   assert.deepEqual(s.state.pins, {});
 });
 
 test('pins: Run tab runs unpinned, Build already on its platform releases at once, Publish keeps Headset off, a tab choice ends the pin', () => {
   const s = selection({ [SLOT]: 'alt', 'panel.surface': 'display' });
-  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'x', request: 'r0' }, { project: project({ current: 'webxr:' }) }), []);
+  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'x' }, { project: project({ current: 'webxr:' }) }), []);
   assert.deepEqual(s.state.pins, {});
   const packaged = project({ current: 'webxr:headset', packagedHeadset: true, options: { display: ['host:', 'webxr:headset'], build: ['webxr:headset'] } });
-  const pub = freeze({ 'panel.surface': 'publish' });
-  assert.equal(runPlatformChoice(packaged, pub, 'publish'), 'host:', 'Publish never takes a Headset');
-  assert.equal(runPlatformChoice(packaged, freeze({ [SLOT]: 'headset' }), 'display'), 'webxr:headset', 'a packaged Headset is saved again to run from source');
-  assert.equal(runPlatformChoice(packaged, pub, 'display'), 'host:', 'no slot: the first Run platform');
+  assert.equal(runPlatformChoice(packaged, null, 'publish'), 'host:', 'Publish never takes a Headset');
+  assert.equal(runPlatformChoice(packaged, 'headset', 'display'), 'webxr:headset');
+  assert.equal(runPlatformChoice(packaged, null, 'display'), 'host:', 'no slot: the first Run platform');
   const b = selection({ 'panel.surface': 'build' });
-  b.send({ type: 'run-press', projectId: 'a', pin: 'pin1', request: 'r1' }, { project: project({ current: 'host:station' }) });
+  b.send({ type: 'run-press', projectId: 'a', pin: 'pin1' }, { project: project({ current: 'host:station' }) });
   assert.deepEqual(b.send({ type: 'run-started', projectId: 'a', pin: 'pin1' }, { run: null, jobs: [], projects: { a: project({ current: 'host:station' }) } }), [render]);
   assert.deepEqual(b.state.pins, {});
-  b.send({ type: 'run-press', projectId: 'a', pin: 'pin2', request: 'r2' }, { project: project({ current: 'host:station' }) });
-  b.send({ type: 'surface-switch', projectId: 'a', surface: 'publish', request: 's1' }, { project: project({ current: 'host:' }) });
+  b.send({ type: 'run-press', projectId: 'a', pin: 'pin2' }, { project: project({ current: 'host:station' }) });
+  b.send({ type: 'surface-switch', projectId: 'a', surface: 'publish' }, { project: project({ current: 'host:' }) });
   assert.deepEqual(b.state.pins, {}, 'choosing a tab ends the pin');
 });
 
@@ -224,23 +198,27 @@ function saves() {
   return { get state() { return state; }, send(event: any, context: any = {}) { const r = platformSaveReducer(state, freeze(event), freeze(context)); state = freeze(r.state); return r.effects; } };
 }
 const preview = (choice: string) => ({ type: 'preview-platform', projectId: 'a', choice });
-const write = (choice: string) => ({ type: 'write-platform', projectId: 'a', choice });
+const write = (choice: string, surface = 'display') => ({ type: 'write-platform', projectId: 'a', surface, choice });
 const settle = (request: string, saved: string | false, err?: unknown) => err ? { type: 'settle', request, saved, error: err } : { type: 'settle', request, saved };
 const done = [{ type: 'refresh-package-setup', projectId: 'a' }, render];
 
 test('platform writes: one at a time, the latest queued choice wins and carries every queued press', () => {
   const w = saves();
-  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' }), [preview('webxr:'), write('webxr:')]);
-  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'host:station', request: 'p2' }), [preview('host:station')]);
-  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p3' }), [preview('host:')]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' }), [preview('webxr:'), write('webxr:')]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:station', request: 'p2' }), [preview('host:station')]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'p3' }), [preview('host:')]);
   assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('p1', 'webxr:'), preview('host:'), write('host:')]);
   assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('p2', 'host:'), settle('p3', 'host:'), ...done]);
   assert.deepEqual(w.state, { writes: {} });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'q1' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'q2' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'q1' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'q2' });
   assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('q1', 'webxr:'), settle('q2', 'webxr:'), ...done], 'a queued same choice settles with it');
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'g1' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'g2' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'h1' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'build', choice: 'host:', request: 'h2' });
+  assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('h1', 'host:'), preview('host:'), write('host:', 'build')], 'the same platform pressed on Build is its own write');
+  assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('h2', 'host:'), ...done]);
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'g1' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'g2' });
   assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }, { projectExists: false }), [settle('g1', 'webxr:'), settle('g2', false)], 'a vanished project drops the queued choice');
 });
 
@@ -261,8 +239,8 @@ test('platform write failures: 409 rebases to the latest choice, refusals settle
   ];
   for (const [name, events, expected] of rows) {
     const w = saves();
-    w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
-    w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p2' });
+    w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
+    w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'p2' });
     let effects: any[] = [];
     for (const event of events) effects = w.send({ projectId: 'a', ...event });
     if (events.length > 1) assert.equal(events[0].status, 409);
@@ -270,15 +248,15 @@ test('platform write failures: 409 rebases to the latest choice, refusals settle
     assert.deepEqual(w.state, { writes: {} }, name);
   }
   const w = saves();
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
-  assert.deepEqual(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: fail }), [{ type: 'rebase-platform', projectId: 'a', choice: 'webxr:' }]);
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
+  assert.deepEqual(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: fail }), [{ type: 'rebase-platform', projectId: 'a', surface: 'display', choice: 'webxr:' }]);
 });
 
 test('a 409 rebase saving the press choice keeps its slot; a refused one rolls it back', () => {
-  for (const [rebase, expected] of [[{}, []], [{ status: 409, error: new Error('conflict') }, [set(SLOT, 'desktop'), render]]] as const) {
+  for (const [rebase, expected] of [[{}, []], [{ status: 409, error: new Error('conflict') }, [slotTo('desktop'), render]]] as const) {
     const s = selection({ [SLOT]: 'desktop' }), w = saves();
     const [, savePress] = s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-    w.send({ type: 'save-request', projectId: 'a', choice: (savePress as any).choice, request: 'p1' });
+    w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: (savePress as any).choice, request: 'p1' });
     w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
     const settled = w.send({ type: 'rebase-settled', projectId: 'a', ...rebase }).find((e: any) => e.type === 'settle') as any;
     assert.deepEqual(s.send({ type: 'platform-settled', request: settled.request, saved: settled.saved, error: settled.error }), expected);
@@ -289,32 +267,32 @@ test('a 409 rebase saving the press choice keeps its slot; a refused one rolls i
 // it carried, then the newer choice is written, never reported as saved by the older rebase.
 test('a press during a 409 rebase is written after it, not settled by it', () => {
   const w = saves();
-  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' }), [preview('webxr:'), write('webxr:')]);
-  assert.deepEqual(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }), [{ type: 'rebase-platform', projectId: 'a', choice: 'webxr:' }]);
-  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' }), [preview('webxr:headset')]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' }), [preview('webxr:'), write('webxr:')]);
+  assert.deepEqual(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }), [{ type: 'rebase-platform', projectId: 'a', surface: 'display', choice: 'webxr:' }]);
+  assert.deepEqual(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' }), [preview('webxr:headset')]);
   assert.deepEqual(w.send({ type: 'rebase-settled', projectId: 'a' }), [settle('p1', 'webxr:'), preview('webxr:headset'), write('webxr:headset')]);
   assert.deepEqual(w.send({ type: 'save-written', projectId: 'a' }), [settle('p2', 'webxr:headset'), ...done]);
   assert.deepEqual(w.state, { writes: {} });
   // The same choice pressed again during the rebase is saved by it; a failed rebase refuses both.
   const same = saves();
-  same.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  same.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
   same.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
-  same.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p2' });
+  same.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p2' });
   assert.deepEqual(same.send({ type: 'rebase-settled', projectId: 'a' }), [settle('p1', 'webxr:'), settle('p2', 'webxr:'), ...done]);
   const failed = saves(), conflict = new Error('conflict');
-  failed.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  failed.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
   failed.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
-  failed.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
+  failed.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' });
   assert.deepEqual(failed.send({ type: 'rebase-settled', projectId: 'a', status: 409, error: conflict }), [settle('p2', false), { type: 'reload-projects' }, settle('p1', false)]);
 });
 test('with a surface switch after it, the slot follows the newer press saved after the rebase', () => {
   const s = selection({ [SLOT]: 'desktop' }), w = saves();
   const settleBoth = (effects: any[]) => effects.filter(e => e.type === 'settle').flatMap(e => s.send({ type: 'platform-settled', request: e.request, saved: e.saved, error: e.error }));
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:', request: 'p1' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
   w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') });
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' });
   s.send({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: project({ current: 'webxr:' }) });
   settleBoth(w.send({ type: 'rebase-settled', projectId: 'a' }));
   settleBoth(w.send({ type: 'save-written', projectId: 'a' }));
@@ -440,7 +418,7 @@ test('order and selection are distinct state: a drop touches no project slot, a 
 
 test('each shared slot shows its platform on every surface (platform-slot-sync)', () => {
   const rows: [string, (string | null)[]][] = [['desktop', ['host:', 'host:', 'host:']], ['alt', ['webxr:', 'host:station', 'webxr:']], ['headset', ['webxr:headset', 'webxr:headset', 'webxr:headset']]];
-  for (const [slot, choices] of rows) assert.deepEqual(['display', 'build', 'publish'].map(surface => slotChoice(freeze({ [SLOT]: slot }), 'a', surface)), choices, slot);
+  for (const [slot, choices] of rows) assert.deepEqual(['display', 'build', 'publish'].map(surface => slotChoice(slot, surface)), choices, slot);
 });
 
 // The browser matrix: 1-3 queued presses (each ending on Headset), with or without a switch to Build, the first or the
@@ -455,7 +433,7 @@ test('platform presses and writes together: a failed or refused write leaves the
   for (const c of ROLLBACK_CASES) {
     const s = selection({ [SLOT]: 'desktop', 'panel.surface': 'display' }), w = saves(), writes: any[] = [];
     let saved = 'host:', shown = 'host:', puts = 0, failFrom = c.fail === 'first' ? 1 : 2;
-    const toSelection = (event: any, context: any = {}) => { for (const e of s.send(event, context) as any[]) if (e.type === 'save-platform') toSaves({ type: 'save-request', projectId: 'a', choice: e.choice, request: e.request }); };
+    const toSelection = (event: any, context: any = {}) => { for (const e of s.send(event, context) as any[]) if (e.type === 'save-platform') toSaves({ type: 'save-request', projectId: 'a', surface: 'display', choice: e.choice, request: e.request }); };
     const toSaves = (event: any) => { for (const e of w.send(event, { projectExists: true }) as any[]) {
       if (e.type === 'preview-platform') shown = e.choice;
       if (e.type === 'write-platform' || e.type === 'rebase-platform') writes.push(e);
@@ -469,12 +447,12 @@ test('platform presses and writes together: a failed or refused write leaves the
     };
     const name = `${c.presses.join(' > ')}${c.switched ? ', then Build' : ''}, ${c.fail} write fails with ${c.status}`;
     c.presses.forEach((choice, i) => toSelection({ type: 'platform-press', projectId: 'a', surface: 'display', choice, request: `p${i}` }));
-    if (c.switched) toSelection({ type: 'surface-switch', projectId: 'a', surface: 'build', request: 's1' }, { project: facts(shown) });
+    if (c.switched) toSelection({ type: 'surface-switch', projectId: 'a', surface: 'build' }, { project: facts(shown) });
     while (writes.length) answer();
     assert.deepEqual([s.storage[SLOT], saved], [ROLLBACK_SLOT[c.confirmed], c.confirmed], name);
     if (!c.switched) continue;
     failFrom = Infinity;
-    toSelection({ type: 'surface-switch', projectId: 'a', surface: 'display', request: 's2' }, { project: facts(saved) });
+    toSelection({ type: 'surface-switch', projectId: 'a', surface: 'display' }, { project: facts(saved) });
     while (writes.length) answer();
     assert.deepEqual([s.storage[SLOT], saved], [ROLLBACK_SLOT[c.confirmed], c.confirmed], `${name}: returning to Run never saves the rejected platform`);
   }
@@ -482,13 +460,13 @@ test('platform presses and writes together: a failed or refused write leaves the
 
 test('the pending platform choice lives in the write state, so a projects reload while it saves keeps it (platform-switch)', () => {
   const w = saves();
-  w.send({ type: 'save-request', projectId: 'a', choice: 'host:station', request: 'p1' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'webxr:headset', request: 'p2' });
-  assert.deepEqual(w.state, { writes: { a: { choice: 'host:station', requests: ['p1'], queued: { choice: 'webxr:headset', requests: ['p2'] }, rebasing: null } } }, 'the newest pending choice is kept');
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:station', request: 'p1' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'webxr:headset', request: 'p2' });
+  assert.deepEqual(w.state, { writes: { a: { surface: 'display', choice: 'host:station', requests: ['p1'], queued: { surface: 'display', choice: 'webxr:headset', requests: ['p2'] }, rebasing: null } } }, 'the newest pending choice is kept');
   w.send({ type: 'save-written', projectId: 'a' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p3' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'p3' });
   w.send({ type: 'save-written', projectId: 'a' });
-  w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 'p4' });
+  w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice: 'host:', request: 'p4' });
   w.send({ type: 'save-failed', projectId: 'a', status: 500, error: new Error('Fixture refusal') });
   assert.deepEqual(w.state, { writes: {} }, 'no pending choice lingers after a failed save');
 });
@@ -496,13 +474,13 @@ test('the pending platform choice lives in the write state, so a projects reload
 test('Run from Build or Publish: the Run tab\'s platform where Browser is not offered, Publish unpinned, idle traffic holds a starting pin (run-keeps-tab)', () => {
   const noBrowser = (current: string) => project({ current, options: { display: ['host:', 'webxr:headset'], build: ['host:', 'host:station', 'webxr:headset'] } });
   const s = selection({ [SLOT]: 'alt', 'panel.surface': 'build' });
-  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'pin1', request: 'r1' }, { project: noBrowser('host:station') }), [save('host:', 'r1')]);
-  assert.deepEqual(s.state.pins.a, { id: 'pin1', surface: 'build', choice: 'host:station', starting: true, releasing: false }, 'Build keeps Station, the version source');
+  assert.deepEqual(s.send({ type: 'run-press', projectId: 'a', pin: 'pin1' }, { project: noBrowser('host:station') }), []);
+  assert.deepEqual(s.state.pins.a, { id: 'pin1', surface: 'build', choice: 'host:station', starting: true }, 'Build keeps Station, the version source');
   assert.deepEqual(s.send({ type: 'release-pins' }, { run: { phase: 'idle', projectId: null as any }, jobs: [{ kind: 'build', projectId: 'a', state: 'running' }], projects: { a: noBrowser('host:') } }), [],
     'a job event and an idle run event mid-save do not release the starting pin');
   const pub = selection({ [SLOT]: 'alt', 'panel.surface': 'publish' });
-  assert.equal(runPlatformChoice(noBrowser('host:'), pub.storage, 'publish'), null, 'Publish runs the app\'s Run platform as saved');
-  assert.deepEqual(pub.send({ type: 'run-press', projectId: 'a', pin: 'x', request: 'r2' }, { project: noBrowser('host:') }), []);
+  assert.equal(runPlatformChoice(noBrowser('host:'), 'alt', 'publish'), null, 'Publish runs the app\'s Run platform as saved');
+  assert.deepEqual(pub.send({ type: 'run-press', projectId: 'a', pin: 'x' }, { project: noBrowser('host:') }), []);
   assert.equal(projectSurface(noBrowser('host:'), pub.storage, pub.state.pins.a), 'publish', 'Publish stays selected');
 });
 
@@ -519,7 +497,7 @@ test('a Run drag saved, then a newer Build drag refused: both surfaces roll back
 });
 
 // platform-slot-rollback's 30 refusal rows above are complemented by success, network failure and a successful
-// 409 rebase across both Build and Publish. Neither switch is a newer platform press.
+// 409 rebase across both Build and Publish. Neither switch saves a platform.
 for (const presses of ROLLBACK_PRESSES) for (const surface of [null, 'build', 'publish']) for (const reply of ['success', 'network', '409-rebase']) {
   test(`migration queued platforms: ${presses.join(' > ')} / ${surface ?? 'Run'} / ${reply}`, () => {
     const s = selection({ [SLOT]: 'desktop', 'panel.surface': 'display' }), w = saves();
@@ -529,18 +507,16 @@ for (const presses of ROLLBACK_PRESSES) for (const surface of [null, 'build', 'p
       for (const e of effects) if (e.type === 'settle') s.send({ type: 'platform-settled', request: e.request, saved: e.saved, ...(e.error ? { error: e.error } : {}) });
     };
     presses.forEach((choice, index) => {
-      assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice, request: `p${index}` }), [set(SLOT, ROLLBACK_SLOT[choice]), save(choice, `p${index}`)]);
-      feed(w.send({ type: 'save-request', projectId: 'a', choice, request: `p${index}` }));
+      assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice, request: `p${index}` }), [slotTo(ROLLBACK_SLOT[choice]), save('display', choice, `p${index}`)]);
+      feed(w.send({ type: 'save-request', projectId: 'a', surface: 'display', choice, request: `p${index}` }));
     });
-    assert.deepEqual(writeEffects, [preview(presses[0]), write(presses[0]), ...presses.slice(1).map(preview)]);
+    assert.deepEqual(writeEffects, [preview(presses[0]), write(presses[0]), ...presses.slice(1).map(choice => preview(choice))]);
     if (surface) {
       const effects = s.send({ type: 'surface-switch', projectId: 'a', surface, request: 's1' }, { project: project({ current: 'webxr:headset', options: { display: ['host:', 'webxr:', 'webxr:headset'], build: ['host:', 'webxr:headset'] } }) });
-      assert.deepEqual(effects, surface === 'publish' ? [set('panel.surface', 'publish'), render, save('host:', 's1')] : [set('panel.surface', 'build'), render]);
-      // Publish chooses a playable host without replacing the shared Headset slot.
-      if (surface === 'publish') feed(w.send({ type: 'save-request', projectId: 'a', choice: 'host:', request: 's1' }));
+      assert.deepEqual(effects, surface === 'publish' ? [set('panel.surface', 'publish'), present('host:'), render] : [set('panel.surface', 'build'), render]);
     }
-    const queued = [...presses.slice(1).map((_, i) => `p${i + 1}`), ...(surface === 'publish' ? ['s1'] : [])];
-    const finalChoice = surface === 'publish' ? 'host:' : 'webxr:headset';
+    // A tab shows the app on a platform without a save, so only the presses are written.
+    const queued = presses.slice(1).map((_, i) => `p${i + 1}`), finalChoice = 'webxr:headset';
     writeEffects.length = 0;
     const failed = new Error('network');
     if (reply === 'network') {
@@ -548,7 +524,7 @@ for (const presses of ROLLBACK_PRESSES) for (const surface of [null, 'build', 'p
       assert.deepEqual(writeEffects, [...queued.map(request => settle(request, false)), { type: 'restore-project', projectId: 'a' }, settle('p0', false, failed)]);
     } else if (reply === '409-rebase') {
       feed(w.send({ type: 'save-failed', projectId: 'a', status: 409, error: new Error('stale') }));
-      assert.deepEqual(writeEffects, [{ type: 'rebase-platform', projectId: 'a', choice: finalChoice }]);
+      assert.deepEqual(writeEffects, [{ type: 'rebase-platform', projectId: 'a', surface: 'display', choice: finalChoice }]);
       writeEffects.length = 0;
       feed(w.send({ type: 'rebase-settled', projectId: 'a' }));
       assert.deepEqual(writeEffects, [settle('p0', finalChoice), ...queued.map(request => settle(request, finalChoice)), ...done]);

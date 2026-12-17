@@ -38,7 +38,7 @@ public static class XrbDisplayDevices {
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string id;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string key;
   }
-  public class ActiveTarget { public string source, name; public uint technology; }
+  public class ActiveTarget { public string source, name, path; public uint technology; }
   [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
   [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint paths, [Out] DisplayPath[] values, ref uint modes, [Out] byte[] modeValues, IntPtr topology);
   [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] static extern int SourceInfo(ref SourceName value);
@@ -62,7 +62,7 @@ public static class XrbDisplayDevices {
         var target = new TargetName();
         target.header = new Header { type = 2, size = (uint)Marshal.SizeOf(typeof(TargetName)), adapter = values[i].target.adapter, id = values[i].target.id };
         bool named = TargetInfo(ref target) == 0;
-        found.Add(new ActiveTarget { source = source.device, name = named ? target.friendly : "", technology = values[i].target.technology });
+        found.Add(new ActiveTarget { source = source.device, name = named ? target.friendly : "", path = named ? target.devicePath : "", technology = values[i].target.technology });
       }
       return found.ToArray();
     }
@@ -93,6 +93,7 @@ $found = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
     name = if ($single -and $mapped[0].name) { $mapped[0].name } else { [XrbDisplayDevices]::Description($screen.DeviceName) }
     internal = $single -and ([uint32]$mapped[0].technology -in @(6, 11, 13, [uint32]2147483648))
     mirrored = $mapped.Count -gt 1
+    devicePath = if ($single) { $mapped[0].path } else { '' }
     primary = $screen.Primary
     width = $screen.Bounds.Width
     height = $screen.Bounds.Height
@@ -102,6 +103,6 @@ $found = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
 # Preserve the numeric selection order used by existing project manifests and native launches.
 $ordered = @($found | Where-Object primary) + @($found | Where-Object { -not $_.primary } | Sort-Object device)
 $result = for ($i = 0; $i -lt $ordered.Count; $i++) {
-  [PSCustomObject]@{ index=$i; device=$ordered[$i].device; name=$ordered[$i].name; internal=$ordered[$i].internal; mirrored=$ordered[$i].mirrored; primary=$ordered[$i].primary; width=$ordered[$i].width; height=$ordered[$i].height }
+  [PSCustomObject]@{ index=$i; device=$ordered[$i].device; name=$ordered[$i].name; internal=$ordered[$i].internal; mirrored=$ordered[$i].mirrored; devicePath=$ordered[$i].devicePath; primary=$ordered[$i].primary; width=$ordered[$i].width; height=$ordered[$i].height }
 }
 ConvertTo-Json -InputObject @($result) -Compress
