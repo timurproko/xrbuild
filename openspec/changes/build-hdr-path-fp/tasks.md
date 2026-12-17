@@ -10,7 +10,7 @@
 
 ## 3. Drawer scroll layout
 
-- [ ] 3.1 Port the panel-only stylesheet and independent scrolling behavior; run real-browser drawer and reload tests and verify prerequisite resource production and packaged setup against the upstream audit pins.
+- [x] 3.1 Port the panel-only stylesheet and independent scrolling behavior; run real-browser drawer and reload tests and verify prerequisite resource production and packaged setup against the upstream audit pins.
 
 ## 4. Plugin discovery
 

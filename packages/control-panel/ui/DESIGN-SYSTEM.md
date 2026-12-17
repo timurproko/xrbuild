@@ -20,6 +20,8 @@ A separate-origin standalone preview has its own browser preference; use the sam
 
 The shared module installs one per-document overlay-scrollbar controller. Page, list, log, dropdown and dialog tracks share `--xrb-scrollbar-*` geometry and colors, draw over content, and reserve no gutter. Native overflow remains the scroll engine (wheel/touch/focus scrolling); tracks support pointer dragging and Arrow/Page/Home/End keys with scrollbar ARIA semantics. Tracks have no focus outline; keyboard focus accents the thumb instead. Multi-select lists remain open while their track is dragged. Changes to content/visibility/layout update the tracks, removed regions are released, and modal tracks stay above their own dialog. No product should copy native scrollbar skins or rely on deprecated `overflow: overlay`.
 
+While the console is open, the workspace has its own scrollport between the header and the drawer. The drawer’s active tab scrolls independently; the outer document has no scrollbar. Closing the drawer restores ordinary page scrolling at the same position where possible.
+
 `installOverlayScrollbars(document)` is idempotent and returns a disposer that restores native gutters. CSS-only consumers, unsupported documents and forced-colors mode keep native scrolling. Use `data-xrb-scrollbar="none"` only for an intentional trackless region. Bootstrap/static adapters serving the shared module must also serve `scrollbars.js` and `workspace-layout.js`.
 
 ## Components
