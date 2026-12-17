@@ -1,0 +1,36 @@
+# Tasks
+
+Targeted tests only, from the task checkout root in Git Bash with an owned `.artifacts/s` scratch parent (as in
+`archive/2026-12-17-run-preset-settings/tasks.md`): `export XRB_TEST_ROOT="$(node -p "require('node:fs').realpathSync('.artifacts/s')")"`,
+`--path-tail=0` for pure tests, `160` for store tests, `176` for browser tests, `--test-concurrency=1` for browser files.
+
+## 1. Store names and checked action
+
+- [ ] 1.1 In `src/portable-run-store.ts`, require one visible character in new and renamed names (add/rename input only; stored names still load) and return `action` from `checkEdit`, used by `mutatePortableRunLibrary`.
+- [ ] 1.2 Apply the same visible-character rule in the Save/rename dialog of `ui/preset-menu.js` for the Run menu.
+- [ ] 1.3 Cover zero-width, joiner and BOM-only names, a stored legacy name, and an edit object mutated during a pending call in `test/portable-run-store.test.ts`; check `test/preset-save-browser.test.ts`.
+
+## 2. Replaced app folder reset
+
+- [ ] 2.1 Name the document path with `reason: 'app-replaced'` in both ownership refusals of `src/portable-run-store.ts`, and add `resetReplacedPortableRunApp` that replaces only foreign-owned documents at their revisions (working copy emptied, companions retired).
+- [ ] 2.2 Add `POST portable-run/reset` (`confirm: 'replaced-app'`, refused while running) in `src/run-settings-api.ts`, and a Reset Run settings action on that refusal in the Settings card (`ui/app.js`, `ui/run-settings-state.js`).
+- [ ] 2.3 Cover recreated folder, reset, nothing-to-reset, own/unreadable documents untouched and running refusal in `test/portable-run-store.test.ts` and `test/run-settings-api.test.ts`.
+
+## 3. Debug library refresh and Publish order
+
+- [ ] 3.1 In `src/server.ts`, send `run-settings-changed` after a successful non-GET `/api/debug/presets*` request.
+- [ ] 3.2 In `src/panel.ts`, refuse an unconfigured publisher in `publish()` before `admitDelivery`.
+- [ ] 3.3 Cover the event and a Run after a Debug edit in `test/live-debug-overlay.test.ts` (or the existing Debug API test), and the Publish order in the Publish route test that holds the stale receipt case.
+
+## 4. Debug overlay Off ordering
+
+- [ ] 4.1 In `src/run-settings-api.ts`, save Off before a 0→n selection write (write and apply) when the overlay is On, and retry the n→0 Off on a stale local revision (two retries).
+- [ ] 4.2 Cover refused selection after Off and a concurrent local write while emptying in `test/run-settings-api.test.ts` / `test/run-operation-api.test.ts`.
+
+## 5. Settings page follow-ups
+
+- [ ] 5.1 Disable the Run presets button while the app runs (`ui/run-presets.js`, `ui/preset-menu.js` `disabled` option) and refresh it on run state.
+- [ ] 5.2 Pass `runBlocker` to `ui/console-debug.js` and disable Run with hand timeline with its reason.
+- [ ] 5.3 Track queued value edits separately in `ui/run-settings-state.js` and gate the post-Save Apply on them.
+- [ ] 5.4 Remove `runSummary` and `runSummaryDisplays` from `ui/run-page-model.js`, its `.d.ts` and `test/run-page-model.test.ts`.
+- [ ] 5.5 Cover the disabled button, the timeline blocker, Save with a queued overlay write and the fenced Apply's ignored stale 409 in `test/run-preset-wiring-browser.test.ts`, `test/run-preset-adapters.test.ts` and the console Debug browser test.
