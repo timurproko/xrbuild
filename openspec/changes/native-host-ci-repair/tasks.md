@@ -6,6 +6,6 @@
 
 ## 2. Provider-session test DLL uses the neutral name
 
-- [ ] 2.1 Build the provider-session test input as `app_session_test.dll`
-- [ ] 2.2 Use `app_session_test.dll` in `.github/workflows/ci.yml`, `docs/hand-provider-sessions.md` and `hands-live-page.test.ts`
-- [ ] 2.3 Build provider-session locally and run the hand-provider worker, selection, transport and session tests
+- [x] 2.1 Build the provider-session test input as `app_session_test.dll`
+- [x] 2.2 Use `app_session_test.dll` in `.github/workflows/ci.yml`, `docs/hand-provider-sessions.md` and `hands-live-page.test.ts`
+- [x] 2.3 Build provider-session locally and run the hand-provider worker, selection, transport and session tests

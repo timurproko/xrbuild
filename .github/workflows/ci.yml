@@ -296,7 +296,7 @@ jobs:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_PROVIDER_SUPERVISOR: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-supervisor.exe
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
-          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
+          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-acquisition.test.ts
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
@@ -363,7 +363,7 @@ jobs:
           XRB_TEST_ROOT: ${{ runner.temp }}/hands-live-session-state
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
-          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
+          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Package the compiled host and bundled provider
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts
