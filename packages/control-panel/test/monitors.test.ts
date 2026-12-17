@@ -29,7 +29,7 @@ test('a screen is identified by its one active device path only, and the path it
   assert.notEqual(monitorTargetKey(path),monitorTargetKey(path.replace('4352','4353')));
   assert.equal(monitorNames({...screen,mirrored:true,devicePath:path} as never)[0].targetKey,null);
   // The native host computes the same value (host_tests.cpp holds the same pair).
-  assert.equal(monitorTargetKey('\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}'),'ffc972c43331ccf5a801783d24ed85aacc56639a2a937fb36edfc3e3884e97a3');
+  assert.equal(monitorTargetKey('\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}'),'f8486f64e2438a3eaf16df0f1dad802093949fb4c9fa7f066b8f125c6c5fa171');
   for(const bad of ['',undefined,null,7,'short','with space in it','x'.repeat(128)])assert.equal(monitorTargetKey(bad),null);
 });
 test('invalid probe rows are discarded and singleton Windows JSON remains supported',()=>{

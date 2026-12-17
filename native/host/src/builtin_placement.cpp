@@ -83,7 +83,7 @@ const char* text(Outcome outcome) {
 
 std::string targetKey(const std::wstring& devicePath) {
   if (devicePath.size() < 8 || devicePath.size() > 127) return "";
-  std::string input = "xrb-monitor-target/v1\n";
+  std::string input = "app-monitor-target/v1\n";
   for (const wchar_t c : devicePath) {
     if (c < 0x21 || c > 0x7e) return "";
     input.push_back(c >= L'a' && c <= L'z' ? char(c - 32) : char(c));

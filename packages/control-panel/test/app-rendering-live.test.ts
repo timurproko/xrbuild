@@ -80,7 +80,9 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
 test('the Render dropdowns stay editable during a run, and the runtime re-applies scale and passes live', () => {
   const app = read('../ui/app.js'), runtime = read('../../runtime/src/index.ts');
   assert.match(app, /const LIVE_SETTINGS = .*antialias\|renderScale\|quality\|ambientOcclusion/);
-  assert.match(app, /await api\('PUT', `\$\{projectUrl\(p\.id\)\}\/app-rendering`, patch\);/);
+  // During a run the edit goes to that run only; idle, it is saved in the app's Run settings (Render).
+  assert.match(app, /if \(projectRunning\(p\)\) return applyRunOverride\(p, 'rendering', patch\);/);
+  assert.match(app, /saveRunChoice\(p\.id, \(\) => runSettings\.edit\(p\.id, \(\{ values \}\) => \{\s*if \(!Object\.hasOwn\(patch, 'preset'\)\) return runGroupValues\(values, 'render', patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
   assert.match(runtime, /if \(next\.renderScale !== this\.view\.resolutionScale\) \{ this\.view\.resolutionScale = next\.renderScale; this\.view\.applyCanvasSize\(\); \}/);
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);

@@ -93,7 +93,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*btn\.disabled = pending \|\|/);
   assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/preview`, \{ receipt, mode, token \}\)\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
-  assert.match(panel, /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
+  // The Browser preview's window is launched from its own module (moved out of panel.ts).
+  assert.match(await fs.readFile(path.resolve(import.meta.dirname, '../src/preview-browser.ts'), 'utf8'), /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
   assert.match(fullscreenHtml, /iframe[^>]+xr-spatial-tracking/);
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);

@@ -22,7 +22,7 @@ export interface Monitor {
  */
 export function monitorTargetKey(devicePath: unknown): string | null {
   if (typeof devicePath !== 'string' || !/^[\x21-\x7e]{8,127}$/.test(devicePath)) return null;
-  return createHash('sha256').update(`xrb-monitor-target/v1\n${devicePath.replace(/[a-z]/g, letter => letter.toUpperCase())}`).digest('hex');
+  return createHash('sha256').update(`app-monitor-target/v1\n${devicePath.replace(/[a-z]/g, letter => letter.toUpperCase())}`).digest('hex');
 }
 /** Friendly presentation never changes the device identity, order or saved numeric selection. */
 export function monitorNames(value: unknown): Monitor[] {

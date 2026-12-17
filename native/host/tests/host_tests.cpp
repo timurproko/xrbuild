@@ -1113,7 +1113,7 @@ static void testMonitorPlacement() {
   std::wstring lower = panelA;
   for (wchar_t& c : lower) if (c >= L'A' && c <= L'Z') c = wchar_t(c + 32);
   // The same value as monitorTargetKey() in the control panel (monitors.test.ts holds the same pair).
-  EXPECT(placement::targetKey(L"\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}") == "ffc972c43331ccf5a801783d24ed85aacc56639a2a937fb36edfc3e3884e97a3");
+  EXPECT(placement::targetKey(L"\\\\?\\DISPLAY#XRB0001#1&2&3&UID4#{00000000}") == "f8486f64e2438a3eaf16df0f1dad802093949fb4c9fa7f066b8f125c6c5fa171");
   EXPECT(placement::validKey(a) && a != b && placement::targetKey(lower) == a);
   EXPECT(placement::targetKey(L"").empty() && placement::targetKey(L"short").empty() && placement::targetKey(L"with a space in it").empty() && placement::targetKey(std::wstring(128, L'x')).empty());
   const RECT left{0, 0, 1920, 1080}, right{1920, 0, 3840, 1080};

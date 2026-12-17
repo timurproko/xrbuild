@@ -2206,14 +2206,16 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => { const admission = await this.admitDelivery(p, 'publish', body); return this.preparePublish(await this.prepareProject(p), body, admission); });
   }
   private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown }, admission: DeliveryAdmission): Promise<Job> {
-    const { m: own, publisher, identity, snapshot } = this.publicationTarget(p), { settings, controllers } = admission;
+    const { m: own, publisher, identity, snapshot } = this.publicationTarget(p);
+    // A destination that is not set up is refused whatever settings come with the request.
+    const unconfigured = publisherUnconfigured(publisher);
+    if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
+    const { settings, controllers } = admission;
     // Publish follows the Run platform, on a copy: the app's Build platform, route and saved choices stay as they are.
     const published = projectRunOperation(own, settings), headset = settings.platform === 'headset';
     const packager = headset ? packagerFor(this.packagers, published.platform ?? '')?.packager : undefined;
     if (headset && (!packager || !publishedOnly(packager))) throw new HttpError(409, 'Headset (not available): its platform plugin cannot use a published app', { reason: 'platform-unavailable' });
     const m = headset ? published : own;
-    const unconfigured = publisherUnconfigured(publisher);
-    if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
     const errors = publisher.validate(identity);
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
     const selection = await this.deliverySelection(published, settings);
