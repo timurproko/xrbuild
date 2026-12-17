@@ -41,9 +41,13 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     const details = await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`);
     const state = await evaluate(`(()=>{const d=document.querySelector('${dialog}'),p=d.querySelector('[data-error-message]'),log=d.querySelector('pre');return {
       title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-xrb-tooltip-title]'),
-      focus:document.activeElement.textContent, buttons:[...d.querySelectorAll('.xrb-dialog-actions button')].map(b=>b.textContent),
+      focus:document.activeElement.textContent, buttons:[...d.querySelectorAll('.xrb-dialog-actions button:not([hidden])')].map(b=>b.textContent),
       scrollable:log.scrollHeight>log.clientHeight, old:!!document.querySelector('[data-xrb-rebuild-dialog][open]')};})()`);
-    assert.deepEqual(state, { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.', tooltip: false, focus: 'Close', buttons: ['Close', 'Retry'], scrollable: true, old: false });
+    assert.deepEqual(state, { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.', tooltip: false, focus: 'Close', buttons: ['Close', 'Retry', 'Restart'], scrollable: true, old: false });
+    await evaluate(`import('/error-dialog.js').then(({showErrorDialog}) => { showErrorDialog({ title: 'Something went wrong',
+      message: 'Apps could not refresh.', details: 'HTTP 500: project inventory' }); })`);
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]').textContent`), 'Update needs attention');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false, 'a newer error leaves Update recovery intact');
     for (const file of files) assert.ok(details.includes(JSON.stringify(file)), file);
     assert.match(details, /Core:[\s\S]*Workspace:[\s\S]*Pending: Rebuild host \(deferred\).*core source refused/);
     assert.doesNotMatch(details, /short log tail only|…/);
@@ -52,6 +56,12 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     for (let i = 0; i < 50 && !await evaluate(`!!document.querySelector('${dialog} .xrb-copy-pill.is-shown')`); i++) await sleep(20);
     const copied = await evaluate('navigator.clipboard.readText()');
     assert.equal(copied.replace(/\r\n/g, '\n'), details);
+    await evaluate(`document.querySelector('${dialog} [data-error-close]').click()`);
+    const queued = `document.querySelector('${dialog} [data-error-title]')?.textContent === 'Something went wrong'`;
+    for (let i = 0; i < 50 && !await evaluate(queued); i++) await sleep(20);
+    assert.equal(await evaluate(queued), true, 'the generic error opens after Update is closed');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`), 'HTTP 500: project inventory');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), true);
     await evaluate(`document.querySelector('${dialog} [data-error-close]').click()`);
     assert.equal(await evaluate(`!!document.querySelector('${dialog}') || __updatePosts!==1`), false);
     await evaluate('__start()');

@@ -26,7 +26,7 @@ While the console is open, the workspace has its own scrollport between the head
 
 ### Dialogs: Error
 
-Use `showErrorDialog({ title, message, details, retry? })` from `error-dialog.js` when an action has failed and the user may need its diagnostics. Keep the title and recovery summary short. The complete plain-text details go into the bounded monospace log with the standard Copy action; never repeat them in a tooltip. Close has initial focus and Escape dismisses. An optional Retry runs only on an explicit press. Generic action errors and failed Updates use this template; the **Dialogs → Error** gallery case uses the same component with simulated data. Normal progress, successful maintenance and restart use their existing templates.
+Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error-dialog.js` when an action has failed and the user may need its diagnostics. Keep the title and recovery summary short. The complete plain-text details go into the bounded monospace log with the standard Copy action; never repeat them in a tooltip. Close has initial focus and Escape dismisses. Optional Retry and Restart run only on an explicit press. Notices wait in order so a newer error cannot replace open diagnostics or recovery actions. Generic action errors and failed Updates use this template; the **Dialogs → Error** gallery case uses the same component with simulated data. Normal progress, successful maintenance and restart use their existing templates.
 
 ## Components
 

@@ -117,7 +117,9 @@ export function updateFailureNotice(job, error = '') {
     pull: `Could not update the ${where} safely. Check its branch and local changes, then retry.`,
     check: `Could not check the ${where}. Review its Git status, then retry.`,
   };
+  const diverged = refused?.step === 'fetch' && /\bbranches have diverged\b/i.test(refused.error ?? '');
   const message = conflict ? `Local changes in the ${label(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
+    : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
     : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
     : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'
     : 'Update could not complete. Review the details, then retry.';
@@ -313,7 +315,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
         const wasOpen = dialog.open;
         this.close({ restart: false });
-        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry }, { doc: documentRef, container });
+        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry,
+          restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
         return { ...presentation, sharedError: true };
       }
       status.dataset.state = presentation.state;

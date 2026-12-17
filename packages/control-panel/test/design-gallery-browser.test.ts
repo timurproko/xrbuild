@@ -398,7 +398,7 @@ test('Dialogs case shows each shared dialog template on its own, without any req
     await open('error');
     assert.deepEqual(await frame(`[...doc.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`), ['Update needs attention']);
     assert.match(await frame(`doc.querySelector('[data-error-details]').textContent`), /Core:[\s\S]*Workspace:[\s\S]*Pending:/);
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-xrb-error-dialog] button')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-xrb-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
     await open('loading');
     assert.deepEqual(await frame(`[doc.querySelector('.xrb-loading-card h3').textContent,doc.querySelector('.xrb-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
