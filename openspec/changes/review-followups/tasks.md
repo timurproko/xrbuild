@@ -7,7 +7,7 @@
 
 ## 2. Queued errors surface after Retry progress closes
 
-- [ ] 2.1 Hand off queue ownership during Retry and release it on progress dismissal; in `update-error-browser.test.ts`, hold the job-status read, dismiss progress, and verify the queued Apps notice appears intact before release of the read, without cancelling or starting another Update.
+- [x] 2.1 Hand off queue ownership during Retry and release it on progress dismissal; in `update-error-browser.test.ts`, hold the job-status read, dismiss progress, and verify the queued Apps notice appears intact before release of the read, without cancelling or starting another Update.
 
 ## 3. A receipt refresh survives a failed passive read
 

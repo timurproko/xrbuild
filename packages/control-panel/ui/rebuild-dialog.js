@@ -315,7 +315,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
         const wasOpen = dialog.open;
         this.close({ restart: false });
-        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry,
+        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry, retryProgress: dialog,
           restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
         return { ...presentation, sharedError: true };
       }
