@@ -39,7 +39,11 @@ Use the approved [interactive UI mockup](mockup/preset-ux.html) as the implement
   revision check before anything is written. No separate staged intent is needed; a refused companion Off write after a
   committed copy leaves the empty set, which admits no overlay, and the next reselection saves Off.
 
-- [ ] 4.3 Visually compare the finished panel with the approved [mockup](mockup/preset-ux.html) side by side at desktop width (1440 CSS px) and 390 CSS px. Check equivalent Run/Publish/Build and Settings states, tab layout and App pin, preset menu and save/reset interactions, unavailable wording, Hands and Debug controls, and narrow-width fit and reachability. Record any intentional differences required by the plan or specs; keep captures under `.artifacts/`.
+- [x] 4.3 Visually compare the finished panel with the approved [mockup](mockup/preset-ux.html) side by side at desktop width (1440 CSS px) and 390 CSS px. Check equivalent Run/Publish/Build and Settings states, tab layout and App pin, preset menu and save/reset interactions, unavailable wording, Hands and Debug controls, and narrow-width fit and reachability. Record any intentional differences required by the plan or specs; keep captures under `.artifacts/`.
+  Intentional differences: at 390 CSS px the panel keeps its existing two-column workspace grid (a 270 px sidebar and a
+  440 px minimum detail column) and scrolls sideways, where the mockup stacks them; the shared layout is outside this
+  change, and the Settings card, its scrolling tabs, menu and controls stay reachable in its column. The Overlay switch
+  has no On/Off caption, like every other panel switch. Sample data differs (fixture apps, no Publisher).
 
 ## Targeted test commands for implementation
 

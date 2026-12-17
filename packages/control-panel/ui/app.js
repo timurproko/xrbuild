@@ -3742,7 +3742,7 @@ function debugSettingsHtml(p) {
     raw: true, multiple: true, defaultLabel: layouts.length ? 'None' : 'No layouts', disabled: !layouts.length });
   const empty = !chosen.length, tip = empty ? ' data-tooltip="Choose a layout to show the overlay"' : '';
   const overlay = renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"${tip}><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${on ? 'checked' : ''} ${empty ? 'disabled' : ''}></span></span>`, { tag: 'div' });
-  return `<div class="settings-grid xrb-field-grid">${picker}</div><div class="settings-grid">${overlay}${closeButtonField(m)}</div>`;
+  return `<div class="settings-grid">${picker}${overlay}${closeButtonField(m)}</div>`;
 }
 /**
  * APP, pinned last and always present: the app's own settings, then the settings of each library it exposes (UI Kit's Theme),
