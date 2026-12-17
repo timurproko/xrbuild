@@ -48,7 +48,7 @@ export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
   const of = id => {
     if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
-      recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null });
+      recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null, resetKept: [] });
     return apps.get(id);
   };
   const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
@@ -98,7 +98,7 @@ export function createRunSettings({ request, route, changed }) {
       changed(id);
     })().catch(() => { changed(id); }).finally(() => { app.recovering = null; });
   }
-  const ensure = async id => of(id).view ?? reload(id);
+  const ensure = async id => { const app = of(id); return app.view ?? app.reading ?? reload(id); };
   /** The view once a read under way has answered: what a menu shows after another client changed it. */
   const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
   /**
@@ -140,6 +140,7 @@ export function createRunSettings({ request, route, changed }) {
     /** Every app shown before is read again when it is next needed (a shared library changed). */
     reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id, options))),
     problem: id => apps.get(id)?.problem ?? null,
+    resetKept: id => apps.get(id)?.resetKept ?? [],
     saving: id => !!apps.get(id)?.writing,
     /** A write of the app's values is queued or under way (not its overlay switch or the preset library). */
     changing: id => !!apps.get(id)?.changing,
@@ -173,9 +174,13 @@ export function createRunSettings({ request, route, changed }) {
      */
     async resetReplaced(id) {
       const app = of(id);
-      await request('POST', `${route(id)}/portable-run/reset`, { confirm: 'replaced-app' });
+      const report = await request('POST', `${route(id)}/portable-run/reset`, { confirm: 'replaced-app' });
+      app.resetKept = report?.kept ?? [];
       app.problem = null;
-      return reload(id);
+      const refreshed = reload(id);
+      changed(id);
+      // A partial reset succeeded. Keep its complete report visible and let Settings render any read error inline.
+      return app.resetKept.length ? refreshed.catch(() => app.view) : refreshed;
     },
     /** The working revision of what was last served (no edit under way counted). */
     workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,

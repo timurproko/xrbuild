@@ -235,3 +235,22 @@ test('Run settings a replaced folder left are reset with the confirmation, then 
   assert.deepEqual(sent, [['POST', '/api/projects/a/portable-run/reset', { confirm: 'replaced-app' }]]);
   assert.equal(view.workingRevision, 'w1'); assert.equal(settings.problem('a'), null);
 });
+
+test('a partial Reset keeps its report independent of the follow-up read and app selection', async () => {
+  const unreadable = new Error('one document cannot be read');
+  const kept = [{ document: 'config/first.json', reason: unreadable.message }, { document: 'config/second.json', reason: 'invalid overlay' }];
+  let partial = true;
+  const view = { platform: 'desktop', values: {}, receipt: { revision: 'r1' } };
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method) {
+    if (method === 'POST') return { reset: ['config/slot.json'], kept: partial ? kept : [] };
+    if (partial) throw unreadable;
+    return view;
+  } });
+  await settings.resetReplaced('a');
+  assert.equal(settings.problem('a'), unreadable);
+  assert.deepEqual(settings.resetKept('a'), kept);
+  assert.deepEqual(settings.resetKept('b'), []);
+  partial = false;
+  assert.equal(await settings.resetReplaced('a'), view);
+  assert.deepEqual(settings.resetKept('a'), []);
+});

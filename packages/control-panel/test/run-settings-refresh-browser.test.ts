@@ -32,6 +32,9 @@ test('Build uses the fresh receipt on the first press after a passive read fails
     const build = `document.querySelector('#act-package')`;
     await until(`${build}?.disabled===false`, 'Build is ready');
     const fresh = 'fresh-after-rejection';
+    const response = await fetch(new URL('/api/projects/receipt-refresh/portable-run', server.url));
+    assert.equal(response.status, 200);
+    const currentView = await response.json();
     await evaluate(`{
       const realFetch=window.fetch;
       window.receiptReads=0; window.buildReceipts=[];
@@ -40,9 +43,7 @@ test('Build uses the fresh receipt on the first press after a passive read fails
         const route=new URL(url,location.href).pathname;
         if(route.endsWith('/portable-run')&&init?.method==='GET') {
           if(++receiptReads===1)return new Promise((_,reject)=>{window.failPassiveRead=()=>reject(new Error('older passive read failed'));});
-          const response=await realFetch(url,init);
-          const view=await response.json();
-          return Response.json({...view,receipt:{...view.receipt,revision:${JSON.stringify(fresh)}}});
+          return Response.json(${JSON.stringify({ ...currentView, receipt: { ...currentView.receipt, revision: fresh } })});
         }
         if(route.endsWith('/package')&&init?.method==='POST'){
           buildReceipts.push(JSON.parse(init.body).receipt.revision);

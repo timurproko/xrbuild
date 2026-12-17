@@ -20,8 +20,8 @@
 
 ## 5. Settings displays every kept path and reason from Reset
 
-- [ ] 5.1 Verify the upstream Reset-report PR is merged into `main` and merge `origin/main` into this branch without rebasing or force-pushing before touching this item; if it is not merged, stop and report the dependency.
-- [ ] 5.2 Preserve and render the Reset POST report, with an Apps browser test where a foreign active slot is removed and two unreadable documents remain visible with their reasons despite a failed follow-up read.
+- [x] 5.1 Verify the upstream Reset-report PR is merged into `main` and merge `origin/main` into this branch without rebasing or force-pushing before touching this item; if it is not merged, stop and report the dependency.
+- [x] 5.2 Preserve and render the Reset POST report, with an Apps browser test where a foreign active slot is removed and two unreadable documents remain visible with their reasons despite a failed follow-up read.
 
 ## Workflow follow-up
 
