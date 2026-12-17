@@ -86,17 +86,16 @@ test('binary string context distinguishes protocol/random prefixes from real aut
 
 const hdrAsset = 'app/assets/environment.hdr';
 const pixelNoise = [String.raw`pixels^\\Z\_pixelbytes` + '`rest', 'pixels`aa`' + String.raw`\\ImageNoise_\YZX`];
-function hdrScanline(extra = Buffer.alloc(0)) {
+function hdrScanline({ width = 64, pixels = pixelNoise, metadata = '', tail = Buffer.alloc(0), bad = false } = {}) {
   // One Radiance RGBE scanline, with a literal RLE packet per channel.
-  const width = 64;
   const row = Buffer.alloc(4 + 4 * (width + 1), 0x80);
   row.set([2, 2, 0, width]);
-  for (const [channel, data] of [...pixelNoise.map(text => Buffer.from(text)), extra, Buffer.alloc(0)].entries()) {
+  for (let channel = 0; channel < 4; channel++) {
     const offset = 4 + channel * (width + 1);
-    row[offset] = width;
-    data.copy(row, offset + 2); // Keep a nonprintable byte before each planted string.
+    row[offset] = bad && channel === 3 ? 0 : width;
+    if (pixels[channel]) row.write(pixels[channel], offset + 1, width, 'latin1');
   }
-  return Buffer.concat([Buffer.from(`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X ${width}\n`), row]);
+  return Buffer.concat([Buffer.from(`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n${metadata}\n-Y 1 +X ${width}\n`), row, tail]);
 }
 
 test('UNC-shaped substrings in binary pixels do not block delivery', async t => {
@@ -109,7 +108,21 @@ test('UNC-shaped substrings in binary pixels do not block delivery', async t => 
   assert.deepEqual(scan.paths.map(finding => finding.value), [String.raw`\\Z\_pixelbytes`, String.raw`\\ImageNoise_\YZX`]);
 });
 
-test('author paths planted as binary strings in the same HDR still block delivery', async t => {
+test('printable RGBE packet counts and drive-shaped pixel fragments do not become author paths', async t => {
+  const f = await fixture(t);
+  const settings = { width: 34, pixels: [String.raw`\\Z\_pixelbytes^noise`, String.raw`pixels^Q:\abcde\qwerty^noise`] };
+  const gates = async () => {
+    for (const profile of ['package', 'source'] as const) await verifyDelivery(f.root, f.declared, undefined, profile);
+  };
+  await f.write(hdrAsset, hdrScanline(settings));
+  await gates();
+  await f.write(hdrAsset, hdrScanline({ ...settings, bad: true }));
+  await assert.rejects(gates(), /absolute author path/, 'an invalid later channel restores the ordinary scan');
+  await f.write(hdrAsset, hdrScanline({ ...settings, pixels: ['XR Build', ...settings.pixels] }));
+  await assert.rejects(gates(), /build-tool marker/, 'the raster is still scanned for non-path gates');
+});
+
+test('author paths in HDR metadata and appended data still block delivery', async t => {
   const f = await fixture(t);
   for (const [text, encoding] of [
     ['C:/Users/author/scene.blend', 'latin1'],
@@ -118,9 +131,10 @@ test('author paths planted as binary strings in the same HDR still block deliver
     [String.raw`source="\\server\author-share"`, 'latin1'],
     ['source`' + String.raw`\\server\author-share` + '`', 'latin1'],
     [String.raw`record^\\server\share\scene.blend`, 'latin1'],
+    [String.raw`SOURCE=export|\\server\author-private-share|complete`, 'latin1'],
     [String.raw`\\server\share\scene.blend`, 'utf16le'],
   ] as const) {
-    await f.write(hdrAsset, hdrScanline(Buffer.from(text + '\0', encoding)));
+    await f.write(hdrAsset, encoding === 'latin1' ? hdrScanline({ metadata: `SOURCE=${text}\n` }) : hdrScanline({ tail: Buffer.from(text + '\0', encoding) }));
     for (const profile of ['package', 'source'] as const) {
       assert.deepEqual(await deliveryFindings(f.root, f.declared, profile), [{ path: hdrAsset, reason: 'absolute author path' }], text);
     }

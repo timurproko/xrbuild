@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { authorRootBackstop } from './author-root-backstop.ts';
+import { radiancePixels } from './radiance-pixels.ts';
 
 /** The build tool's name as it must never appear in anything a package ships. */
 export const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
@@ -29,7 +30,7 @@ function pathCandidates(text: string, binary: boolean): PathCandidate[] {
       // a string/token boundary or an actual path below the share. Keep v1 review occurrences intact.
       const before = decoded[match.index - 1];
       const stringEvidence = !binary || !match[0].startsWith('\\\\') || match.index === 0 ||
-        /[ "'=:([{<,;]/.test(before) || (before === '`' && decoded[match.index + candidate.length] === '`') ||
+        /[ "'=:([{<,;|]/.test(before) || (before === '`' && decoded[match.index + candidate.length] === '`') ||
         /^[^\\/]+[\\/][^\\/]/.test(body);
       found.push({ index: (string.index ?? 0) + match.index, value: candidate, stringEvidence });
     }
@@ -53,22 +54,37 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
+  let pixels: Awaited<ReturnType<typeof radiancePixels>> = null;
+  const texts = (bytes: Buffer) => [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: bytes.subarray(1).toString('utf16le'), width: 2, start: 1 }];
   const inspect = (bytes: Buffer, base: number, end: number) => {
     protectedAuthorBytes ||= backstop?.test(bytes) ?? false;
     protectedAuthor ||= protectedAuthorBytes;
-    const texts = [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: Buffer.from(bytes.subarray(1)).toString('utf16le'), width: 2, start: 1 }];
-    for (const { text, width, start } of texts) {
+    // Only the ordinary author verdict uses raster structure. Branding, protected bytes, credentials and exact v1
+    // findings still inspect the whole file. Bound each metadata scan so pixel framing cannot affect its verdict.
+    if (pixels && !author) {
+      const metadata = (from: number, to: number) => {
+        const start = Math.max(from, base), limit = Math.min(to, base + bytes.length);
+        if (start >= limit) return false;
+        return texts(bytes.subarray(start - base, limit - base)).some(({ text, width, start: alignment }) =>
+          pathCandidates(text, binary).some(candidate => {
+            const offset = start + alignment + candidate.index * width;
+            return offset >= processed && offset < end && candidate.stringEvidence;
+          }));
+      };
+      author = metadata(0, pixels.start) || metadata(pixels.end, Infinity);
+    }
+    for (const { text, width, start } of texts(bytes)) {
       marker ||= MARKER.test(text);
       if (detailed) {
         sensitive ||= SENSITIVE_CONTENT.test(text);
         protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
       }
-      if (!detailed && author) continue;
+      if (!detailed && (author || pixels)) continue;
       for (const candidate of pathCandidates(text, binary)) {
         const offset = base + start + candidate.index * width;
         // Commit each verdict only where the scan can see the full local string context.
         if (offset < processed || offset >= end) continue;
-        author ||= candidate.stringEvidence;
+        if (!pixels) author ||= candidate.stringEvidence;
         if (!detailed) { if (author) break; continue; }
         const finding: UpstreamPathFinding = { offset, encoding: width === 1 ? 'latin1' : 'utf16le', value: candidate.value };
         paths.set(JSON.stringify([offset, finding.encoding, finding.value]), finding);
@@ -77,6 +93,7 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     }
   };
   try {
+    if (/\.hdr$/i.test(relative)) pixels = await radiancePixels(handle, range?.offset ?? 0, range?.size ?? (await handle.stat()).size, signal);
     const stream = range ? (range.size ? handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024, start: range.offset, end: range.offset + range.size - 1 }) : []) : handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 });
     for await (const chunk of stream) {
       signal?.throwIfAborted();

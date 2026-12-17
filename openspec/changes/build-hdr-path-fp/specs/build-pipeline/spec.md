@@ -10,14 +10,13 @@ The build SHALL fail for an undeclared or changed file, any absolute author-mach
 - **WHEN** a staged app file contains an absolute author-machine path, with or without app branding
 - **THEN** the build fails, names that file, and leaves the output folder unchanged
 
-#### Scenario: Compressed pixels resemble a UNC share
-- **WHEN** binary data contains ambiguous share-only UNC-shaped bytes without a string or token boundary
-- **THEN** those bytes alone do not block Build or Source export, regardless of the file extension
+#### Scenario: Compressed pixels resemble an author path
+- **WHEN** a recognized Radiance RGBE raster has complete and valid RLE scanlines containing path-shaped pixel data
+- **THEN** that raster alone does not produce an ordinary author-path verdict, and branding, protected-root and exact supplier evidence still cover the whole file
 
-#### Scenario: Author path stored in a binary string
-- **WHEN** the same file contains a delimited absolute author path, or a recognized UNC path below its share
-- **THEN** the same author-path check blocks delivery without an image-format exemption
-- **AND** exact supplier review occurrences and protected-author root checks remain unchanged
+#### Scenario: Author paths in metadata or unrecognized binary data
+- **WHEN** a delimited absolute author path occurs in HDR metadata or trailing data, or is found by the ordinary scan of an unrecognized or malformed raster
+- **THEN** the author-path check still blocks delivery; a file name or extension alone never exempts it
 
 #### Scenario: Marker outside app output
 - **WHEN** a staged non-app file contains a build-tool marker
