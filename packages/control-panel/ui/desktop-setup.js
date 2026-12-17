@@ -34,7 +34,7 @@ export function desktopChecklistHtml(status) {
   return `<ol class="xrb-setup-list">${steps.map(step => rowAction(step) === 'toolchain' ? step === tools[0] ? buildTools() : '' : check(step)).join('')}</ol>`;
 }
 
-export async function desktopSetupBeforeRebuild(origin, {progress, onJob, document: doc = globalThis.document, action = 'Rebuild'} = {}) {
+export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChecklistConfirmed, document: doc = globalThis.document, action = 'Rebuild'} = {}) {
   const url = new URL(origin);
   if (url.protocol !== 'http:' || !['127.0.0.1','localhost'].includes(url.hostname) || !url.port || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid local desktop setup origin');
   const request = async (route, body) => {
@@ -57,8 +57,12 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, docume
   };
   const status = await request('/api/host/setup');
   if (status.canBuild) return true;
+  const confirmed = accepted => {
+    if (accepted) onChecklistConfirmed?.();
+    return accepted;
+  };
   const current = controllers.get(doc);
-  if (current) return current;
+  if (current) return current.then(confirmed);
 
   const work = new Promise(resolve => {
     const dialog = doc.createElement('dialog');
@@ -168,5 +172,5 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, docume
     })();
   });
   controllers.set(doc, work);
-  try { return await work; } finally { controllers.delete(doc); }
+  try { return confirmed(await work); } finally { controllers.delete(doc); }
 }

@@ -403,8 +403,13 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
   let started;
   try {
     progress.show(placeholder);
-    if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) { progress.close(); return null; }
+    let confirmedChecklist = false;
+    if (!await desktopSetupBeforeRebuild(safe, { progress, onJob: options.onJob, action: setupAction,
+      onChecklistConfirmed: () => { confirmedChecklist = true; } })) { progress.close(); return null; }
     if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
+    // The setup installer can close its own progress. An explicit checklist confirmation starts a fresh action;
+    // an ordinary ready preflight does not undo a person's earlier dismissal.
+    if (confirmedChecklist) progress.show(placeholder);
     // Rebuild all asks the same route to prepare every entry, not only the stale ones.
     const response = await fetch(new URL(route, safe), options.all ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({all: true})} : {method: 'POST'});
     const body = await response.json().catch(() => ({}));

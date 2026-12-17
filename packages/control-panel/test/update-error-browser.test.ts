@@ -123,3 +123,49 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
     assert.deepEqual(await evaluate('[updatePosts,cancelPosts]'), [2, 0]);
   });
 });
+
+test('confirming Update after desktop setup opens fresh progress and offers Retry on failure', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'update-after-setup' });
+  const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
+  onTeardown(t, () => app.close());
+  const checklist = '[data-desktop-setup][open]', progress = '[data-xrb-rebuild-dialog][open]';
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(app.url, '!!document.xrbStatusBar');
+    const until = async (condition: string, label: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
+      assert.fail(label);
+    };
+    await evaluate(`{
+      const realFetch=window.fetch;
+      window.setupPosts=0; window.updatePosts=0; window.installed=false;
+      const setupJob={id:950,kind:'desktop-setup',title:'Install native libraries',state:'running',lines:[]};
+      window.fetch=(url,init)=>{
+        const route=new URL(url,location.href).pathname;
+        if(route==='/api/host/setup') {
+          if(init?.method==='POST') { ++setupPosts; return Promise.resolve(Response.json(setupJob,{status:202})); }
+          return Promise.resolve(Response.json({canBuild:installed,busy:false,revision:'setup',steps:[{id:'native-deps',label:'Native libraries',state:installed?'ready':'missing',action:'native-deps'}]}));
+        }
+        if(route==='/api/update'&&init?.method==='POST') { ++updatePosts; return Promise.resolve(Response.json({id:951,kind:'update',state:'running',lines:[]},{status:202})); }
+        if(route==='/api/jobs'&&updatePosts) return new Promise(resolve=>{window.failUpdate=()=>resolve(Response.json({jobs:[{id:951,...${JSON.stringify(failed)}}]}));});
+        if(route==='/api/jobs'&&setupPosts) { installed=true; return Promise.resolve(Response.json({jobs:[{...setupJob,state:'done'}]})); }
+        return realFetch(url,init);
+      };
+      void import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));
+    }`);
+    await until(`!!document.querySelector('${checklist} [data-desktop-install="native-deps"]')`, 'the missing prerequisite checklist appears');
+    assert.equal(await evaluate(`document.querySelector('${checklist} [data-desktop-build]').disabled`), true);
+    await evaluate(`document.querySelector('${checklist} [data-desktop-install="native-deps"]').click()`);
+    await until(`document.querySelector('${checklist} [data-desktop-build]')?.disabled===false`, 'install finishes and the checklist offers Update');
+    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'the installer closed its own progress');
+    assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 0]);
+    await evaluate(`document.querySelector('${checklist} [data-desktop-build]').click()`);
+    await until('!!window.failUpdate', 'the newly confirmed Update starts and waits for status');
+    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true, 'the new action is visible without reopening dismissed Retry progress');
+    await evaluate('window.failUpdate()');
+    await until(`document.querySelector('${dialog} [data-error-title]')?.textContent==='Update needs attention'`, 'the failed Update opens the shared error notice');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false);
+    assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 1]);
+  });
+});

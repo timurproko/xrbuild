@@ -120,3 +120,7 @@ The panel SHALL use a shared error dialog for generic errors and failed Updates,
 - **GIVEN** a generic error is queued behind a failed Update
 - **WHEN** the person clicks Retry and dismisses its progress dialog while the start response or job-status read is still pending
 - **THEN** the queued error opens without waiting, and a late response neither reopens progress nor cancels or duplicates the Update
+
+#### Scenario: An Update begins after desktop setup
+- **WHEN** installing a desktop prerequisite closes its own progress and the person confirms Update in the ready checklist
+- **THEN** fresh Update progress opens, and a failure offers the shared error notice with Retry unless the person dismisses progress
