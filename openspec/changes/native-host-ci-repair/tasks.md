@@ -1,8 +1,8 @@
 ## 1. Observer header compiles with MSVC
 
-- [ ] 1.1 Split `kDeliveredObserver` in `native/host/src/delivered_observer.h` into adjacent raw literals below 16 380 bytes each, keeping the concatenated script byte-identical
-- [ ] 1.2 Record the layout-only review where the prerequisite producer tracks observer edits, if it covers this header
-- [ ] 1.3 Build the managed host locally with MSVC 14.44 and run its host tests
+- [x] 1.1 Split `kDeliveredObserver` in `native/host/src/delivered_observer.h` into adjacent raw literals below 16 380 bytes each, keeping the concatenated script byte-identical
+- [x] 1.2 Record the layout-only review where the prerequisite producer tracks observer edits, if it covers this header
+- [x] 1.3 Build the managed host locally with MSVC 14.44 and run its host tests
 
 ## 2. Provider-session test DLL uses the neutral name
 
