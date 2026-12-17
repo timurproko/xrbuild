@@ -129,6 +129,41 @@ class ApiError extends Error {
 const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
+const pluginDiscoveryNote = document.createElement('span');
+pluginDiscoveryNote.className = 'muted';
+pluginDiscoveryNote.dataset.pluginDiscovery = '';
+pluginDiscoveryNote.setAttribute('role', 'status');
+statusBar.bar.insertBefore(pluginDiscoveryNote, statusBar.bar.querySelector('.xrb-status-spacer'));
+let pluginReadsWaiting = 0, pollingDiscovery = false, releaseForLegacyDiscovery;
+const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
+const provisionalViews = new Set();
+const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const nextPluginDelay = ms => Math.min(ms * 2, 5000);
+const paintPluginDiscovery = () => {
+  pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
+};
+const isPluginDiscoveryPending = error => error?.status === 503 && (error.data?.details?.code === 'plugin-discovery-pending'
+  || /^Plugin discovery is still running\b/i.test(error.message));
+
+// A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
+function watchPluginDiscovery(path) {
+  if (path) provisionalViews.add(path.split('?')[0]);
+  if (pollingDiscovery) return;
+  pollingDiscovery = true; paintPluginDiscovery();
+  void (async () => {
+    for (let delay = 500; ; delay = nextPluginDelay(delay)) {
+      await pluginDelay(delay);
+      const status = await fetch('/api/plugins/discovery', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
+        .then(res => res.ok ? res.json() : null).catch(() => null);
+      if (status?.checking !== false) continue;
+      const views = new Set(provisionalViews); provisionalViews.clear();
+      pollingDiscovery = false; paintPluginDiscovery();
+      if (views.has('/api/projects')) void loadProjects(true).catch(report);
+      if (views.has('/api/plugins/manage')) void loadManagedPlugins(true).catch(report);
+      return;
+    }
+  })();
+}
 
 const settingsWriter = new SettingsWriter({
   read: (id) => api('GET', projectUrl(id)),
@@ -215,14 +250,29 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
     opts.headers['content-type'] = 'application/json';
   }
+  let retryingDiscovery = false;
   try {
-    const res = await fetch(path, opts);
-    const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
-    if (!res.ok) throw new ApiError(res.status, data);
-    return data;
+    for (let delay = 500; ; delay = nextPluginDelay(delay)) {
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
+      if (res.ok) {
+        if (res.headers.get('x-xrb-plugin-discovery') === 'checking') watchPluginDiscovery(path);
+        return data;
+      }
+      const error = new ApiError(res.status, data);
+      if (method !== 'GET' || !isPluginDiscoveryPending(error)) throw error;
+      // Older server processes can still return 503 until Restart. Never discard an existing view or replay a write.
+      if (!retryingDiscovery) {
+        retryingDiscovery = true; pluginReadsWaiting++; paintPluginDiscovery();
+        releaseForLegacyDiscovery();
+      }
+      await pluginDelay(delay);
+    }
   } catch (error) {
     if (isPanelNetworkError(error)) throw new PanelNetworkError(method, path, error);
     throw error;
+  } finally {
+    if (retryingDiscovery) { pluginReadsWaiting--; paintPluginDiscovery(); }
   }
 }
 
@@ -250,6 +300,11 @@ async function confirmable(path, body = {}) {
 
 function report(e) {
   if (isRestartingResponse(e)) return;
+  if (isPluginDiscoveryPending(e)) {
+    if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
+    toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });
+    return;
+  }
   // Both the explicit Restart dialog and Update's non-modal notice use the same restart lifecycle.
   if (isPanelNetworkError(e)) {
     if (document.xrbPanelRestarting || document.xrbSessionClosed) return;
@@ -548,8 +603,8 @@ let projectsLoadSequence = 0;
  * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
  */
 let latestProjectsLoad = null;
-async function loadProjects() {
-  let load = loadProjectsOnce();
+async function loadProjects(afterDiscovery = false) {
+  let load = loadProjectsOnce(afterDiscovery);
   latestProjectsLoad = load;
   await load;
   while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
@@ -560,24 +615,24 @@ const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
  * The projects, read once. Before the first answer a panel that does not answer yet (starting, restarting) is waited
  * for quietly, keeping the page in its loading state; any other failure, or a panel still silent after the wait, throws.
  */
-async function firstProjectsAnswer() {
+async function firstProjectsAnswer(afterDiscovery) {
   const started = Date.now();
   for (;;) {
-    try { return await api('GET', '/api/projects'); }
+    try { return await api('GET', afterDiscovery ? '/api/projects?afterDiscovery=1' : '/api/projects'); }
     catch (error) {
       if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 }
-async function loadProjectsOnce() {
+async function loadProjectsOnce(afterDiscovery) {
   const sequence = ++projectsLoadSequence, slotEpoch = platformFlow.orderEpoch();
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
   // Read schemas and their renderer alongside projects, before the first settings render. Later loads use the cache.
   // A schema failure stays local to the controller section, never preventing the project list from opening.
-  try { [r] = await Promise.all([firstProjectsAnswer(), loadControllerMappings(api).catch(() => {})]); }
+  try { [r] = await Promise.all([firstProjectsAnswer(afterDiscovery), loadControllerMappings(api).catch(() => {})]); }
   catch (error) {
     // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
     if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }
@@ -620,9 +675,13 @@ async function loadProjectsOnce() {
       localStorage.setItem('panel.selected', next.id);
     } else localStorage.removeItem('panel.selected');
   }
-  // The selected app's Run settings arrive with it, so its first render already shows them.
+  // Normally the first render already has Run settings. A provisional inventory must not hide the workspace
+  // while the portable Run view waits for fresh capabilities. Its existing change callback redraws on arrival.
   const shown = selected();
-  if (shown?.manifest?.kind === 'app') await runSettings.reload(shown.id).catch(() => {});
+  if (shown?.manifest?.kind === 'app') {
+    const runView = runSettings.reload(shown.id).catch(() => {});
+    if (!provisionalViews.has('/api/projects')) await runView;
+  }
   if (sequence !== projectsLoadSequence) return;
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
@@ -5192,8 +5251,8 @@ async function openPackagerSettings(packager) {
   if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
   await showPage('plugins');
 }
-async function loadManagedPlugins() {
-  const inventory = await api('GET', '/api/plugins/manage');
+async function loadManagedPlugins(afterDiscovery = false) {
+  const inventory = await api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage');
   // A new inventory may follow a sign-in or a saved destination: plugin-supplied options are asked again.
   configChoiceCache.clear();
   state.managedPlugins = inventory.plugins;
@@ -6166,9 +6225,16 @@ void projectDataReady.then(async () => {
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
 }).catch(report);
-await pageReady;
-if (initialPage === 'projects') await Promise.all([projectDataReady.catch(report),debugDataReady]);
+const initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
+await Promise.race([initialContentReady, legacyDiscovery]);
 void pageLoading.finish().then(() => document.body.classList.remove('workspace-pending'));
+// A legacy discovery refusal must not keep even the shell and console hidden while the initial reads retry.
+void legacyDiscovery.then(() => {
+  if (!document.body.hasAttribute('data-page-shell-pending')) return;
+  pageLoading.dispose();
+  document.body.classList.remove('workspace-pending');
+  $('#dashboard').removeAttribute('data-loading');
+});
 document.body.removeAttribute('data-xrb-scrollbar');
 connect();
 // A View job link needs the retained job map, not merely the page frame. Keep

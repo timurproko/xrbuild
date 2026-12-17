@@ -415,7 +415,7 @@ export class Panel {
   private servicesProblem: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
-  private servicesSync: Promise<void> | null = null;
+  private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
   discoveryMaxAgeMs = 1000;
@@ -1028,11 +1028,35 @@ export class Panel {
     }
   }
 
+  pluginDiscoveryRunning(): boolean { return this.servicesSync !== null || this.changingPlugins; }
+
+  /** A view can wait for discovery, or render from the loaded service descriptions after a short grace period. */
+  async readPluginServices({ allowStale = false, afterDiscovery = false } = {}): Promise<boolean> {
+    // A read refreshing a flagged response needn't trigger a second scan just to display the one that settled.
+    const scan = afterDiscovery ? this.servicesSync : this.checkPluginServices(false);
+    if (!scan) return allowStale && this.changingPlugins;
+    if (!allowStale) { await scan.work; return false; }
+    if (this.jobs.active().length) return true;
+    return within(scan.work, 150, 'Plugin view grace period').then(() => false, () => true);
+  }
+
+  /** Mutations must never proceed on a stale scan, even if a read has already rendered from it. */
   async synchronizePluginServices(force = false): Promise<void> {
-    // A timed-out scan still owns its slot until it settles; later callers get the same refusal, not stale services.
+    const scan = this.checkPluginServices(force);
+    if (!scan) return;
+    const remaining = scan.deadline - performance.now();
+    const refuse = () => {
+      scan.onTimeout();
+      throw new HttpError(503, 'Plugin discovery is still running. Wait for Checking plugins to finish, then retry the action.', { code: 'plugin-discovery-pending' });
+    };
+    if (remaining <= 0) refuse();
+    await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
+  }
+
+  private checkPluginServices(force: boolean): Panel['servicesSync'] {
     if (this.servicesSync) return this.servicesSync;
-    if (this.captureOwner || this.handSessions.busy) return;
-    if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < this.discoveryMaxAgeMs) return;
+    if (this.captureOwner || this.handSessions.busy) return null;
+    if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < this.discoveryMaxAgeMs) return null;
     const started = performance.now(), slowMs = 2000, timings: string[] = [];
     let stage = 'catalog', stageStarted = started;
     const markStage = (next: string) => {
@@ -1083,11 +1107,10 @@ export class Panel {
       this.servicesSync = null;
       if (performance.now() - started > slowMs) warn('settled');
     });
-    this.servicesSync = within(work, this.discoveryTimeoutMs, 'Plugin discovery').catch(() => {
-      warn(`deadline exceeded in ${stage}`);
-      throw new HttpError(503, 'Plugin discovery is still running. Retry shortly or restart the panel.');
-    });
-    return this.servicesSync;
+    let deadlineLogged = false;
+    return this.servicesSync = { work, deadline: started + this.discoveryTimeoutMs, onTimeout: () => {
+      if (!deadlineLogged) { deadlineLogged = true; warn(`deadline exceeded in ${stage}`); }
+    } };
   }
 
   /**
@@ -2067,7 +2090,7 @@ export class Panel {
     return found.publisher.validate(publicationIdentity(publication)).map((error) => ({ field: `publication.${error.field}`, message: error.message }));
   }
 
-  async publicationOf(m: Manifest | null): Promise<{ available: boolean; publishers: Array<{ name: string; label?: string; origin: string; routePrefix?: string; releases: boolean; configured: boolean; configurationProblem?: string; settingsModule?: string }>; status: PublisherStatus | null; releases: PublicationReleases | null; reason: string | null }> {
+  async publicationOf(m: Manifest | null, cachedOnly = false): Promise<{ available: boolean; publishers: Array<{ name: string; label?: string; origin: string; routePrefix?: string; releases: boolean; configured: boolean; configurationProblem?: string; settingsModule?: string }>; status: PublisherStatus | null; releases: PublicationReleases | null; reason: string | null }> {
     const list = this.publishers.found.map(({ publisher, plugin }) => {
       const unconfigured = publisherUnconfigured(publisher);
       // An unconfigured destination's origin is a placeholder: never present it as a destination.
@@ -2081,7 +2104,7 @@ export class Panel {
     const unconfigured = publisherUnconfigured(found.publisher);
     if (unconfigured) return { available: false, publishers: list, status: null, releases: null, reason: unconfigured };
     const identity = publicationIdentity(m.publication);
-    const status = await this.cachedStatus(found.publisher, identity);
+    const status = await this.cachedStatus(found.publisher, identity, cachedOnly);
     return { available: true, publishers: list, status, releases: this.releasesOf(found.publisher, identity, m.publication), reason: null };
   }
 
@@ -2098,13 +2121,13 @@ export class Panel {
     return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
   }
 
-  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
+  async publicationDestinationsOf(m: Manifest | null, cachedOnly = false): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
     return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      const status = await this.cachedStatus(publisher, { id: publication.id, slug });
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug }, cachedOnly);
       // The version live there, from the release list read with that status; null when the publisher keeps no versions,
       // the live deployment is a legacy one, or the list has not been read: never a guess.
       const catalog = this.publicationStatuses.get(`${publisher.name}
@@ -2120,10 +2143,12 @@ ${slug}`)?.catalog ?? null;
    * project), which held the whole project list. Returns the last known status, or `checking` before the first
    * one; a missing or stale entry is read in the background and announced with `publication-status`.
    */
-  private async cachedStatus(publisher: Publisher, identity: PublicationIdentity): Promise<PublisherStatus> {
+  private async cachedStatus(publisher: Publisher, identity: PublicationIdentity, cachedOnly = false): Promise<PublisherStatus> {
     const selectedUrl = publicationUrl(publisher, identity.slug);
     const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
     let entry = this.publicationStatuses.get(key);
+    // A stale project view may show previously collected status, but may not start work in a stale publisher.
+    if (cachedOnly) return entry?.status ?? { state: 'checking', selectedUrl };
     if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
     if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
       const current = entry, generation = entry.generation;
@@ -2335,7 +2360,7 @@ ${target.identity.slug}`;
     }, 'unpublish', snapshot);
   }
 
-  packagingOf(m: Manifest | null): Packaging {
+  packagingOf(m: Manifest | null, metadataOnly = false): Packaging {
     const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
     if (!m) return none('', 'the manifest has errors');
     if (m.kind !== 'app') return none('', 'test projects are not packaged');
@@ -2349,7 +2374,7 @@ ${target.identity.slug}`;
     if (!found) return none(platform, selectedPlatform ? `no packager plugin for platform "${selectedPlatform}"` : 'the app has no standalone packager');
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
     const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields, publishedOnly(found.packager));
-    const errors = found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
+    const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
     return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
   }
 
@@ -2358,7 +2383,7 @@ ${target.identity.slug}`;
     return withoutObsoleteEmbed(m, this.packagers.found.filter(({ packager }) => publishedOnly(packager)).map(({ packager }) => packager.name));
   }
 
-  packagingChoicesOf(m: Manifest | null): Record<string, Packaging> {
+  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> {
     if (!m || m.kind !== 'app') return {};
     const choices: Array<[BuildTarget, string]> = [['host', ''], ['webxr', ''], ...this.packagers.found
       .filter(({ packager }) => !packager.standalone)
@@ -2367,7 +2392,7 @@ ${target.identity.slug}`;
       const manifest: Manifest = { ...m };
       if (target === 'webxr') manifest.target = 'webxr'; else delete manifest.target;
       if (platform) manifest.platform = platform; else delete manifest.platform;
-      return [`${target}:${platform}`, this.packagingOf(manifest)];
+      return [`${target}:${platform}`, this.packagingOf(manifest, metadataOnly)];
     }));
   }
 

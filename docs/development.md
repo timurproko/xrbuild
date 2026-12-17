@@ -846,10 +846,11 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it pa
 app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
-After closure, a live ping alone cannot trigger a reload; recovery waits for the discovery-gated `/api/panel` to answer.
-When checking a stalled panel, try `/api/ping` and `/api/run/state` first: neither waits for plugin discovery.
-Plugin-dependent requests share a 10-second discovery deadline and return a retryable error if it expires;
-no second discovery starts while the original one is still running. Discovery lasting over two seconds writes stage
+After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads do not wait
+for plugin discovery. Apps and plugin inventory can render with the loaded metadata and refresh when **Checking plugins…**
+clears. Run settings receipts and other fresh-service reads wait for the in-flight check. Only freshness-dependent actions
+have the 10-second deadline; they refuse with retry guidance without starting a second scan or replaying the action.
+When diagnosing, try `/api/ping` and `/api/run/state` first. Discovery lasting over two seconds writes stage
 timings to `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
 
 ## Hard-won facts (keep)

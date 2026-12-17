@@ -14,8 +14,8 @@
 
 ## 4. Plugin discovery
 
-- [ ] 4.1 Integrate non-blocking discovery responses and retry/status behavior with the current Run settings and preset menu, preserving preview and shutdown handling. Update discovery guidance and run slow-discovery, session, extension and Update admission tests.
-- [ ] 4.2 Run the portable Run settings, preset wiring and delivery parity regressions with the reconciled control panel.
+- [x] 4.1 Integrate non-blocking discovery responses and retry/status behavior with the current Run settings and preset menu, preserving preview and shutdown handling. Update discovery guidance and run slow-discovery, session, extension and Update admission tests.
+- [x] 4.2 Run the portable Run settings, preset wiring and delivery parity regressions with the reconciled control panel.
 
 ## 5. Fullscreen Debug X
 

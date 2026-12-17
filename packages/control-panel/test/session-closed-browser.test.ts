@@ -66,17 +66,12 @@ test('button-less address-only Session closed preserves native Escape and automa
   });
 });
 
-test('Session closed keeps Apps open while the replacement answers ping but discovery is stalled', options, async t => {
+test('Session closed recovers to a rendered Apps page even if the replacement has slow discovery', options, async t => {
   const panel = await stoppablePanel(t, 'session-resume');
   const finish = Promise.withResolvers<void>();
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
-    await evaluate(`window.__marker=true;window.__recoveryStatuses=[];const actualFetch=fetch;window.fetch=async (url,init)=>{
-      const recovery=document.xrbStatusBar.sessionClosed&&new URL(url,location.href).pathname==='/api/panel';
-      const response=await actualFetch(url,init);
-      if(recovery)__recoveryStatuses.push(response.status);
-      return response;
-    };`);
+    await evaluate(`window.__marker=true`);
     await panel.stop();
     await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
     try {
@@ -90,12 +85,10 @@ test('Session closed keeps Apps open while the replacement answers ping but disc
       const health = await fetch(new URL('/api/ping', panel.url), { signal: AbortSignal.timeout(2000) });
       assert.equal(health.status, 200);
       assert.equal((await health.json()).app, 'xrb-control-panel');
-      // Let discovery actually expire; a premature reload would replace the page with a JSON 503.
-      await until(evaluate, `window.__marker && window.__recoveryStatuses.includes(503)`);
-      assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), true);
+      await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`);
+      assert.equal(await evaluate(`!document.querySelector('[data-xrb-session-closed][open]') && !document.querySelector('#ask[open]')`), true);
     } finally { finish.resolve(); }
-    await until(evaluate, `!window.__marker && document.readyState==='complete' && !!document.xrbStatusBar && !!document.xrbConsole`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
+    await until(evaluate, `document.querySelector('[data-plugin-discovery]')?.textContent === ''`);
   });
 });
 

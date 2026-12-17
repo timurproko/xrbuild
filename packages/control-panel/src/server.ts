@@ -237,7 +237,7 @@ async function mtime(file: string | null): Promise<number | null> {
 }
 
 /** A project as the UI sees it (`projects`: the project repository root). */
-export async function describeProject(projects: string, p: Project, panel: Panel) {
+export async function describeProject(projects: string, p: Project, panel: Panel, discoveryPending = false) {
   const runSettings = p.readOnly && p.manifest ? await readProjectRunSettings(panel.repo, panel.workspace, p)
     .then(value => ({ value, problem: null as string | null }), error => ({ value: null, problem: (error as Error).message })) : null;
   const m = runSettings?.value ? withRunSettings(p, runSettings.value).manifest : p.manifest;
@@ -257,15 +257,15 @@ export async function describeProject(projects: string, p: Project, panel: Panel
   // The newest package of this identity in either layout (builds/<channel>/<version>/ or the earlier flat one).
   const built = typeof packageId === 'string' ? (await panel.packages.list()).filter(pkg => pkg.id === packageId) : [];
   const zipMs = built.length ? Math.max(...built.map(pkg => pkg.builtMs)) : null;
-  const publicationPromise = panel.publicationOf(m);
+  const publicationPromise = panel.publicationOf(m, discoveryPending);
   let standalone = m;
   let publicationStandalonePromise = publicationPromise;
   if (m && (m.target !== 'webxr' || m.platform)) {
     standalone = { ...m, target: 'webxr' };
     delete standalone.platform;
-    publicationStandalonePromise = panel.publicationOf(standalone);
+    publicationStandalonePromise = panel.publicationOf(standalone, discoveryPending);
   }
-  const publicationDestinationsPromise = panel.publicationDestinationsOf(standalone);
+  const publicationDestinationsPromise = panel.publicationDestinationsOf(standalone, discoveryPending);
   const [publication, publicationStandalone, publicationDestinations] = await Promise.all([publicationPromise, publicationStandalonePromise, publicationDestinationsPromise]);
   return {
     id: p.id,
@@ -310,8 +310,8 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     canDev: !!m?.scripts?.dev,
     archived: isArchivedId(p.id),
     componentsNeedRebuild: panel.pluginServiceStatus().pending,
-    packaging: panel.packagingOf(m),
-    packagingChoices: panel.packagingChoicesOf(m),
+    packaging: panel.packagingOf(m, discoveryPending),
+    packagingChoices: panel.packagingChoicesOf(m, discoveryPending),
     publication,
     publicationStandalone,
     publicationDestinations,
@@ -356,6 +356,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   }
   let server: http.Server;
   let closing = false, activeMutations = 0;
+  const discoveryReaders = new Set<ServerResponse>();
+  async function waitForPluginRead(res: ServerResponse, options?: Parameters<Panel['readPluginServices']>[0]) {
+    if (res.destroyed) return null;
+    let disconnect!: () => void;
+    const closed = new Promise<null>(resolve => { disconnect = () => resolve(null); });
+    res.once('close', disconnect);
+    discoveryReaders.add(res);
+    try { return await Promise.race([panel.readPluginServices(options), closed]); }
+    finally { discoveryReaders.delete(res); res.off('close', disconnect); }
+  }
   panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork() || panel.extensions.busy;
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
   panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
@@ -405,7 +415,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
 
     if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
-      await panel.synchronizePluginServices(method !== 'GET');
+      if (method === 'GET' || method === 'HEAD') {
+        if (await waitForPluginRead(res) === null) return;
+      } else await panel.synchronizePluginServices(true);
       if (await panel.extensions.handle(req, res)) return;
       throw new HttpError(404, 'Extension route not found');
     }
@@ -601,11 +613,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
         return serveStatic(res, uiDir, 'design-system.html');
       }
-      if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) await panel.synchronizePluginServices(true);
-      if (await managedTools.handle(req, res, url.pathname)) return;
-      if (method !== 'GET') throw new HttpError(405, 'method not allowed');
-      if (url.pathname === '/' || url.pathname === '/plugins' || url.pathname === '/plugins/' || url.pathname === '/settings' || url.pathname === '/settings/') {
-        // Send the correct visible frame before application modules or API requests run.
+      if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
+        if (method !== 'GET') throw new HttpError(405, 'method not allowed');
+        // The panel shell doesn't need plugin discovery, including on a reload during a build.
         const page = parts[0] === 'plugins' ? 'plugins' : parts[0] === 'settings' ? 'settings' : 'projects';
         let html = await fs.readFile(path.join(uiDir, 'index.html'), 'utf8');
         if (page !== 'projects') {
@@ -620,6 +630,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         res.end(html);
         return;
       }
+      if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) {
+        if (method === 'GET' || method === 'HEAD') {
+          if (await waitForPluginRead(res) === null) return;
+        } else await panel.synchronizePluginServices(true);
+      }
+      if (await managedTools.handle(req, res, url.pathname)) return;
+      if (method !== 'GET') throw new HttpError(405, 'method not allowed');
       return serveStatic(res, uiDir, url.pathname);
     }
 
@@ -636,10 +653,28 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.
     if (is('GET', 'run', 'state')) return sendJson(res, 200, panel.runner.state());
-    // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
-    // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
+    // The browser polls this cheap probe only after a view has used a provisional snapshot.
+    if (is('GET', 'plugins', 'discovery')) return sendJson(res, 200, { checking: panel.pluginDiscoveryRunning() });
+    // These reads do not invoke plugin services. The stream and build list must stay available throughout a scan.
+    const independentRead = method === 'GET' && (
+      api.length === 1 && ['workspace', 'packages', 'panel', 'events', 'run', 'monitors', 'host', 'activity', 'cursor-styles'].includes(api[0]!)
+      || is('GET', 'controllers', 'mappings') || is('GET', 'projects', '*', 'icon')
+      || api[1] !== undefined && /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) && is('GET', 'projects', '*', '*', 'icon')
+      || is('GET', 'plugins', 'manage', '*', 'icon')
+    );
+    // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
-    if (!['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell) await panel.synchronizePluginServices(method !== 'GET');
+    let discoveryPending = false;
+    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell) {
+      if (method === 'GET') {
+        // Portable Run views check live capabilities and return a receipt, so they wait for the real scan.
+        const allowStale = is('GET', 'projects') || is('GET', 'plugins', 'manage');
+        const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });
+        if (pending === null) return;
+        discoveryPending = pending;
+        if (pending) res.setHeader('x-xrb-plugin-discovery', 'checking');
+      } else await panel.synchronizePluginServices(true);
+    }
     if (is('GET', 'navigation')) {
       const navigation = await managedTools.navigation();
       return sendJson(res, 200, { ...navigation, tools: [...navigation.tools,
@@ -748,8 +783,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
       const archived = catalog.projects.map(record => record.project).filter(p => isArchivedId(p.id));
       return sendJson(res, 200, {
-        projects: await Promise.all(liveProjects.map((p) => describeProject(projects, p, panel))),
-        archived: await Promise.all(archived.map((p) => describeProject(projects, p, panel))),
+        projects: await Promise.all(liveProjects.map((p) => describeProject(projects, p, panel, discoveryPending))),
+        archived: await Promise.all(archived.map((p) => describeProject(projects, p, panel, discoveryPending))),
         layout: await readLayout(projects, liveProjects),
         problems: catalog.problems,
         unregistered: await unregisteredApps(projects),
@@ -1057,6 +1092,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       hub.closeAll();
+      // A stalled discovery must not keep Restart/Quit or client disconnects waiting indefinitely.
+      for (const res of discoveryReaders) res.destroy();
       await retirement;
       await managedTools.close();
       await handsTools.close();
