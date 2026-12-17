@@ -132,3 +132,32 @@ test('Apply over the real transport copies a preset\'s opaque plugin block, proj
   assert.doesNotMatch(JSON.stringify({ request, config }), /absent-tracker|smoothing/, 'no projection without an installed owner');
   assert.equal(config.plugins.desktop.fullscreen, true, 'the rest of the preset arrives');
 });
+test('emptying the Debug layouts turns the saved overlay Off before it answers; a stale Apply changes nothing, and On needs layouts', async t => {
+  const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
+  const local = path.join(f.workspace, 'config'), bytes = async () => Object.fromEntries(await Promise.all((await fs.readdir(local, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile() && !entry.parentPath.includes(path.join('plugins', 'debug'))).map(async entry => { const file = path.join(entry.parentPath, entry.name); return [file, await fs.readFile(file, 'utf8')]; })));
+  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await f.client.overlay('desk', true);
+  const empty = await f.client.addPreset('desk', 'desktop', 'No layouts', { debug: { layoutIds: [] } });
+  let shown = await f.client.view('desk'); assert.equal(shown.debugOverlayEnabled, true);
+  // A second client changes the preset after this one showed it: the Apply is refused and every byte stays.
+  const library = await f.client.request('PUT', '/api/portable-presets', { platform: 'desktop', revision: shown.libraryRevision, edit: { action: 'rename', id: empty, name: 'Still none' } });
+  assert.equal(library.status, 200, JSON.stringify(library.json));
+  const before = await bytes();
+  const stale = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'apply', platform: 'desktop', revision: shown.workingRevision, presetId: empty, libraryRevision: shown.libraryRevision });
+  assert.equal(stale.status, 409, JSON.stringify(stale.json)); assert.deepEqual(await bytes(), before, 'the selection and the overlay switch stay as they were');
+  // The current Apply empties the set: its answer already says Off, and the next Run carries no overlay.
+  shown = await f.client.view('desk'); assert.equal(shown.debugOverlayEnabled, true);
+  const applied = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'apply', platform: 'desktop', revision: shown.workingRevision, presetId: empty, libraryRevision: shown.libraryRevision });
+  assert.equal(applied.status, 200, JSON.stringify(applied.json)); assert.deepEqual(applied.json.values.debug.layoutIds, []); assert.equal(applied.json.debugOverlayEnabled, false);
+  assert.notEqual(applied.json.localRevision, shown.localRevision, 'Off is a saved change of its own');
+  // Turning it On while nothing is chosen is refused; choosing a layout again leaves it Off until it is switched on.
+  const refused = await f.client.request('PUT', '/api/projects/desk/portable-run/overlay', { enabled: true, revision: applied.json.localRevision });
+  assert.equal(refused.status, 409); assert.match(refused.json.error, /Choose a Debug layout/);
+  await f.client.choose('desk', { debug: { layoutIds: ['cameras'] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
+  assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[0].request.debugLayoutIds, [], 'no overlay until it is switched on');
+  f.idle(); await f.client.overlay('desk', true); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[1].request.debugLayoutIds, ['cameras']);
+  // Removing one of two keeps it On; removing the last turns it Off again.
+  f.idle(); await f.client.choose('desk', { debug: { layoutIds: ['cameras', 'lab'] } }); await f.client.choose('desk', { debug: { layoutIds: ['lab'] } });
+  assert.equal((await f.client.view('desk')).debugOverlayEnabled, true);
+  await f.client.choose('desk', { debug: { layoutIds: [] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
+});

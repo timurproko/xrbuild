@@ -1,10 +1,9 @@
 // The console's Debug tab: the running app's live Debug widgets on any page, from the Debug module's card library.
-// While an app runs it is the target, whatever page is open or app is selected. With nothing running the Apps page
-// offers the selected app's profile and switch (the choice its next run takes); other pages say how to see Debug.
-// The profile picks the widgets shown here, which always show for the running app. Whether the app also draws the
-// Debug overlay inside itself is an app setting (the Apps page's Settings card, setOverlay): what a run launches with,
-// applied live to a running app through /api/debug/overlay. Both are the app's saved Run settings (its layouts are Run
-// values, the switch is this computer's); while the app runs, a change reaches that run only.
+// While an app runs it is the target, whatever page is open or app is selected. With nothing running the Apps page shows
+// the selected app's (other pages say how to see Debug). The app's layouts and its in-app overlay switch are chosen in its
+// lower Settings, Debug (setLayouts, setOverlay): what a run launches with, applied live to a running app through
+// /api/debug/overlay. Both are the app's saved Run settings (its layouts are Run values, the switch is this computer's);
+// while the app runs, a change reaches that run only.
 import { createRunSettings, runGroupValues } from './run-settings-state.js';
 import { toast } from './toast.js';
 
@@ -105,24 +104,6 @@ export function createConsoleDebug({ origin, elements }) {
   /** What the tab shows: the running app, else (Apps) the selected app. */
   const target = () => (active() ? runningProject() : hooks.selected?.() ?? null);
 
-  /**
-   * The profiles as a single-choice chip group (the editor's named list), centred in the console toolbar. Choosing one
-   * shows only that one; an app that shows several keeps them until then. A deleted choice says so to assistive technology.
-   */
-  function chips(p) {
-    if (!profileOf(p)) return '';
-    const doc = view.presets, { shown, missing } = layoutsOf(p), ids = shown.map(x => x.id);
-    // With no saved profile, the Debug page's Custom values show, as the one checked chip.
-    const listed = doc.presets.length ? doc.presets : [{ id: ids[0], name: 'Custom' }], focusable = ids[0] ?? listed[0]?.id;
-    const description = missing ? 'previous profile deleted' : ids.length > 1 ? `shown with ${ids.length - 1} more` : '';
-    return `<span class="run-debug-controls xrb-filter-group" role="radiogroup" aria-label="Debug profile" data-no-tooltip data-project="${esc(p.id)}">${listed.map((x) => {
-      const on = ids.includes(x.id);
-      return `<button type="button" class="xrb-filter-chip debug-profile-chip" role="radio" data-profile="${esc(x.id)}" aria-checked="${on}" tabindex="${x.id === focusable ? 0 : -1}"${on && description ? ` aria-description="${esc(description)}"` : ''}><span class="xrb-filter-label">${esc(x.name)}</span></button>`;
-    }).join('')}</span>`;
-  }
-  /** The checked profile id shown (for tests and pages). */
-  const shownProfile = () => profile.querySelector('[aria-checked="true"]')?.dataset.profile ?? null;
-
   function renderTimeline(p) {
     if (!timeline) return;
     const capture = p && run?.handTimeline?.projectId === p.id ? run.handTimeline : null;
@@ -160,13 +141,8 @@ export function createConsoleDebug({ origin, elements }) {
     const live = !!preset && running;
     view.client?.connect(live && run.phase === 'running' && run.channelUrl ? run.channelUrl : null);
     view.client?.setPaused?.(!!run?.paused);
-    const markup = chosen ? chips(p) : '';
-    // Status events arrive frequently: replace the chips only when they change, and keep keyboard focus on its chip.
-    if (profile.dataset.markup !== markup) {
-      const focused = profile.contains(document.activeElement) ? document.activeElement.dataset.profile : null;
-      profile.innerHTML = markup; profile.dataset.markup = markup;
-      if (focused) profile.querySelector(`[data-profile="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-    }
+    // Layouts are chosen in the app's Settings > Debug; the console shows their widgets only.
+    if (profile.dataset.markup !== '') { profile.replaceChildren(); profile.dataset.markup = ''; }
     const key = live ? JSON.stringify([p.id, preset.cards, preset.camera]) : '';
     if (key !== view.key || live !== !!view.mounted) {
       view.mounted?.dispose(); view.mounted = null; box.replaceChildren(); view.key = key;
@@ -207,41 +183,37 @@ export function createConsoleDebug({ origin, elements }) {
     if (next.on !== undefined) void settings().overlay(p.id, next.on).catch(failed);
     render(); hooks.changed?.(p);
   }
-  /** Choosing a profile: the widgets here follow it; with the in-app overlay on, the next launch and a running app too. */
-  function choose(id) {
-    const p = target();
-    if (p && view.presets?.presets.some(x => x.id === id)) return withStored(id, stored => change(p, { layoutIds: [stored] }));
-  }
   /**
-   * The built-in profiles shown before anything was saved in Debug have no lasting ids: the first app choice stores them, and
-   * the choice names the stored one.
+   * The built-in layouts shown before anything was saved in Debug have no lasting ids: the first app choice stores them, and
+   * the choice names the stored ones.
    */
-  function withStored(id, then) {
-    if (view.library?.stored !== false) { then(id); return; }
+  function withStored(ids, then) {
+    if (view.library?.stored !== false) { then(ids); return; }
     const { revision } = view.library;
     return api('/api/debug/presets/initialize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision }) }).then(store => {
-      view.presets = store.document; view.library = store; then(store.ids?.[id] ?? id);
+      view.presets = store.document; view.library = store; then(ids.map(id => store.ids?.[id] ?? id));
     }).catch(async error => {
       if (error.status === 409) await load().catch(() => {});
       toast({ id: 'debug-choice', title: 'Not saved', message: error.message, tone: 'err' });
     });
   }
-  profile.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-profile]');
-    if (chip && chip.getAttribute('aria-checked') !== 'true') choose(chip.dataset.profile);
-  });
-  // Arrow keys move between the chips (roving focus); Enter or Space chooses the focused one.
-  profile.addEventListener('keydown', (e) => {
-    const all = [...profile.querySelectorAll('[data-profile]')], at = all.indexOf(document.activeElement);
-    if (at < 0 || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (at + (['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : all.length - 1)) % all.length;
-    all.forEach((chip, i) => { chip.tabIndex = i === next ? 0 : -1; });
-    all[next].focus();
-  });
+  /** The app's chosen layouts that still exist, in library order: a deleted one is silently not there. */
+  function selectionOf(p) {
+    const { layoutIds } = choiceOf(p);
+    return (view.presets?.presets ?? []).filter(x => layoutIds?.includes(x.id)).map(x => x.id);
+  }
 
   return {
-    load, ensure, render, profileOf, resolved, shownProfile,
+    load, ensure, render, profileOf, resolved,
+    /** The Debug library's layouts, in its order, once loaded. */
+    layouts: () => (view.presets?.presets ?? []).map(x => ({ id: x.id, name: x.name })),
+    /** The app's chosen layouts that exist, in library order. */
+    selection: selectionOf,
+    /** Chooses the app's layouts (in a run: that run's only). Emptying them turns the saved overlay Off (the panel does). */
+    setLayouts(p, ids) {
+      const known = new Set((view.presets?.presets ?? []).map(x => x.id)), next = [...new Set(ids)].filter(id => known.has(id));
+      return withStored(next, stored => change(p, { layoutIds: stored, ...(stored.length ? {} : { on: undefined }) }));
+    },
     /** The run state from the page's or the console's own events. */
     setRun(next) { run = next; if (next?.phase === 'idle' || runChoice && runChoice.startedMs !== next?.startedMs) runChoice = null; if (next?.phase === 'idle') projects.clear(); render(); },
     /** The Run settings of an app (or of every app) changed; a page that holds them itself reads them itself. */
@@ -249,12 +221,11 @@ export function createConsoleDebug({ origin, elements }) {
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },
-    /** Whether the app's runs draw the Debug overlay inside the app (an app setting; the widgets here show either way). */
-    overlayOn: (p) => choiceOf(p).on,
-    /** Turns the app's in-app overlay on or off. Turned on with no layout chosen, it shows the one shown here. */
+    /** Whether the app's runs draw the Debug overlay inside the app: on, with layouts chosen (the widgets here show either way). */
+    overlayOn: (p) => !!choiceOf(p).on && selectionOf(p).length > 0,
+    /** Turns the app's in-app overlay on or off. With no layout chosen it stays Off: nothing is chosen for it. */
     setOverlay(p, on) {
-      const { layoutIds } = choiceOf(p), shown = on && !layoutIds?.length && view.presets?.presets.length ? view.presets.presets[0].id : null;
-      if (shown) return withStored(shown, stored => change(p, { on, layoutIds: [stored] }));
+      if (on && !selectionOf(p).length) { render(); hooks.changed?.(p); return; }
       change(p, { on });
     },
   };

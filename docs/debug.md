@@ -88,8 +88,6 @@ the normal job dialog, without building apps or refreshing unrelated service cac
 
 Fresh apps have the in-app overlay off. Which layouts an app shows and whether the overlay shows in it are saved by the panel, not by the browser, so every browser and the next Run and Build use them. See [Per-app layouts](#per-app-layouts).
 
-The app header's switch, title and reusable compact profile dropdown share a vertical center with balanced top/bottom spacing; the popup aligns to its right edge. See [shared UI components](ui-components.md).
-
 The shared Start/Stop buttons retain a visible background and border when idle, with distinct hover and keyboard-focus states.
 
 Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
@@ -100,18 +98,22 @@ applies the current built-ins.
 
 ## Per-app layouts
 
-An app's Run settings name the Debug presets its overlay shows (its *layouts*) by id. The console's **Debug** tab lists them
-as chips in the editor's order; choosing one shows only that one. An app that shows several keeps them until another is
-chosen. The layouts are part of the app's Run settings and of its Desktop Run presets. Whether the overlay shows at all,
-**Debug → Overlay** in the app's Settings, is this computer's choice for the app: turning it off keeps the layouts.
+An app's Run settings name the Debug presets its overlay shows (its *layouts*) by id. They are chosen in the app's
+lower Settings, **Debug → Layouts**: a multi-select of every Debug preset in the editor's order, any number checked. The
+console's **Debug** tab shows their widgets only; it has no chooser. The layouts are part of the app's Run settings and of
+its Desktop Run presets. Whether the overlay shows at all, **Debug → Overlay**, is this computer's choice for the app:
+turning it off keeps the layouts. With no layout checked, Overlay reads Off and cannot be turned on.
 
 - **Several layouts** show as one overlay: preset order, then card order. Every card is its own widget, also when two layouts
   hold the same card, and a camera card keeps the camera of its layout. Together they may hold at most 64 cards. With more,
   Run, Publish, Build and a live change are refused with the count; nothing is dropped. Choose fewer layouts, remove cards, or turn the overlay off.
-- **A deleted layout** stays named in the settings and is skipped. Nothing takes its place, also not a new preset of the same
-  name or a built-in that Reset brings back: those have ids of their own. With no layout left there is no overlay. The chips
-  then show the first preset and say that the previous one was deleted.
-- **While the app runs**, the chips and the switch change that run only. Nothing is saved, and the next Run starts with the
+- **A deleted layout** stays named in the saved settings and is skipped: Layouts no longer checks it. Nothing takes its
+  place, also not a new preset of the same name or a built-in that Reset brings back: those have ids of their own and are
+  offered unchecked. Deleting one of several layouts keeps the overlay as it was; with no layout left there is no overlay.
+  A Debug library that cannot be read deletes nothing.
+- **Emptying the layouts** (unchecking the last one, or applying a Run preset with none) saves Overlay Off before the
+  change is answered. Checking a layout again, also after its layouts were deleted, leaves Overlay Off until it is switched on.
+- **While the app runs**, Layouts and the switch change that run only. Nothing is saved, and the next Run starts with the
   saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
 - **Without the Debug plugin**, an app whose overlay is on does not start or build until the plugin is enabled or the overlay is turned off.
 

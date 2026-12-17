@@ -1658,8 +1658,9 @@ async function hydrateRunOverrides() {
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
+// So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion)$/;
-const LIVE_SETTINGS = /^(?:componentSettings\.|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion)$)/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion)$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -3735,8 +3736,13 @@ function lowerSettingsHtml(p, rp) {
 }
 /** DEBUG: the Overlay switch and the Close button, saved for the app's next runs. */
 function debugSettingsHtml(p) {
-  const m = p.manifest;
-  return `<div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}${closeButtonField(m)}</div>`;
+  const m = p.manifest, layouts = activity.debug.layouts(), chosen = activity.debug.selection(p), on = activity.debug.overlayOn(p);
+  // Layouts: any of the Debug library's, in its order; a deleted one is silently gone. The overlay needs at least one.
+  const picker = field('Layouts', 'debugLayouts', chosen, { options: layouts.map((layout) => layout.id), optionLabels: Object.fromEntries(layouts.map((layout) => [layout.id, layout.name])),
+    raw: true, multiple: true, defaultLabel: layouts.length ? 'None' : 'No layouts', disabled: !layouts.length });
+  const empty = !chosen.length, tip = empty ? ' data-tooltip="Choose a layout to show the overlay"' : '';
+  const overlay = renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"${tip}><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${on ? 'checked' : ''} ${empty ? 'disabled' : ''}></span></span>`, { tag: 'div' });
+  return `<div class="settings-grid xrb-field-grid">${picker}</div><div class="settings-grid">${overlay}${closeButtonField(m)}</div>`;
 }
 /**
  * APP, pinned last and always present: the app's own settings, then the settings of each library it exposes (UI Kit's Theme),
@@ -4182,6 +4188,8 @@ function renderDetail(force = false) {
       const versionProblem = versionInputProblem(p, event.target);
       if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
       if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
+      // Debug layouts are the app's Run values, saved by the Debug module's adapter (which also keeps a run's change to that run).
+      if (event.target.name === 'debugLayouts') { await activity.debug.setLayouts(p, JSON.parse(event.target.value || '[]')); return; }
       const input = event.target;
       if (input.matches('[data-app-setting-range]')) {
         const project = rangeProject(), run = rangeRun.get(input);

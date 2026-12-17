@@ -980,7 +980,6 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 /* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
 .run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 #run-debug-profile { display: flex; justify-content: center; min-width: 0; }
-.run-debug-controls { width: max-content; flex-wrap: nowrap; }
 /* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
