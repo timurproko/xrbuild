@@ -30,6 +30,9 @@ test('Desktop Input keeps an unavailable Hands checked as not available, removab
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desk';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desk'))`);
+    // Save preset then applies it: the next edit waits until the menu is idle again, so it never races that Apply.
+    await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice?.kind==='preset')`);
     const stored = (await client.presets('launcher')).find(preset => preset.name === 'Desk')!;
     assert.deepEqual(stored.values, {});
 
@@ -49,5 +52,34 @@ test('Desktop Input keeps an unavailable Hands checked as not available, removab
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.id==='${stored.id}')`);
     await until(`${drop}.dataset.options==='mouse|keyboard|hand'`);
     assert.deepEqual((await client.presets('launcher')).find(preset => preset.id === stored.id)!.values, {});
+  });
+});
+
+// Save preset applies what it saved; an edit made while that Save is still being stored is newer and is never undone by it.
+test('an edit made while Save preset is busy survives the Apply that follows the Save', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }) as any;
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } throw Error(expr); };
+    const input = `document.querySelector('#component-settings [name="inputs"]')`, drop = `${input}.closest('.dropdown')`;
+    await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    await until(`!!${input} && ${drop}.dataset.options==='mouse|keyboard|hand' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    // Hold the library write of Save preset until the edit is queued behind it.
+    await evaluate(`(()=>{const real=window.fetch;window.__realFetch=real;window.__held=new Promise(r=>window.__release=r);
+      window.fetch=async(url,init)=>{if(String(url).includes('/api/portable-presets')&&init?.method==='PUT'){window.__holding=true;await window.__held;}return real(url,init);};})()`);
+    await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
+    await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
+    await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
+    await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desk';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
+    await until(`window.__holding===true`);
+    await evaluate(`(()=>{${input}.value='["mouse","keyboard"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await evaluate(`window.__release()`);
+    await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desk'))`);
+    await sleep(500);
+    assert.deepEqual((await client.view('launcher')).values.general?.inputs, ['mouse', 'keyboard'], 'the edit made during Save stays saved');
+    assert.equal(await evaluate(`${drop}.dataset.options`), 'mouse|keyboard', 'and stays shown');
+    await evaluate(`window.fetch=window.__realFetch`);
   });
 });

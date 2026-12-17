@@ -86,7 +86,7 @@ export function createRunSettings({ request, route, changed }) {
     if (edit) changed(id);
     return done;
   }
-  const act = (id, action, body, show) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: view.workingRevision, ...body(view) }), show);
+  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }), show);
   return {
     ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
@@ -109,11 +109,16 @@ export function createRunSettings({ request, route, changed }) {
       }, view => view.platform === platform ? apply(view) : view);
     },
     clear: id => act(id, 'clear', () => ({}), view => ({ ...view, values: {}, previousPresetId: undefined })),
-    /** `revision` is the library the preset was chosen from; a changed one is refused and shown again. */
-    apply: (id, presetId, revision) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
+    /**
+     * `revision` is the library the preset was chosen from; a changed one is refused and shown again. `working`, when given,
+     * is the working revision the Apply was decided on: an edit saved after it makes the Apply stale, so it never undoes it.
+     */
+    apply: (id, presetId, revision, working) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
       const preset = view.presets?.find(item => item.id === presetId);
       return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
-    }),
+    }, working),
+    /** The working revision of what was last served (no edit under way counted). */
+    workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),

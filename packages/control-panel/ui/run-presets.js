@@ -27,9 +27,13 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     else if (operation === 'duplicate') await library({ action: 'add', name: args.name, values: preset.values });
     else if (operation === 'save') {
       const saved = await library(preset ? { action: 'overwrite', id: preset.id, values: values() } : { action: 'add', name: args.name, values: values() });
-      const id = preset?.id ?? saved.createdId;
-      // Another preset may hold the same values: the one just saved is the one in use.
-      if (view().selected !== id && !locked()) await apply(id);
+      const id = preset?.id ?? saved.createdId, working = settings.workingRevision(projectId);
+      // Another preset may hold the same values: the one just saved is the one in use. The Apply is decided on the values the
+      // Save stored, so it is fenced by the working revision read with them: an edit queued or saved meanwhile wins, never undone.
+      if (view().selected !== id && !locked() && !settings.saving(projectId)) {
+        try { await settings.apply(projectId, id, undefined, working); }
+        catch (error) { if (error?.status !== 409) throw error; }
+      }
     }
     after();
     return view();
