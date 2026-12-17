@@ -500,13 +500,14 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   let jobsFrame = 0;
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
-  let maintenance = null;
+  let maintenance = null, clearGeneration = 0;
   const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
   $('#jobs-clear').addEventListener('click', async (e) => {
     e.preventDefault();
     if (e.currentTarget.disabled) return;
     try {
       const r = await post('/api/jobs/clear');
+      clearGeneration++;
       rememberMaintenance(r.latestMaintenance);
       // The store is shared with the page: replace its contents, never the Map itself.
       const keep = new Map(r.jobs.map(j => [j.id, snapshotJob(j, jobs.get(j.id))]));
@@ -606,7 +607,11 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function report(error) { hooks.report ? hooks.report(error) : console.warn(error); }
   const pageReady = whenPageReady(doc);
-  const jobsReady = pageReady.then(() => get('/api/jobs')).then(({ jobs: list, latestMaintenance }) => {
+  const jobsReady = pageReady.then(async () => {
+    const generation = clearGeneration;
+    const { jobs: list, latestMaintenance } = await get('/api/jobs');
+    // Clear removed the terminal rows against which a stale running snapshot would otherwise be compared.
+    if (clearGeneration !== generation) return;
     rememberMaintenance(latestMaintenance);
     for (const j of list) jobs.set(j.id, snapshotJob(j, jobs.get(j.id)));
     renderJobs(); renderLogs();

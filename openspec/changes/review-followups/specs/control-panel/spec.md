@@ -48,7 +48,7 @@ Every panel page SHALL show at most one needed action at bottom-left: Restart, t
 #### Scenario: Jobs history is cleared during recovery
 - **WHEN** the person clears finished Jobs after a failed Rebuild and Update is still the available recovery
 - **THEN** the cleared jobs disappear from history but the only maintenance chip is still Update, including after a page reload in the same panel session
-- **AND** a later maintenance attempt supersedes the earlier one for priority
+- **AND** an older jobs snapshot cannot restore a cleared job or change the visible chip, while a later maintenance attempt supersedes the earlier one for priority
 
 #### Scenario: Rebuild finishes
 - **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
@@ -116,7 +116,7 @@ The panel SHALL use a shared error dialog for generic errors and failed Updates,
 - **WHEN** an Update error is open and a generic error arrives
 - **THEN** Update diagnostics and actions remain available until dismissed, and the generic error is presented afterwards
 
-#### Scenario: Retry progress is dismissed while the status read is still pending
+#### Scenario: Retry progress is dismissed while a response is still pending
 - **GIVEN** a generic error is queued behind a failed Update
-- **WHEN** the person clicks Retry and dismisses its progress dialog while the job-status read is still pending
-- **THEN** the queued error opens without waiting for that read, and dismissing progress neither cancels nor duplicates the Update
+- **WHEN** the person clicks Retry and dismisses its progress dialog while the start response or job-status read is still pending
+- **THEN** the queued error opens without waiting, and a late response neither reopens progress nor cancels or duplicates the Update

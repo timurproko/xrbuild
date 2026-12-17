@@ -72,7 +72,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
   });
 });
 
-test('dismissing stalled Update Retry progress releases queued errors without stopping the job', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+for (const holdStart of [false, true]) test(`dismissing Update Retry during a stalled ${holdStart ? 'start response' : 'status read'} releases queued errors`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-retry-queue' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -91,7 +91,11 @@ test('dismissing stalled Update Retry progress releases queued errors without st
       window.fetch=(url,init)=>{
         const route=new URL(url,location.href).pathname;
         if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
-        if(route==='/api/update'&&init?.method==='POST')return Promise.resolve(Response.json({id:900+(++updatePosts),kind:'update',state:'running',lines:[]},{status:202}));
+        if(route==='/api/update'&&init?.method==='POST'){
+          const response=Response.json({id:900+(++updatePosts),kind:'update',state:'running',lines:[]},{status:202});
+          if(updatePosts===2&&${holdStart})return new Promise(resolve=>{window.acknowledgeRetry=()=>resolve(response);});
+          return Promise.resolve(response);
+        }
         if(route==='/api/jobs'&&updatePosts===1)return Promise.resolve(Response.json({jobs:[{id:901,...${JSON.stringify(failed)}}]}));
         if(route==='/api/jobs'&&updatePosts===2)return new Promise(resolve=>{window.finishRetry=()=>resolve(Response.json({jobs:[{id:902,kind:'update',state:'done',lines:[],result:{title:'Updated',restartRequired:false}}]}));});
         if(route==='/api/jobs/902/cancel'){++cancelPosts;return Promise.resolve(Response.json({}));}
@@ -101,11 +105,18 @@ test('dismissing stalled Update Retry progress releases queued errors without st
     await evaluate(`import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin))`);
     await evaluate(`import('/error-dialog.js').then(({showErrorDialog})=>{showErrorDialog({title:'Apps could not refresh',message:'Try again later.',details:'HTTP 500: project inventory'});})`);
     await evaluate(`document.querySelector('${dialog} [data-error-retry]').click()`);
-    await until(`!!window.finishRetry && !!document.querySelector('${progress}')`, 'Retry progress opens and its status request stalls');
+    const stalled = holdStart ? 'window.acknowledgeRetry' : 'window.finishRetry';
+    await until(`!!${stalled} && !!document.querySelector('${progress}')`, 'Retry progress opens before the held response');
     assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false, 'the queued error does not cover progress');
     await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
     await until(`document.querySelector('${dialog} [data-error-title]')?.textContent==='Apps could not refresh'`, 'the Apps notice opens while the Retry read is held');
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`), 'HTTP 500: project inventory');
+    if (holdStart) {
+      await evaluate('window.acknowledgeRetry()');
+      await until('!!window.finishRetry', 'the job is followed after the start is acknowledged');
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'a late acknowledgement does not reopen progress');
+      assert.equal(await evaluate(`document.activeElement.matches('${dialog} [data-error-close]')`), true, 'the Apps notice retains focus');
+    }
     await evaluate('window.finishRetry()');
     await until(`document.querySelector('[data-xrb-rebuild-title]').textContent==='Updated successfully'`, 'the job can finish after progress is dismissed');
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]').textContent`), 'Apps could not refresh', 'the late job status does not replace the current notice');

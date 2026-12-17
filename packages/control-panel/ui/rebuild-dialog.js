@@ -419,7 +419,9 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     return null;
   }
 
-  return followStartedJobInPlace(safe, started, options);
+  // This action already showed progress before preflight. If it was dismissed, keep it closed on job admission.
+  if (options.onRetry) progress.addRecovery({ retry: options.onRetry });
+  return followJobStatus(safe, started, options, progress);
 }
 
 /** Follow an automatically prepared Run in the same dialog as its rebuild steps. */
@@ -432,6 +434,10 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
   // Keep Cancel when following a job the panel started itself (the Rebuild chip, a Run's rebuild steps).
   progress.addRecovery({ cancel: cancelJob(safe) });
   progress.show(started);
+  return followJobStatus(safe, started, options, progress);
+}
+
+async function followJobStatus(safe, started, options, progress) {
   const label = ['run', 'preview-run'].includes(started.kind) ? 'Run' : started.kind === 'update' ? 'Update' : 'Rebuild';
   const deadline = Date.now() + 30 * 60_000;
   while (Date.now() < deadline) {

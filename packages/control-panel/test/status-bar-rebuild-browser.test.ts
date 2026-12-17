@@ -103,7 +103,7 @@ test('the status bar hides Rebuild as soon as the app Rebuild that cleared it en
   } finally { await app.close(); }
 });
 
-test('Jobs Clear keeps Update recovery across reload until a newer maintenance attempt supersedes it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update recovery with an older job snapshot ${clearBeforeReply ? 'after' : 'before'} Clear`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'jobs-clear-recovery' });
   const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -148,13 +148,17 @@ test('Jobs Clear keeps Update recovery across reload until a newer maintenance a
     } finally { failRebuild(new Error('test rebuild failed')); }
     await server.panel.jobs.wait(rebuild);
     await until(`document.xrbConsole.jobs.get(${rebuild.id})?.state==='failed' && (${chip})==='update'`, 'the failed live event offers Update before the older GET returns');
-    await evaluate(`window.releaseJobsSnapshot(); document.xrbConsole.jobsReady.then(()=>true)`);
-    assert.equal(await evaluate(chip), 'update', 'a delayed running snapshot cannot displace Update');
-    assert.equal(await evaluate(`document.xrbConsole.jobs.get(${rebuild.id})?.state`), 'failed');
+    const releaseSnapshot = async (expectedState: string | null) => {
+      await evaluate(`window.releaseJobsSnapshot(); document.xrbConsole.jobsReady.then(()=>true)`);
+      assert.equal(await evaluate(chip), 'update', 'a delayed running snapshot cannot displace Update');
+      assert.equal(await evaluate(`document.xrbConsole.jobs.get(${rebuild.id})?.state ?? null`), expectedState);
+    };
+    if (!clearBeforeReply) await releaseSnapshot('failed');
     await evaluate(`document.xrbConsole.show('jobs'); document.querySelector('#jobs-clear').click()`);
     await until(`!document.xrbConsole.jobs.has(${rebuild.id})`, 'the clear response removes the failed job');
     assert.equal(server.panel.jobs.get(rebuild.id), undefined);
     assert.equal(await evaluate(chip), 'update', 'clear does not change the chip');
+    if (clearBeforeReply) await releaseSnapshot(null);
     await navigate(page, `${ready} && (${chip})==='update'`, { loading: true });
     assert.equal(await evaluate(`document.xrbConsole.jobs.has(${rebuild.id})`), false);
     await server.panel.jobs.wait(server.panel.jobs.start('update', null, 'Update', async () => { throw new Error('test update failed'); }));
