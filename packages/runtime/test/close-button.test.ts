@@ -257,11 +257,39 @@ for (const spansPanel of [false, true]) {
   });
 }
 
-function pressKey(target: EventTarget, key: string, trusted = true) {
-  const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+function dispatchKey(target: EventTarget, type: 'keydown' | 'keyup', key: string, trusted = true, repeat = false) {
+  const event = Object.assign(new Event(type, { cancelable: true }), { key, code: key, repeat });
   Object.defineProperty(event, 'isTrusted', { value: trusted });
   return target.dispatchEvent(event);
 }
+function pressKey(target: EventTarget, key: string, trusted = true) {
+  const handled = dispatchKey(target, 'keydown', key, trusted);
+  dispatchKey(target, 'keyup', key, trusted);
+  return handled;
+}
+
+test('keyboard ownership follows matching releases through the modal and guard', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(), close = f.mount(), seen: string[] = [];
+  for (const type of ['keydown', 'keyup']) f.document.addEventListener(type, event => { seen.push(`${type}:${(event as KeyboardEvent).key}`); });
+  const key = (type: 'keydown' | 'keyup', code: string, repeat = false, trusted = true) => dispatchKey(f.document, type, code, trusted, repeat);
+  try {
+    key('keydown', 'ArrowRight');
+    f.move(); f.button.dispatchEvent(pointerEvent('click'));
+    key('keydown', 'ArrowRight', true); key('keyup', 'ArrowRight');
+    assert.deepEqual(seen, ['keydown:ArrowRight', 'keyup:ArrowRight']);
+    pressKey(f.document, 'Escape');
+    assert.equal(f.modal(), undefined);
+    key('keydown', 'Space'); // Owned by the post-dismissal guard, not by the app.
+    const scene = new THREE.Scene(), panel = new PanelFrame(), camera = new THREE.PerspectiveCamera();
+    for (const elapsed of [125, 150]) close.update(scene, panel, performance.now() + elapsed, camera, nominalEyes(), [], { x: 1, y: 1 });
+    key('keydown', 'Space', true); key('keyup', 'Space', false, false); key('keydown', 'Space', true);
+    key('keyup', 'Space');
+    assert.deepEqual(seen, ['keydown:ArrowRight', 'keyup:ArrowRight'], 'no repeat, synthetic release or real release leaks from the guard');
+    key('keydown', 'Space'); key('keyup', 'Space');
+    assert.deepEqual(seen.slice(-2), ['keydown:Space', 'keyup:Space'], 'a new gesture after release reaches the app');
+  } finally { close.dispose(); }
+});
 
 test('the mono close button opens a named confirmation; only a trusted mouse can confirm once', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

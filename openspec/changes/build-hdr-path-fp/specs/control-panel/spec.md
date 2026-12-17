@@ -40,6 +40,14 @@ The X SHALL open a centred confirmation rather than close directly. The confirma
 - **WHEN** the user chooses Cancel, presses Escape, or clicks the backdrop
 - **THEN** confirmation dismisses, the previously visible app UI returns in the same state, and the owned gesture cannot operate the app
 
+#### Scenario: An existing fingertip overlaps a button as the sheet opens
+- **WHEN** the sheet opens underneath a stationary fingertip
+- **THEN** the finger cannot press a button until the sheet stops moving and the finger exits and re-enters its press zone
+
+#### Scenario: A key is held through modal takeover or dismissal
+- **WHEN** a key held by the app releases in the modal, or a key first claimed by the modal or its dismiss guard remains held
+- **THEN** the app receives its matching release, while modal-owned repeats and releases cannot reach the app
+
 #### Scenario: Composed app UI is suspended
 - **WHEN** the confirmation opens over UI with detached hint art, captions, or graphs present
 - **THEN** the full UI groups are hidden in both eye views while the world remains visible, and the dialog has its own disparity while the X stays at the screen plane

@@ -89,7 +89,7 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   let modalPress: { id: number; choice: CloseChoice | null; released: boolean } | null = null;
   let restoreFocus: HTMLElement | null = null;
   let guard: { until: number; handHeld(hands: SceneHand[]): boolean; neutralFrame: boolean } | null = null;
-  const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>();
+  const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>(), appKeys = new Set<string>();
   const blocking = () => !!(modal || guard || closing);
   const ownPress = (event: PointerEvent) => {
     if (!event.isTrusted) return;
@@ -302,18 +302,27 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   };
   const blur = (event: Event) => {
     if (event.target !== doc.defaultView) return; // Moving focus between controls isn't a window input loss.
-    downPointers.clear(); claimedKeys.clear(); pressed = null; modalPress = null; sceneModal?.interaction.pointerCancel();
+    downPointers.clear(); claimedKeys.clear(); appKeys.clear(); pressed = null; modalPress = null; sceneModal?.interaction.pointerCancel();
   };
   const key = (event: KeyboardEvent) => {
+    // A physical key belongs to whoever saw its down edge until its own release. In particular, keep
+    // pre-modal releases visible to the app, and don't let repeats from a claimed key escape after Cancel.
+    const id = event.code || event.key;
     if (event.type === 'keyup') {
-      if (claimedKeys.delete(event.key) || blocking()) absorb(event);
+      if (claimedKeys.has(id)) { if (event.isTrusted) claimedKeys.delete(id); absorb(event); return; }
+      if (event.isTrusted && appKeys.delete(id)) return;
+      if (blocking()) absorb(event);
       return;
     }
-    if (!modal) { if (blocking() || claimedKeys.has(event.key)) absorb(event); return; }
+    if (claimedKeys.has(id)) { absorb(event); return; }
+    if (!blocking()) {
+      if (event.isTrusted && event.type === 'keydown') appKeys.add(id);
+      return;
+    }
     absorb(event);
-    if (!event.isTrusted || event.type !== 'keydown') return;
-    claimedKeys.add(event.key);
-    if (leaving) return;
+    if (!event.isTrusted || event.type !== 'keydown' || appKeys.has(id)) return;
+    claimedKeys.add(id);
+    if (!modal || leaving || event.repeat) return;
     if (event.key === 'Escape' || (focus === 'cancel' && (event.key === 'Enter' || event.key === ' '))) dismiss();
     else if (event.key === 'Tab') {
       focus = focus === 'cancel' ? 'confirm' : 'cancel';
