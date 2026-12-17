@@ -2,7 +2,7 @@
 
 ## 1. Binary path detection
 
-- [ ] 1.1 Port the binary UNC boundary fix and synthetic HDR tests; run delivery gates, vendor gates and the planted negative cases for Desktop and Source export.
+- [x] 1.1 Port the binary UNC boundary fix and synthetic HDR tests; run delivery gates, vendor gates and the planted negative cases for Desktop and Source export.
 
 ## 2. Maintenance priority
 

@@ -14,16 +14,24 @@ function decodedPaths(text: string) {
     .replace(/file:\/\/\/(?=[a-z]:[\\/])/gi, value => ' '.repeat(value.length))
     .replace(/file:\/\/(?=\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi, value => ' '.repeat(value.length));
 }
-function pathCandidates(text: string, binary: boolean): { index: number; value: string }[] {
+type PathCandidate = { index: number; value: string; stringEvidence: boolean };
+function pathCandidates(text: string, binary: boolean): PathCandidate[] {
   const strings = binary ? text.matchAll(/[\x20-\x7e]{8,}/g) : [{ 0: text, index: 0 }];
-  const found: { index: number; value: string }[] = [];
+  const found: PathCandidate[] = [];
   for (const string of strings) {
     const decoded = decodedPaths(string[0]);
     for (const match of decoded.matchAll(/(?<![a-z0-9_:/\\])(?:[a-z]:[\\/]|\\\\[a-z0-9][a-z0-9_.-]{0,254}\\|\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi)) {
       const body = decoded.slice(match.index + match[0].length, match.index + match[0].length + 1024).match(/^[a-z0-9_\\/ .~@+$-]{1,1024}/i)?.[0]?.trimEnd();
       const candidate = match[0] + (body ?? '');
       if (binary && match[0].startsWith('/') && !body?.includes('/')) continue;
-      if (body && (!binary || candidate.length >= 12) && !/[. ]$/.test(candidate)) found.push({ index: (string.index ?? 0) + match.index, value: candidate });
+      if (!body || (binary && candidate.length < 12) || /[. ]$/.test(candidate)) continue;
+      // A bare UNC host/share can occur by chance inside printable pixel bytes. In binaries, require
+      // a string/token boundary or an actual path below the share. Keep v1 review occurrences intact.
+      const before = decoded[match.index - 1];
+      const stringEvidence = !binary || !match[0].startsWith('\\\\') || match.index === 0 ||
+        /[ "'=:([{<,;]/.test(before) || (before === '`' && decoded[match.index + candidate.length] === '`') ||
+        /^[^\\/]+[\\/][^\\/]/.test(body);
+      found.push({ index: (string.index ?? 0) + match.index, value: candidate, stringEvidence });
     }
   }
   return found;
@@ -57,11 +65,11 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
       }
       if (!detailed && author) continue;
       for (const candidate of pathCandidates(text, binary)) {
-        author = true;
-        if (!detailed) break;
         const offset = base + start + candidate.index * width;
-        // Keep enough preceding context and delay the tail to avoid truncated or duplicated candidates.
+        // Commit each verdict only where the scan can see the full local string context.
         if (offset < processed || offset >= end) continue;
+        author ||= candidate.stringEvidence;
+        if (!detailed) { if (author) break; continue; }
         const finding: UpstreamPathFinding = { offset, encoding: width === 1 ? 'latin1' : 'utf16le', value: candidate.value };
         paths.set(JSON.stringify([offset, finding.encoding, finding.value]), finding);
         if (paths.size > 65536) throw new Error('Too many upstream path findings');
@@ -78,7 +86,7 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
       inspect(bytes, base, end); processed = end;
       tail = Buffer.from(bytes.subarray(-carry));
     }
-    if (detailed) inspect(tail, total - tail.length, Infinity);
+    if (detailed || !author) inspect(tail, total - tail.length, Infinity);
     signal?.throwIfAborted();
   } finally { await handle.close(); }
   return { marker, author, sensitive, protectedAuthor, protectedAuthorBytes, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };
