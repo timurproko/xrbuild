@@ -30,6 +30,9 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   const projectId = ((await fetch(new URL('/api/projects', server.url)).then(r => r.json())).projects as { id: string; manifest?: { name: string } }[]).find(p => p.manifest?.name === 'Viewer')!.id;
+  // The app's saved Run settings: live controls never write them, so the preset they match stays the one checked.
+  const portable = async () => { const view = await fetch(new URL(`/api/projects/${encodeURIComponent(projectId)}/portable-run`, server.url)).then(r => r.json()); return { values: view.values, workingRevision: view.workingRevision, choice: view.choice }; };
+  const savedBefore = await portable();
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     // The running host answers a view switch only after a while, as a real one does.
@@ -92,5 +95,6 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await pick();
     await until(preRun, 'nothing from the run was saved');
     assert.equal(JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8')).rendering, undefined, 'the Render settings were not saved');
+    assert.deepEqual(await portable(), savedBefore, 'no live action wrote the saved Run settings or changed which preset they match');
   });
 });

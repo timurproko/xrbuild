@@ -120,12 +120,11 @@ and Export, including a Build that waits. `test/run-preset-cutover.test.ts` chec
 presets is read, imported or used.
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
-Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only, deliberately
-excluded from snapshots/chips/Custom. A missing provider's field says `(not available)` while its chip keeps the
-previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
-Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
-declared `offLabel` (Camera reads 2D or 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
-default mode.
+Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only,
+deliberately excluded from snapshots and preset matching. A saved choice that is not available stays selected and reads
+`<name> (not available)` once the facts are known, never while they load: a display or screen in its field, a multi-select
+choice (Hands without a hand provider) checked in its list, where it can be unchecked but never newly checked. A display or
+screen that is not available disables Start with the reason, as the panel refuses that Run; nothing is chosen in its place.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`

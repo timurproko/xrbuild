@@ -139,3 +139,23 @@ test('a Headset build packages no host configuration, and the discovered owner p
   assert.equal(made.config, undefined); assert.deepEqual(made.plugins, []);
   assert.deepEqual(made.selection.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }); assert.equal(made.selection.handPolicy, 'off');
 });
+
+test('a live FXAA override of a running app never reaches Build: it packages the saved MSAA of its accepted settings', async t => {
+  const f = await fixture(t, { inputs: ['mouse'] });
+  await f.client.choose('sample', { render: { antialias: 'msaa-2' } });
+  // The running app shows FXAA, a temporary choice of its run, kept by the panel apart from the saved settings.
+  const run = { ...f.panel.runner.state(), projectId: 'sample', phase: 'running', startedMs: Date.now() };
+  f.panel.runner.s = run; onTeardown(t, () => { f.panel.runner.s = { ...run, phase: 'idle', projectId: null, startedMs: null }; });
+  f.panel.setRuntimeSettings('sample', { rendering: { antialias: 'fxaa' } });
+  assert.equal(f.panel.runtimeSettings('sample').rendering.antialias, 'fxaa');
+  const saved = await f.client.view('sample');
+  const built = await f.through('package');
+  assert.equal(built.m.rendering?.antialias, 'msaa-2', `Build stages the saved MSAA: ${JSON.stringify(built.m.rendering)}`);
+  assert.doesNotMatch(JSON.stringify({ m: built.m, config: built.config }), /fxaa/, 'and nothing of the live FXAA');
+  // Export waits for Stop; the next one packages the same saved settings.
+  assert.match((await f.client.act('sample', 'export-source')).json.error, /running: stop it first/);
+  f.panel.runner.s = { ...run, phase: 'idle', projectId: null, startedMs: null };
+  const exported = await f.through('export-source');
+  assert.deepEqual([packaged(exported), exported.m.rendering], [packaged(built), built.m.rendering], 'Export after Stop packages the same');
+  assert.deepEqual((await f.client.view('sample')).values, saved.values, 'the saved settings are unchanged');
+});

@@ -16,7 +16,7 @@ const SAMPLER = `window.__samples = []; (function tick() {
   window.__sampling = requestAnimationFrame(tick); })();`;
 const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
 
-test('Run on a 3D display with the Desktop3D preset and Dev server starts with the switches the person set and never changes them', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('Run on a 3D display with a saved Run preset and Dev server starts with the switches the person set and never changes them', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   // A fixture core with an inert host executable: the run never needs a native build, here or in CI.
   const root = await temporaryDirectory(t, { prefix: 'run-start-switches' }), repo = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(path.join(repo, 'native/host/build/Release'), { recursive: true });
@@ -47,22 +47,22 @@ test('Run on a 3D display with the Desktop3D preset and Dev server starts with t
   };
   runner.stop = async () => { runner.set({ phase: 'idle', projectId: null, startedMs: null }); };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  // Their Desktop3D Run preset, with the same values.
+  // Their Run preset for the 3D display, with the same values.
   const client = runSettingsClient(server.url);
-  await client.addPreset('ascendis', 'desktop', 'Desktop3D', { general: { display: 'provider:stereo-panel', inputs: ['mouse', 'keyboard'], fullscreen: true, perspective: true } });
+  await client.addPreset('ascendis', 'desktop', 'Stereo wall', { general: { display: 'provider:stereo-panel', inputs: ['mouse', 'keyboard'], fullscreen: true, perspective: true } });
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     await navigate(server.url, `!!document.querySelector('nav .proj')`);
     await evaluate(`[...document.querySelectorAll('nav .proj')].find(b => b.textContent.trim().startsWith('Ascendis')).click()`);
     await until(`!!document.querySelector('#act-flat') && !!document.querySelector('#act-dev')`, 'the Run card renders');
     await evaluate(`(() => { const dev = document.querySelector('#act-dev'); if (!dev.checked) dev.click(); })()`);
-    // Choose the Desktop3D preset, as the person had it.
-    const presetButton = `document.querySelector('[name="runPreset"]').closest('.dropdown').querySelector('.dropdown-btn')`;
-    await until(`${presetButton}.textContent.trim() === 'Custom'`, 'the preset shows Custom before one is chosen: ' + JSON.stringify(await evaluate(`[...document.querySelectorAll('[name="runPreset"]')].map(i => [i.value, i.closest('.dropdown')?.querySelector('.dropdown-btn')?.textContent.trim(), i.closest('[data-run-locked], .is-disabled') ? 'locked' : ''])`)));
-    await evaluate(`${presetButton}.click()`);
-    await until(`[...document.querySelectorAll('[role="option"]')].some(e => e.offsetParent && e.textContent.trim() === 'Desktop3D')`, 'the preset list offers Desktop3D: ' + JSON.stringify(await evaluate(`[...document.querySelectorAll('[role="option"]')].map(e => e.textContent.trim())`)));
-    await evaluate(`[...document.querySelectorAll('[role="option"]')].find(e => e.offsetParent && e.textContent.trim() === 'Desktop3D').click()`);
-    await until(`${presetButton}.textContent.trim() === 'Desktop3D' && document.querySelector('#act-dev').checked`, 'Desktop3D and Dev server are chosen');
+    // Choose their saved Run preset from the Settings header menu, as the person had it.
+    const menu = `document.querySelector('.component-settings-card .run-presets')`;
+    await until(`!!${menu}?.querySelector('[data-presets-button]:not(:disabled)') && ${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom')`, 'the menu shows Custom values before one is chosen');
+    await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
+    await until(`[...${menu}.querySelectorAll('[data-preset-id]')].some(e => e.textContent.trim() === 'Stereo wall')`, 'the menu offers the preset');
+    await evaluate(`[...${menu}.querySelectorAll('[data-preset-id]')].find(e => e.textContent.trim() === 'Stereo wall').click()`);
+    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom') && document.querySelector('#act-dev').checked`, 'the preset and Dev server are chosen');
     await sleep(300);
     const projection = `document.querySelector('#act-flat[data-run-inverted]')`;
     const hint = 'Camera projection is perspective when on and orthographic (flat) when off.';

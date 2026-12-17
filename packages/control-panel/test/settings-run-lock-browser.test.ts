@@ -17,16 +17,16 @@ test('saved settings lock while the app runs, unlock when it stops, never save w
   const run=(phase:string)=>({...panel.panel.runner.state(),projectId:phase==='idle'?null:'sample',phase,startedMs:phase==='idle'?null:1,pid:phase==='idle'?null:1});
   await withBrowser(async({navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
-    await navigate(panel.url,`!!document.querySelector('#settings [name="display"]')`);
+    await navigate(panel.url,`!!document.querySelector('#component-settings [name="display"]')`);
     await evaluate(`window.puts=[];const original=fetch;window.fetch=(url,init)=>{if(init?.method==='PUT'&&String(url).endsWith('/portable-run')){puts.push(JSON.parse(init.body));if(window.reject)return Promise.resolve(new Response(JSON.stringify({error:'The screen was not found. Refresh displays and choose it again.'}),{status:400,headers:{'content-type':'application/json'}}));}return original(url,init);}`);
-    const locked=`[document.querySelector('#settings [name="display"]').disabled,document.querySelector('#settings [name="display"]').closest('.dropdown').querySelector('.dropdown-btn').disabled]`;
+    const locked=`[document.querySelector('#component-settings [name="display"]').disabled,document.querySelector('#component-settings [name="display"]').closest('.dropdown').querySelector('.dropdown-btn').disabled]`;
     panel.hub.send('run',run('running'));await until(`${locked}.every(Boolean)`);
     // A change on a locked field (as an opened dropdown would make) is never sent.
-    await evaluate(`{const i=document.querySelector('#settings [name="display"]');i.value='primary';i.dispatchEvent(new Event('change',{bubbles:true}))}`);await sleep(300);
+    await evaluate(`{const i=document.querySelector('#component-settings [name="display"]');i.value='primary';i.dispatchEvent(new Event('change',{bubbles:true}))}`);await sleep(300);
     assert.deepEqual(await evaluate('puts'),[],'nothing saved while locked');
     panel.hub.send('run',run('idle'));await until(`${locked}.every(locked=>!locked)`);
     // A rejected save says why and leaves the saved choice on screen.
-    await evaluate(`{window.reject=true;const i=document.querySelector('#settings [name="display"]');i.value='primary';i.dispatchEvent(new Event('change',{bubbles:true}))}`);
+    await evaluate(`{window.reject=true;const i=document.querySelector('#component-settings [name="display"]');i.value='primary';i.dispatchEvent(new Event('change',{bubbles:true}))}`);
     await until(`[...document.querySelectorAll('.xrb-toast')].some(t=>t.textContent.includes('The screen was not found'))`);
   });
 });

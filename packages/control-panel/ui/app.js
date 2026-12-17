@@ -3336,12 +3336,28 @@ const runRowToggle = (f) => `<label class="toggle xrb-toggle-pill xrb-toggle-pil
  * The app's Run fields from its declaration: dropdowns two to a row, then the switches on a line below them; `row` is
  * what sits on the Platform row. The Run dialog (`dialog`) leaves the Platform row out.
  */
+function runParameterFields(p, view = projectRunView(p), { dialog = false } = {}) {
+  if (!view) return [];
+  const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
+  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
+  return runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+}
+/**
+ * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are
+ * known (the panel refuses that Run too). Nothing is chosen in its place; choosing another one in General unblocks it.
+ */
+function runBlocker(p) {
+  if (!p?.manifest || !state.pluginsLoaded || !state.monitorsLoaded) return null;
+  const rp = runProject(p), view = projectRunView(rp);
+  const param = view?.entry.declaration.parameters.find((candidate) => ['display-monitor', 'monitor'].includes(candidate.binding?.projection) && view.unavailable?.[candidate.id]);
+  if (!param) return null;
+  const label = runParameterFields(rp, view).find((f) => f.id === param.id)?.valueLabel ?? `${view.unavailable[param.id][0]} (not available)`;
+  return `${label}: choose another one in Settings > General to run`;
+}
 function runParameterHtml(p, { dialog = false } = {}) {
   const view = projectRunView(p);
   if (!view) return { row: '', fields: '' };
-  const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
-  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
-  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  const fields = runParameterFields(p, view, { dialog });
   const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
   const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
   return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
@@ -6219,9 +6235,10 @@ function syncRunDock(p) {
   // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".
   btn.className = '';  // a bare play / stop icon, as on Hands (setRunButtonLabel styles it)
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
-  btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : 'Start';
+  const blocker = running || unsupported ? null : runBlocker(p);
+  btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : blocker ?? 'Start';
   btn.dataset.tooltip = btn.title;
-  btn.disabled = pending || (!running && (busy || !runnable || !available || unsupported));
+  btn.disabled = pending || (!running && (busy || !runnable || !available || unsupported || !!blocker));
   // Pause holds a native run's frame loop; browser previews have no host channel to pause.
   setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;

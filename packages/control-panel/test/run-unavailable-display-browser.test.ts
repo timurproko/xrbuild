@@ -8,29 +8,39 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-// A saved Display whose provider is not installed stays chosen and reads "<id> (not available)" in the Run field and in
-// the Run dialog, and is never offered in either menu (the renderer carries the field's selected-value label).
-test('a missing display provider reads "(not available)" in Run and the Run dialog without being offered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+// A saved Display whose provider is not installed stays chosen and reads "<id> (not available)" in General, is never
+// offered, and blocks Start with the reason until another display is chosen; nothing is saved in its place, even after a
+// refresh. While the displays are not known yet it is not called missing.
+test('a missing display provider reads "(not available)" in General, is not offered and blocks Start with its reason', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'missing-display' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', display: 'missing-display' }));
-  const port = await freePort(), panel = createServer({ repo, workspace, port });
+  const port = await freePort(), panel = createServer({ repo, workspace, port }), client = runSettingsClient(panel.url);
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.textContent`)}`); };
     const field = (root: string) => `(()=>{const d=document.querySelector('${root} [name="display"]')?.closest('.dropdown');return d&&d.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'?{label:d.querySelector('.xrb-option-label').textContent,offered:d.dataset.options.split('|')}:null;})()`;
-    await navigate(panel.url, `!!document.querySelector('#settings [name="display"]')`);
-    await until(`!!${field('#settings')}`);
-    const run = await evaluate(field('#settings')) as any;
-    assert.equal(run.label, 'missing-display (not available)', 'Run names the missing provider');
-    assert.equal(run.offered.includes('missing-display'), false, 'the missing provider is not offered');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.run-chips > .state:not([aria-label])')].map(e=>e.textContent)`), ['missing-display', 'Mouse, Keyboard', 'Fullscreen', '3D'], 'chips retain their own fallback text and forced Fullscreen, not the unavailable field label');
-    await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
-    await until(`!!${field('.run-adjust-dialog')}`);
-    const dialog = await evaluate(field('.run-adjust-dialog')) as any;
-    assert.equal(dialog.label, 'missing-display (not available)', 'the Run dialog names it the same way');
-    assert.equal(dialog.offered.includes('missing-display'), false);
+    const start = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+    const saved = async () => [await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8'), JSON.stringify((await client.view('sample')).values)];
+    const before = await saved();
+    for (const url of [panel.url, `${panel.url}?again`]) {
+      await navigate(url, `!!document.querySelector('#component-settings [name="display"]')`);
+      await until(`!!${field('#component-settings')}`);
+      const run = await evaluate(field('#component-settings')) as any;
+      assert.equal(run.label, 'missing-display (not available)', 'General names the missing provider');
+      assert.equal(run.offered.includes('missing-display'), false, 'the missing provider is not offered');
+      await until(`${start}?.disabled===true`);
+      assert.equal(await evaluate(`${start}.dataset.tooltip`), 'missing-display (not available): choose another one in Settings > General to run', 'Start says why it is blocked');
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open], [role="alertdialog"]')`), false, 'no confirmation offers to run anyway');
+    }
+    assert.deepEqual(await saved(), before, 'nothing was chosen in its place');
+    const refused = await client.act('sample', 'run', { mode: 'built' }); assert.equal(refused.status, 409); assert.match(refused.json.error, /missing-display \(not available\)/);
+    // Choosing an available display unblocks Start.
+    await evaluate(`document.querySelector('#component-settings [name="display"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+    const option = `[...document.querySelectorAll('[role="option"]')].find(e=>e.offsetParent&&!e.textContent.includes('not available'))`;
+    await until(`!!${option}`); await evaluate(`${option}.click()`);
+    await until(`${start}?.disabled===false && ${start}.dataset.tooltip==='Start'`);
   });
 });
 
@@ -46,9 +56,23 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); onTeardown(t, async () => { core.runner.s.phase = 'idle'; await panel.close(); });
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.textContent`)}`); };
-    const drop = `document.querySelector('#settings [name="display"]')?.closest('.dropdown')`, label = `${drop}?.querySelector('.xrb-option-label')?.textContent`;
+    const drop = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')`, label = `${drop}?.querySelector('.xrb-option-label')?.textContent`;
     const choose = async (name: string) => { await evaluate(`${drop}.querySelector('.dropdown-btn').click()`); const option = `[...document.querySelectorAll('[role="option"]')].find(e=>e.offsetParent&&e.textContent.trim().startsWith('${name}'))`; await until(`!!${option}`); await evaluate(`${option}.click()`); };
-    await navigate(panel.url, `!!document.querySelector('#settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    await navigate(panel.url, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    // The listed handle goes stale: the screen behind "Screen 2" changed after the page listed it. The pick is refused and
+    // nothing is saved or bound in its place; after a refresh the current screen is chosen.
+    const shown = await client.view('sample');
+    screens = [screen(0, 'a'), screen(1, 'c')];
+    await choose('Screen 2');
+    for (let i = 0; i < 100 && !writes.length; i++) await sleep(30);
+    await sleep(300);
+    assert.equal(writes[0]?.action, 'monitor', 'the stale pick was sent and refused');
+    const after = await client.view('sample');
+    assert.equal(after.workingRevision, shown.workingRevision, 'the stale pick changed nothing');
+    assert.equal(after.values.general?.monitor, undefined, 'no screen and no primary fallback was saved');
+    await until(`${label}==='Screen 1'`);
+    writes.length = 0;
+    await navigate(`${panel.url}?listed`, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
     await choose('Screen 2'); await until(`${label}==='Screen 2'`);
     for (let i = 0; i < 100 && !(await client.view('sample')).values.general?.monitor; i++) await sleep(30);
     const [sent] = writes; assert.equal(sent.action, 'monitor'); assert.match(sent.handle, /^monitor-[0-9a-f-]{36}$/); assert.deepEqual(Object.keys(sent).sort(), ['action', 'handle', 'platform', 'revision']);
@@ -58,8 +82,10 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     assert.equal((await client.view('sample')).values.general.monitor, slot, 'Perspective off keeps the screen');
 
     // The screen is disconnected: another tab first, then Run.
-    screens = [screen(0, 'a')]; await navigate(`${panel.url}?gone`, `!!document.querySelector('#settings [name="display"]')`); await until(`${label}==='Screen 2 (not available)'`);
+    screens = [screen(0, 'a')]; await navigate(`${panel.url}?gone`, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 2 (not available)'`);
     await evaluate(`${drop}.querySelector('.dropdown-btn').click()`); assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.offsetParent&&e.textContent.includes('Screen 2'))`), false, 'it is not offered'); await evaluate(`document.body.click()`);
+    await until(`document.querySelector('#run-dock button:not([data-run-pause])')?.disabled===true`);
+    assert.match(await evaluate(`document.querySelector('#run-dock button:not([data-run-pause])').dataset.tooltip`), /^Screen 2 \(not available\): choose another one/, 'Start says why');
     const refused = await client.act('sample', 'run', { mode: 'built' }); assert.equal(refused.status, 409); assert.match(refused.json.error, /Screen 2 \(not available\)/);
     await choose('Screen 1'); await until(`${label}==='Screen 1'`); for (let i = 0; i < 100 && (await client.view('sample')).values.general.monitor !== 'primary'; i++) await sleep(30);
     assert.equal((await client.view('sample')).values.general.monitor, 'primary');

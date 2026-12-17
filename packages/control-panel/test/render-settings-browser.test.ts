@@ -4,7 +4,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-test('Render shows actual inherited values, matches presets, and restores sparse settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Render shows actual inherited values, matches presets, restores sparse settings and keeps a run\'s FXAA temporary', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } }), client = runSettingsClient(f.server.url);
   await withBrowser(async ({ navigate, evaluate }) => {
     const go = async (id: string) => {
@@ -12,6 +12,7 @@ test('Render shows actual inherited values, matches presets, and restores sparse
       await evaluate(`{const row=[...document.querySelectorAll('nav .proj')].find(e=>e.textContent.trim()===${JSON.stringify(id)}); row.click()}`);
       await evaluate(`document.querySelector('#settings-tab-render')?.click()`);
     };
+    const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .xrb-option-label')].map(e=>e.textContent.trim())`);
     const expect = async (values: string[]) => {
       for (let i = 0; i < 80; i++) { if (JSON.stringify(await labels()) === JSON.stringify(values)) return; await sleep(50); }
@@ -47,6 +48,22 @@ test('Render shows actual inherited values, matches presets, and restores sparse
     await expect(['High', 'Full', 'MSAA 4x', '125%']);
     await persisted({ preset: 'high' });
     await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
+    await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
+    await persisted(undefined);
+    // Saved MSAA 2x, live FXAA: while the app runs the screen can show FXAA, a choice of that run only; nothing is saved and
+    // the saved value is back when it stops (Build packages the saved one: package-run-parity.test.ts).
+    const panel = f.server.panel as any, idle = panel.runner.state();
+    const run = { ...idle, projectId: 'launcher', phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
+    panel.runner.s = run; f.server.hub.send('run', run);
+    try {
+      await until(`!!document.querySelector('[data-run-locked]')`);
+      await pick('antialias', 'FXAA');
+      await expect(['Custom', 'Half', 'FXAA', '100%']);
+      for (let i = 0; i < 80 && panel.runtimeSettings('launcher')?.rendering?.antialias !== 'fxaa'; i++) await sleep(50);
+      assert.equal(panel.runtimeSettings('launcher')?.rendering?.antialias, 'fxaa', 'the run shows FXAA');
+      await sleep(300);
+      await persisted(undefined);
+    } finally { panel.runner.s = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null }; f.server.hub.send('run', panel.runner.s); }
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     await persisted(undefined);
     await go('plain');
