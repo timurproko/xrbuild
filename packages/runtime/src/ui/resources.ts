@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { markKitUi } from '../app-ui-scope.ts';
 import { visualStyles, resolveUiKitTheme, type UiKitThemeSelection, type VisualStyle, type PreparedStyle } from './visual-theme.ts';
 
 type Resource = { dispose(): void };
@@ -21,6 +22,7 @@ export class VisualResources {
   }
 
   capture(root: THREE.Object3D, ownTextures = true): void {
+    markKitUi(root);
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
       const styling = visualStyles(object);

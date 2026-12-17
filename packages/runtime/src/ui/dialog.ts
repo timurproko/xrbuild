@@ -2,15 +2,17 @@
 // viewer, so a 3D display shows it closer than everything behind it). The background shows through
 // blurred, in the style of visionOS panels. It carries a heading, a text and a Close button. While open it is modal:
 // only its own controls react, and a finger already behind the raised sheet still finds and presses them.
-import { withFrost, type Frost } from './frost.ts';
+import type { Frost } from './frost.ts';
+import { DIALOG_CHROME, dialogProgress, dialogScale, dialogSurface } from './dialog-chrome.ts';
+import { FROSTED_SHEET, frostedDialogTheme } from './frosted-dialog-style.ts';
 import * as THREE from 'three';
 import { PokeTarget, type Interactor } from '../index.ts';
 import { Button } from './button.ts';
 import { Control, type InputSource } from './control.ts';
-import { GlassEdge } from './glass-edge.ts';
+import type { GlassEdge } from './glass-edge.ts';
 import { Label } from './label.ts';
 import { play } from './sound.ts';
-import { COLORS, approach, glass, roundedBox } from './theme.ts';
+import { COLORS, roundedBox } from './theme.ts';
 import { replaceStyledGeometry, setVisualComposition, styleMesh, type ThemeOptions } from './visual-theme.ts';
 
 export interface DialogOptions extends ThemeOptions {
@@ -28,6 +30,10 @@ export interface DialogOptions extends ThemeOptions {
   progress?: number | null;
   /** how frosted the glass is in glass themes (blur and tint behind text); default: setDefaultFrost's, 'regular' */
   frost?: Frost;
+  /** Use the pale, raised glass settings-sheet treatment. */
+  appearance?: 'frosted-settings';
+  /** Optional heading font size in metres (the default comes from the chosen appearance). */
+  headingSize?: number;
 }
 
 const BAR_W_INSET = 0.05, BAR_H = 0.006;
@@ -41,6 +47,8 @@ export class Dialog extends Control {
   private readonly sheet: THREE.Group;
   private readonly pane: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
   private shown = 0;
+  /** The Kit's shared reveal/dismiss progress; foreground surfaces can follow the same transition. */
+  get reveal(): number { return this.shown; }
   private readonly edge: GlassEdge;
   /** the glass itself as a target: it takes the mouse and fingers, so nothing behind the sheet reacts through it */
   private readonly blocker: PokeTarget;
@@ -79,7 +87,7 @@ export class Dialog extends Control {
     this.blocker.enabled = false;
     this.closeButton.setEnabled(false);
     this.visuals.capture(this);
-    if (options.theme) this.setTheme(options.theme);
+    if (options.theme || options.appearance) this.setTheme(options.theme ?? frostedDialogTheme);
   }
 
   override dispose(): void {
@@ -144,9 +152,9 @@ export class Dialog extends Control {
 
   update(dt: number): void {
     // Opens by growing and coming forward a little; closes the same way back, then hides.
-    this.shown = approach(this.shown, this.isOpen ? 1 : 0, dt, 14);
-    if (!this.isOpen && this.shown < 0.02) this.visible = false;
-    this.sheet.scale.setScalar(0.9 + 0.1 * this.shown);
+    this.shown = dialogProgress(this.shown, this.isOpen ? 1 : 0, dt);
+    if (!this.isOpen && this.shown < DIALOG_CHROME.hidden) this.visible = false;
+    this.sheet.scale.setScalar(dialogScale(this.shown));
     this.sheet.position.z = this.lift - (1 - this.shown) * 0.02;
     this.edge.opacity = this.shown * (this.enabled ? 1 : 0.3);
     this.closeButton.update(dt);
@@ -177,28 +185,29 @@ export class Dialog extends Control {
 /** Default meshes are independent of modal state, input targets and sounds. */
 function dialogVisual(options: DialogOptions, width: number, height: number) {
   const sheet = new THREE.Group();
-  const pane = styleMesh(new THREE.Mesh(roundedBox(width, height, 0.006, 0.014, 0.0005), withFrost(glass(), options.frost)), 'dialogPane', { shape: 'box', args: [width, height, 0.006, 0.014, 0.0005] });
-  const film = styleMesh(new THREE.Mesh(roundedBox(width - 0.002, height - 0.002, 0.0005, 0.013), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.14, depthWrite: false })), 'dialogFilm', { shape: 'box', args: [width - 0.002, height - 0.002, 0.0005, 0.013] });
-  film.position.z = 0.0062; film.userData.keepLook = true;
-  const edge = new GlassEdge({ width, height, radius: 0.014 }); edge.position.z = 0.0065;
-  const heading = new Label(options.title, { size: 0.011, weight: 700 });heading.position.set(0, height / 2 - 0.022, 0.0075);
-  const body = new Label(options.text, { size: 0.0072, weight: 500, color: COLORS.text });body.position.set(0, 0.006, 0.0075);
+  const raised = options.appearance === 'frosted-settings' ? FROSTED_SHEET : undefined;
+  const { pane, film, edge } = dialogSurface(width, height, options.frost, raised);
+  const { headingSize, headingWeight, headingInset, actionInset, face } = DIALOG_CHROME;
+  if (raised) { pane.position.z = raised.paneZ; edge.position.z = raised.rimZ; film.visible = false; }
+  const heading = new Label(options.title, { size: options.headingSize ?? raised?.titleSize ?? headingSize, weight: raised?.titleWeight ?? headingWeight });
+  heading.position.set(0, height / 2 - (raised?.titleInset ?? headingInset), raised?.faceZ ?? face);
+  const body = new Label(options.text, { size: 0.0072, weight: 500, color: COLORS.text }); body.position.set(0, 0.006, face);
   const closeButton = new Button({ title: '', shape: 'pill', text: options.closeText ?? 'Close' });
-  closeButton.title.visible = closeButton.status.visible = false;closeButton.position.set(0, -height / 2 + 0.028, 0.0075);
+  closeButton.title.visible = closeButton.status.visible = false; closeButton.position.set(0, -height / 2 + actionInset, face);
   setVisualComposition(closeButton, { transparent: true });
   sheet.add(pane, film, edge, heading, body, closeButton);
   let bar: { root: THREE.Group; fill: THREE.Mesh; width: number } | null = null;
   let spinner: { root: THREE.Group; ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; arc: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> } | null = null;
   if (options.progress !== undefined) {
     // Under the text; without a Close button it takes the button's place.
-    const y = options.closable === false ? -height / 2 + 0.028 : -height / 2 + 0.05;
+    const y = options.closable === false ? -height / 2 + actionInset : -height / 2 + .05;
     const w = width - BAR_W_INSET * 2, root = new THREE.Group();
     // The slider's track and fill roles, so every theme draws the bar like its slider. The fill starts at the track's left end.
     const track = styleMesh(new THREE.Mesh(roundedBox(w, BAR_H, 0.001, BAR_H / 2), new THREE.MeshStandardMaterial({ color: COLORS.track, roughness: 0.95, metalness: 0 })), 'sliderTrack', { shape: 'box', args: [w, BAR_H, 0.001, BAR_H / 2] });
     const fill = styleMesh(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: COLORS.accent })), 'sliderFill', { shape: 'empty', args: [] });
     fill.position.z = 0.0004;
     root.add(track, fill);
-    root.position.set(0, y, 0.0075);
+    root.position.set(0, y, face);
     sheet.add(root);
     bar = { root, fill, width: w };
     // The spinner: flat in the theme's track and accent colours (a theme's shapes would not keep it a ring).
@@ -207,7 +216,7 @@ function dialogVisual(options: DialogOptions, width: number, height: number) {
     const arc = new THREE.Mesh(new THREE.RingGeometry(SPIN_R - SPIN_W, SPIN_R, 24, 1, 0, SPIN_ARC), flat(COLORS.accent, 1));
     arc.position.z = 0.0003;
     ring.userData.keepLook = arc.userData.keepLook = true;
-    spin.add(ring, arc); spin.position.set(0, y, 0.0075); spin.visible = false;
+    spin.add(ring, arc); spin.position.set(0, y, face); spin.visible = false;
     sheet.add(spin);
     spinner = { root: spin, ring, arc };
   }

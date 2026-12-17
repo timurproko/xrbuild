@@ -1,11 +1,14 @@
 import { closeButtonAvailable, closeButtonWanted } from './close-button.ts';
+import { closeConfirmationDom, SceneCloseConfirmation, type CloseAction, type CloseChoice } from './debug-close-confirmation.ts';
 import { closeCursorOverlay, type CloseCursorAppearance } from './debug-close-cursor.ts';
 import type { HostInfo } from './host.ts';
 import { markNativePointerTarget, pointerProvenance } from './pointer-provenance.ts';
 import { returnTargetFromLaunch } from './return-overlay.ts';
-import { pointerEyePosition, type PanelFrame } from './stereo.ts';
+import type { SceneHand } from './scene-hands.ts';
+import { pointerEyePosition, type AppCamera, type EyePair, type PanelFrame } from './stereo.ts';
+import type { HandRayInput } from './xr-hand-rays.ts';
 import { CLOSE_BASE_OUTPUT_HEIGHT, CLOSE_GLYPH_SIZE, CLOSE_HIT_SIZE, CLOSE_INSET, closeOutputScale, hitsCloseGlyph, stereoCloseGlyph, type EyeSize } from './stereo-debug-close.ts';
-import type { Scene } from 'three';
+import type { Object3D, Ray, Scene } from 'three';
 
 const IDLE_MS = 2000;
 const IDLE_COLOR = 'rgba(255,255,255,0.55)';
@@ -15,8 +18,11 @@ interface DebugCloseButtonOptions {
   option?: boolean;
   icon?: boolean;
   href?: string;
+  appName?: string;
   cursor?(): CloseCursorAppearance;
-  stereo?: { canvas: HTMLCanvasElement; eyeSize(): EyeSize | null; spansPanel: boolean };
+  onModalChange?(open: boolean): void;
+  onInputLock?(locked: boolean, event?: PointerEvent): void;
+  stereo?: { canvas: HTMLCanvasElement; eyeSize(): EyeSize | null; spansPanel: boolean; ray?(event: PointerEvent): Ray | null };
 }
 
 function nativeMouse(event: PointerEvent): boolean {
@@ -24,7 +30,7 @@ function nativeMouse(event: PointerEvent): boolean {
 }
 
 /** A viewport close button for fullscreen host apps, separate from the launcher's scene control. */
-export function mountDebugCloseButton(host: HostInfo | null, { option, icon, href, cursor, stereo }: DebugCloseButtonOptions = {}, doc = globalThis.document) {
+export function mountDebugCloseButton(host: HostInfo | null, { option, icon, href, appName, cursor, onModalChange, onInputLock, stereo }: DebugCloseButtonOptions = {}, doc = globalThis.document) {
   if (icon || !doc?.body || returnTargetFromLaunch(href) || !closeButtonWanted(option, href) || !closeButtonAvailable(host)) return null;
 
   const button = doc.createElement('button');
@@ -75,6 +81,32 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   let closing = false, hovered = false, visible = false, inStereo = false, cssCursor: string | undefined;
   let point: { x: number; y: number } | null = null, pressed: number | null = null;
   let stereoGlyph: ReturnType<typeof stereoCloseGlyph> | undefined;
+  let modal: ReturnType<typeof closeConfirmationDom> | null = null;
+  let sceneModal: SceneCloseConfirmation | null = null;
+  let lastModalMouse: PointerEvent | null = null, pendingHandAction = false;
+  let leaving: ((hands: SceneHand[]) => boolean) | null = null;
+  let focus: CloseAction = 'cancel';
+  let modalPress: { id: number; choice: CloseChoice | null; released: boolean } | null = null;
+  let restoreFocus: HTMLElement | null = null;
+  let guard: { until: number; handHeld(hands: SceneHand[]): boolean; neutralFrame: boolean } | null = null;
+  const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>();
+  const blocking = () => !!(modal || guard || closing);
+  const ownPress = (event: PointerEvent) => {
+    if (!event.isTrusted) return;
+    downPointers.add(event.pointerId); clickDebt.add(event.pointerId);
+  };
+  const ownRelease = (event: PointerEvent) => {
+    if (!event.isTrusted || !downPointers.delete(event.pointerId)) return;
+    if (guard) { guard.until = performance.now() + 100; guard.neutralFrame = false; }
+  };
+  const updateCursor = () => {
+    if (!visible || inStereo) return;
+    const appearance = cursor?.();
+    const next = appearance && appearance.style !== 'system' ? 'none' : 'default';
+    if (next !== cssCursor) { button.style.setProperty('cursor', next, 'important'); cssCursor = next; }
+    modal?.sync(next, focus);
+    if (!sceneModal && (modal || hovered) && point && appearance) overlay?.sync(point, appearance);
+  };
   const setHovered = (next: boolean) => {
     if (hovered === next) return;
     hovered = next;
@@ -85,18 +117,19 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   const setVisible = (next: boolean) => {
     visible = next;
     const monoVisible = visible && !inStereo;
-    button.disabled = !monoVisible;
+    button.disabled = !monoVisible || !!modal;
     button.setAttribute('aria-hidden', String(button.disabled));
     button.style.opacity = monoVisible ? '1' : '0';
     button.style.pointerEvents = button.disabled ? 'none' : 'auto';
     if (!visible) setHovered(false);
   };
   const eyeSize = () => {
-    syncSize();
+    syncSize(); // A monitor/DPR change can precede (or arrive without) a resize event.
     const eye = stereo?.eyeSize() ?? null;
     if (!!eye !== inStereo) {
       inStereo = !!eye;
-      setHovered(false); pressed = null;
+      setHovered(false);
+      pressed = null; modalPress = null; sceneModal?.interaction.pointerCancel();
       if (inStereo && stereoGlyph === undefined) stereoGlyph = host?.display ? stereoCloseGlyph(doc, host.display) : null;
       if (!inStereo) stereoGlyph?.detach();
       else overlay?.hide();
@@ -105,74 +138,231 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     }
     return eye;
   };
-  const hit = (event: PointerEvent, eye: EyeSize) => {
-    if (!stereoGlyph || !stereo || event.target !== stereo.canvas) return false;
+  const eyePoint = (event: PointerEvent) => {
+    if (!stereo) return null;
     const rect = stereo.canvas.getBoundingClientRect();
     const u = (event.clientX - rect.left) / rect.width, v = (event.clientY - rect.top) / rect.height;
-    return u >= 0 && u <= 1 && v >= 0 && v <= 1 && hitsCloseGlyph(pointerEyePosition(u, true, stereo.spansPanel).u, v, eye, eyeScale(eye));
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null;
+    return { u: pointerEyePosition(u, true, stereo.spansPanel).u, v };
   };
-  const updateCursor = () => {
-    if (!visible || inStereo) return;
-    const appearance = cursor?.(), next = appearance && appearance.style !== 'system' ? 'none' : 'default';
-    if (next !== cssCursor) { button.style.setProperty('cursor', next, 'important'); cssCursor = next; }
-    if (hovered && point && appearance) overlay?.sync(point, appearance);
+  const stereoHit = (event: PointerEvent, eye: EyeSize) => {
+    const position = eyePoint(event);
+    return !!(stereoGlyph && event.target === stereo?.canvas && position && hitsCloseGlyph(position.u, position.v, eye, eyeScale(eye)));
   };
-  const close = () => {
-    if (closing) return;
-    closing = true; clearTimeout(idle); setVisible(false); host?.requestClose?.();
+  const hitModal = (event: PointerEvent, phase: 'move' | 'down' | 'up' | 'hit') => {
+    if (!sceneModal) return modal?.hit(event.target) ?? null;
+    const ray = stereo?.ray?.(event);
+    return ray ? sceneModal.mouse(ray, phase) : 'backdrop';
   };
+  const hide = () => {
+    clearTimeout(idle);
+    idle = undefined;
+    setVisible(false);
+  };
+  const restartIdle = () => { clearTimeout(idle); idle = setTimeout(hide, IDLE_MS); };
   const absorb = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
   const onMove = (event: PointerEvent) => {
-    if (closing || !nativeMouse(event)) return;
+    if (blocking()) absorb(event);
+    if (closing || guard || !nativeMouse(event)) return;
     const eye = eyeSize();
+    if (modal) {
+      lastModalMouse = event;
+      if (sceneModal) hitModal(event, 'move');
+      else { point = { x: event.clientX, y: event.clientY }; updateCursor(); }
+      return;
+    }
     if (!visible) setVisible(true);
-    if (eye) setHovered(hit(event, eye));
-    else { if (hovered) point = { x: event.clientX, y: event.clientY }; updateCursor(); }
-    clearTimeout(idle); idle = setTimeout(() => setVisible(false), IDLE_MS);
+    if (eye) setHovered(stereoHit(event, eye));
+    else {
+      if (hovered) point = { x: event.clientX, y: event.clientY };
+      updateCursor();
+    }
+    restartIdle();
   };
   const onEnter = (event: PointerEvent) => {
     if (button.disabled || !nativeMouse(event)) return;
-    point = { x: event.clientX, y: event.clientY }; setHovered(true); updateCursor();
+    point = { x: event.clientX, y: event.clientY };
+    setHovered(true);
+    updateCursor();
   };
   const onLeave = (event: PointerEvent) => { if (nativeMouse(event)) setHovered(false); };
+  const open = (event: PointerEvent) => {
+    if (modal || closing) return;
+    clearTimeout(idle); idle = undefined;
+    setHovered(false);
+    const name = appName?.trim() || doc.title?.trim() || 'this app';
+    const title = `Do you really want to close ${name}?`;
+    if (host?.display && stereo?.ray) sceneModal = new SceneCloseConfirmation(title, host.display, handAction);
+    modal = closeConfirmationDom(doc, title, !!sceneModal);
+    focus = 'cancel'; lastModalMouse = event;
+    restoreFocus = doc.activeElement as HTMLElement | null;
+    setVisible(true);
+    doc.body.append(modal.root);
+    modal.sync('default', focus);
+    modal.buttons.cancel.focus({ preventScroll: true });
+    onModalChange?.(true);
+    onInputLock?.(true, event);
+    if (!sceneModal) { point = { x: event.clientX, y: event.clientY }; updateCursor(); }
+  };
+  const finishDismiss = (keepButton: boolean) => {
+    if (!modal) return;
+    if (!closing) {
+      const handHeld = leaving ?? sceneModal?.releaseBarrier() ?? (hands => hands.some(h => h.hand.pinching || h.hand.grabbing));
+      guard = { until: performance.now() + 100, handHeld, neutralFrame: false };
+      onModalChange?.(false);
+    }
+    modal.root.remove(); modal = null; modalPress = null;
+    sceneModal?.dispose(); sceneModal = null; lastModalMouse = null; pendingHandAction = false; leaving = null;
+    overlay?.hide(); point = null;
+    setVisible(keepButton);
+    if (keepButton) { restoreFocus?.focus?.({ preventScroll: true }); restartIdle(); }
+    restoreFocus = null;
+  };
+  const dismiss = () => {
+    if (!modal || leaving) return;
+    if (!sceneModal) { finishDismiss(true); return; }
+    leaving = sceneModal.releaseBarrier();
+    sceneModal.dismiss();
+  };
+  const activate = (choice: CloseChoice) => {
+    if (!modal || leaving || closing) return;
+    if (choice === 'confirm') { closing = true; finishDismiss(false); host?.requestClose?.(); }
+    else dismiss();
+  };
+  function handAction(choice: CloseAction) {
+    if (pendingHandAction) return;
+    pendingHandAction = true;
+    const source = sceneModal;
+    // Leave the Interactor's target-iteration stack before tearing the controls down.
+    queueMicrotask(() => { if (sceneModal === source) activate(choice); });
+  }
   const onClick = (event: PointerEvent) => {
-    if (button.disabled || !nativeMouse(event) || event.button !== 0) return;
-    absorb(event); close();
+    if (button.disabled || blocking() || !nativeMouse(event) || event.button !== 0) return;
+    absorb(event);
+    open(event);
+  };
+  const hitsX = (event: PointerEvent) => {
+    const eye = eyeSize();
+    return visible && (eye ? stereoHit(event, eye) : event.target === button || event.target === glyph);
   };
   const down = (event: PointerEvent) => {
+    if (blocking()) {
+      ownPress(event); absorb(event);
+      if (modal && nativeMouse(event) && event.button === 0) modalPress = { id: event.pointerId, choice: hitModal(event, 'down'), released: false };
+      return;
+    }
+    if (event.isTrusted) clickDebt.delete(event.pointerId); // A new, non-modal gesture owns its own click.
     if (!nativeMouse(event) || event.button !== 0) return;
-    const eye = eyeSize();
-    if (visible && (eye ? hit(event, eye) : event.target === button || event.target === glyph)) {
-      pressed = event.pointerId; absorb(event);
+    pressed = hitsX(event) ? event.pointerId : null;
+    if (pressed !== null) { ownPress(event); absorb(event); }
+  };
+  const up = (event: PointerEvent) => {
+    const owned = downPointers.has(event.pointerId);
+    ownRelease(event);
+    if (blocking()) {
+      absorb(event);
+      if (modal && nativeMouse(event) && event.button === 0 && modalPress?.id === event.pointerId) {
+        if (modalPress.choice === hitModal(event, 'up')) modalPress.released = true;
+        else modalPress = null;
+      }
+      return;
+    }
+    if (owned || event.pointerId === pressed) absorb(event);
+  };
+  const cancel = (event: PointerEvent) => {
+    if (blocking() || downPointers.has(event.pointerId) || event.pointerId === pressed) absorb(event);
+    ownRelease(event);
+    if (!nativeMouse(event)) return;
+    if (event.pointerId === pressed) pressed = null;
+    if (modalPress?.id === event.pointerId) { modalPress = null; sceneModal?.interaction.pointerCancel(); }
+  };
+  const click = (event: PointerEvent) => {
+    const owned = event.isTrusted && clickDebt.delete(event.pointerId);
+    if (blocking()) {
+      absorb(event);
+      if (!modal || !nativeMouse(event) || event.button !== 0) return;
+      const choice = hitModal(event, 'hit'), gesture = modalPress;
+      modalPress = null;
+      if (!gesture?.released || gesture.id !== event.pointerId || gesture.choice !== choice) return;
+      if (choice) activate(choice);
+      return;
+    }
+    if (nativeMouse(event) && pressed !== null && event.pointerId === pressed) {
+      pressed = null;
+      absorb(event);
+      if (hitsX(event)) open(event);
+    } else if (owned) absorb(event);
+  };
+  const out = (event: PointerEvent) => {
+    if (blocking()) { absorb(event); return; }
+    if (inStereo && nativeMouse(event) && event.target === stereo?.canvas) setHovered(false);
+  };
+  const block = (event: Event) => {
+    if (blocking() || (pressed !== null && (event.type === 'mousedown' || event.type === 'mouseup'))) absorb(event);
+  };
+  const blur = (event: Event) => {
+    if (event.target !== doc.defaultView) return; // Moving focus between controls isn't a window input loss.
+    downPointers.clear(); claimedKeys.clear(); pressed = null; modalPress = null; sceneModal?.interaction.pointerCancel();
+  };
+  const key = (event: KeyboardEvent) => {
+    if (event.type === 'keyup') {
+      if (claimedKeys.delete(event.key) || blocking()) absorb(event);
+      return;
+    }
+    if (!modal) { if (blocking() || claimedKeys.has(event.key)) absorb(event); return; }
+    absorb(event);
+    if (!event.isTrusted || event.type !== 'keydown') return;
+    claimedKeys.add(event.key);
+    if (leaving) return;
+    if (event.key === 'Escape' || (focus === 'cancel' && (event.key === 'Enter' || event.key === ' '))) dismiss();
+    else if (event.key === 'Tab') {
+      focus = focus === 'cancel' ? 'confirm' : 'cancel';
+      modal.buttons[focus].focus({ preventScroll: true });
+      sceneModal?.focus(focus);
+      if (!inStereo) updateCursor();
     }
   };
-  const up = (event: PointerEvent) => { if (event.isTrusted && event.pointerId === pressed) absorb(event); };
-  const cancel = (event: PointerEvent) => { if (event.isTrusted && event.pointerId === pressed) { pressed = null; absorb(event); } };
-  const click = (event: PointerEvent) => {
-    if (!nativeMouse(event) || pressed === null || event.pointerId !== pressed) return;
-    pressed = null; absorb(event);
-    const eye = eyeSize();
-    if (visible && (eye ? hit(event, eye) : event.target === button || event.target === glyph)) close();
-  };
-  const out = (event: PointerEvent) => { if (inStereo && event.target === stereo?.canvas) onLeave(event); };
-  const blur = (event: Event) => { if (event.target === view) pressed = null; };
-  const events = { pointermove: onMove, pointerdown: down, pointerup: up, pointercancel: cancel, click, pointerout: out, blur, resize: syncSize };
-  const receiver = view ?? doc;
-  setVisible(false); eyeSize(); doc.body.append(button);
-  for (const [type, listener] of Object.entries(events)) receiver.addEventListener(type, listener as EventListener, true);
+  const events = { pointermove: onMove, pointerdown: down, pointerup: up, pointercancel: cancel, click, blur, resize: syncSize,
+    pointerout: out, pointerover: block, pointerenter: block, pointerleave: block, auxclick: block, dblclick: block,
+    mousedown: block, mouseup: block, mousemove: block, contextmenu: block, wheel: block,
+    touchstart: block, touchmove: block, touchend: block, touchcancel: block, keydown: key, keyup: key, keypress: key } as const;
+  const receiver = doc.defaultView ?? doc;
+  const capture = { capture: true, passive: false };
+  setVisible(false);
+  eyeSize();
+  doc.body.append(button);
+  // Capture before the app's document/canvas listeners; while open, pointer motion only updates the cursor.
+  for (const [type, listener] of Object.entries(events)) receiver.addEventListener(type, listener as EventListener, capture);
   button.addEventListener('pointerenter', onEnter);
   button.addEventListener('pointerleave', onLeave);
   button.addEventListener('click', onClick);
   return {
     updateCursor,
-    update(scene: Scene, panel: PanelFrame, now: number) {
+    get foreground() { return sceneModal; },
+    update(scene: Scene, panel: PanelFrame, now: number, camera: AppCamera, eyes: EyePair,
+      hands: SceneHand[], visiblePanel: { x: number; y: number }, handRays?: readonly HandRayInput[]) {
+      if (guard) {
+        if (downPointers.size || guard.handHeld(hands) || now < guard.until) guard.neutralFrame = false;
+        else if (guard.neutralFrame) { guard = null; onInputLock?.(false); }
+        else guard.neutralFrame = true;
+      }
       const eye = eyeSize();
-      if (eye) stereoGlyph?.update(scene, panel, eye, eyeScale(eye), visible, hovered, now);
+      if (eye) stereoGlyph?.update(sceneModal?.scene ?? scene, panel, eye, eyeScale(eye), visible, hovered, now);
       else updateCursor();
+      if (sceneModal) {
+        sceneModal.update(panel, camera, !!eye, eyes, hands, now,
+          doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, visiblePanel, handRays);
+        if (leaving && !sceneModal.dialog.visible) finishDismiss(true);
+        else if (lastModalMouse) hitModal(lastModalMouse, 'move');
+      }
     },
     dispose() {
-      clearTimeout(idle); overlay?.dispose(); stereoGlyph?.dispose();
-      for (const [type, listener] of Object.entries(events)) receiver.removeEventListener(type, listener as EventListener, true);
+      finishDismiss(false);
+      guard = null; downPointers.clear(); clickDebt.clear();
+      hide();
+      overlay?.dispose();
+      stereoGlyph?.dispose();
+      for (const [type, listener] of Object.entries(events)) receiver.removeEventListener(type, listener as EventListener, capture);
       button.removeEventListener('pointerenter', onEnter);
       button.removeEventListener('pointerleave', onLeave);
       button.removeEventListener('click', onClick);

@@ -24,6 +24,7 @@ export const PANEL_FROST: Readonly<Record<Frost, { roughness: number; transmissi
   strong: Object.freeze({ roughness: 0.66, transmission: 0.94 }),
 });
 export const PANEL_SATURATION = 1;
+export const DIALOG_GLASS_FILM = .06;
 
 /** How much each glass part lifts what shows through it: raised glass is a little lighter than the space behind. */
 const LIFT: Partial<Record<VisualRole, number>> = {
@@ -107,7 +108,7 @@ function geometry(role: VisualRole, input: GeometryInput): THREE.BufferGeometry 
 function material(role: VisualRole, authored: THREE.Material): THREE.Material {
   if (!(authored instanceof THREE.MeshPhysicalMaterial)) {
     // The dialog's film is a faint white veil over the pane.
-    if (role === 'dialogFilm' && authored instanceof THREE.MeshBasicMaterial) authored.opacity = 0.06;
+    if (role === 'dialogFilm' && authored instanceof THREE.MeshBasicMaterial) authored.opacity = DIALOG_GLASS_FILM;
     return authored;
   }
   if (shadows.has(role)) { authored.transparent = true; authored.depthWrite = false; return softShadow(authored, 0.28); }

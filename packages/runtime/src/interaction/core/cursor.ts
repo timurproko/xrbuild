@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { clearOverlayDepth, type PanelFrame } from '../../stereo.ts';
 import { nearestSurface, type Interactor } from './interactor.ts';
 import { resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from '../../cursor-style.ts';
-import { ARROW_PIXEL_HEIGHT, ARROW_TEXTURE_METRES, ARROW_TEXTURE_SIZE, ARROW_TIP, POINTER_TIP, RING_DOT_RATIO, RING_INNER_RATIO, RING_OPACITY, drawArrow, drawPointer } from './cursor-drawing.ts';
+import { ARROW_PIXEL_HEIGHT, ARROW_TEXTURE_METRES, ARROW_TEXTURE_SIZE, ARROW_TIP, POINTER_TIP, RING_DOT_RATIO, RING_HOVER_SCALE, RING_INNER_RATIO, RING_OPACITY, RING_RADIUS_METRES, drawArrow, drawPointer } from './cursor-drawing.ts';
 export { ARROW_TEXTURE_SIZE, drawArrow, drawPointer } from './cursor-drawing.ts';
 
 export interface MouseCursorOptions {
@@ -99,7 +99,7 @@ export class MouseCursor extends THREE.Group {
     this.userData.ambientOcclusion = false;
     this.requestedStyle = resolveCursorStyle(options.style);
     this._style = resolveEffectiveStyle(this.requestedStyle, { stereo: false, pointerSpansPanel: false });
-    this.radius = options.radius ?? 0.006;
+    this.radius = options.radius ?? RING_RADIUS_METRES;
     this.arrowHeight = options.arrowHeight ?? ARROW_TEXTURE_METRES * ARROW_PIXEL_HEIGHT / ARROW_TEXTURE_SIZE;
     this._scale = resolveCursorScale(options.scale);
     this.hideAfterOption = options.hideAfterMs;
@@ -162,7 +162,8 @@ export class MouseCursor extends THREE.Group {
    * Per frame (Runtime calls this): places the cursor where `interactor.pointer` lands, on the panel
    * plane when nothing is under the mouse. `eye` is the viewer's world position (the centre eye).
    */
-  update(interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, nowMs: number, dt: number, surface?: (ray: THREE.Ray) => THREE.Vector3 | null): void {
+  update(interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, nowMs: number, dt: number,
+    surface?: (ray: THREE.Ray) => THREE.Vector3 | null, sceneSurfaces = true): void {
     const p = interactor.pointer;
     if (!p || this._style === 'system') { this.visible = false; this.lastRay = null; this.wasDown = false; return; }
     if (!this.lastRay || !p.ray.origin.equals(this.lastRay.origin) || !p.ray.direction.equals(this.lastRay.direction)) {
@@ -172,14 +173,14 @@ export class MouseCursor extends THREE.Group {
     if (p.down && !this.wasDown) { this.pulseAt = nowMs; this.lastMoveAt = nowMs; }
     this.wasDown = p.down;
     if (this.hideAfterMs > 0 && nowMs - this.lastMoveAt > this.hideAfterMs && !p.down) { this.visible = false; return; }
-    const at = this.depthPoint(p, interactor, panel, eye, surface);
+    const at = this.depthPoint(p, interactor, panel, eye, surface, sceneSurfaces);
     if (!at) { this.visible = false; return; }
     if (this.flat) { this.placeArrow(at, panel, nowMs); return; }
     this.visible = true;
     this.position.copy(at);
     this.lookAt(eye);
     // Size: panel metres -> world; tighter over a target, smaller while pressed.
-    const want = (p.target ? 0.75 : 1) * (p.down ? 0.6 : 1);
+    const want = (p.target ? RING_HOVER_SCALE : 1) * (p.down ? 0.6 : 1);
     this.size += (want - this.size) * (1 - Math.exp(-18 * dt));
     const s = this.radius * this._scale * panel.scale * this.size;
     this.scale.setScalar(s);
@@ -192,7 +193,8 @@ export class MouseCursor extends THREE.Group {
    * front-most visible surface under the ray of a control (cap face, switch thumb or track, dial knob, slider handle,
    * tray), a raised panel or a React component. Use the target hit outside a control's mesh and glass in empty space.
    */
-  private depthPoint(p: NonNullable<Interactor['pointer']>, interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, surface?: (ray: THREE.Ray) => THREE.Vector3 | null): THREE.Vector3 | null {
+  private depthPoint(p: NonNullable<Interactor['pointer']>, interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3,
+    surface: ((ray: THREE.Ray) => THREE.Vector3 | null) | undefined, sceneSurfaces: boolean): THREE.Vector3 | null {
     let on = p.world;
     if (!on) {
       on = interactor.surfaceUnder(p.ray) ?? (p.target ? p.hit : null);
@@ -200,7 +202,7 @@ export class MouseCursor extends THREE.Group {
       let root: THREE.Object3D = this;
       while (root.parent) root = root.parent;
       const panes: THREE.Object3D[] = [];
-      root.traverseVisible(object => { if (object.userData.cursorSurface === true) panes.push(object); });
+      if (sceneSurfaces) root.traverseVisible(object => { if (object.userData.cursorSurface === true) panes.push(object); });
       const origin = p.ray.origin;
       for (const hit of [surface?.(p.ray), nearestSurface(p.ray, panes)]) {
         if (hit && (!on || hit.distanceToSquared(origin) < on.distanceToSquared(origin))) on = hit;

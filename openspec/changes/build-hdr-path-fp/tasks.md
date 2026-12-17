@@ -23,7 +23,7 @@
 
 ## 6. 3D confirmation and UI suspension
 
-- [ ] 6.1 Port the Kit dialog, input ownership and whole-group app UI suspension. Document UI registration and run the runtime close, cursor, stereo and Kit dialog tests including Cancel restoration and Confirm once.
+- [x] 6.1 Port the Kit dialog, input ownership and whole-group app UI suspension. Document UI registration and run the runtime close, cursor, stereo and Kit dialog tests including Cancel restoration and Confirm once.
 
 ## 7. Shared error dialog for Update
 
