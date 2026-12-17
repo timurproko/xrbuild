@@ -1,11 +1,9 @@
 // The panel's status bar along the bottom of every page. On the left, maintenance: Restart, Rebuild and Update, each in
 // its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
-// Only the next step shows: Update, else Rebuild, else Restart, because a successful Update rebuilds and restarts as
-// needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
-// arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI, unless a
-// Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
-// The bar always starts with More (three vertical dots), a permanent menu of advanced actions such as Rebuild all; the needed
-// steps follow it. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// Show only the highest needed action: Restart for changed panel code or browser files, else Rebuild, else Update.
+// A failed Update does not change this order. A queued or running Update still blocks Restart and Rebuild.
+// More (three vertical dots) holds Rebuild all; Restart belongs only in the bar. On the right, Jobs, Logs and Debug
+// open the console drawer on that tab.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
 import { mountConsole, whenPageReady } from './console.js';
@@ -33,9 +31,9 @@ export const SESSION_RECOVER_MS = 2000;
 
 /**
  * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
- * refuse with). Restart waits for installers, Update and Rebuild. Rebuild waits for Update and a running app; Update
- * waits for Rebuild and desktop setup. An action's own job (and desktop setup for Rebuild) does not block it: clicking
- * shows that work's progress instead. A short phrase, or '' when it can run.
+ * refuse with). An available Update does not block Restart; a queued or running one does. Restart also waits for
+ * installers and Rebuild. Rebuild waits for Update and a running app; Update waits for Rebuild and desktop setup.
+ * An action's own job (and desktop setup for Rebuild) opens progress instead of blocking the action.
  */
 export function maintenanceBlockers(activeKinds = [], { appRunning = false, restarting = false } = {}) {
   if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
@@ -64,17 +62,10 @@ export function updateReason(status) {
   return `New commits on ${roles.join(' and ') || 'the remote'}`;
 }
 
-/**
- * Which needed actions show. One step at a time: Update first (it rebuilds and restarts as needed by itself), else
- * Rebuild (it restarts by itself), else Restart. When the latest Update failed, the next lower needed step shows beside
- * Update, so a local rebuild or a restart into already-pulled code is not held back by an Update that cannot finish.
- */
-export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false, panelAssetsChanged = false } = {}) {
-  // Changed page files want a restart first, but a needed Rebuild comes before it: it restarts the panel by itself, and
-  // Restart shows afterwards only if it is still needed.
-  if (panelAssetsChanged) return rebuild ? ['rebuild'] : ['restart'];
-  const lower = rebuild ? ['rebuild'] : restart ? ['restart'] : [];
-  return update ? [...(updateFailed ? lower : []), 'update'] : lower;
+/** Show at most one chip, using the same order even after a failed Update. */
+export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { panelAssetsChanged = false } = {}) {
+  if (restart || panelAssetsChanged) return ['restart'];
+  return rebuild ? ['rebuild'] : update ? ['update'] : [];
 }
 
 /** Browser assets stay stale for this document, independent of server freshness polls or Apps state pushes.
@@ -84,13 +75,6 @@ export function visibleMaintenance({ restart = false, rebuild = false, update = 
 export function requirePanelAssetsRestart(doc = document) {
   doc.xrbPanelAssetsChanged = true;
   doc.xrbStatusBar?.syncBlocked();
-}
-
-/** Whether the most recent Update job in the console's jobs ended as failed (a running or queued retry is not). */
-export function latestUpdateFailed(jobs = []) {
-  let latest = null;
-  for (const job of jobs) if (job?.kind === 'update' && (!latest || Number(job.id) > Number(latest.id))) latest = job;
-  return latest?.state === 'failed';
 }
 
 /**
@@ -163,7 +147,6 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     button.dataset.tooltip = blocked || (assetsChanged ? 'Panel files changed' : reason) || item.idle;
     button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
   };
-  let updateFailed = false;
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
   let closed = false, reconnecting = null;
   const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
@@ -171,13 +154,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   let rebuilding = false;
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
   let settling = false;
-  /** Shows only the next step (visibleMaintenance). */
+  /** Shows only the highest needed action. */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
     // A closed session offers no maintenance: the stopped server could not run it.
     // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild; the refresh when its job
     // ends shows it again only if the need remains.
-    const visible = closed ? [] : visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged }).filter(id => !((rebuilding || settling) && id === 'rebuild'));
+    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged })
+      .filter(id => !((rebuilding || settling) && id === 'rebuild'));
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
@@ -197,7 +181,6 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const shared = doc.xrbConsole;
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
-    updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
     const ended = rebuilding && !now;
     rebuilding = now;
@@ -249,8 +232,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     closed = false; doc.xrbSessionClosed = false;
     hideSessionClosed(doc); syncVisible(); paintMore();
   };
-  // Ping proves the process is alive, not that it can serve the page. Wait for the discovery-gated panel response
-  // before replacing this document. Preparation still takes priority and loads the fresh panel itself.
+  // Wait for the panel's page-status response before replacing this document, not just a live ping.
+  // Plugin discovery does not block the page shell. Preparation still takes priority and opens the fresh panel itself.
   const recover = async () => {
     if (!closed || recovering || !source) return;
     recovering = true;

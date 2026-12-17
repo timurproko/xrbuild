@@ -7,7 +7,7 @@ import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('the status bar holds Restart, Rebuild and Update on every page: coloured and clickable only when needed and runnable, disabled with a reason otherwise, only the next step shown', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared maintenance shows only Restart, else Rebuild, else Update, and explains blockers', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
@@ -35,12 +35,12 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
     assert.equal(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),'Host sources changed','a short reason shows on hover');
     const state = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
-    // One step at a time: a successful Update rebuilds and restarts as needed, so only Update shows.
-    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['rebuild', 'hidden', 'Host sources changed'], ['update', 'enabled', 'New commits on core']]);
+    // With no stale panel code, only Rebuild shows even when remote commits are available.
+    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['rebuild', 'enabled', 'Host sources changed'], ['update', 'hidden', 'New commits on core']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),rebuild:()=>ran.push('rebuild'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('.xrb-status-bar [data-status-item]'))b.click();`);
-    assert.deepEqual(await evaluate('ran'),['update']);
+    assert.deepEqual(await evaluate('ran'),['rebuild']);
     // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
@@ -57,27 +57,34 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
     assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
     // The bar's top line stays visible: the page's bottom fade ends above the border instead of painting over it.
     assert.deepEqual(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),style=getComputedStyle(bar),fade=getComputedStyle(bar,'::before');return [style.borderTopWidth,style.borderTopStyle,parseFloat(fade.bottom)>=bar.offsetHeight]})()`), ['1px', 'solid', true]);
-    // Restart shows alone; a needed Rebuild replaces it (it restarts by itself); an available Update replaces both.
+    // Local Restart takes priority over both Rebuild and Update.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'a needed Restart shows alone, enabled');
-    await evaluate(`document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'})`);
-    assert.deepEqual(await shown(), ['hidden', 'enabled', 'hidden'], 'Rebuild replaces Restart');
-    await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await shown(), ['hidden', 'hidden', 'enabled'], 'Update replaces Rebuild and Restart');
-    assert.notEqual(await colour('restart'), await colour('update'), 'each needed item has its own colour');
-    // After a failed Update the next lower step shows beside it, so what did arrive can still be loaded.
+    await evaluate(`document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
+    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'Restart wins as the only chip');
+    const restartColour = await colour('restart');
+    await evaluate(`document.querySelector('[data-status-item="restart"]').click()`);
+    assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Rebuild or Update');
+    await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(i=>i.textContent)`), ['Rebuild all'], 'no duplicate Restart in More');
+    await evaluate(`document.body.click()`);
+    // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
-    await until(`!document.querySelector('[data-status-item="rebuild"]').hidden`);
-    assert.deepEqual(await shown(), ['hidden', 'enabled', 'enabled'], 'a failed Update also offers Rebuild');
-    await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await shown(), ['enabled', 'hidden', 'enabled'], 'with no rebuild needed a failed Update also offers Restart');
-    // A retry in progress is not a failure: Update alone again, still opening its progress.
-    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged()`);
-    await until(`document.querySelector('[data-status-item="restart"]').hidden`);
-    // (The Apps page also pushes its own Update state; restate it so the check reads only the bar's rule.)
+    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'a failed Update leaves Restart first');
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
+    assert.deepEqual(await shown(), ['hidden', 'enabled', 'hidden'], 'once Restart is satisfied, only Rebuild shows');
+    await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false})`);
+    assert.deepEqual(await shown(), ['hidden', 'hidden', 'enabled'], 'with no local steps left, Update can be retried');
+    assert.notEqual(restartColour, await colour('update'), 'each needed item has its own colour');
+    // A new Restart need is visible but disabled while a retry is active.
+    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'queued',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
+    await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Update in progress'], ['rebuild', 'hidden', 'Update in progress'], ['update', 'enabled', 'New commits on core']], 'a running Update shows alone and still opens its progress');
+    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['rebuild', 'hidden', 'Update in progress'], ['update', 'hidden', 'New commits on core']]);
+    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.querySelector('[data-status-item="restart"]').click()`);
+    assert.deepEqual(await evaluate('ran'), [], 'a running Update cannot be interrupted by Restart');
     await evaluate(`document.xrbConsole.jobs.delete(9998);document.xrbConsole.jobs.delete(9999);document.xrbConsole.jobsChanged()`);
+    await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
     // Work that blocks an action disables it with the short reason, and it comes back when the work ends.
     await evaluate(`document.xrbStatusBar.set('update',{needed:false});document.xrbConsole.jobs.set(9997,{id:9997,kind:'desktop-setup',state:'running',title:'Desktop setup'});document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Desktop setup in progress'`);
@@ -87,7 +94,7 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
     await evaluate(`document.xrbConsole.jobs.delete(9997);document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
     // A page can force a blocker it knows first.
-    await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits',disabled:true,disabledReason:'Read-only workspace'})`);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('update',{needed:true,reason:'New commits',disabled:true,disabledReason:'Read-only workspace'})`);
     assert.deepEqual((await evaluate(state))[2], ['update', 'disabled', 'Read-only workspace']);
     // A successful Rebuild restarts the panel when a restart is needed (never forcing), and not otherwise.
     for (const [result, outdated, expected] of [[{ restart: true }, false, 1], [{}, true, 1], [{}, false, 0]] as const) {

@@ -357,13 +357,18 @@ test('Design system offers dependency cases on the normal page background with s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    // The maintenance items show (and run) only while needed, one step at a time: Update, else Rebuild, else Restart.
-    // This checkout may itself need an update or a rebuild (it does on CI), which would hide the lower steps.
-    await evaluate(`document.xrbStatusBar.set('update',{needed:false});document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
+    // All three steps are needed; the shared shell offers only Restart, not duplicated in More.
+    await evaluate(`document.xrbStatusBar.set('update',{needed:true});document.xrbStatusBar.set('rebuild',{needed:true});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-menu="more"]').click()`);
+    const visibleMaintenance = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
+    assert.deepEqual(await evaluate(visibleMaintenance), ['Restart']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(item=>item.textContent)`), ['Rebuild all']);
+    await evaluate(`document.body.click();document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
     await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
-    // Rebuild can be clicked while it is needed.
-    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    // Once panel code is current, Rebuild alone is the next action even though Update is still needed.
+    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('restart',{needed:false})`);
+    assert.deepEqual(await evaluate(visibleMaintenance), ['Rebuild']);
+    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');

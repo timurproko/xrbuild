@@ -6,7 +6,7 @@
 
 ## 2. Maintenance priority
 
-- [ ] 2.1 Port the single maintenance action and More menu behavior, updating design-system guidance; run status bar, navigation and freshness tests including the browser cases and failed Update priority.
+- [x] 2.1 Port the single maintenance action and More menu behavior, updating design-system guidance; run status bar, navigation and freshness tests including the browser cases and failed Update priority.
 
 ## 3. Drawer scroll layout
 
