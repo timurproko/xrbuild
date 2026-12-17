@@ -35,7 +35,9 @@ test('Headset Run configures shared presets, Build starts with General and heads
     const assertMultiAnchored = async (selector: string) => {
       const original = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
       await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      const count = await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]').length`);
+      // An unavailable choice is listed only while it stays chosen (it reads "(not available)", last): cycling the others
+      // keeps every index valid, and clearing it is covered where unavailable Run choices are tested.
+      const count = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].filter(o=>!o.textContent.includes('(not available)')).length`);
       const padding = await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.settings-grid').style.paddingTop`);
       for (let index = 0; index < count; index++) for (let repeat = 0; repeat < 2; repeat++) {
         await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]')[${index}].click()`);
