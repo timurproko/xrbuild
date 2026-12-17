@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';
 import { parse, stringify } from 'yaml';
@@ -210,13 +211,16 @@ test('explicit Build preparation receives frozen identity and stops failure or c
   await assert.rejects(fs.access(path.join(repo, 'build/package-inputs')));
 });
 
-async function finished(panel: Panel, id: string) {
-  for (let i = 0; i < 200; i++) {
-    const j = panel.jobs.list().find((x) => x.id === id);
-    if (j && j.state !== 'running') return j;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error('job did not finish');
+async function finished(panel: Panel, id: number) {
+  const job = panel.jobs.get(id);
+  assert.ok(job, `Job ${id} is missing`);
+  // Wait for the actual terminal event so slow filesystem work doesn't race fixture teardown.
+  const watchdog = new AbortController();
+  try {
+    return await Promise.race([panel.jobs.wait(job), delay(30_000, undefined, { signal: watchdog.signal }).then(() => {
+      throw new Error(`Job ${id} (${job.title}) still ${job.state} after 30 seconds\n${job.lines.slice(-12).join('\n')}`);
+    })]);
+  } finally { watchdog.abort(); }
 }
 
 test('discovery: packagers declared in package.json#xrBuild.packager; broken ones reported, not fatal', async t => {
@@ -569,6 +573,8 @@ test('a published-only packager is discovered with its policy, ignores stored Em
   assert.equal(project.manifest!.plugins!.headset!.embed, 'false');
   const done = await finished(panel, (await panel.packageBuild(project, { version: '0.3.0' })).id);
   assert.equal(done.state, 'done', done.error ?? '');
+  const onDisk = JSON.parse(await fs.readFile(path.join(project.dir, 'xrb-project.json'), 'utf8'));
+  assert.equal(onDisk.plugins.headset.lastPackaged, '0.3.0', 'the terminal result includes the manifest write');
   const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
   assert.equal(Object.hasOwn(out, 'embed'), false, 'the legacy target input has no Embedded member');
   assert.equal(out.launchUrl, 'https://example.test/apps/glasses/');
@@ -667,7 +673,6 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
   const origin = `http://127.0.0.1:${port}`, exe = path.join(core, 'native/host/build/Release/app-host.exe');
   const build = async () => { const r = await fetch(`${origin}/api/projects/demo/package`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(await withReceipt(origin, 'POST', '/api/projects/demo/package')) }); return { status: r.status, json: await r.json() as any }; };
-  const ended = async (id: number) => { for (let i = 0; i < 500; i++) { const j = panel.jobs.get(id); if (j && ['done', 'failed', 'cancelled'].includes(j.state)) return j; await new Promise(r => setTimeout(r, 10)); } throw new Error('job did not end'); };
   const shipped = async (version: string) => JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', version, 'D1.pkg'), 'utf8')).payload['runtime/app-host.exe'];
   // A Rebuild that is replacing the host: the old one is gone until it ends, and it holds Rebuild's preparation lock.
   const rebuild = (content: string, gate: Promise<void>) => panel.jobs.start('host-rebuild', null, 'rebuild the host', async () => {
@@ -684,7 +689,7 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   assert.equal(first.status, 202, `queued, not refused: ${JSON.stringify(first.json)}`);
   assert.equal(first.json.state, 'queued');
   release(); await panel.jobs.wait(running);
-  const one = await ended(first.json.id);
+  const one = await finished(panel, first.json.id);
   assert.equal(one.state, 'done', one.error ?? '');
   assert.equal(Buffer.from(await shipped('1.0.0'), 'base64').toString(), 'exe-new', 'the package carries the host the Rebuild made');
 
@@ -698,9 +703,10 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   const second = await build();
   assert.equal(second.status, 202, `no "Rebuild the host first?" while a Rebuild is queued: ${JSON.stringify(second.json)}`);
   const started = async (ready: () => unknown) => { for (let i = 0; i < 500 && !ready(); i++) await new Promise(r => setTimeout(r, 10)); };
+  const queuedPackage = finished(panel, second.json.id);
   await started(() => releaseOther); releaseOther(); await panel.jobs.wait(other);
   await started(() => releaseQueued); releaseQueued(); await panel.jobs.wait(queued);
-  const two = await ended(second.json.id);
+  const two = await queuedPackage;
   assert.equal(two.state, 'done', two.error ?? '');
   assert.equal(Buffer.from(await shipped('1.0.1'), 'base64').toString(), 'exe-newer', 'the queued Build packages the host the queued Rebuild made');
 });
