@@ -7,12 +7,12 @@ import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
 import { deliveryChoice, manifestOn } from '../ui/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
-import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
+import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
-import { readActiveRunSlot, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
+import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
 import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
 
 /** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
@@ -20,6 +20,15 @@ function debugLayoutCount(view: RunSettingsView): number | null {
   if (view.missingLayouts === null) return null;
   const ids = (view.values as { debug?: { layoutIds?: string[] } }).debug?.layoutIds ?? [];
   return ids.filter(id => !view.missingLayouts!.includes(id)).length;
+}
+
+const layoutIdsOf = (values: unknown): unknown => (values as { debug?: { layoutIds?: unknown } } | null)?.debug?.layoutIds;
+/** Whether a write or an Apply over the shown library names Debug layouts; other actions never choose any. */
+function choosesLayouts(view: RunSettingsView, action: string, request: Record<string, unknown>): boolean {
+  const named = (ids: unknown) => Array.isArray(ids) && ids.length > 0;
+  if (action === 'write') return named(layoutIdsOf(request.values));
+  if (action !== 'apply' || request.libraryRevision !== view.libraryRevision) return false;
+  return named(layoutIdsOf(view.presets.find(preset => preset.id === request.presetId)?.values));
 }
 
 /** What the panel knows of the machine; each is asked for again whenever it decides something. */
@@ -94,6 +103,14 @@ export class RunSettings {
     if (typeof action !== 'string' || !Object.hasOwn(keys, action)) throw new HttpError(400, 'Run settings action is invalid');
     const request = fields(body, ['action', 'platform', 'revision', ...keys[action]]), platform = platformOf(request.platform), revision = text(request.revision, 'App Run settings revision');
     const { scope } = await this.app(p.key ?? p.id), before = platform === 'desktop' ? await this.view(p) : null;
+    // An unknown library (null) is not an empty one.
+    const shown = (view: RunSettingsView | null) => view?.platform === 'desktop' ? debugLayoutCount(view) : null;
+    // With no layout shown the saved overlay must be Off. It is saved Off before a current edit that chooses layouts, so a refused
+    // or interrupted selection never leaves a new choice with the overlay On. A stale request is left to be refused untouched.
+    if (before?.debugOverlayEnabled && shown(before) === 0 && revision === before.workingRevision && choosesLayouts(before, action, request)) {
+      await this.overlayOff(scope, before.localRevision);
+      this.changed(p);
+    }
     if (action === 'apply') await copyPortableRunPresetToWorkingCopy(this.workspace, scope, platform, { presetId: text(request.presetId, 'Run preset'), libraryRevision: text(request.libraryRevision, 'Run preset library revision') }, revision);
     else if (action === 'clear') await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'clear' });
     else {
@@ -103,15 +120,26 @@ export class RunSettings {
     }
     const after = await this.view(p);
     // An edit that leaves no Debug layout, or chooses one after there was none, turns the saved overlay Off before it is
-    // answered: it shows again only when switched on with layouts chosen. An unknown library (null) is not an empty one.
-    const shown = (view: RunSettingsView | null) => view?.platform === 'desktop' ? debugLayoutCount(view) : null;
+    // answered: it shows again only when switched on with layouts chosen.
     if (after.debugOverlayEnabled && before && (shown(after) === 0 || shown(before) === 0 && shown(after) !== null)) {
-      await saveRunLocalSettings(this.workspace, scope, false, after.localRevision);
+      await this.overlayOff(scope, after.localRevision);
       this.changed(p);
       return this.view(p);
     }
     this.changed(p);
     return after;
+  }
+  /** Saves the overlay Off; a local revision changed meanwhile (another write of the switch) is read again, twice at most. */
+  private async overlayOff(scope: PortableRunAppScope, revision: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try { await saveRunLocalSettings(this.workspace, scope, false, revision); return; }
+      catch (error) {
+        if (!(error instanceof HttpError && error.status === 409) || attempt >= 2) throw error;
+        const current = await readRunLocalSettings(this.workspace, scope);
+        if (!current.debugOverlayEnabled) return;
+        revision = current.revision;
+      }
+    }
   }
   /** The values with a screen picked from this panel's list. The screen is remembered first, so a saved slot always means one. */
   private async withMonitor(platform: RunPlatform, saved: PortableRunValues, handle: unknown): Promise<PortableRunValues> {

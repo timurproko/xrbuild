@@ -37,8 +37,10 @@ Follow-ups recorded in the Automation notes of #233, #235 and #234 and in their 
 
 ### Debug overlay Off (#234 FOLLOW-UP 2)
 
-In `RunSettingsApi.edit`, when the saved overlay is On, the Desktop view had no shown layout and the requested values (for `write`
-the request's values, for `apply` the preset's) choose at least one known layout, Off is saved **before** the working copy write.
+In `RunSettingsApi.edit`, when the saved overlay is On, the Desktop view had no shown layout, the request's working (and, for `apply`,
+library) revision is the one just read and the requested values (for `write` the request's values, for `apply` the preset's) name at
+least one layout, Off is saved **before** the working copy write. A stale request is refused without that write, as the existing
+"Preset changed or deleted before Apply" scenario requires.
 If that working write is then refused, the overlay stays Off with the old empty selection, which is the state the spec already
 requires for it. The emptying direction (n→0) keeps Off after the write but retries it up to twice on a 409 stale local revision,
 reading the local revision again each time; a different failure is reported as today.

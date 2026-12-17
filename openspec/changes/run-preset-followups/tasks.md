@@ -24,8 +24,8 @@ Targeted tests only, from the task checkout root in Git Bash with an owned `.art
 
 ## 4. Debug overlay Off ordering
 
-- [ ] 4.1 In `src/run-settings-api.ts`, save Off before a 0→n selection write (write and apply) when the overlay is On, and retry the n→0 Off on a stale local revision (two retries).
-- [ ] 4.2 Cover refused selection after Off and a concurrent local write while emptying in `test/run-settings-api.test.ts` / `test/run-operation-api.test.ts`.
+- [x] 4.1 In `src/run-settings-api.ts`, save Off before a current 0→n selection write (write and apply, only when the request's revisions are the shown ones) when the overlay is On, and retry the Off on a stale local revision (two retries).
+- [x] 4.2 Cover refused selection after Off, a stale choice that writes nothing, and a concurrent local write while emptying in `test/run-operation-api.test.ts`.
 
 ## 5. Settings page follow-ups
 
