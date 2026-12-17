@@ -2543,8 +2543,8 @@ ${target.identity.slug}`;
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
   async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
     // During refresh the service catalogs are deliberately empty: refuse admission before inspecting project or publication
-    // state, just as the other service consumers do. A host Rebuild in progress is waited for in the queue instead.
-    const waiting = this.jobs.running().some(job => job.kind === 'host-rebuild');
+    // state, just as the other service consumers do. A host Rebuild running or queued is waited for in the queue instead.
+    const waiting = this.jobs.active().some(job => job.kind === 'host-rebuild');
     if (!waiting && (this.changingPlugins || this.preparingRebuild)) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     // What is packaged is decided now, also for a Build that waits; only the host, plugins and compiled output are those found then.
     const admission = await this.admitDelivery(p, 'build', body), { settings } = admission, manifest = projectRunOperation(this.manifestOf(p), settings);
