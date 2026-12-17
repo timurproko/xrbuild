@@ -1,12 +1,12 @@
-// Pure Run value bindings and preset records through declarations. Inputs are frozen to catch mutation; expected
+// Pure Run value bindings through declarations. Inputs are frozen to catch mutation; expected
 // answers are literal base behavior (test/fixtures/run-model-baseline.ts), never computed by the model under test.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
-import { classifyRecord, sameParameterValue, readParameter, recordOf, runRegistry, sameValues, setPath, valuesOfRecord, writeParameter, defaultValue } from '../ui/run-model.js';
+import { sameParameterValue, readParameter, runRegistry, sameValues, setPath, writeParameter, defaultValue } from '../ui/run-model.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { HEADSET_DECLARATION, headsetRegistry } from './fixtures/headset-run-declaration.ts';
-import { BASELINE_FIELDS, BASELINE_RECORDS, BASELINE_RESET, BASELINE_SAME } from './fixtures/run-model-baseline.ts';
+import { BASELINE_FIELDS, BASELINE_SWITCH_FALLBACK } from './fixtures/run-model-baseline.ts';
 
 const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
 const param = (d: any, id: string) => d.parameters.find((p: any) => p.id === id);
@@ -69,52 +69,6 @@ test('a plugin parameter is stored in its owner namespace, never a path the requ
   assert.equal(readParameter(low, { manifest: { plugins: { visor: { run: { lowPower: true } } } }, ownerKey: 'visor' }), true);
   assert.equal(readParameter(low, { manifest: { plugins: { other: { run: { lowPower: true } } } }, ownerKey: 'visor' }), false);
   assert.deepEqual(setPath(freeze({ a: { b: 1 } }), 'a.b', undefined), {}, 'deleting prunes emptied parents');
-});
-
-test('records keep each built-in kind\'s shape and read back the same values', () => {
-  const registry = headsetRegistry();
-  for (const [kind, record] of Object.entries(BASELINE_RECORDS)) {
-    const { id: _id, name: _name, ...stored } = freeze(structuredClone(record)) as Record<string, unknown>;
-    const found = classifyRecord(registry, stored);
-    assert.ok('entry' in found && found.entry.declaration.presets.kind === kind, kind);
-    if (!('entry' in found)) continue;
-    assert.deepEqual(recordOf(found.entry, valuesOfRecord(found.entry, stored)), stored, `${kind} round-trips without a rewrite`);
-  }
-  const headset = registry.byKind('headset')!;
-  assert.deepEqual(valuesOfRecord(headset, { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { controllers: false } }),
-    { inputs: ['hand'], controllerModels: 'realistic', handRay: false }, 'absent fields read as defaults');
-  assert.deepEqual(recordOf(registry.byKind('desktop')!, { display: { display: 'desktop', monitor: 0 }, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false, dev: true }), BASELINE_RESET.desktop, 'Dev server never enters a record');
-  assert.deepEqual(recordOf(headset, valuesOfRecord(headset, BASELINE_RESET.headset)), BASELINE_RESET.headset);
-});
-
-test('classification: marker, match, fallback, owner-qualified and unavailable owners', () => {
-  const withHeadset = headsetRegistry(), builtins = runRegistry([withHeadset.entries[0], withHeadset.entries[1]], { reservedMarkers: ['headset'] });
-  const kind = (registry: any, record: object) => { const f = classifyRecord(registry, record); return 'entry' in f ? `${f.entry.declaration.presets.kind}${f.problem ? `!${f.problem}` : ''}` : `unavailable:${f.reason}`; };
-  assert.equal(kind(withHeadset, BASELINE_RECORDS.headset), 'headset');
-  assert.equal(kind(builtins, BASELINE_RECORDS.headset), 'unavailable:platform of headset settings is unavailable', 'never taken for Desktop while Headset is unavailable');
-  assert.equal(kind(builtins, BASELINE_RECORDS.browser), 'browser');
-  assert.equal(kind(builtins, { ...BASELINE_RECORDS.desktop, dev: true }), 'desktop', 'stray development fields are ignored');
-  assert.equal(kind(builtins, { ...BASELINE_RECORDS.desktop, platform: 'phone' }), 'desktop!Run preset platform is invalid');
-  assert.equal(kind(withHeadset, { ...BASELINE_RECORDS.headset, platform: 'browser' }), 'headset!A Browser run preset shows the app on a monitor', 'the base\'s envelope refusal comes first');
-  assert.equal(kind(builtins, { runPlatform: 'workspace:visor/visor', parameters: {} }), 'unavailable:platform workspace:visor/visor is unavailable');
-  assert.throws(() => valuesOfRecord(withHeadset.byKind('headset')!, { ...BASELINE_RECORDS.headset, headset: { startMode: 'framed' } }), /Run preset headset settings are invalid/);
-  assert.throws(() => valuesOfRecord(withHeadset.byKind('headset')!, { ...BASELINE_RECORDS.headset, inputs: ['controller'] }), /Run preset headset inputs do not match its settings/);
-  assert.equal(kind(builtins, { ...BASELINE_RECORDS.browser, display: 'sr-display' }), 'browser!A Browser run preset shows the app on a monitor', 'the version-one envelope, as the base');
-  assert.equal(kind(withHeadset, { ...BASELINE_RECORDS.headset, monitor: 3, fullscreen: true, flat: true }), 'headset', 'host fields of a Headset record are not its to judge (review B1)');
-});
-
-test('Custom comparison follows each declaration and ignores development-only values', () => {
-  const registry = headsetRegistry();
-  // In-memory values (not stored records) may carry a monitor as text: compared as a number.
-  assert.equal(sameParameterValue(param(desktop, 'display'), { display: 'desktop', monitor: 1 }, { display: 'desktop', monitor: '1' }), true);
-  // Headset values hold no host fields at all, so host fields cannot make a Headset preset Custom.
-  assert.deepEqual(Object.keys(valuesOfRecord(registry.byKind('headset')!, BASELINE_RESET.headset)), ['inputs', 'handRay', 'controllerModels']);
-  for (const { name, a, b, same } of BASELINE_SAME.filter(c => !['monitor compares as a number', 'Headset ignores the constant host fields'].includes(c.name))) {
-    const fa = classifyRecord(registry, a), fb = classifyRecord(registry, b);
-    if (!('entry' in fa) || !('entry' in fb)) { assert.fail(name); continue; }
-    if (fa.entry !== fb.entry) { assert.equal(same, false, name); continue; }
-    assert.equal(sameValues(fa.entry.declaration, valuesOfRecord(fa.entry, a), valuesOfRecord(fb.entry, b)), same, name);
-  }
 });
 
 // ---- Fields, locks, display options and tab selection (settings-run-lock-, run-field-layout-, live-input-,
@@ -200,9 +154,14 @@ test('Display offers monitors and display providers as the system names them', (
   assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 } }), ['desktop:0', ['desktop:0=Primary monitor'], false]);
   assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr] }), ['sr-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'sr-display=Studio 3D panel (3D)'], false]);
   assert.deepEqual(list({ value: { display: 'sr-display', monitor: 1 }, monitors, providers: [sr], monitorsOnly: true }), ['desktop:1', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'Browser: monitors only');
-  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 0 }, monitors, providers: [sr], disabled: ['sr-display'] }), ['desktop:0', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'a disabled provider is not offered and shows as the desktop');
-  assert.deepEqual(list({ value: { display: 'desktop', monitor: 3 }, monitors, loaded: false }), ['desktop:3', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel', 'desktop:3=Missing monitor (desktop)'], true]);
+  assert.deepEqual(list({ value: { display: 'sr-display', monitor: 0 }, monitors, providers: [sr], disabled: ['sr-display'] }), ['sr-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false], 'a disabled provider stays selected and is not offered');
+  assert.deepEqual(list({ value: { display: 'desktop', monitor: 3 }, monitors, loaded: false }), ['desktop:3', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], true]);
   assert.deepEqual(list({ value: { display: 'gone-display', monitor: 0 }, monitors }), ['gone-display', ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel'], false]);
+  // Screens chosen on this page are named by what the panel gave them; the saved one that is gone keeps its name.
+  const named = monitors.map(screen => ({ ...screen, option: screen.primary ? 'primary' : 'handle-1' }));
+  assert.deepEqual(list({ value: { display: 'desktop' }, monitor: { option: 'handle-1' }, monitors: named }), ['desktop:handle-1', ['desktop:primary=Office monitor', 'desktop:handle-1=Studio 3D panel'], false]);
+  const gone = displayOptions({ value: { display: 'desktop' }, monitor: { option: 'slot:gone', label: 'Wall' }, monitors: named });
+  assert.deepEqual([gone.value, gone.valueLabel, gone.options.length], ['desktop:slot:gone', 'Wall (not available)', 2]);
   const lone = { name: 'looking-glass', role: 'display', displayMode: '3D' };
   assert.deepEqual(list({ value: { display: 'desktop', monitor: 0 }, monitors, providers: [lone, { name: 'builtin', role: 'display', builtin: true }] })[1],
     ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'looking-glass=Studio 3D panel (3D)'], 'one provider and one secondary screen pair up');
@@ -286,4 +245,12 @@ test('Headset edits in the headset-inputs browser order store only what differs 
   ];
   let manifest: object = freeze({});
   for (const [p, value, expected] of steps) { manifest = freeze(writeParameter(p, value, manifest).manifest); assert.deepEqual(manifest, expected, `${p.id} = ${JSON.stringify(value)}`); }
+});
+
+test('switches without a saved preference read the base fallbacks (appRunOption)', () => {
+  for (const d of Object.values(BUILTIN_RUN_DECLARATIONS)) for (const c of BASELINE_SWITCH_FALLBACK) {
+    const source = { manifest: c.manifestFullscreen ? { plugins: { desktop: { fullscreen: true } } } : {}, preferences: {}, runDefaults: c.runDefaults };
+    const read = (id: string) => readParameter(d.parameters.find((p: any) => p.id === id)!, source);
+    assert.deepEqual([read('fullscreen'), read('flat')], [c.fullscreen, c.flat], `${d.platform} ${JSON.stringify(c)}`);
+  }
 });

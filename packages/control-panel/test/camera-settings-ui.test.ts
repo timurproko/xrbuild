@@ -28,10 +28,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(panel, /async preview\(p: Project, mode: RunMode[\s\S]*runner\.startPreview[\s\S]*case 'preview'/);
 
   // Exact key/alias precedence and copy timing execute in run-page-adapters and run-page-model tests.
-  assert.match(app, /const appRunOption = \(name, p\) => \{[\s\S]*runPreferenceRead\(keys, keys\.map\(key => localStorage\.getItem\(key\)\)\)[\s\S]*localStorage\.setItem\(resolved\.copy\.key, resolved\.copy\.value\)/);
+  assert.match(app, /function devPreference\(p\) \{[\s\S]*runPreferenceRead\(keys, keys\.map\(key => localStorage\.getItem\(key\)\)\)[\s\S]*localStorage\.setItem\(resolved\.copy\.key, resolved\.copy\.value\)/);
+  assert.doesNotMatch(app, /panel\.(flat|fullscreen|runPreset|platformSlot)\b/, 'the app\'s Run choices are kept by the panel, not by the browser');
   assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
-  assert.match(app, /const fullscreenMode = \(p\) => runPreference\('fullscreen', p\)/);
   assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
   assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
@@ -43,21 +43,18 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /runParameterHtml\(p, \{ dialog: true \}\)\.fields/);
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
-  // Preserve the untouched Headset choice through the platform flow before switching to Publish's Run platform.
-  // The switch still delegates to that flow before any per-surface publication form handling.
-  const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('/** Run toggles are app-level'));
+  // Opening a tab goes through the platform flow, before any per-surface form handling, and saves no platform.
+  const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('/** Dev server is how this browser'));
   assert.match(app, /const choosePlatform = \(p, surface, choice\) => platformFlow\.press\(p, surface, choice\);/);
-  assert.match(selectSurface, /if \(surface === 'publish' && isPackagedHeadset\(p\.manifest\) && !slotChoice\(p, 'build'\)\)\s*await choosePlatform\(p, 'build', platformChoiceOf\(p\.manifest\)\);\s*await platformFlow\.switchSurface\(p, surface\);/);
+  assert.doesNotMatch(selectSurface, /choosePlatform\(|runSettings\./, 'opening Publish from a Headset app replaces no saved platform');
   assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);
   assert.doesNotMatch(selectSurface, /writePlatformChoice\(|rebasePlatformChoice\(|selectPlatform\(|settingsWriter\.enqueue\(/, 'surface selection cannot bypass the platform flow');
   assert.match(app, /const renderPlatformChange = \(id, animate\) => \{[^\n]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
-  assert.match(app, /setAppRunOption\(edit\.preference\.name, p, edit\.preference\.value\)/);
-  // Item 31: a live view switch that fails is temporary like any run-time change, so it never saves the camera choice.
-  assert.doesNotMatch(app, /setAppRunOption\('flat', p, !preference\.value\)/);
-  assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
+  // Item 31: a live view switch is temporary like any run-time change, so it never saves the camera choice.
+  assert.match(app, /if \(effects\.live\) \{[\s\S]*?followRunningView\(p, edit\.preference, input\);\s*after\(\);\s*return;/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
   assert.match(app, /const manifestButton = `[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('more-vertical'\)/);
   assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
@@ -76,11 +73,12 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
-  assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*refreshedDesktopDisplay\(p\.manifest, state\.monitors\)[\s\S]*editRunParameter\(p, \{ type: 'hidden', name: menu\.dataset\.field, value: fallback/);
+  assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*renderDetail\(false\);/);
+  assert.doesNotMatch(app, /refreshedDesktopDisplay/, 'refreshing the displays never replaces the chosen one');
   assert.match(app, /viewSwitchable: started && !!run\.channelUrl && \(!run\.switchView \|\| !!run\.switchable\)/);
   assert.match(declarations, /Camera projection is perspective when on and orthographic \(flat\) when off\./);
   assert.match(app, /previewPath[\s\S]*app-preview-projection/);
-  assert.match(panel, /projection \} = resolveRun\(\{ operation: 'managed-launch', backend: 'preview',[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
+  assert.match(panel, /url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
   assert.match(app, /signalPreviewProjection\(p, preference\.value\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
@@ -93,9 +91,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
   // Run's one Start/Stop is the header's: disabled while the run starts or stops.
   assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*btn\.disabled = pending \|\|/);
-  assert.match(app, /resolveRun\(\{ operation: 'page-launch'[\s\S]*startManagedRun\(p, launch\.mode, launch\.flat[\s\S]*projectUrl\(p\.id\)\}\/preview`, \{ \.\.\.launch, token \}[\s\S]*startManagedRun\(p, launch\.mode, launch\.flat[\s\S]*projectUrl\(p\.id\)\}\/run`/);
+  assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/preview`, \{ receipt, mode, token \}\)\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
-  assert.match(panel, /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
+  // The Browser preview's window is launched from its own module (moved out of panel.ts).
+  assert.match(await fs.readFile(path.resolve(import.meta.dirname, '../src/preview-browser.ts'), 'utf8'), /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
   assert.match(fullscreenHtml, /iframe[^>]+xr-spatial-tracking/);
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);

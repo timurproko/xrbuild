@@ -1,13 +1,13 @@
 // The new portable Run model: one ordered preset list per Run platform for the workspace, in config/run/portable-presets.json, and
 // a separate working copy per app, in config/projects/<scope>/portable-run-working.json. Separate from the older Run presets and
-// app choices, which this never reads, imports or changes. Nothing uses it before the runtime cutover.
+// app choices, which this never reads or imports; the older preset file is only removed (retireOldRunPresets).
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogProject, ExtensionOrigin, ProjectCatalog } from './extension-catalog.ts';
 import { HttpError } from './http.ts';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
-import { assertPlainDirectories, readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
+import { assertPlainDirectories, readPortableFile, replacePortableFile, retirePortableFile, type PortableFile, type Retirement } from './portable-run-files.ts';
 import { isRunPlatform, plainList, plainRecord, pluginBlockId, portablePluginRegistry, PortableRunValueError, RUN_PLATFORMS, type PortablePluginRegistry } from './portable-run-plugins.ts';
 import { parsePortableRunValues, type PortableRunValues, type RunPlatform } from './portable-run-values.ts';
 import { liveId } from './projects.ts';
@@ -70,6 +70,9 @@ function authorizePlugins(platform: RunPlatform, values: PortableRunValues, save
 }
 
 const libraryFile = (core: string, workspace: string): PortableFile => ({ core, workspace, relative: 'config/run/portable-presets.json', label: 'The portable Run preset library', limit: LIBRARY_BYTES });
+/** The presets of the version before this model: never read or imported, only removed while that is safe. */
+export const retireOldRunPresets = (core: string, workspace: string): Promise<Retirement> =>
+  retirePortableFile({ core, workspace, relative: 'config/run/presets.json', label: 'The old Run preset file', limit: 0 });
 function parseLists(raw: Record<string, unknown>): PortableRunLists {
   const source = plainRecord(raw.lists, 'Lists', RUN_PLATFORMS), ids = new Set<string>();
   const list = <P extends RunPlatform>(platform: P): PortableRunPreset<P>[] => {
@@ -278,4 +281,39 @@ export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(
     if (!preset) throw new HttpError(404, 'Run preset is missing from this platform');
     (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
   });
+}
+
+// ---- App-local companions ----
+/** One small revisioned document beside the app's working copy: same address, same ownership check, never a preset value. */
+export interface PortableRunCompanion<T> {
+  read(): Promise<{ value: T | null; revision: string }>;
+  replace(revision: string, value: T): Promise<{ value: T; revision: string }>;
+}
+/** `parse` checks the stored fields named by `keys`; a document of another folder that used this name is refused, not shown. */
+export function portableRunCompanion<T extends object>(workspace: string, app: PortableRunAppScope, name: string, label: string, keys: string[], parse: (raw: Record<string, unknown>) => T): PortableRunCompanion<T> {
+  const scope = scopeOf(app), working = workingFile(workspace, scope);
+  const file: PortableFile = { ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 };
+  const valueOf = (bytes: Buffer | null): T | null => {
+    if (!bytes) return null;
+    const { owner, value } = decode(file, bytes, raw => ({ owner: raw.appFingerprint, value: parse(raw) }), ['appFingerprint', ...keys]);
+    if (owner !== scope.fingerprint) throw new HttpError(409, `${label} belongs to another app that used this name`);
+    return value;
+  };
+  return {
+    async read() {
+      await assertCurrent(scope);
+      const { bytes, revision } = await readPortableFile(file);
+      return { value: valueOf(bytes), revision };
+    },
+    async replace(revision, value) {
+      let saved: T;
+      const committed = await replacePortableFile([{ file, revision }], ([current]) => {
+        valueOf(current); // another owner's or an unreadable document is never replaced
+        const bytes = encode({ appFingerprint: scope.fingerprint, ...value });
+        saved = valueOf(bytes)!;
+        return bytes;
+      }, () => assertCurrent(scope));
+      return { value: saved!, revision: committed.revision };
+    },
+  };
 }

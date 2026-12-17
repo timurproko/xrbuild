@@ -8,6 +8,7 @@ import { launch, type PanelServer } from '../src/server.ts';
 import { normalizeReleaseCatalog, releaseCapabilityProblem } from '../src/publishers.ts';
 import { compareVersions, highestVersion, publicationProblems, suggestedVersion, versionProblem } from '../src/publication.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withReceipt } from './run-settings.client.ts';
 
 let repo: string;
 let port: number;
@@ -18,7 +19,8 @@ async function write(rel: string, data: string) {
   await fs.mkdir(path.dirname(path.join(repo, rel)), { recursive: true });
   await fs.writeFile(path.join(repo, rel), data);
 }
-function request(method: string, urlPath: string, body?: unknown) {
+async function request(method: string, urlPath: string, body?: unknown) {
+  body = await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, body as object);
   return new Promise<{ status: number; json: any }>((resolve, reject) => {
     const headers: Record<string, string> = { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` };
     const payload = body === undefined ? undefined : JSON.stringify(body);

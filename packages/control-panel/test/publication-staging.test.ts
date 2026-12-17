@@ -12,6 +12,7 @@ import { writeBuildReceipt } from '../src/publication.ts';
 import { readCleanupLedger, retryPendingCleanup } from '../src/cleanup-pending.ts';
 import { JOB_STAGING_OWNER, STAGE_KEEP, STAGE_MARKER, jobStagingRetry, type StageRemover } from '../src/job-staging.ts';
 import type { Job } from '../src/jobs.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 async function fixture(t: TestContext) {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'job-staging' }));
@@ -46,6 +47,10 @@ function publisher(f: Awaited<ReturnType<typeof fixture>>, publish: Publish, rel
     status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: publish as never, unpublish: async () => ({}),
     ...(releases ? { releases: { catalog: async () => ({ revision: 'r1', releases: [], requestedReleaseId: null, liveReleaseId: null, legacyLive: false }),
       publish: releases as never, activate: async () => ({}) as never, delete: async () => ({}) as never } } : {}) } as never }], problems: [] };
+}
+/** Build packages a page only for a headset. */
+async function useHeadset(f: Awaited<ReturnType<typeof fixture>>, platform = 'headset') {
+  const p = await f.project(); await f.panel.runSettings.saveSlot(p, { platform, revision: (await f.panel.runSettings.slot(p)).revision });
 }
 /** A target that reads every staged file after a delay, so disposal must wait for it. */
 async function readAll(app: string) {
@@ -83,16 +88,18 @@ test('publish and embedded Build freeze App values without rewriting the shared 
   await save({ appSettings, appSettingValues: { music: false } });
   assert.equal(pages.length, 2, 'saving settings does not touch the live release');
   assert.match(pages.at(-1)!, /__APP_SETTINGS__=\{"music":true\}/);
-  f.panel.packagers = { found: [{ dir: f.workspace, packager: { name: 'fixture', target: 'webxr', standalone: true, identityFields: [], validate: () => [],
+  f.panel.packagers = { found: [{ dir: f.workspace, plugin: { key: 'bundled:platform-headset' } as never, run: HEADSET_DECLARATION, packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [],
     async build(input: { app: string; out: string }) {
       packages.push(await fs.readFile(path.join(input.app, 'index.html'), 'utf8'));
       await fs.mkdir(input.out, { recursive: true });
       const file = path.join(input.out, 'demo.zip'); await fs.writeFile(file, 'fixture package');
       return { file, sizeBytes: 15 };
     } } as never }], problems: [] };
+  await useHeadset(f);
   const build = await f.finished(await f.panel.packageBuild(await f.project(), {}));
   assert.equal(build.state, 'done', build.error);
   assert.match(packages[0], /__APP_SETTINGS__=\{"music":false\}/);
+  await useHeadset(f, 'browser');
   await release();
   assert.match(pages[2], /__APP_SETTINGS__=\{"music":false\}/);
   assert.doesNotMatch(pages[2], /app-preview-token|app-panel/);
@@ -144,12 +151,13 @@ test('publication staging is disposed after every terminal job', async t => {
 
   // Package staging: success (its final package stays), failure and cancellation.
   let built = '', entered!: () => void;
-  const target = { name: 'fixture', target: 'webxr', standalone: true, identityFields: [], validate: () => [] };
-  f.panel.packagers = { found: [{ dir: f.workspace, packager: { ...target, build: async (input: any) => {
+  const target = { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [] };
+  f.panel.packagers = { found: [{ dir: f.workspace, plugin: { key: 'bundled:platform-headset' } as never, run: HEADSET_DECLARATION, packager: { ...target, build: async (input: any) => {
     built = input.app; await readAll(input.app);
     await fs.mkdir(input.out, { recursive: true }); const file = path.join(input.out, 'demo.zip'); await fs.writeFile(file, 'package');
     return { file, sizeBytes: 7 };
   } } as never }], problems: [] };
+  await useHeadset(f);
   job = await f.finished(await f.panel.packageBuild(await f.project(), {}));
   assert.equal(job.state, 'done', job.error ?? '');
   assert.match(built, /package-inputs[\\/]p-/); await assert.rejects(fs.access(built));

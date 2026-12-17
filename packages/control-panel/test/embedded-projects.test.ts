@@ -30,6 +30,8 @@ import { pruneWorkspaceOutputs, retentionRoots, walkGeneration, embeddedSourceLo
 import { isRetentionLock } from '../src/owned-lock.ts';
 import { embeddedProjectRoot, withEmbeddedProjectLock } from '../src/embedded-project-state.ts';
 import { spawnSync } from 'node:child_process';
+import { runSettingsClient } from './run-settings.client.ts';
+import { hostSelection } from './host-selection.ts';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'project-origins' });
@@ -135,17 +137,17 @@ test('bundled cached builds isolate installation, publish only output and pin pr
 test('failed and stale bundled caches block automatic fallback while pinned generations and personal choices survive', async t => {
   const f = await cacheFixture(t);
   const settings = await readProjectRunSettings(f.core, f.workspace, f.p);
-  await saveProjectRunSettings(f.core, f.workspace, f.p, { flat: true }, settings.revision);
+  await saveProjectRunSettings(f.core, f.workspace, f.p, { closeButton: true }, settings.revision);
   await rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
   const old = await resolveProjectOutput(f.core, f.workspace, f.p);
   await assert.rejects(rebuildBundledProject(f.core, f.workspace, f.p, { line() {}, async run() { throw new Error('fixture build failed'); } }), /fixture build failed/);
   assert.equal((await f.request('GET', '/preview/bundled%3Ademo/')).status, 409);
   assert.equal((await f.request('GET', projectPreviewRoute(f.p, old))).status, 200);
-  assert.equal((await readProjectRunSettings(f.core, f.workspace, f.p)).values.flat, true);
+  assert.equal((await readProjectRunSettings(f.core, f.workspace, f.p)).values.closeButton, true);
   await rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
   await f.write(f.core, 'packages/sdk/src/changed.ts', '// SDK update');
   assert.match((await resolveProjectOutput(f.core, f.workspace, f.p)).problem!, /inputs changed/);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' })).status, 409);
+  assert.equal((await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'built' })).status, 409);
   assert.equal((await f.request('GET', projectPreviewRoute(f.p, old))).status, 200);
 });
 
@@ -184,8 +186,8 @@ test('bundled rebuild API reserves jobs and blocks launches/settings until compl
   const response = await f.request('POST', '/api/projects/bundled%3Ademo/rebuild-app', {}); assert.equal(response.status, 202, response.text);
   await ready;
   // A Run pressed during the rebuild waits for it (queued), and can be cancelled before it starts.
-  const run = await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' });
-  assert.equal(run.status, 202, run.text);
+  const run = await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'built' });
+  assert.equal(run.status, 202, JSON.stringify(run.json));
   assert.equal(f.panel.jobs.get(run.json.id)!.state, 'queued');
   f.panel.jobs.cancel(run.json.id);
   assert.equal(f.panel.jobs.get(run.json.id)!.state, 'cancelled');
@@ -417,12 +419,12 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
   const icon = await fetch(`${f.url}api/projects/bundled%3Aarchive/demo/icon`, { headers: { origin: 'https://app.local' } });
   assert.equal(icon.headers.get('access-control-allow-origin'), 'https://app.local');
   await icon.arrayBuffer();
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Aarchive/demo/preview', { mode: 'dev' })).status, 409);
+  assert.equal((await runSettingsClient(f.url).act('bundled:archive/demo', 'preview', { mode: 'dev' })).status, 409);
   let launched = '';
   f.panel.launchBrowser = async url => { launched = url; return {} as never; };
   f.panel.runner.startPreview = async (_request, _mode, launch) => { await launch(null); };
-  const result = await f.request('POST', '/api/projects/bundled%3Aarchive/demo/preview', { mode: 'built' });
-  assert.equal(result.status, 200, result.text);
+  const result = await runSettingsClient(f.url).act('bundled:archive/demo', 'preview', { mode: 'built' });
+  assert.equal(result.status, 200, JSON.stringify(result.json));
   assert.match(launched, /preview\/bundled%3Aarchive\/demo\//);
   assert.equal(f.panel.jobs.list().length, 0);
   await assert.rejects(fs.access(path.join(f.workspace, 'build')));
@@ -437,8 +439,8 @@ test('native bundled run uses packaged entry and user-owned scoped config, icons
   const before = await snapshot(f.core);
   let run: any;
   f.panel.runner.start = async options => { run = options; };
-  const result = await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' });
-  assert.equal(result.status, 200, result.text);
+  const result = await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'built' });
+  assert.equal(result.status, 200, JSON.stringify(result.json));
   assert.equal(run.projectId, 'bundled:demo'); assert.equal(run.entryDir, path.join(dir, 'dist'));
   for (const prefix of ['--config=', '--icon=', '--record-hands=']) {
     const output = run.hostArgs.find((arg: string) => arg.startsWith(prefix)).slice(prefix.length);
@@ -446,9 +448,9 @@ test('native bundled run uses packaged entry and user-owned scoped config, icons
   }
   assert.equal(f.panel.jobs.list().length, 0);
   assert.deepEqual(await snapshot(f.core), before);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'dev' })).status, 409);
+  assert.equal((await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'dev' })).status, 409);
   const p = await f.bundled('demo');
-  await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: ['--render-icon=icon.png'] } }), /Prepare embedded/);
+  await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: ['--render-icon=icon.png'] } }, undefined, await hostSelection(f.panel, p.manifest!)), /Prepare embedded/);
 });
 
 test('copy strips deployment, signing, machine and generated state and belongs only to the selected project root', async t => {
@@ -541,8 +543,8 @@ test('personal settings inherit defaults, save only in the user workspace and re
   const initial = (await f.request('GET', '/api/projects/bundled%3Ademo/run-settings')).json;
   assert.deepEqual(initial.overrides, {}); assert.equal(initial.values.display, 'desktop');
   await assert.rejects(fs.access(path.join(f.workspace, 'config')));
-  const saved = await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { revision: initial.revision, overrides: { inputs: ['keyboard'], flat: true, monitor: 2 } });
-  assert.equal(saved.status, 200, saved.text); assert.equal(saved.json.values.flat, true);
+  const saved = await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { revision: initial.revision, overrides: { closeButton: true } });
+  assert.equal(saved.status, 200, saved.text); assert.equal(saved.json.values.closeButton, true);
   assert.equal((await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { revision: initial.revision, overrides: {} })).status, 409);
   assert.equal((await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { overrides: {} })).status, 400);
   const file = projectRunSettingsFile(f.core, f.workspace, p);
@@ -552,11 +554,11 @@ test('personal settings inherit defaults, save only in the user workspace and re
   await fs.chmod(path.join(dir, 'xrb-project.json'), 0o644);
   await f.write(dir, 'xrb-project.json', { ...p.manifest, plugins: { desktop: { fullscreen: true } } });
   const defaultsChanged = (await f.request('GET', '/api/projects/bundled%3Ademo/run-settings')).json;
-  assert.equal(defaultsChanged.values.fullscreen, true); assert.equal(defaultsChanged.values.monitor, 2);
+  assert.equal(defaultsChanged.values.fullscreen, true); assert.equal(defaultsChanged.values.closeButton, true);
   assert.equal((await f.request('DELETE', '/api/projects/bundled%3Ademo/run-settings', { revision: saved.json.revision })).status, 409);
   const reset = await f.request('DELETE', '/api/projects/bundled%3Ademo/run-settings', { revision: defaultsChanged.revision });
   assert.equal(reset.status, 200, reset.text); assert.deepEqual(reset.json.overrides, {});
-  assert.equal(reset.json.values.monitor, 0); assert.equal(reset.json.values.fullscreen, true);
+  assert.equal(reset.json.values.closeButton, undefined); assert.equal(reset.json.values.fullscreen, true);
   assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/copy', { folder: 'copy' })).status, 201);
   assert.equal((await f.request('GET', '/api/projects/copy/run-settings')).status, 409);
 });
@@ -565,13 +567,13 @@ test('independent settings writers cannot lose an update and leave no temporary 
   const f = await fixture(t); await f.project(f.embedded, 'core', 'demo');
   const p = await f.bundled('demo'), initial = await readProjectRunSettings(f.core, f.workspace, p);
   const source = `import { saveProjectRunSettings } from ${JSON.stringify(import.meta.resolve('../src/project-run-settings.ts'))};
-    const [core, workspace, project, revision, monitor] = process.argv.slice(1);
-    try { await saveProjectRunSettings(core, workspace, JSON.parse(project), {monitor: Number(monitor)}, revision); console.log('saved'); }
+    const [core, workspace, project, revision, choice] = process.argv.slice(1);
+    try { await saveProjectRunSettings(core, workspace, JSON.parse(project), {closeButton: choice % 2 === 0}, revision); console.log('saved'); }
     catch (error) { if (error.status !== 409) throw error; console.log('conflict'); }`;
-  const results = await Promise.all([1, 2, 3, 4].map(monitor => promisify(execFile)(process.execPath, ['--input-type=module', '-e', source, f.core, f.workspace, JSON.stringify(p), initial.revision, String(monitor)])));
+  const results = await Promise.all([1, 2, 3, 4].map(choice => promisify(execFile)(process.execPath, ['--input-type=module', '-e', source, f.core, f.workspace, JSON.stringify(p), initial.revision, String(choice)])));
   assert.equal(results.filter(result => result.stdout.trim() === 'saved').length, 1);
   const current = await readProjectRunSettings(f.core, f.workspace, p);
-  assert.ok(current.values.monitor >= 1 && current.values.monitor <= 4);
+  assert.equal(typeof current.values.closeButton, 'boolean');
   assert.deepEqual(await fs.readdir(path.dirname(projectRunSettingsFile(f.core, f.workspace, p))), ['run.json']);
 });
 
@@ -589,8 +591,8 @@ test('settings writers acquire volatile locks exclusively without canonicalizing
     return nativeRealpath(...args);
   });
   try {
-    const saved = await saveProjectRunSettings(f.core, f.workspace, p, { monitor: 2 }, initial.revision);
-    assert.equal(saved.values.monitor, 2);
+    const saved = await saveProjectRunSettings(f.core, f.workspace, p, { closeButton: true }, initial.revision);
+    assert.equal(saved.values.closeButton, true);
   } finally { mock.mock.restore(); }
   assert.equal(refused, 0, 'only the lock parent should be canonicalized; wx owns leaf creation atomically');
   await assert.rejects(fs.access(lock));
@@ -619,24 +621,24 @@ test('exclusive settings locks refuse hardlinked and junction leaves without tou
 test('personal settings isolate core/source/workspace identities and reject a foreign copied record', async t => {
   const f = await fixture(t); await f.project(f.embedded, 'core', 'demo');
   const p = await f.bundled('demo'), original = await readProjectRunSettings(f.core, f.workspace, p);
-  await saveProjectRunSettings(f.core, f.workspace, p, { flat: true }, original.revision);
+  await saveProjectRunSettings(f.core, f.workspace, p, { closeButton: true }, original.revision);
   const other = path.join(f.root, 'other-core'); await fs.mkdir(other);
   await f.project(path.join(other, 'embedded'), 'core', 'demo');
   const q = (await discoverProjectCatalog(other, f.workspace, f.projects)).projects.find(record => record.key === 'bundled:demo')!.project;
-  assert.equal((await readProjectRunSettings(other, f.workspace, q)).values.flat, false);
+  assert.equal((await readProjectRunSettings(other, f.workspace, q)).values.closeButton, undefined);
   const file = projectRunSettingsFile(other, f.workspace, q);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.copyFile(projectRunSettingsFile(f.core, f.workspace, p), file);
   await assert.rejects(readProjectRunSettings(other, f.workspace, q), /another source/);
-  assert.equal((await readProjectRunSettings(f.core, path.join(f.root, 'new-user'), p)).values.flat, false);
+  assert.equal((await readProjectRunSettings(f.core, path.join(f.root, 'new-user'), p)).values.closeButton, undefined);
 });
 
 test('unsupported overrides, malformed/oversized/linked state and foreign locks never overwrite saved bytes', async t => {
   const f = await fixture(t); await f.project(f.embedded, 'core', 'demo');
   const p = await f.bundled('demo'), initial = await readProjectRunSettings(f.core, f.workspace, p);
-  for (const overrides of [{ publication: {} }, { plugins: {} }, { host: {} }, { entry: '../outside' }, { inputs: ['none'] }, { inputs: ['mouse', 'mouse'] }, { monitor: -1 }, { monitor: 0.5 }, { fullscreen: 'yes' }, { display: '--config=x' }])
+  for (const overrides of [{ publication: {} }, { plugins: {} }, { host: {} }, { entry: '../outside' }, { inputs: ['mouse'] }, { monitor: 1 }, { fullscreen: true }, { flat: true }, { display: 'desktop' }, { handPreset: 'default' }, { cursor: 'ring' }, { cursorScale: 2 }, { debugPreset: 'none' }, { closeButton: 'yes' }])
     await assert.rejects(saveProjectRunSettings(f.core, f.workspace, p, overrides, initial.revision), /unsupported field or invalid value/);
-  const saved = await saveProjectRunSettings(f.core, f.workspace, p, { flat: true }, initial.revision);
+  const saved = await saveProjectRunSettings(f.core, f.workspace, p, { closeButton: true }, initial.revision);
   const file = projectRunSettingsFile(f.core, f.workspace, p), bytes = await fs.readFile(file);
   const lock = path.join(path.dirname(file), 'run.lock'); await fs.writeFile(lock, 'another writer');
   await assert.rejects(saveProjectRunSettings(f.core, f.workspace, p, {}, saved.revision), /writer/);
@@ -647,7 +649,7 @@ test('unsupported overrides, malformed/oversized/linked state and foreign locks 
     assert.equal(response.status, 409); assert.ok(!response.text.includes('do-not-echo'));
     const info = (await f.request('GET', '/api/projects/bundled%3Ademo')).json;
     assert.equal(info.runSettings, null); assert.match(info.runSettingsProblem, /invalid/);
-    assert.equal((await f.request('POST', '/api/projects/bundled%3Ademo/run', { mode: 'built' })).status, 409);
+    assert.equal((await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'built' })).status, 409);
     await assert.rejects(saveProjectRunSettings(f.core, f.workspace, p, {}, saved.revision), /invalid/);
     assert.deepEqual(await fs.readFile(file), bad);
   }
@@ -662,42 +664,36 @@ test('unsupported overrides, malformed/oversized/linked state and foreign locks 
   assert.deepEqual(await snapshot(f.core), before);
 });
 
-test('native and browser launches consume saved settings while per-run options remain temporary', async t => {
+test('bundled launches take the app\'s saved Run choices; personal settings and the request hold none of them', async t => {
   const f = await fixture(t); await f.project(f.embedded, 'core', 'native'); await f.project(f.embedded, 'core', 'web', { target: 'webxr' });
   await f.write(f.core, 'native/host/build/Release/app-host.exe', 'not executable');
-  const before = await snapshot(f.core);
+  const before = await snapshot(f.core), client = runSettingsClient(f.url);
   for (const id of ['native', 'web']) {
-    const p = await f.bundled(id), current = await readProjectRunSettings(f.core, f.workspace, p);
-    await saveProjectRunSettings(f.core, f.workspace, p, { inputs: ['keyboard'], monitor: 2, fullscreen: true, flat: true }, current.revision);
+    const p = await f.bundled(id), current = await readProjectRunSettings(f.core, f.workspace, p), file = projectRunSettingsFile(f.core, f.workspace, p);
+    await saveProjectRunSettings(f.core, f.workspace, p, { closeButton: true }, current.revision);
+    // A record from before the Run store: its Run fields are ignored and go with the next save.
+    const record = JSON.parse(await fs.readFile(file, 'utf8')); await fs.writeFile(file, JSON.stringify({ ...record, overrides: { ...record.overrides, inputs: ['mouse'], monitor: 2, fullscreen: false, flat: false, debugPreset: 'cameras' } }));
+    const old = await readProjectRunSettings(f.core, f.workspace, p); assert.deepEqual(old.overrides, { closeButton: true }); assert.equal(old.values.monitor, 0);
+    await saveProjectRunSettings(f.core, f.workspace, p, old.overrides, old.revision); assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).overrides, { closeButton: true });
+    await client.choose(`bundled:${id}`, { general: { inputs: ['keyboard'], fullscreen: true, perspective: false } });
   }
   let run: any; f.panel.runner.start = async options => { run = options; };
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { mode: 'built' })).status, 200);
-  assert.equal(run.flat, true); assert.equal(run.mouseEnabled, false);
+  assert.equal((await client.act('bundled:native', 'run', { mode: 'built' })).status, 200);
+  assert.equal(run.flat, true); assert.equal(run.mouseEnabled, false); assert.equal(run.closeButton, true);
   assert.ok(run.hostArgs.includes('--camera-projection=orthographic'));
   assert.ok(!run.hostArgs.some((arg: string) => arg.startsWith('--view=')), 'desktop needs no external display view override');
-  const configFile = run.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice('--config='.length);
-  const config = JSON.parse(await fs.readFile(configFile, 'utf8'));
-  assert.deepEqual(config.inputs, ['keyboard']); assert.equal(config.plugins.desktop.monitor, 2); assert.equal(config.plugins.desktop.fullscreen, true);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { mode: 'built', flat: false, monitor: 0, fullscreen: false })).status, 200);
-  assert.equal(run.flat, false);
-  assert.ok(run.hostArgs.includes('--camera-projection=perspective'));
-  const temporary = JSON.parse(await fs.readFile(configFile, 'utf8'));
-  assert.deepEqual([temporary.plugins.desktop.fullscreen, temporary.plugins.desktop.monitor], [false, 0]);
-  assert.equal((await f.request('GET', '/api/projects/bundled%3Anative/run-settings')).json.values.flat, true);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Anative/run', { fullscreen: 'true' })).status, 400);
-  assert.equal((await f.request('POST', '/api/projects/bundled%3Aweb/preview', { mode: 'built', monitor: -1 })).status, 400);
-  let browser: any; f.panel.launchBrowser = async (url, _port, monitor, fullscreen) => { browser = { url, monitor, fullscreen }; return {} as never; };
+  const config = JSON.parse(await fs.readFile(run.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice('--config='.length), 'utf8'));
+  assert.deepEqual(config.inputs, ['keyboard']); assert.deepEqual(config.plugins.desktop, { fullscreen: true, monitor: 0 });
+  for (const field of [{ flat: false }, { fullscreen: false }, { monitor: 0 }]) {
+    assert.equal((await client.act('bundled:native', 'run', { mode: 'built', ...field })).status, 400); assert.equal((await client.act('bundled:web', 'preview', { mode: 'built', ...field })).status, 400);
+  }
+  let browser: any; f.panel.launchBrowser = async (url, _port, placement, fullscreen) => { browser = { url, placement, fullscreen }; return {} as never; };
   f.panel.runner.startPreview = async (_request, _mode, launch) => { await launch(null); };
-  const preview = await f.request('POST', '/api/projects/bundled%3Aweb/preview', { mode: 'built' });
-  assert.equal(preview.status, 200, preview.text); assert.equal(preview.json.monitor, 2); assert.equal(preview.json.fullscreen, true);
-  assert.equal(browser.monitor, 2); assert.equal(browser.fullscreen, true);
+  const preview = await client.act('bundled:web', 'preview', { mode: 'built' });
+  assert.equal(preview.status, 200, JSON.stringify(preview.json)); assert.equal(preview.json.fullscreen, true);
+  assert.deepEqual([browser.placement, browser.fullscreen], [{ kind: 'primary' }, true]);
   const query = new URL(browser.url).searchParams;
   assert.equal(query.get('app-camera'), 'orthographic'); assert.equal(query.get('app-mouse'), '0');
-  const windowed = await f.request('POST', '/api/projects/bundled%3Aweb/preview', { mode: 'built', flat: false, fullscreen: false, monitor: 0 });
-  assert.equal(windowed.status, 200, windowed.text);
-  assert.deepEqual([browser.fullscreen, browser.monitor, new URL(browser.url).searchParams.get('app-camera')], [false, 0, 'perspective']);
-  const saved = (await f.request('GET', '/api/projects/bundled%3Aweb/run-settings')).json.values;
-  assert.deepEqual([saved.flat, saved.fullscreen, saved.monitor], [true, true, 2]);
   assert.deepEqual(await snapshot(f.core), before);
 });
 
@@ -715,7 +711,7 @@ test('settings updates refuse active project work and launch preparation, then r
   let starting!: () => void; const ready = new Promise<void>(resolve => { starting = resolve; });
   gate = new Promise<void>(resolve => { release = resolve; });
   f.panel.runner.startPreview = async () => { starting(); await gate; };
-  const launch = f.panel.preview(p, 'built', undefined, 'fixture-token', { clientPort: 1 }); await ready;
+  const launch = f.panel.preview(p, 'built', 'fixture-token', { clientPort: 1 }); await ready;
   await assert.rejects(f.panel.saveRunSettings(p, {}, settings.revision), /browser preview is being prepared/);
   release(); await launch;
   Object.defineProperty(f.panel.runner, 'projectId', { configurable: true, value: p.id });
@@ -735,9 +731,7 @@ test('browser selects duplicate origins and copies a bundled project into editab
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="bundled:demo"]').draggable`), true);
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="demo"]').draggable`), true);
     const legacy = await f.request('GET', '/api/projects/bundled%3Ademo/run-settings');
-    assert.equal((await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { revision: legacy.json.revision, overrides: { flat: true, monitor: 2 } })).status, 200);
-    await navigate(f.url, `!!document.querySelector('#act-flat:checked')`);
-    assert.equal(await evaluate(`!!document.querySelector('#act-flat:checked')`), true);
+    assert.equal((await f.request('PUT', '/api/projects/bundled%3Ademo/run-settings', { revision: legacy.json.revision, overrides: { closeButton: true } })).status, 200);
     const copied = await f.request('POST', '/api/projects/bundled%3Ademo/copy', { folder: 'custom-demo' });
     assert.equal(copied.status, 201, copied.text);
     for (let i = 0; i < 100 && !await evaluate(`!!document.querySelector('.proj[data-id="custom-demo"]')`); i++) await sleep(100);

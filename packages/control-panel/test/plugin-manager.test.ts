@@ -6,6 +6,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
+import { hostSelection } from './host-selection.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });
@@ -111,22 +112,17 @@ test('hidden implementation components do not become separate manager rows', asy
     assert.deepEqual(await panel.managedPlugins(), []);
 });
 
-test('disabled display/platform retain fallback but Hand never silently loses its source', async t => {
+test('a Hand whose plugin is disabled is refused, and no screen of the author enters the host configuration', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-disabled-fallback' });
   const id = `fallback-${path.basename(workspace)}`;
-  const manifest = { name: 'Fallback', kind: 'app' as const, display: 'stereo-panel', platform: 'station',
-    inputs: ['mouse', 'keyboard', 'tracker'], plugins: { desktop: { monitor: 1 } } };
-    await savePluginPrefs(workspace, { disabled: ['display-stereo-panel', 'input-tracker', 'platform-station'], settings: {}, panelSettings: {} });
+  const manifest = { name: 'Fallback', kind: 'app' as const, display: 'desktop', inputs: ['mouse', 'keyboard', 'tracker'], plugins: { desktop: { monitor: 1 } } };
+    await savePluginPrefs(workspace, { disabled: ['input-tracker'], settings: {}, panelSettings: {} });
     const panel = new Panel(workspace, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
-    await assert.rejects(panel.hostArgs({ id, dir: workspace, manifest } as Parameters<Panel['hostArgs']>[0], manifest), /Hand requires a provider choice/);
+    await assert.rejects(hostSelection(panel, manifest), /Hand requires a provider choice/);
     const browserOnly = { ...manifest, inputs: ['mouse', 'keyboard'] };
-    const args = await panel.hostArgs({ id, dir: workspace, manifest: browserOnly } as Parameters<Panel['hostArgs']>[0], browserOnly,
-      { fullscreen: false, monitor: 1 });
+    const args = await panel.hostArgs({ id, dir: workspace, manifest: browserOnly } as Parameters<Panel['hostArgs']>[0], browserOnly, { fullscreen: false }, await hostSelection(panel, browserOnly));
     const config = JSON.parse(await fs.readFile(args[0].slice('--config='.length), 'utf8'));
-    assert.deepEqual({ display: config.display, platform: config.platform, inputs: config.inputs, monitor: config.plugins.desktop.monitor },
-      { display: 'desktop', platform: '', inputs: ['mouse', 'keyboard'], monitor: 0 });
-    assert.equal(manifest.display, 'stereo-panel');
-    assert.equal(manifest.platform, 'station');
+    assert.deepEqual([config.display, config.platform, config.inputs, config.plugins.desktop.monitor], ['desktop', '', ['mouse', 'keyboard'], 0]);
 });
 
 test('packager-only plugin uses a short name and package metadata, without a native provider', async t => {

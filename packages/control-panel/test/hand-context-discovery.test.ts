@@ -12,6 +12,7 @@ import { listProviders } from '../src/host-build.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { providerRunSchemas } from '../src/project-provider-settings.ts';
 import { appLaunchUrl, appResumeUrl } from '@app/runtime/core';
+import { hostSelection } from './host-selection.ts';
 
 async function fixture(t: TestContext) {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'hand-context' }));
@@ -112,9 +113,9 @@ test('disabled duplicate runtime names affect presentation only, never usable di
     assert.deepEqual(registry.problems, [], 'disabled-only collisions do not become active discovery errors');
     const manifest = { name: 'Demo', kind: 'app' as const, inputs: ['hand'] };
     await f.choose('workspace:b', 'live');
-    await assert.rejects(f.app.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<typeof f.app.panel.hostArgs>[0], manifest), /disabled/);
+    await assert.rejects(hostSelection(f.app.panel, manifest), /disabled/);
     await f.choose('workspace:a', 'live');
-    const args = await f.app.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<typeof f.app.panel.hostArgs>[0], manifest);
+    const args = await f.app.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<typeof f.app.panel.hostArgs>[0], manifest, undefined, await hostSelection(f.app.panel, manifest));
     const config = JSON.parse(await fs.readFile(args[0].slice('--config='.length), 'utf8'));
     assert.equal(config.input, 'live'); assert.deepEqual(config.plugins.live, { gain: 1 });
     const schemas = await providerRunSchemas(f.core, f.workspace, { id: 'demo', dir: f.root, manifest } as Parameters<typeof providerRunSchemas>[2], { inputs: ['hand'] }, { probe: (c, w) => probe(c, w, false) });
@@ -125,7 +126,7 @@ test('disabled duplicate runtime names affect presentation only, never usable di
     const conflicted = await discoverHandProviders(f.core, f.workspace, probe);
     assert.equal(conflicted.providers.find(p => p.owner === 'workspace:a')?.available, false);
     assert.equal(conflicted.providers.find(p => p.owner === 'workspace:b')?.available, false);
-    await assert.rejects(f.app.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<typeof f.app.panel.hostArgs>[0], manifest), /missing|rejected|unsafe/);
+    await assert.rejects(hostSelection(f.app.panel, manifest), /missing|rejected|unsafe/);
     assert.deepEqual((await readHandsState(f.core, f.workspace)).provider, { owner: 'workspace:a', id: 'live' }, 'an enabled conflict is not silently replaced by synthetic input');
   } finally { await f.close(); }
 });

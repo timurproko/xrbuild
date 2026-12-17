@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { appVersionDocument } from '../src/publication.ts';
 import { getAppVersion } from '@app/runtime/core';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withReceipt } from './run-settings.client.ts';
 
 const freePort = async () => {
   const probe = http.createServer(); await new Promise<void>(r => probe.listen(0, '127.0.0.1', r));
@@ -75,7 +76,7 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
     return localPublish(o);
   };
   await new Promise<void>(r => panel.server.listen(port, '127.0.0.1', r));
-  const request = (method: string, urlPath: string, body?: unknown) => new Promise<{ status: number; json: any }>((resolve, reject) => {
+  const request = async (method: string, urlPath: string, given?: unknown) => { const body = await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, given as object); return new Promise<{ status: number; json: any }>((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request({ host: '127.0.0.1', port, path: urlPath, method, headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) } }, (res) => {
       const chunks: Buffer[] = [];
@@ -83,7 +84,7 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
       res.on('end', () => { let json: any = null; try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* not JSON */ } resolve({ status: res.statusCode ?? 0, json }); });
     });
     req.on('error', reject); req.end(payload);
-  });
+  }); };
   const done = async (response: { status: number; json: any }) => {
     assert.equal(response.status, 202, JSON.stringify(response.json));
     const job = await panel.panel.jobs.wait(panel.panel.jobs.get(response.json.id)!);

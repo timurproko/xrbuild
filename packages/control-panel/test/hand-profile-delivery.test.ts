@@ -9,6 +9,7 @@ import { LiveHands, sendHandProfile } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl, HandProfileReceiver } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { runOperationFixture } from './run-operation.fixture.ts';
 
 test('native controller waits for matching SDK ack, not a host send; stale ack cannot claim success', async () => {
   const live = new LiveHands(handProfile(), 'a'.repeat(64)), applied: number[] = [];
@@ -55,4 +56,16 @@ test('isolated browser run receives Apply through scoped endpoint, ignores stale
     const next = await get(); assert.equal(next.profile.offsetMm.x, 20);
     (panel.runner as any).s.phase = 'idle'; assert.equal((await fetch(endpoint)).status, 404);
   } finally { await app.close(); }
+});
+
+test('tuning an admitted run stays in that run: its preset and later runs are unchanged, and a late edit is refused', async t => {
+  const f = await runOperationFixture(t), id = await f.tracker('Page hand', 'webxr', 1.2); await f.client.choose('page', { general: { inputs: ['hand'] }, hands: { presetId: id } });
+  const file = path.join(f.workspace, 'config/hands/presets.json'), stored = await fs.readFile(file, 'utf8'), open = () => f.client.act('page', 'preview', { mode: 'built' }), hands = async (preset: string) => (await f.client.request('GET', `/api/hands?presetId=${encodeURIComponent(preset)}`));
+  assert.equal((await open()).status, 200); const run = f.panel.runHands.id, live = f.panel.liveHands, own = (await hands(run)).json; assert.equal(own.profile.sizeFactor, 1.2);
+  const apply = (state: any, sizeFactor: number) => f.client.request('POST', '/api/hands/apply', { presetId: run, profile: { ...state.profile, sizeFactor }, revision: state.revision, registryRevision: state.registryRevision });
+  const reply = await apply(own, .9); assert.equal(reply.status, 200, JSON.stringify(reply.json)); assert.equal(live.envelope.profile.sizeFactor, .9); assert.equal((await apply(own, .8)).status, 409, 'a stale edit of the same run');
+  assert.equal(await fs.readFile(file, 'utf8'), stored, 'the preset is not edited'); assert.equal((await hands(id)).json.profile.sizeFactor, 1.2);
+  const last = (await hands(run)).json; f.idle(); assert.equal((await apply(last, .7)).status, 409); assert.equal(f.panel.runHands, null);
+  assert.equal((await open()).status, 200); assert.notEqual(f.panel.runHands.id, run); assert.equal(f.panel.liveHands.envelope.profile.sizeFactor, 1.2); assert.equal((await apply(last, .7)).status, 409, 'nor does it reach the next run');
+  assert.equal(await fs.readFile(file, 'utf8'), stored);
 });

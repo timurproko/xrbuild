@@ -9,6 +9,7 @@ import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
 import { FakeDocument } from '@xr-build/charts/testing';
+import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -61,8 +62,9 @@ test('launch resolution freezes the chosen preset, None omits it, and the shortc
     assert.deepEqual(config?.preset.cards, CAMERAS_CARDS);
     assert.equal(config?.shortcut, 'Ctrl+KeyD'); assert.equal(config?.module, 'http://127.0.0.1:1234/debug/tools/cards.mjs');
     assert.equal(await tools.resolve('none', 'http://127.0.0.1'), undefined);
-    const inactive=await tools.nativeConfig('none','http://127.0.0.1');assert.equal(inactive?.available,false);assert.equal(inactive?.shortcut,'Ctrl+KeyD');assert.deepEqual(inactive?.preset.cards,[],'managed availability keeps only the shell shortcut, not widgets');
-    assert.equal(await tools.packageSnapshot('none'),undefined,'offline packages still omit inactive Debug entirely');
+    await storeDebugLayouts(root);
+    const inactive = tools.managedConfig((await tools.operationState())!, null, 'http://127.0.0.1'); assert.equal(inactive.available, false); assert.equal(inactive.shortcut, 'Ctrl+KeyD'); assert.deepEqual(inactive.preset.cards, [], 'managed availability keeps only the shell shortcut, not widgets');
+    assert.equal(await debugPackage(tools, []), undefined, 'offline packages still omit inactive Debug entirely');
     const dir = path.join(root, 'config/plugins/debug'); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify({ shortcut: 'Alt+F3' }));
     assert.equal((await tools.status()).shortcut, 'Alt+F3');

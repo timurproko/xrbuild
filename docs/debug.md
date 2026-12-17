@@ -68,9 +68,10 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 ## Presets
 
 Presets live in the selected workspace, `config/plugins/debug/presets.json`, so every browser sees the same presets
-and card order. The sliders-style Presets icon opens the same shared menu as Hands. Choose a preset, use Add preset, or right-click a row to rename, duplicate or delete. Drag rows (or use Alt+Up/Down) to reorder them: the first is the default, without a suffix or separate default action. **Reset to defaults** restores the built-ins (Performance, Cameras, Everything) while keeping your own presets and order. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
+and card order. The sliders-style Presets icon opens the same shared menu as Hands. Choose a preset, use Add preset, or right-click a row to rename, duplicate or delete. Drag rows (or use Alt+Up/Down) to reorder them: the first is the default, without a suffix or separate default action. **Reset to defaults** restores the built-ins (Performance, Cameras, System) while keeping your own presets and order. Built-ins that are still there are restored in place; deleted ones come back as new presets. If all 64 places are taken, it asks you to delete some first. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
 shows the built-ins with a notice; the next save keeps a copy as `presets.corrupt.json` and replaces it. Two
-browsers editing at once never overwrite each other: the later save reloads the current presets instead.
+browsers or panels editing at once never overwrite each other: the later save reloads the current presets instead.
+The panel gives every preset its id and never uses one twice, so an app can never come to show another preset than the one chosen for it.
 
 The right-hand sidebar has **Widgets** and **Overlay** tabs, plus the shared preset-menu icon at the right edge. Inline naming retains the menu's dimensions and has Apply/Cancel icons, Enter and Escape.
 It fits the active tab's content beside the framed widget area on desktop, with a viewport cap and internal scrolling for long content, and
@@ -85,7 +86,7 @@ running must be stopped explicitly; Debug never replaces or stops it. Pending ac
 Opening Debug never launches anything. Leaving Debug or hiding its browser tab stops the graph-preview session, including pending preparation, without stopping ordinary app runs. The explicit first Start may prepare an outdated native host only, through
 the normal job dialog, without building apps or refreshing unrelated service caches.
 
-Fresh app preferences default Debug to Off. The permanent Debug card header alone exposes the preset and enable switch, preserving explicit choices and the last profile; app Settings does not duplicate these controls. The selected profile (or none) is passed to future launches and packages. Explicit app-header choices also update that same authenticated running app's overlay; unrelated app selections do not retarget it. Offline/packaged snapshots remain independent.
+Fresh apps have the in-app overlay off. Which layouts an app shows and whether the overlay shows in it are saved by the panel, not by the browser, so every browser and the next Run and Build use them. See [Per-app layouts](#per-app-layouts).
 
 The app header's switch, title and reusable compact profile dropdown share a vertical center with balanced top/bottom spacing; the popup aligns to its right edge. See [shared UI components](ui-components.md).
 
@@ -93,26 +94,33 @@ The shared Start/Stop buttons retain a visible background and border when idle, 
 
 Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
 
-The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
+The built-in **Performance** preset shows Frame, Renderer, Session and Machine, **Cameras** the camera images and **System** the System card.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
 applies the current built-ins.
 
-## Per-app preset
+## Per-app layouts
 
-The Debug card's compact header dropdown lists the same named profiles as the editor, in the same order without a default suffix. It reserves the longest option's width so choosing a shorter profile does not move the switch, centers its text and constrains its popup to the viewport. Title-to-widget spacing is balanced with the bottom padding.
-The switch on its left turns debugging off: no widgets are shown, the dropdown is disabled, and the card says
-only **Debug is off.** Turning it back on restores that app's previous profile. Existing saved None choices
-remain off until enabled, and launch/package behavior still uses `debugPreset: none` while off. Pointer toggles have no focus ring; keyboard toggles retain their focus indicator.
-Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
-the app uses the global default and the choice explains the fallback. The choice is saved per app in this browser
-and sent with Run and Build package (`debugPreset`). Changing it updates the page immediately, including while
-running. An explicit selection updates that same managed run's overlay, preserving its current visibility; enabling availability never opens it automatically. Selecting another app shows that app's choice and never
-subscribes to the other app's running host.
+An app's Run settings name the Debug presets its overlay shows (its *layouts*) by id. The console's **Debug** tab lists them
+as chips in the editor's order; choosing one shows only that one. An app that shows several keeps them until another is
+chosen. The layouts are part of the app's Run settings and of its Desktop Run presets. Whether the overlay shows at all,
+**Debug → Overlay** in the app's Settings, is this computer's choice for the app: turning it off keeps the layouts.
+
+- **Several layouts** show as one overlay: preset order, then card order. Every card is its own widget, also when two layouts
+  hold the same card, and a camera card keeps the camera of its layout. Together they may hold at most 64 cards. With more,
+  Run, Publish, Build and a live change are refused with the count; nothing is dropped. Choose fewer layouts, remove cards, or turn the overlay off.
+- **A deleted layout** stays named in the settings and is skipped. Nothing takes its place, also not a new preset of the same
+  name or a built-in that Reset brings back: those have ids of their own. With no layout left there is no overlay. The chips
+  then show the first preset and say that the previous one was deleted.
+- **While the app runs**, the chips and the switch change that run only. Nothing is saved, and the next Run starts with the
+  saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
+- **Without the Debug plugin**, an app whose overlay is on does not start or build until the plugin is enabled or the overlay is turned off.
+
+Before anything is saved in Debug, the built-in presets are only shown. The first choice for an app, or the first edit, stores them.
 
 ## In-app overlay
 
 In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. The host
-handles the shortcut even without Keyboard input and does not forward the matching key to the app. None makes the overlay unavailable and omits it from packages. The managed shell's reserved shortcut has no visible effect while Debug is unavailable. Browser-only previews do not have an overlay.
+handles the shortcut even without Keyboard input and does not forward the matching key to the app. Turned off, the overlay is unavailable and packages leave it out. The managed shell's reserved shortcut has no visible effect while Debug is unavailable. Browser-only previews do not have an overlay.
 
 The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction.
 
@@ -147,13 +155,13 @@ For A/A overhead checks, run the same app/build, scene, window size and determin
 
 ## Packages
 
-Build package freezes the app's selected preset, its overlay options and the current shortcut into `app.json`.
+Build package freezes the app's selected layouts, the overlay options and the current shortcut into `app.json`.
 Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `dom-controls.mjs`, `topic-sources.mjs`
 and `charts/index.js` files; legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all four files and normalizes
 only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
 no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.
 The overlay loads these libraries only on first show and watches topics only while visible. A package built
-with None contains neither debug configuration nor those library files. WebXR packages contain no native overlay.
+with the overlay off, or with no layout left, contains neither debug configuration nor those library files. WebXR packages contain no native overlay.
 Existing packages remain unchanged until rebuilt.
 
 ## For developers

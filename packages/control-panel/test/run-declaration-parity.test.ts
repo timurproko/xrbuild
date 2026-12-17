@@ -5,10 +5,9 @@
 // run-effective-inputs- and settings-sections-locked-browser tests (design inventory U rows).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, valuesOfRecord } from '../ui/run-model.js';
+import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, writeParameter } from '../ui/run-model.js';
 import { runParameterTags } from '../ui/run-parameter-summary.js';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
-import { BASELINE_CHIPS } from './fixtures/run-model-baseline.ts';
 
 const registry = headsetRegistry();
 const MANIFEST = { desktop: { kind: 'app', target: 'host' }, browser: { kind: 'app', target: 'webxr' }, headset: { kind: 'app', target: 'webxr', platform: 'headset' } } as const;
@@ -21,14 +20,6 @@ test('each manifest runs with its platform declaration, decided by target and de
   assert.equal(runEntryFor(registry, { target: 'host', platform: 'station' })!.runPlatform, 'core:desktop', 'an undeclared host platform runs as the host');
   assert.equal(runEntryFor(registry, { target: 'webxr', platform: 'glasses' }), null, 'an undeclared packaged WebXR platform has no Run values');
   assert.equal(runEntryFor(registry, undefined)!.runPlatform, 'core:desktop');
-});
-
-test('summary chips of every platform match the base, in field order, with no other platform\'s chips', () => {
-  for (const { platform, values, chips } of BASELINE_CHIPS) {
-    const entry = entryOf(platform), parameters = effectiveValues(entry.declaration, valuesOfRecord(entry, values));
-    const labels = entry.declaration.parameters.some(p => p.optionSource) ? { display: (v: any) => displayChipLabel(v).label } : {};
-    assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, parameters, { labels })), chips, `${platform} ${JSON.stringify(values)}`);
-  }
 });
 
 test('Display chips name monitors and providers, and keep a provider\'s last known name while providers load', () => {
@@ -92,13 +83,12 @@ test('an undeclared host platform keeps the target capability: the host Debug ov
 // Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
 // `displayUnavailable` is a fact of the fields only; the snapshot behind chips, presets and Custom never receives it.
 import { BASELINE_DISABLED_PROVIDER as DP } from './fixtures/run-model-baseline.ts';
-import { applyPresetValues, presetRecord, presetValues, selectedRunPreset } from '../ui/run-preset-model.js';
 import { settingsTabSelection } from '../ui/run-model.js';
 import { enqueueEdits, failure, overlayManifest } from '../ui/settings-save-state.js';
 test('a disabled display provider: the switch shows the saved Fullscreen, chips and Custom count it fullscreen, as main', () => {
   const d = entryOf('desktop').declaration;
   const snap = runSnapshot(d, { manifest: DP.manifest, preferences: DP.preferences });
-  assert.deepEqual(presetRecord(entryOf('desktop'), snap.effective), DP.current);
+  assert.equal(snap.effective.fullscreen, true);
   assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective, { labels: { display: (v: any) => displayChipLabel(v).label } })), DP.chips);
   const full = runFields(d, { values: snap.values, facts: { displayUnavailable: true } }).find(f => f.id === 'fullscreen')!;
   assert.deepEqual({ value: full.value, forced: full.forced, disabled: full.disabled, tooltip: full.tooltip }, DP.switch);
@@ -132,19 +122,13 @@ for (const platform of ['desktop', 'browser'] as const) for (const available of 
     const chip = available ? row.chip : row.hiddenChip;
     assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, snap.effective)).slice(1), [...(chip ? [chip] : []), '3D']);
     assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored, facts }), available ? row.tabs : row.hiddenTabs);
-    const record = Object.freeze({ id: 'desk', name: 'Desk', ...presetRecord(entry, snap.effective) });
-    assert.deepEqual(record.inputs, expected, 'Save uses offered inputs, not retained preferences');
-    const restored = applyPresetValues(entry, presetValues(registry, entry, record), { manifest, facts });
-    assert.deepEqual(restored.manifest.inputs, row.saved, 'applying the preset retains hidden Hands exactly once');
-    const again = runSnapshot(entry.declaration, { manifest: restored.manifest, preferences: restored.preferences, facts });
-    assert.equal(selectedRunPreset({ registry, entry, presets: [record], chosen: 'desk', values: again.effective })?.id, 'desk');
-    assert.equal(JSON.stringify(manifest), before, 'reads and application never mutate saved input');
+    assert.equal(JSON.stringify(manifest), before, 'reading never changes the saved input');
   });
 }
 
 // live-input-browser: fields/chips/feature selection must use the same optimistic snapshot and rollback together.
 // Floating-list anchoring, Escape cancellation and reload wiring are deliberately not replaced by this trace.
-test('migration live Headset input: controllers, none, failure and preset restore share one snapshot', () => {
+test('migration live Headset input: controllers, none and failure share one snapshot', () => {
   const entry = entryOf('headset'), base = Object.freeze({ headset: Object.freeze({ handRay: true }) });
   const rows = [
     { inputs: ['hand'], fields: ['inputs', 'handRay'], tabs: [], chips: ['Hands', 'Hand ray'] },
@@ -152,8 +136,7 @@ test('migration live Headset input: controllers, none, failure and preset restor
   ];
   let state: any, shown: any = base, remembered = 'controller-left';
   for (const row of rows) {
-    const values = { ...runSnapshot(entry.declaration, { manifest: shown }).values, inputs: row.inputs };
-    const next = applyPresetValues(entry, values, { manifest: shown }).manifest;
+    const next = writeParameter(entry.declaration.parameters.find(p => p.id === 'inputs')!, row.inputs, shown, { ownerKey: entry.ownerKey, elide: false }).manifest;
     state = enqueueEdits(state, shown, next, { rollbackOnError: true });
     shown = overlayManifest(state, base);
     const snap = runSnapshot(entry.declaration, { manifest: shown });
@@ -174,15 +157,6 @@ test('migration live Headset input: controllers, none, failure and preset restor
   assert.deepEqual(tabs, ['controller-left', 'controller-right']);
   assert.deepEqual(settingsTabSelection(['run', ...tabs], remembered), { active: 'run', remember: null }, 'restoring Controllers does not resurrect LEFT');
   assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, restored.effective)), ['Hands, Controllers', 'Hand ray', 'Realistic']);
-  for (const [id, record, expectedTabs] of [
-    ['no', { display: 'desktop', monitor: 0, inputs: ['hand'], fullscreen: false, flat: false, headset: { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' } }, []],
-    ['yes', { display: 'desktop', monitor: 0, inputs: ['hand', 'controller'], fullscreen: false, flat: false, headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } }, ['controller-left', 'controller-right']],
-  ] as const) {
-    const loaded = presetValues(registry, entry, { id, name: id, ...record });
-    const applied = applyPresetValues(entry, loaded, { manifest: base });
-    const snap = runSnapshot(entry.declaration, { manifest: applied.manifest });
-    assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored }), expectedTabs, `Build preset ${id}`);
-  }
 });
 
 // headset-inputs / run-switch-instant / run-field-layout: all visibility/chip combinations.

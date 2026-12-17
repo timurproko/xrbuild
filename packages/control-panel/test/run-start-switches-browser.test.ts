@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Every frame from before Run to after Stop, what the Run card's two switches show.
@@ -26,9 +27,6 @@ test('Run on a 3D display with the Desktop3D preset and Dev server starts with t
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Ascendis', kind: 'app', entry: 'dist', scripts: { build: 'build', dev: 'dev' }, display: 'stereo-panel', inputs: ['mouse', 'keyboard'], fullscreen: false }));
   await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'ascendis', private: true, scripts: { build: 'vite build', dev: 'vite' } }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Ascendis</title>');
-  // Their Desktop3D Run preset, with the same values.
-  await fs.mkdir(path.join(workspace, 'config/run'), { recursive: true });
-  await fs.writeFile(path.join(workspace, 'config/run/presets.json'), JSON.stringify({ version: 1, presets: [{ id: 'r-5c08ecbc-24a2-4230-90f4-a91907715103', name: 'Desktop3D', display: 'stereo-panel', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false }] }));
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
@@ -39,6 +37,7 @@ test('Run on a 3D display with the Desktop3D preset and Dev server starts with t
   panel.preparationNeeded = async () => false;
   // The 3D display's plugin counts as built, as on the person's machine.
   panel.missingPlugins = async () => [];
+  panel.nativeProviders = async () => ({ providers: [{ role: 'display', name: 'stereo-panel', kind: 'plugin', available: true, label: 'SR Display' }], error: null, rejected: [] });
   // The native launch is the one stand-in: it records what the panel asked the host for, then runs like a host does.
   const starts: { flat: boolean; mode: string; hostArgs: string[] }[] = [];
   runner.start = async (req: any) => {
@@ -48,6 +47,9 @@ test('Run on a 3D display with the Desktop3D preset and Dev server starts with t
   };
   runner.stop = async () => { runner.set({ phase: 'idle', projectId: null, startedMs: null }); };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  // Their Desktop3D Run preset, with the same values.
+  const client = runSettingsClient(server.url);
+  await client.addPreset('ascendis', 'desktop', 'Desktop3D', { general: { display: 'provider:stereo-panel', inputs: ['mouse', 'keyboard'], fullscreen: true, perspective: true } });
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     await navigate(server.url, `!!document.querySelector('nav .proj')`);

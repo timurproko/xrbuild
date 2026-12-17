@@ -109,7 +109,7 @@ test('in-flight package preparation blocks source changes even before its job ex
   const ready = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
   f.panel.packagers.found[0].packager.setupStatus = async () => { entered(); await gate; return { state: 'ready' }; };
   const p = { id: 'sample', dir: path.join(f.workspace, 'projects/unsorted/sample'), manifest: { name: 'Sample', kind: 'app', platform: 'fixture' }, errors: [] } as any;
-  await fs.mkdir(p.dir, { recursive: true });
+  await fs.mkdir(p.dir, { recursive: true }); await fs.writeFile(path.join(p.dir, 'app.json'), JSON.stringify(p.manifest));
   const preparation = f.panel.packageSetupStatus(p); await ready;
   await assert.rejects(f.panel.selectPluginSource('workspace:shared', 'workspace', (await f.plugins())[0].sourceRevision), /Stop running/);
   release(); await preparation;

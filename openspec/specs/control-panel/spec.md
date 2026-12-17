@@ -602,55 +602,55 @@ The panel's single-instance start SHALL treat a running panel with a different c
 
 ### Requirement: Per-app hand preset choice
 
-Every app SHALL show Settings with a Hands Preset choice above component settings. It SHALL list named Hands presets in persisted order without a separate Default entry, stay locked during a run, and save explicit choices by stable id in the workspace manifest or embedded app's personal run settings. Missing, deleted or legacy default references SHALL resolve without rewriting saved settings.
+In an applicable app's existing Hands Settings, the Preset control SHALL save its stable reference in the current Run platform's working copy and be locked during that app's run. Named options SHALL follow the standalone Hands library's order, with no separate Default entry. A missing explicit reference SHALL remain selected and unavailable.
 
 #### Scenario: App without a choice
-- **WHEN** an app has never had a hand preset chosen
-- **THEN** its control shows and operations use the first named preset visible in Hands, or the editable base profile when none exist
+- **WHEN** no Hands reference has been chosen in the new working copy
+- **THEN** the control shows and operations use the first named preset visible in Hands, or the editable base profile when none exist
 - **AND** opening settings or resolving the profile does not create or rewrite app settings
 
 #### Scenario: Choosing a preset
-- **WHEN** the person actually chooses a different listed preset
-- **THEN** its stable id is saved with the app's settings and displayed after reload
+- **WHEN** the person chooses a different listed Hands preset
+- **THEN** its stable id is saved in this app's current-platform working copy and displayed after reload
 
 #### Scenario: App without component settings
-- **WHEN** an app exposes no component settings
+- **WHEN** an app exposes no component settings but supports Hands Settings
 - **THEN** its Settings tab still contains the Hands Preset choice
 
 #### Scenario: Chosen preset no longer exists
-- **WHEN** an app refers to a deleted preset
-- **THEN** it uses the first named Hands preset, or the base profile if none exist, without invalidating or rewriting the saved reference
+- **WHEN** the working copy references a deleted named preset
+- **THEN** it remains selected as unavailable and does not resolve to the first preset or the base profile
 
 #### Scenario: Embedded app
 - **WHEN** the person chooses a preset for a read-only embedded app
-- **THEN** only that app's personal run settings change and product sources remain untouched
+- **THEN** only that app's private working copy changes and product sources remain untouched
 
 #### Scenario: Matching Hands order
 - **WHEN** Hands has named presets in a persisted order, regardless of the hidden base entry's position
-- **THEN** the app dropdown lists exactly those named presets with the same names and order and no separate Default entry
+- **THEN** the app dropdown lists the named presets with the same names and order and no separate Default entry, plus its own unavailable reference when applicable
 
 #### Scenario: Legacy or missing reference
-- **WHEN** an app has no saved choice, the legacy default id or a deleted reference
-- **THEN** it displays and resolves the first visible named preset without migrating or rewriting its manifest or personal settings
+- **WHEN** the app still has a legacy app-level choice but no current-platform working reference
+- **THEN** the legacy selection is not imported, and the absence of a new choice uses the normal unset default without rewriting the manifest or personal settings
 
 #### Scenario: No named presets
-- **WHEN** no named presets exist
-- **THEN** the dropdown has no selectable entries and shows a disabled No presets placeholder, while operations retain the existing editable base-profile fallback
+- **WHEN** no named presets exist and no explicit reference is selected
+- **THEN** the dropdown has no selectable entries and shows a disabled No presets placeholder, while operations retain the editable base-profile default
 
 #### Scenario: Live tuning after legacy resolution
-- **WHEN** an app starts through a legacy or unset reference
+- **WHEN** an app with no new reference starts with the normal unset default
 - **THEN** Hands controls the resolved launch profile and its disabled icon-only preset control identifies the concrete preset and app through its accessible name, not visible name text
 
 ### Requirement: App preset applies at start to run, publish and package
 
-Starting, publishing or packaging SHALL resolve the app's hand preset once to its skeleton provider and Transform and Display values. Managed desktop runs SHALL also use its Mesh configuration. Missing or legacy choices SHALL use the first named Hands preset, or the base profile when none exist, without a notice or settings rewrite. Built outputs SHALL retain their embedded snapshot under existing target processing capabilities, regardless of later preset edits.
+Run, Publish, Build and Export SHALL consume the applicable Hands reference resolved once at admission. Managed desktop runs SHALL also use admitted post-processing. Built outputs SHALL keep their frozen skeleton snapshot within the existing target processing boundaries, regardless of later preset edits.
 
 #### Scenario: Direct run
-- **WHEN** an app with a chosen preset starts from Apps
+- **WHEN** an app with a chosen Hands reference starts from Apps
 - **THEN** it uses that preset's skeleton provider and values rather than the idle editor's selection
 
 #### Scenario: Package for a station platform
-- **WHEN** an app with a chosen preset is packaged for a platform plugin
+- **WHEN** an app with a chosen preset is packaged for a host platform plugin
 - **THEN** the package freezes its skeleton provider and Transform and Display values for use without the panel
 
 #### Scenario: Preset edited after packaging
@@ -662,12 +662,12 @@ Starting, publishing or packaging SHALL resolve the app's hand preset once to it
 - **THEN** it uses its own package's embedded preset snapshot
 
 #### Scenario: Publish
-- **WHEN** an app with a chosen preset is published
-- **THEN** the published app carries that preset's Transform and Display values, without enabling mesh processing in web builds
+- **WHEN** an app with a chosen, applicable Hands preset is published
+- **THEN** the published app carries that preset's Transform and Display values without enabling mesh processing in web builds
 
 #### Scenario: Missing preset at start
-- **WHEN** the chosen preset is absent when an operation starts
-- **THEN** the first named Hands preset, or the base profile if none exist, is resolved without a message, toast, log line or settings rewrite
+- **WHEN** a new explicit Hands preset is absent at admission and applicable to the operation
+- **THEN** the operation refuses with the chosen reference's unavailable reason, without substitution or settings rewrite
 
 ### Requirement: Apps opened from Launcher follow Launcher's preset
 
@@ -1395,15 +1395,20 @@ The console's Debug tab SHALL show the running app's live widgets for its chosen
 
 ### Requirement: Debug overlay app setting
 
-An app's Settings card SHALL hold a DEBUG section with one Overlay switch that decides whether the app draws the Debug overlay inside itself, saved per app in this browser. Changing it SHALL apply at once to that app while it runs and to its next launch. The console's widgets SHALL show either way. The section SHALL be hidden without the Debug module and for Browser and Headset apps.
+The existing DEBUG section SHALL have one Overlay switch saved in revisioned app settings shared by panel clients. An idle edit SHALL affect later supported launches and builds. An authorized running edit SHALL affect only that run and be discarded on Stop; console widgets SHALL remain independent. Browser, Headset or an unavailable Debug module SHALL hide the section.
 
 #### Scenario: Overlay off
-- **WHEN** an app runs and the person turns Overlay off
-- **THEN** the running app drops its overlay, the console keeps its widgets, and the next launch carries no overlay
+- **WHEN** an app with saved Overlay On is running and the person turns Overlay off
+- **THEN** only the running app drops its overlay and the console keeps its widgets
+- **AND** after Stop the saved On is restored, and the next Run and supported Build still use it
 
 #### Scenario: Where it shows
-- **WHEN** the selected app runs on Browser or Headset, or the Debug module is off
+- **WHEN** Browser or Headset is selected or Debug is unavailable
 - **THEN** Settings shows no DEBUG section
+
+#### Scenario: Overlay off while idle
+- **WHEN** the person explicitly saves Off while the app is idle
+- **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
 
 ### Requirement: Headset apps omit the Hands settings
 
@@ -2068,19 +2073,23 @@ The package list SHALL read packages directly in builds/<channel>/ as well as in
 
 ### Requirement: Workspace Run presets
 
-The panel SHALL keep Run presets in a workspace store and show one Run preset state in a RUN section on every tab. Editing a preset's value SHALL make it a Custom value until Save preset overwrites the preset explicitly. The last preset SHALL be deletable, and deleting the preset in use SHALL keep its values as Custom. Build SHALL package from the chosen preset.
+The panel SHALL use the separate platform-scoped workspace library and app working copy in existing Run controls. Custom SHALL mean no matching normalized preset on that platform, using previous choice only as a tie-breaker before stable order. Edits SHALL NOT change a named preset until explicit Save. Deleting the last preset SHALL be allowed without losing the app's working values.
 
 #### Scenario: Edit a preset value
-- **WHEN** the person changes a value of the preset in use
-- **THEN** the section shows Custom, checked like a selected preset, and the preset itself is unchanged until Save preset
+- **WHEN** the person changes a working value so no preset on the current platform matches
+- **THEN** the section shows Custom and the saved record is unchanged until explicit Save
 
 #### Scenario: Delete the preset in use
 - **WHEN** the person deletes the preset the app uses
-- **THEN** the app keeps its values as Custom and keeps running with them
+- **THEN** the app keeps its values, shows another matching preset or Custom, and any admitted operation keeps its original snapshot
 
 #### Scenario: Build from a preset
-- **WHEN** the person builds a package
-- **THEN** the package carries the values of the Run preset the Build tab shows
+- **WHEN** a package is built while the current Run platform's values match a preset
+- **THEN** the package carries those values where supported by the selected target, independent of Build-only choices
+
+#### Scenario: Identical presets
+- **WHEN** more than one preset in the current platform list matches the working values
+- **THEN** the previous choice wins only if it matches; otherwise stable list order decides, without writing any preset
 
 ### Requirement: Run keeps the current tab
 
@@ -3512,39 +3521,31 @@ built-in blue sphere), handed over at launch, so its taskbar button never shows 
 
 ### Requirement: Live run settings are temporary for the run
 
-A run SHALL start with the saved Perspective, Render and cursor values. A change to any of them while the app runs
-SHALL reach that run only and SHALL NOT be saved; when the run ends the controls SHALL show the saved values again. A
-display's reported mono or stereo state SHALL NOT change the run's camera choice.
+A run SHALL start with the admitted Perspective, Render and cursor intent. Authorized live changes, including supported Hands and Debug changes, SHALL affect only that run and SHALL NOT be saved or used for delivery. Stop, failure and replacement SHALL discard overrides and restore saved controls. Reported mono or stereo state SHALL NOT change the camera choice.
 
 #### Scenario: A 3D display that starts mono keeps Perspective on
-
 - **WHEN** Perspective is on and the app starts on a 3D display that first reports mono
 - **THEN** the switch stays on and the run keeps the Perspective camera
 
 #### Scenario: Run starts with the switches as set
-
-- **WHEN** Perspective is on, the app uses a 3D display with the Desktop3D preset and Dev server, and the user presses Run
-- **THEN** the app starts with the Perspective camera, and both switches stay as set while it starts, runs and after Stop
+- **WHEN** Perspective and Dev server are on and the app starts on a 3D display using new saved intent
+- **THEN** it starts with the Perspective camera and both switches retain their settings while it starts, runs and after Stop; Dev server is not stored in the preset
 
 #### Scenario: A change during the run is gone when it ends
-
 - **WHEN** the user turns Perspective off and changes Render scale and Anti-aliasing while the app runs, then the run ends
-- **THEN** the running app applied the changes, nothing was saved, and the controls show their pre-run values again
+- **THEN** the running app applied the changes, nothing was saved, and the controls show the saved values again
 
 #### Scenario: A change still on the way at Stop is never saved
-
 - **WHEN** the user picks FXAA during a run and the run ends before that change reaches the panel
 - **THEN** the change is refused for the ended run and the app's saved settings are unchanged
 
 #### Scenario: A reload during the run keeps the run's choices
-
 - **WHEN** the user picks FXAA during a run, reloads the panel and then changes Render scale
-- **THEN** the controls show FXAA after the reload and the run keeps FXAA with the new scale
+- **THEN** the controls show FXAA after reload and the run keeps FXAA with the new scale
 
 #### Scenario: Live edits show the newest request
-
 - **WHEN** the user picks Glass then Hardware for a live UI Kit setting and the run accepts Hardware while Glass is still pending
-- **THEN** the setting shows Hardware and stays on it when Glass is answered
+- **THEN** the setting stays on Hardware when Glass is answered
 
 ### Requirement: Render shows effective values and complete quality presets
 
@@ -3760,3 +3761,19 @@ Each new store SHALL publish validated changes atomically and require its curren
 #### Scenario: Corrupt new file
 - **WHEN** the library or app working copy is unreadable, malformed, unsupported, oversized or unsafe
 - **THEN** the store reports the problem and refuses replacement without exposing stored contents in the error
+
+### Requirement: Workflow actions share the saved settings receipt
+
+Workflow actions SHALL wait for owned pending platform and working-copy saves and submit the acknowledged revision for the selected app and Run platform. The server SHALL validate that receipt independently. No action SHALL accept an old preset identifier, raw old Run settings or browser-observed runtime controls as authority for portable settings.
+
+#### Scenario: Settings save in progress
+- **WHEN** a person chooses a platform or changes a preset-backed field and immediately presses an action on Run, Build, Publish or Export
+- **THEN** the action waits for that app's owned save and uses the acknowledged state, or reports the save failure without starting an operation
+
+#### Scenario: Repeated queued action
+- **WHEN** an action attaches to an existing queued operation
+- **THEN** the existing snapshot and job identity are not replaced with the second request's settings
+
+#### Scenario: Mid-preflight confirmation
+- **WHEN** package replacement or preparation needs confirmation and the accepted settings receipt has become stale before an operation is admitted
+- **THEN** the retry refuses stale settings rather than treating the confirmation as permission to substitute new settings

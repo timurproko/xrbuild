@@ -48,16 +48,13 @@ const PROJECTIONS = {
     write: (m, v) => ({ ...setPath(m, 'plugins.desktop.monitor', v.monitor), display: v.display }),
     // One field choice writes only what it chose: a monitor sets the desktop and its monitor, a provider only the display.
     edit: (m, v) => v.display === 'desktop' ? setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor) : { ...m, display: v.display },
-    readRecord: r => ({ display: r.display, monitor: r.monitor }),
-    writeRecord: (r, v) => ({ ...r, display: v.display, monitor: v.monitor }),
-    recordFields: ['display', 'monitor'],
     check: v => !object(v) || typeof v.display !== 'string' || !PROVIDER.test(v.display) ? 'display is invalid'
       : !Number.isInteger(v.monitor) || v.monitor < 0 || v.monitor > 255 ? 'monitor is invalid' : null,
     same: (a, b) => a.display === b.display && Number(a.monitor) === Number(b.monitor),
     // A display provider (not the desktop monitor) is an external, e.g. 3D, display.
     facts: v => ({ externalDisplay: !!v && v.display !== 'desktop' }),
     optionOf: v => v.display === 'desktop' ? `desktop:${v.monitor}` : v.display,
-    fromOption: (option, previous) => /^desktop:\d+$/.test(option) ? { display: 'desktop', monitor: Number(option.slice(8)) } : { display: option, monitor: previous?.monitor ?? 0 },
+    fromOption: (option, previous) => option.startsWith('desktop:') ? { display: 'desktop', monitor: monitorOf(option.slice(8)) } : { display: option, monitor: previous?.monitor ?? 0 },
   },
   monitor: {
     read: m => {
@@ -67,13 +64,10 @@ const PROJECTIONS = {
     write: (m, v) => setPath(m, 'plugins.desktop.monitor', v.monitor),
     // A monitor chosen in the field puts the app on the desktop with that monitor, as the shared Display field always has.
     edit: (m, v) => setPath({ ...m, display: 'desktop' }, 'plugins.desktop.monitor', v.monitor),
-    readRecord: r => ({ display: 'desktop', monitor: r.monitor }),
-    writeRecord: (r, v) => ({ ...r, monitor: v.monitor }),
-    recordFields: ['monitor'],
     check: v => !object(v) || v.display !== 'desktop' ? 'display is invalid' : !Number.isInteger(v.monitor) || v.monitor < 0 || v.monitor > 255 ? 'monitor is invalid' : null,
     same: (a, b) => Number(a.monitor) === Number(b.monitor),
     optionOf: v => `desktop:${v.monitor}`,
-    fromOption: option => ({ display: 'desktop', monitor: /^desktop:\d+$/.test(option) ? Number(option.slice(8)) : 0 }),
+    fromOption: option => ({ display: 'desktop', monitor: monitorOf(option.slice(8)) }),
   },
   inputs: {
     read: m => {
@@ -81,9 +75,6 @@ const PROJECTIONS = {
       return { saved, value: logicalInputNames(Array.isArray(saved) ? saved : ['mouse', 'keyboard', ...(saved && saved !== 'none' ? [saved] : [])]) };
     },
     write: (m, v) => { const next = { ...m, inputs: [...v] }; delete next.input; return next; },
-    readRecord: r => r.inputs,
-    writeRecord: (r, v) => ({ ...r, inputs: [...v] }),
-    recordFields: ['inputs'],
     // Saved presets may hold historical provider names: any provider-shaped name except none, each once.
     check: v => !Array.isArray(v) || v.length > 16 || !v.every(x => typeof x === 'string' && PROVIDER.test(x) && x !== 'none') || new Set(v).size !== v.length ? 'inputs are invalid' : null,
     same: sameSet,
@@ -181,18 +172,6 @@ export function writeParameter(param, value, manifest, { ownerKey, runDefaults, 
 
 // ---- Preset records ----
 
-/** Nested fields declared under each top-level legacy field (e.g. headset -> hands, controllers, handRay, ...). */
-function legacyNested(declaration) {
-  const nested = new Map();
-  const add = path => { const [top, ...rest] = path.split('.'); if (rest.length) { if (!nested.has(top)) nested.set(top, new Set()); nested.get(top).add(rest[0]); } };
-  for (const p of declaration.parameters) {
-    const r = p.record;
-    if (r && 'path' in r) add(r.path);
-    if (r && 'membership' in r) for (const path of Object.values(r.membership)) add(path);
-  }
-  return nested;
-}
-
 /**
  * A registry of checked declarations with their owners: `runPlatform` is the origin-qualified owner identity kept in new
  * records, `ownerKey` the owner's logical manifest key (its platform name). `reservedMarkers` are the legacy record
@@ -210,123 +189,8 @@ export function runRegistry(entries, { reservedMarkers = [] } = {}) {
   });
 }
 
-const PROVIDER_NAME = PROVIDER;
-/**
- * The version-one record envelope every legacy (core-reviewed) record shares, with its original refusals in their
- * original order: a stored record that met it keeps loading. A record with `platform` is the Browser list's (the only
- * value the format had); a Browser record shows the app on a monitor.
- */
-export function legacyEnvelopeProblem(record) {
-  const { display, monitor, inputs, fullscreen, flat, platform } = record;
-  if (platform !== undefined && platform !== 'browser') return 'Run preset platform is invalid';
-  if (platform === 'browser' && (display !== 'desktop' || record.headset !== undefined)) return 'A Browser run preset shows the app on a monitor';
-  if (typeof display !== 'string' || !PROVIDER_NAME.test(display)) return 'Run preset display is invalid';
-  if (!Number.isInteger(monitor) || monitor < 0 || monitor > 255) return 'Run preset monitor is invalid';
-  if (PROJECTIONS.inputs.check(inputs)) return 'Run preset inputs are invalid';
-  if (typeof fullscreen !== 'boolean' || typeof flat !== 'boolean') return 'Run preset fullscreen and 2D must be true or false';
-  return null;
-}
-
-/**
- * Which registered declaration a stored record belongs to: an owner-qualified record by its `runPlatform`; a legacy one
- * by its marker field, else by its match fields, else the fallback kind. A record whose owner is unavailable is kept as
- * stored and never applied; one that claims two kinds is invalid (`problem`).
- * @returns {{ entry: object, problem?: string } | { unavailable: true, reason: string }}
- */
-export function classifyRecord(registry, record) {
-  if (!object(record)) return { unavailable: true, reason: 'not an object' };
-  if (record.runPlatform !== undefined) {
-    const entry = registry.entries.find(e => e.runPlatform === record.runPlatform && !e.declaration.presets.legacy);
-    return entry ? { entry } : { unavailable: true, reason: `platform ${String(record.runPlatform).slice(0, 80)} is unavailable` };
-  }
-  const legacy = registry.entries.filter(e => e.declaration.presets.legacy);
-  const markers = new Set([...registry.reservedMarkers, ...legacy.map(e => e.declaration.presets.legacy.marker).filter(Boolean)]);
-  const envelope = legacyEnvelopeProblem(record);
-  const withEnvelope = found => envelope && 'entry' in found ? { entry: found.entry, problem: envelope } : found;
-  const marker = [...markers].find(key => Object.hasOwn(record, key));
-  const matchKeys = new Set(legacy.flatMap(e => Object.keys(e.declaration.presets.legacy.match ?? {})));
-  const claimed = [...matchKeys].find(key => Object.hasOwn(record, key));
-  if (marker !== undefined) {
-    const entry = legacy.find(e => e.declaration.presets.legacy.marker === marker);
-    if (!entry) return { unavailable: true, reason: `platform of ${marker} settings is unavailable` };
-    return withEnvelope(claimed === undefined ? { entry } : { entry, problem: `Run preset ${claimed} is invalid` });
-  }
-  const matched = legacy.find(e => { const match = e.declaration.presets.legacy.match; return match && Object.entries(match).every(([k, v]) => record[k] === v); });
-  if (matched) return withEnvelope({ entry: matched });
-  const fallback = legacy.find(e => e.declaration.presets.legacy.fallback);
-  if (!fallback) return { unavailable: true, reason: 'no platform claims it' };
-  return withEnvelope(claimed === undefined ? { entry: fallback } : { entry: fallback, problem: `Run preset ${claimed} is invalid` });
-}
-
 /** The preset parameters of a declaration: development-only ones (`preset: false`) never enter a record. */
 export const presetParameters = declaration => declaration.parameters.filter(p => p.preset);
-
-/**
- * A record's parameter values, checked against its declaration. Absent fields read as defaults (no rewrite). Throws
- * RunValueError naming the first invalid field. `lenient` reads without checking (for comparison only: fixed fields and
- * value shapes are not judged, so equal meanings compare equal).
- */
-export function valuesOfRecord(entry, record, { lenient = false } = {}) {
-  const d = entry.declaration, legacy = d.presets.legacy, kind = d.presets.kind;
-  const parameters = record.parameters === undefined ? {} : record.parameters;
-  if (!object(parameters)) throw new RunValueError('Run preset parameters are invalid');
-  if (lenient) { /* not judged */ } else if (legacy) {
-    // Other top-level fields are not this kind's: ignored here. Its fixed fields (`constants`) are what it writes, not
-    // a stricter read: the version-one envelope (legacyEnvelopeProblem) is what a stored record had to satisfy.
-    for (const [top, allowed] of legacyNested(d)) if (record[top] !== undefined && (!object(record[top]) || Object.keys(record[top]).some(key => !allowed.has(key)))) throw new RunValueError(`Run preset ${top} settings are invalid`);
-  } else if (record.runPlatform !== entry.runPlatform) throw new RunValueError('Run preset platform is invalid');
-  const declared = new Set(presetParameters(d).map(p => p.id));
-  const unknown = Object.keys(parameters).find(id => !declared.has(id));
-  if (unknown !== undefined && !lenient) throw new RunValueError(`Run preset parameter ${unknown.slice(0, 40)} is not declared`);
-  const values = {};
-  for (const p of presetParameters(d)) {
-    const r = legacy ? p.record : undefined;
-    let value;
-    if (!r) value = parameters[p.id];
-    else if ('projection' in r) {
-      const projection = PROJECTIONS[r.projection];
-      value = projection.recordFields.every(f => record[f] === undefined) ? undefined : projection.readRecord(record);
-      if (value && r.projection !== 'inputs') for (const f of projection.recordFields) if (value[f] === undefined) value[f] = defaultValue(p)[f];
-    } else if ('membership' in r) {
-      const defaults = membershipDefaults(p);
-      const flags = Object.entries(r.membership).map(([option, path]) => { const v = getPath(record, path); if (v !== undefined && typeof v !== 'boolean' && !lenient) throw new RunValueError(`Run preset ${path.split('.')[0]} settings are invalid`); return [option, typeof v === 'boolean' ? v : defaults.has(option)]; });
-      value = flags.filter(([, on]) => on).map(([option]) => option);
-      const list = r.list ? getPath(record, r.list) : undefined;
-      if (list !== undefined && !lenient && !sameSet(list, value)) throw new RunValueError(`Run preset ${kind} ${r.list} do not match its settings`);
-    } else value = getPath(record, r.path);
-    if (value === undefined) value = defaultValue(p);
-    const problem = lenient ? null : parameterProblem(p, value);
-    if (problem) throw new RunValueError(r && 'path' in r && r.path.includes('.') ? `Run preset ${r.path.split('.')[0]} settings are invalid` : `Run preset ${problem}`);
-    values[p.id] = value;
-  }
-  return values;
-}
-
-/**
- * The stored record for parameter values: a legacy kind keeps its shape (constants first), others are owner-qualified.
- * `keep` is the stored record being re-read: its fixed fields keep their stored values (a Headset record's host fields
- * were never this kind's to change), so reading never rewrites them.
- */
-export function recordOf(entry, values, { keep } = {}) {
-  const d = entry.declaration, legacy = d.presets.legacy;
-  const constants = Object.fromEntries(Object.entries(legacy?.constants ?? {}).map(([key, v]) => [key, keep && Object.hasOwn(keep, key) ? keep[key] : v]));
-  let record = legacy ? constants : { runPlatform: entry.runPlatform };
-  const parameters = {};
-  for (const p of presetParameters(d)) {
-    const value = values[p.id] === undefined ? defaultValue(p) : values[p.id];
-    const problem = parameterProblem(p, value);
-    if (problem) throw new RunValueError(`Run preset ${problem}`);
-    const r = legacy ? p.record : undefined;
-    if (!r) parameters[p.id] = clone(value);
-    else if ('projection' in r) record = PROJECTIONS[r.projection].writeRecord(record, value);
-    else if ('membership' in r) {
-      for (const [option, path] of Object.entries(r.membership)) record = setPath(record, path, value.includes(option));
-      if (r.list) record = setPath(record, r.list, Object.keys(r.membership).filter(option => value.includes(option)));
-    } else record = setPath(record, r.path, value);
-  }
-  if (Object.keys(parameters).length || !legacy) record.parameters = parameters;
-  return record;
-}
 
 // ---- Conditions and effective values ----
 
@@ -535,23 +399,25 @@ export function settingsTabSelection(tabs, remembered) {
 /**
  * The Display choices: each monitor, and next to the screen an enabled display provider names (or the one secondary
  * screen, when there is one provider and one such screen), named as the system names it; providers no screen claims
- * follow. A saved choice that is not offered stays readable: a disconnected monitor is kept as a choice, a missing
- * provider shows its id as unavailable. `monitorsOnly` (Browser) offers monitors only.
+ * follow. A saved choice that is not offered stays selected and readable as not available. `monitorsOnly` (Browser) offers
+ * monitors only. `monitor` is the app's saved screen by its picker option (`option`, with the label it was chosen with);
+ * a monitor's own `option` is what choosing it sends.
  * @param {{ value: { display: string, monitor: number }, monitors?: Array<{ index: number, name: string, primary?: boolean }>, providers?: Array<{ name: string, role?: string, builtin?: boolean, screenName?: string, displayMode?: string }>, disabled?: string[], monitorsOnly?: boolean, loaded?: boolean }} input
  * @returns {{ options: Array<{ value: string, label: string }>, value: string, refreshing: boolean, valueLabel?: string }}
  */
-export function displayOptions({ value, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
-  const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true }];
+export function displayOptions({ value, monitor: picked, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }) {
+  const screens = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true, ...(picked ? { option: 'primary' } : {}) }];
+  const optionOf = screen => `desktop:${screen.option ?? screen.index}`;
   const secondary = screens.filter(screen => !screen.primary), off = new Set(disabled);
   const usable = monitorsOnly ? [] : providers.filter(p => p.role === 'display' && !p.builtin && !off.has(p.name));
   const matches = (provider, screen) => provider.screenName
     ? screen.name.toLowerCase().startsWith(provider.screenName.toLowerCase())
     : usable.length === 1 && secondary.length === 1 && secondary[0].index === screen.index;
-  const monitor = `desktop:${monitorOf(value?.monitor)}`;
-  const current = monitorsOnly || !value?.display || value.display === 'desktop' ? monitor : off.has(value.display) ? 'desktop:0' : value.display;
+  const monitor = `desktop:${picked?.option ?? monitorOf(value?.monitor)}`;
+  const current = monitorsOnly || !value?.display || value.display === 'desktop' ? monitor : value.display;
   const values = [], labels = {};
   for (const screen of screens) {
-    const paired = usable.filter(provider => matches(provider, screen)), option = `desktop:${screen.index}`;
+    const paired = usable.filter(provider => matches(provider, screen)), option = optionOf(screen);
     values.push(option);
     labels[option] = paired.some(provider => provider.displayMode === '3D') ? `${screen.name} (2D)` : screen.name;
     for (const provider of paired) {
@@ -566,11 +432,11 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
     labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
   }
   if (!values.includes(current)) {
-    labels[current] = current.startsWith('desktop:') ? `${screens.find(screen => `desktop:${screen.index}` === current)?.name ?? 'Missing monitor'} (desktop)` : `${current} (unavailable)`;
-    if (current.startsWith('desktop:')) values.push(current);
+    const missing = providers.find(p => p.role === 'display' && p.name === current);
+    labels[current] = `${current.startsWith('desktop:') ? picked?.label ?? 'Selected monitor' : missing?.screenName ?? current}${loaded ? ' (not available)' : ''}`;
   }
   const options = values.map(v => ({ value: v, label: labels[v] }));
-  // A missing provider is shown by its label but never offered: `valueLabel` carries it beside the options.
+  // A missing screen or provider is shown by its label but never offered: `valueLabel` carries it beside the options.
   return { options, value: current, refreshing: !loaded, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
 }
 
@@ -581,7 +447,11 @@ export function displayOptions({ value, monitors = [], providers = [], disabled 
  * is the name to keep for that.
  * @returns {{ label: string, remember: { display: string, label: string } | null }}
  */
-export function displayChipLabel(value, { monitors = [], providers = [], known = {} } = {}) {
+export function displayChipLabel(value, { monitor: picked, monitors = [], providers = [], known = {} } = {}) {
+  if (value.display === 'desktop' && picked) {
+    const screen = monitors.find(candidate => candidate.option === picked.option);
+    return { label: screen?.name ?? (picked.option === 'primary' ? 'Primary monitor' : `${picked.label ?? 'Selected monitor'}${monitors.length ? ' (not available)' : ''}`), remember: null };
+  }
   if (value.display === 'desktop') {
     const monitor = Number(value.monitor) || 0;
     return { label: monitors.find(screen => screen.index === monitor)?.name ?? (monitor ? `Monitor ${monitor + 1}` : 'Primary monitor'), remember: null };

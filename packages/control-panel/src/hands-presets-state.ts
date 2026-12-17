@@ -106,6 +106,25 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
   return { presetId: preset.id, presetName: manifest.handPreset === APP_CUSTOM_HANDS || preset.owner !== undefined ? 'Custom' : preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), correction: structuredClone(preset.correction), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
 }
+/** One app operation's Hands choice, all from the same library read: `base` is the editable profile, used only while no preset is named. */
+export interface OperationHands {
+  presetId: string; presetName: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction: MeshChoice;
+  libraryRevision: string; baseRevision?: string;
+}
+/**
+ * Resolve an app's reference exactly. An explicit preset must be one the Hands menu lists, else null: no other preset, the
+ * editor's selection or an app's private Custom values never stand in for it. Only an unset reference uses the first listed
+ * preset, or the base profile when there is none. A damaged library is an error, not an unset reference.
+ */
+export async function resolveOperationHands(core: string, workspace: string, presetId?: string, library?: HandPresetsState): Promise<OperationHands | null> {
+  const store = library ?? await readHandPresetsState(core, workspace), listed = appHandPresetsList(store), id = presetId ?? listed[0]?.id;
+  if (id === undefined) {
+    const state = await readHandsState(core, workspace);
+    return { presetId: 'default', presetName: 'Default', provider: state.provider, profile: structuredClone(state.profile), postprocessing: meshChoice(state.raw.postprocessing), correction: correctionChoice(state.raw.correction), libraryRevision: store.revision, baseRevision: state.revision };
+  }
+  const preset = listed.some(entry => entry.id === id) ? store.presets.find(entry => entry.id === id) : undefined;
+  return preset ? { presetId: preset.id, presetName: preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), correction: correctionChoice(preset.correction), libraryRevision: store.revision } : null;
+}
 export async function readSelectedHandPreset(core: string, workspace: string) {
   // A damaged named store must not make Default unusable. The list API still reports the damage.
   let selected = 'default', problem: string | undefined;

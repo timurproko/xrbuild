@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 // Review of PR 182: Desktop's tags and saved presets use the inputs its Input field offers, never a hidden saved Hands.
 test('Desktop Run tags and a saved preset follow the visible Input, keeping an unavailable Hands saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const f = await componentSettingsFixture(t);
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }) as any;
   assert.deepEqual((await f.get()).manifest.inputs, ['mouse', 'keyboard', 'hand'], 'the fixture saves Hands with no hand provider');
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -20,9 +21,9 @@ test('Desktop Run tags and a saved preset follow the visible Input, keeping an u
     await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desk';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
-    await until(`fetch('/api/run/presets').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desk'))`);
-    const stored = (await f.request('GET', '/api/run/presets')).json.presets.find((preset: any) => preset.name === 'Desk');
-    assert.deepEqual(stored.inputs, ['mouse', 'keyboard'], 'the preset saves the effective inputs');
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desk'))`);
+    const stored = (await client.presets('launcher')).find(preset => preset.name === 'Desk')!;
+    assert.deepEqual(stored.values, {}, 'the preset holds only what was chosen: the inputs are the app\'s own');
     await sleep(500);
     assert.deepEqual((await f.get()).manifest.inputs, ['mouse', 'keyboard', 'hand'], 'the inactive Hands preference stays saved');
     // Choosing the preset again (after a Custom change) applies its values without dropping the hidden Hands.

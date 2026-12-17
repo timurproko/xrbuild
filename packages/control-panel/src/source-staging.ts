@@ -10,6 +10,7 @@ import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
+import { renderingDocument } from '@app/runtime';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { sourceInputs, assertSourceEntries } from './source-inputs.ts';
 import { planSourcePayload, packagePayloadPaths, sourceAppName } from './source-payload.ts';
@@ -32,6 +33,7 @@ export interface SourceDeliveryOptions {
   handPolicy?: PackagerBuildOptions['handPolicy'];
   handProfile?: PackagerBuildOptions['handProfile'];
   headsetInputs?: PackagerBuildOptions['headsetInputs'];
+  rendering?: PackagerBuildOptions['rendering'];
   controllerMapping?: PackagerBuildOptions['controllerMapping'];
   /** The app's title (the Desktop package title, else its name); the export's file name follows it. Default: app.json name. */
   title?: string;
@@ -189,13 +191,14 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
       })) })), roots: [...reviews.roots, source, owner, ...packages.map(item => item.from)] };
   }
   const policy = options.handPolicy ?? options.native?.handPolicy, controllers = options.controllerMapping ?? options.native?.controllerMapping;
-  if (policy || controllers) {
+  if (policy || controllers || options.rendering) {
     const index = path.join(folder, 'index.html');
     let document = await fs.readFile(index, 'utf8');
     if (policy) document = handPolicyDocument(document, policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile, true, true,
       // an exported source tree carries no controller models, so its rebuilds draw the simple ray
-      options.headsetInputs && { ...options.headsetInputs, controllerModels: 'simple' });
+      options.headsetInputs && { ...options.headsetInputs, controllerModels: options.headsetInputs.controllerModels === 'off' ? 'off' : 'simple' });
     if (controllers) document = controllerMappingDocument(document, controllers);
+    if (options.rendering) document = renderingDocument(document, options.rendering);
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
   for (const item of packages) {

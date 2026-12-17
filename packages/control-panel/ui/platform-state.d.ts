@@ -9,10 +9,8 @@ export type RequestId = string | number;
 /** Facts of one project the adapter observed: the app's platform, each surface's offered platforms, tab facts. */
 export interface PlatformProjectFacts {
   id: string;
-  /** Key of the project's preferences; defaults to `id`. */
-  preferenceId?: string;
   kind?: string;
-  /** The app's saved platform choice (manifest). */
+  /** The platform the app is shown on now. */
   current: string;
   options: Readonly<{ display?: readonly string[]; build?: readonly string[] }>;
   publishShown?: boolean;
@@ -21,18 +19,22 @@ export interface PlatformProjectFacts {
   /** Choices that are Headset platforms (Publish never takes one). */
   headsetChoices?: readonly string[];
 }
-export interface RunSurfacePin { id: RequestId; surface: Surface; choice: string; starting: boolean; releasing: boolean }
+export interface RunSurfacePin { id: RequestId; surface: Surface; choice: string; starting: boolean }
 export interface RunFacts { phase: string; projectId: string }
 export interface JobFacts { kind: string; projectId: string; state: string }
 
-export type StorageEffect = { type: 'storage-set'; key: string; value: string } | { type: 'storage-remove'; key: string };
-export type SelectionEffect = StorageEffect
-  | { type: 'save-platform'; projectId: string; choice: string; request: RequestId }
+export type SelectionEffect =
+  | { type: 'storage-set'; key: string; value: string }
+  /** The app's shared slot as shown while a press saves it; null: not known. */
+  | { type: 'slot'; projectId: string; slot: string | null }
+  /** Show the app on this platform; nothing is saved. */
+  | { type: 'present-platform'; projectId: string; choice: string }
+  | { type: 'save-platform'; projectId: string; surface: Surface; choice: string; request: RequestId }
   | { type: 'render'; projectId: string }
   /** Rethrow: the adapter's action failed with this error after the other effects ran. */
   | { type: 'raise'; error: unknown };
 
-export interface SelectionRequest { kind: 'press' | 'switch' | 'run' | 'release'; projectId: string; [detail: string]: unknown }
+export interface SelectionRequest { kind: 'press'; projectId: string; [detail: string]: unknown }
 export interface SelectionProject { latestPress: RequestId | null; switches: number; hasConfirmed: boolean; confirmed: string | null }
 export interface PlatformSelectionState {
   projects: Readonly<Record<string, Readonly<SelectionProject>>>;
@@ -40,15 +42,17 @@ export interface PlatformSelectionState {
   pins: Readonly<Record<string, Readonly<RunSurfacePin>>>;
 }
 export type SelectionEvent =
-  | { type: 'platform-press'; projectId: string; preferenceId?: string; surface: Surface; choice: string; request: RequestId }
+  | { type: 'platform-press'; projectId: string; surface: Surface; choice: string; request: RequestId }
   /** A carried request settled: the choice its write saved, false when refused or dropped, or its own error. */
   | { type: 'platform-settled'; request: RequestId; saved: string | false; error?: unknown }
-  | { type: 'surface-switch'; projectId: string; surface: Surface; request: RequestId }
-  | { type: 'run-press'; projectId: string; pin: RequestId; request: RequestId }
+  | { type: 'surface-switch'; projectId: string; surface: Surface }
+  | { type: 'run-press'; projectId: string; pin: RequestId }
   | { type: 'run-started'; projectId: string; pin: RequestId }
   | { type: 'release-pins' };
 export interface SelectionContext {
   storage?: StorageSnapshot;
+  /** The app's saved shared slot, or null while it is not known. */
+  slot?: string | null;
   mapping?: PlatformSlotMapping;
   /** surface-switch, run-press: the project's facts. */
   project?: PlatformProjectFacts;
@@ -61,8 +65,8 @@ export interface SelectionContext {
 export type SaveEffect =
   | { type: 'preview-platform'; projectId: string; choice: string }
   /** Wait for field writes, read the manifest, PUT the platform choice, reload projects; answer save-written/save-failed. */
-  | { type: 'write-platform'; projectId: string; choice: string }
-  | { type: 'rebase-platform'; projectId: string; choice: string }
+  | { type: 'write-platform'; projectId: string; surface: Surface; choice: string }
+  | { type: 'rebase-platform'; projectId: string; surface: Surface; choice: string }
   | { type: 'settle'; request: RequestId; saved: string | false; error?: unknown }
   | { type: 'reload-projects' }
   | { type: 'restore-project'; projectId: string }
@@ -70,8 +74,8 @@ export type SaveEffect =
   | { type: 'refresh-package-setup'; projectId: string }
   | { type: 'render'; projectId: string };
 interface PlatformWriteFields {
-  choice: string; requests: readonly RequestId[];
-  queued: { choice: string; requests: readonly RequestId[] } | null;
+  surface: Surface; choice: string; requests: readonly RequestId[];
+  queued: { surface: Surface; choice: string; requests: readonly RequestId[] } | null;
 }
 /** A platform write in flight, not rebased. */
 export interface PlatformNormalWrite extends PlatformWriteFields { rebasing: null; carried?: undefined }
@@ -83,7 +87,7 @@ export interface PlatformRebaseWrite extends PlatformWriteFields { rebasing: str
 export type PlatformWrite = PlatformNormalWrite | PlatformRebaseWrite;
 export interface PlatformSavesState { writes: Readonly<Record<string, Readonly<PlatformWrite>>> }
 export type SaveEvent =
-  | { type: 'save-request'; projectId: string; choice: string; request: RequestId }
+  | { type: 'save-request'; projectId: string; surface: Surface; choice: string; request: RequestId }
   | { type: 'save-written'; projectId: string }
   | { type: 'save-failed'; projectId: string; status?: number; needsConfirm?: boolean; fields?: unknown; error: unknown }
   | { type: 'rebase-settled'; projectId: string; status?: number; fields?: unknown; error?: unknown };
@@ -121,20 +125,14 @@ export interface Transition<S, E> { state: S; effects: E[] }
 
 export const SURFACE_KEY: 'panel.surface';
 export const PLATFORM_ORDER_RECEIPTS: 64;
-/** `panel.platformSlot.<preferenceId>`: the project's shared selected slot. */
-export function platformSlotKey(preferenceId: string): string;
-/** `panel.surfaceChoice.<surface>.<preferenceId>`: old per-surface choice, read-only migration. */
-export function legacySurfaceChoiceKey(surface: string, preferenceId: string): string;
-/** Stored slot, else the slot of an old Run then Build choice, else null. */
-export function sharedPlatformSlot(storage: StorageSnapshot, preferenceId: string, mapping?: PlatformSlotMapping): string | null;
 /** The shared slot's platform on a surface, or null. */
-export function slotChoice(storage: StorageSnapshot, preferenceId: string, surface: string, mapping?: PlatformSlotMapping): string | null;
+export function slotChoice(slot: string | null, surface: string, mapping?: PlatformSlotMapping): string | null;
 /** The surface shown: the pin's, the stored tab where it fits, else the app platform's surface. */
-export function projectSurface(project: PlatformProjectFacts, storage: StorageSnapshot, pin?: RunSurfacePin | null): Surface;
-/** The Run platform to save before running/publishing, or null to keep the app's platform. */
-export function runPlatformChoice(project: PlatformProjectFacts, storage: StorageSnapshot, surface: Surface, mapping?: PlatformSlotMapping): string | null;
+export function projectSurface(project: PlatformProjectFacts, storage: StorageSnapshot, pin?: RunSurfacePin | null, slot?: string | null, mapping?: PlatformSlotMapping): Surface;
+/** The platform Publish shows the app on, or null to keep the one shown. */
+export function runPlatformChoice(project: PlatformProjectFacts, slot: string | null, surface: Surface, mapping?: PlatformSlotMapping): string | null;
 /** The platform a switch to Run/Build shows (a surface lacking the slot's platform shows its first), or null when none. */
-export function surfacePlatformChoice(project: PlatformProjectFacts, storage: StorageSnapshot, surface: Surface, mapping?: PlatformSlotMapping): string | null;
+export function surfacePlatformChoice(project: PlatformProjectFacts, slot: string | null, surface: Surface, mapping?: PlatformSlotMapping): string | null;
 
 export function createPlatformSelection(): PlatformSelectionState;
 export function platformSelectionReducer(state: PlatformSelectionState, event: SelectionEvent, context?: SelectionContext): Transition<PlatformSelectionState, SelectionEffect>;

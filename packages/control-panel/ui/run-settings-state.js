@@ -1,0 +1,134 @@
+// The page's copy of each app's saved Run settings: what the panel last served, with the edits still on their way over it. One
+// edit of an app is written at a time, each over the revision the one before it returned; a refused edit goes back to what is
+// saved. The panel owns the platform, the values and the receipt; nothing here is kept in the browser.
+import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.js';
+
+/** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
+const RETIRED_CHOICES = ['panel.runPreset.', 'panel.debugPreset.', 'panel.debugLastPreset.'];
+export function discardRetiredRunChoices(storage = globalThis.localStorage) {
+  try {
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    for (const key of keys) if (RETIRED_CHOICES.some(prefix => key?.startsWith(prefix))) storage.removeItem(key);
+  } catch { /* Storage may be blocked; nothing reads them. */ }
+}
+
+const INPUTS = { headset: ['hand', 'controller'], host: ['mouse', 'keyboard', 'hand'] };
+const withGroup = (values, group, patch) => {
+  const merged = Object.fromEntries(Object.entries({ ...values[group], ...patch }).filter(([, value]) => value !== undefined && value !== null));
+  const { [group]: _, ...rest } = values;
+  return Object.keys(merged).length ? { ...rest, [group]: merged } : rest;
+};
+/**
+ * The saved values after one Run field changed to `value`. Only that field is written: an unset one stays the app's own, and
+ * a headset's ray and model choices stay saved while their input is off. A screen is chosen with `monitor`, not here.
+ * @param {{ platform: string, values: object }} view
+ */
+export function runFieldValues({ platform, values }, field, value) {
+  if (field === 'flat') return withGroup(values, 'general', { perspective: !value });
+  if (field === 'inputs') return withGroup(values, 'general', { inputs: (INPUTS[platform] ?? INPUTS.host).filter(input => value.includes(input)) });
+  if (field === 'display') return withGroup(values, 'general', { display: logicalDisplay(value) });
+  return withGroup(values, 'general', { [field]: value });
+}
+/** A cursor, Render, Hands or Debug choice; a null Render field follows the app again. */
+export const runGroupValues = (values, group, patch) => withGroup(values, group, patch);
+
+/** A view with edits still being saved: the preset its values equal now is found again, as the panel does once they are saved. */
+function matched(view) {
+  const layouts = view.values.debug?.layoutIds, known = view.missingLayouts && layouts ? layouts.filter(id => !view.missingLayouts.includes(id)) : null;
+  const preset = matchingPortablePreset(view.presets, view.values, view.previousPresetId, known);
+  return { ...view, choice: preset ? { kind: 'preset', id: preset.id, name: preset.name } : { kind: 'custom' } };
+}
+
+/**
+ * io: request(method, route, body) resolves to the answer or rejects with an error carrying `status`; route(projectId) is the
+ * app's API address; changed(projectId) redraws it.
+ */
+export function createRunSettings({ request, route, changed }) {
+  const apps = new Map();
+  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, stale: false, problem: null }); return apps.get(id); };
+  const read = (id, app) => request('GET', `${route(id)}/portable-run`).then(view => { app.view = view; app.problem = null; return view; }, error => { app.problem = error; throw error; });
+  /** Read again after the writes under way, so an older answer never replaces a newer one. */
+  function reload(id) {
+    const app = of(id);
+    app.stale = true;
+    return app.reading ??= (async () => {
+      try {
+        while (app.stale) { await app.queue; app.stale = false; await read(id, app); if (app.stale) changed(id); }
+        return app.view;
+      } finally { app.reading = null; changed(id); }
+    })();
+  }
+  const ensure = async id => of(id).view ?? reload(id);
+  /** One write after those before it. `show` is how the page shows it meanwhile. */
+  function write(id, perform, show) {
+    const app = of(id), edit = show ? { show } : null;
+    if (edit) app.edits.push(edit);
+    app.writing += 1;
+    const done = app.queue.then(async () => {
+      try {
+        const view = await perform(app.view ?? await read(id, app));
+        // An answer that is not the app's view (the platform slot) is followed by one, before the next edit needs its revision.
+        if (view?.receipt) app.view = view; else await read(id, app);
+        return app.view;
+      } catch (error) {
+        // Stale or refused: what is saved now shows again, and the next edit starts from it.
+        await read(id, app).catch(() => {});
+        throw error;
+      } finally {
+        if (edit) app.edits.splice(app.edits.indexOf(edit), 1);
+        app.writing -= 1;
+        changed(id);
+      }
+    });
+    app.queue = done.catch(() => {});
+    if (edit) changed(id);
+    return done;
+  }
+  const act = (id, action, body, show) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: view.workingRevision, ...body(view) }), show);
+  return {
+    ensure, reload,
+    /** Every app shown before is read again when it is next needed (a shared library changed). */
+    reloadAll: () => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id))),
+    problem: id => apps.get(id)?.problem ?? null,
+    saving: id => !!apps.get(id)?.writing,
+    /** The served view with the edits still being saved; null until the first answer. */
+    view(id) {
+      const app = apps.get(id);
+      if (!app?.view) return null;
+      return app.edits.length ? matched(app.edits.reduce((view, edit) => edit.show(view), app.view)) : app.view;
+    },
+    /** `change` gets the latest values, so an edit queued behind another never undoes it. */
+    edit(id, change) {
+      const platform = this.view(id)?.platform, apply = view => ({ ...view, values: change(view) });
+      return act(id, 'write', view => {
+        // The edit was made on another platform's values; they are not this one's.
+        if (platform && view.platform !== platform) throw Object.assign(new Error('The Run platform changed; make the change again'), { status: 409 });
+        return { values: change(view) };
+      }, view => view.platform === platform ? apply(view) : view);
+    },
+    clear: id => act(id, 'clear', () => ({}), view => ({ ...view, values: {}, previousPresetId: undefined })),
+    /** `revision` is the library the preset was chosen from; a changed one is refused and shown again. */
+    apply: (id, presetId, revision) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
+      const preset = view.presets?.find(item => item.id === presetId);
+      return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
+    }),
+    /** `pendingMonitor` is the picked screen until the panel names its slot. */
+    monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
+      values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
+    overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, { enabled, revision: view.localRevision }), view => ({ ...view, debugOverlayEnabled: enabled })),
+    platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision })),
+    /** A change of the presets of the app's platform; `revision` is what the menu showed. Returns the library's answer. */
+    async library(id, edit, revision) {
+      let saved;
+      await write(id, async view => { saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null; });
+      return saved;
+    },
+    /** Once nothing is being saved: the receipt of exactly what is shown. An action that needs it fails with the reason. */
+    async receipt(id) {
+      const app = of(id);
+      await ensure(id);
+      while (app.writing || app.reading) { await app.queue; await app.reading; }
+      return app.view.receipt;
+    },
+  };
+}

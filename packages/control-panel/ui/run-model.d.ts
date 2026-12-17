@@ -28,11 +28,7 @@ export function readParameter(param: CheckedRunParameterV1, source?: RunValueSou
 export function writeParameter<T extends object>(param: CheckedRunParameterV1, value: RunValue, manifest: T, options?: { ownerKey?: string; runDefaults?: Record<string, boolean> | null; elide?: boolean; edit?: boolean }):
   { manifest: T; preference: { name: string; value: boolean } | null };
 export function runRegistry(entries: RunRegistryEntry[], options?: { reservedMarkers?: string[] }): RunRegistry;
-export function classifyRecord(registry: RunRegistry, record: unknown): { entry: Readonly<RunRegistryEntry>; problem?: string } | { unavailable: true; reason: string };
 export function presetParameters(declaration: Readonly<CheckedRunDeclarationV1>): CheckedRunParameterV1[];
-export function valuesOfRecord(entry: Readonly<RunRegistryEntry>, record: RunRecord, options?: { lenient?: boolean }): RunValues;
-export function recordOf(entry: Readonly<RunRegistryEntry>, values: RunValues, options?: { keep?: RunRecord }): RunRecord;
-export function legacyEnvelopeProblem(record: RunRecord): string | null;
 export interface RunConditionContext { values?: RunValues; facts?: Record<string, unknown>; capabilities?: Record<string, boolean | undefined> }
 export function evaluateCondition(condition: RunConditionV1, context: RunConditionContext): boolean;
 export function valueFacts(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, facts?: Record<string, unknown>): Record<string, unknown>;
@@ -80,7 +76,9 @@ export function runFeatureTabs(declaration: Readonly<CheckedRunDeclarationV1>, c
 export function settingsTabSelection(tabs: readonly string[], remembered: string | null | undefined): { active: string | null; remember: string | null };
 export interface DisplayScreen { index: number; name: string; primary?: boolean }
 export interface DisplayProvider { name: string; role?: string; builtin?: boolean; screenName?: string; displayMode?: string }
-export function displayOptions(input: { value: { display?: string; monitor?: number } | null; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean }):
+/** The app's saved screen by its picker option; `label` names it while it is not connected. */
+export interface PickedMonitor { option: string; label?: string }
+export function displayOptions(input: { value: { display?: string; monitor?: number } | null; monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean }):
   { options: Array<{ value: string; label: string }>; value: string; refreshing: boolean; valueLabel?: string };
-export function displayChipLabel(value: { display: string; monitor?: number }, context?: { monitors?: DisplayScreen[]; providers?: DisplayProvider[]; known?: Record<string, string> }):
+export function displayChipLabel(value: { display: string; monitor?: number }, context?: { monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; known?: Record<string, string> }):
   { label: string; remember: { display: string; label: string } | null };

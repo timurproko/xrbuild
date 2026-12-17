@@ -10,6 +10,7 @@ import type { RunState } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 const appSettings = [
   { id: 'palette', label: 'Palette', type: 'enum', choices: [{ id: 'warm', label: 'Warm' }, { id: 'cool', label: 'Cool' }], default: 'warm' },
@@ -267,7 +268,7 @@ test('Browser Dev opens with saved near-limit Unicode App text settings', { skip
     f.server.panel.ensureInstalled = async () => {};
     f.server.panel.runner.startPreview = async (_options, mode, launch) => { assert.equal(mode, 'dev'); await launch(devUrl); };
     f.server.panel.launchBrowser = async url => { opened = url; return {} as ChildProcess; };
-    const launch = await f.request('POST', '/api/projects/launcher/preview', { mode: 'dev', token: 'unicode-preview-token' });
+    const launch = await runSettingsClient(f.server.url).act('launcher', 'preview', { mode: 'dev', token: 'unicode-preview-token' });
     assert.equal(launch.status, 200, JSON.stringify(launch.json));
     assert.ok(opened);
     const response = await fetch(opened);

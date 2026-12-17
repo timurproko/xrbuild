@@ -10,6 +10,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createServer } from '../src/server.ts';
 import { appLaunchUrl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
@@ -35,9 +36,9 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
   panel.panel.launchBrowser = async () => { child = Object.assign(new EventEmitter(), { pid: 12345, exitCode: null }); return child as ChildProcess; };
   (panel.panel.runner as any).kill = async () => { child.exitCode = 0; child.emit('close', 0); };
   const launch = async (fullscreen: boolean) => {
-    const response = await fetch(`${panel.url}api/projects/launcher/preview`, { method: 'POST', headers: { origin: new URL(panel.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'built', fullscreen, token: 'browser-shell-token-1234' }) });
-    const data = await response.json() as { url: string };
-    assert.equal(response.status, 200, JSON.stringify(data)); return data.url;
+    const client = runSettingsClient(panel.url); await client.choose('launcher', { general: { fullscreen } });
+    const { status, json } = await client.act('launcher', 'preview', { mode: 'built', token: 'browser-shell-token-1234' });
+    assert.equal(status, 200, JSON.stringify(json)); return json.url as string;
   };
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {

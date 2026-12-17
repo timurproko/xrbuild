@@ -52,14 +52,15 @@ imported once into the workspace; successful import removes the browser copy, an
 Other browsers connected to the same workspace see the same presets and selection.
 
 Every app has **Settings → Hands → Preset**, above any component settings. Its choices exactly match the names and
-order in the Hands preset menu, with no separate Default entry. The choice is disabled while that app runs. Workspace
-apps save the id in their project manifest; read-only embedded apps use personal run settings. An absent, deleted or legacy
-`default` reference silently shows and uses the first listed Hands preset for launch, publication and packaging, without rewriting
-the stored reference. Only an actual selection change saves a new id. With no added presets, the dropdown is disabled with
+order in the Hands preset menu, with no separate Default entry. The choice is disabled while that app runs. It is part
+of the app's Run settings, by the preset's id, and so of its Run presets. An app that never chose one shows and uses the first listed Hands preset,
+without saving it. A deleted choice stays, shown as **Deleted preset (not available)**: Run, Publish, Build and Export are refused
+until another preset is chosen or the hand is turned off, and nothing takes its place. Only an actual selection change saves a new id. With no added presets, the dropdown is disabled with
 “No presets”; the existing editable base profile remains the runtime fallback without becoming a selectable list entry.
 In Apps, the preset status chip follows the tracker for that app and launch preset. It shows green **Running** while the tracker reports frames, even if the app is still stopping, and returns to **Ready** after tracking stops. Tracker startup and errors are shown without hiding any preset or mesh diagnostic.
 
-Run, Publish and Build package resolve the app's preset once when the operation starts. During a managed run,
+Run, Publish, Build and Export resolve the app's preset once, when they are started. Editing or deleting the preset while
+the action waits or works does not change it. During a managed run,
 Hands shows that run's current values instead of editing the workspace's selected preset. Transform and drawing settings,
 mesh layer add/remove/on/off, and plugin-declared settings (including quality and processing device) reach the owning run
 without writing either preset or project settings. Mesh preparation can take time and retains its acknowledgement-based status.
@@ -67,6 +68,15 @@ The viewport DISPLAY skeleton/mesh switches also control app drawing independent
 mesh visual. These drawing edits do not change acquisition, gestures or saved appearance, and are not saved as browser preferences.
 Stopping, failure or replacement discards overrides and pending run-bound drafts; Hands returns to its selected preset and the
 next launch starts from the saved app preset again. Late messages cannot target another run.
+
+A tracker that works only on the desktop cannot run in a browser:
+- **Run on Browser**, built or with the Dev server, is refused with the reason. Nothing opens and no browser hands are used instead.
+- **Publish** for an app on Desktop or Browser still goes out, with Hand off in the published page and one line in the log that
+  says why. The app's inputs and its Hands preset stay as they are.
+- **Headset** uses the headset's own hands, never a Hands preset or a desktop tracker.
+
+A preset that was deleted, or a tracker that is missing or disabled, is refused in every case: only a tracker that is there
+but has no browser side is left out.
 
 The source picker remains fixed to the running acquisition source; stop the app before choosing another provider. Hands does not
 open a second capture session while driving it. Grid, monitor resolution, axes, object and orbit controls remain preview-scene

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 test('Render shows actual inherited values, matches presets, and restores sparse settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
-  const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } });
+  const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } }), client = runSettingsClient(f.server.url);
   await withBrowser(async ({ navigate, evaluate }) => {
     const go = async (id: string) => {
       await navigate(f.server.url, '!!document.querySelector("nav .proj")');
@@ -20,33 +21,34 @@ test('Render shows actual inherited values, matches presets, and restores sparse
       await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button').click()`);
       return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)})?.click()`);
     };
-    const persisted = async (check: (m: any) => boolean, id = 'launcher') => {
-      for (let i = 0; i < 80; i++) { if (check((await f.get(id)).manifest)) return; await sleep(50); }
-      assert.fail('Manifest never reached the expected Render state');
+    // The app's saved Render choice: only what was chosen, the app's own files untouched.
+    const persisted = async (expected: object | undefined, id = 'launcher') => {
+      for (let i = 0; i < 80; i++) { if (JSON.stringify((await client.view(id)).values.render) === JSON.stringify(expected)) return; await sleep(50); }
+      assert.deepEqual((await client.view(id)).values.render, expected);
     };
     await go('launcher');
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
-    await persisted(m => m.rendering === undefined && m.renderingPreset === undefined);
+    await persisted(undefined);
     await pick('quality', 'Medium');
-    await persisted(m => m.renderingPreset === 'medium' && m.rendering === undefined);
+    await persisted({ preset: 'medium' });
     await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
-    await persisted(m => m.rendering === undefined && m.renderingPreset === undefined);
+    await persisted(undefined);
     await pick('ambientOcclusion', 'Off');
     await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
-    await persisted(m => m.rendering?.ambientOcclusion === 'off');
+    await persisted({ ambientOcclusion: 'off' });
     await go('launcher');
     await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
     await evaluate(`document.querySelector('[name="rendering.quality"]').closest('.dropdown').querySelector('button').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`), ['Low', 'Medium', 'High']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()==='Medium').click()`);
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
-    await persisted(m => m.renderingPreset === 'medium' && m.rendering === undefined);
+    await persisted({ preset: 'medium' });
     await pick('quality', 'High');
     await expect(['High', 'Full', 'MSAA 4x', '125%']);
-    await persisted(m => m.renderingPreset === 'high' && m.rendering === undefined);
+    await persisted({ preset: 'high' });
     await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
-    await persisted(m => m.renderingPreset === undefined && m.rendering === undefined);
+    await persisted(undefined);
     await go('plain');
     await expect(['Custom', 'Not reported', 'Not reported', 'Not reported']);
     const plain = await f.get('plain');
@@ -56,7 +58,7 @@ test('Render shows actual inherited values, matches presets, and restores sparse
     await expect(['Custom', 'Off', 'Auto', '75%']);
     await pick('quality', 'Low');
     await expect(['Low', 'Off', 'Auto', '75%']);
-    await persisted(m => m.renderingPreset === 'low' && m.rendering === undefined, 'plain');
+    await persisted({ preset: 'low' }, 'plain');
   });
 });
 
@@ -64,6 +66,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
   const f = await componentSettingsFixture(t, { launcher: {
     rendering: { antialias: 'fxaa' }, appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: '', maxLength: 40 }],
   } });
+  const client = runSettingsClient(f.server.url), chosen = async () => (await client.view('launcher')).values.render?.renderScale;
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -81,9 +84,9 @@ test('a report does not replace a text draft, and one field can follow an unknow
       await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
       await until(async () => await evaluate(scale) === 'Not reported');
       await pickScale('125%');
-      await until(async () => (await f.get()).manifest.rendering.renderScale === 1.25);
+      await until(async () => await chosen() === 1.25);
       await pickScale('Clear override');
-      await until(async () => (await f.get()).manifest.rendering.renderScale === undefined);
+      await until(async () => await chosen() === undefined);
       assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
       await until(async () => await evaluate(scale) === 'Not reported');
 

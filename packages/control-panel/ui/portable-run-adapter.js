@@ -1,0 +1,96 @@
+// The portable Run values beside the manifest the app was made with: how a saved choice shows and runs, and which preset it
+// equals. Pure and shared by the panel server and the page; stores, devices and libraries are the caller's.
+import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
+import { platformChoiceOf, selectPlatform, switchRunSettings } from './platform-choice.js';
+import { renderIntent, withRenderIntent } from './render-settings.js';
+
+/** The shared slot each Run platform is. */
+export const RUN_SLOTS = Object.freeze({ desktop: 'desktop', browser: 'alt', headset: 'headset' });
+/** `target:platform` a Run platform shows as on a surface ('run', 'build' or 'publish'). */
+export const runPlatformChoiceOn = (platform, surface = 'run', mapping = PLATFORM_SLOT_MAPPING) => mapping[RUN_SLOTS[platform]]?.[surface] ?? null;
+/** The Run platform a surface's choice belongs to, or null for a platform outside the shared slots. */
+export function runPlatformOn(choice, surface = 'run', mapping = PLATFORM_SLOT_MAPPING) {
+  return Object.keys(RUN_SLOTS).find(platform => runPlatformChoiceOn(platform, surface, mapping) === choice) ?? null;
+}
+/** The Run platform an app starts on before one is chosen: that of the platform it was made for. */
+export const runPlatformSeed = choice => runPlatformOn(choice, 'run') ?? runPlatformOn(choice, 'build') ?? (choice.startsWith('webxr:') ? 'browser' : 'desktop');
+/** The choice whose authored settings a Run platform starts from; a platform outside the shared slots keeps its own. */
+export function runSettingsChoice(manifest, platform) {
+  const own = platformChoiceOf(manifest);
+  return !runPlatformOn(own, 'run') && !runPlatformOn(own, 'build') && runPlatformSeed(own) === platform ? own : runPlatformChoiceOn(platform, 'run');
+}
+/** What Build and Export make from a Run platform. */
+export function deliveryChoice(manifest, platform) {
+  const own = runSettingsChoice(manifest, platform);
+  return own === runPlatformChoiceOn(platform, 'run') ? runPlatformChoiceOn(platform, 'build') : own;
+}
+/**
+ * The values another target than the Run platform's own takes: those that mean the same there. Browser's window, screen and
+ * Hand belong to the browser; a native platform built from it keeps its own (`takesHand`: whether that platform takes Hand).
+ */
+export function applicableValues(platform, target, values, takesHand) {
+  if (platform !== 'browser' || !target.startsWith('host:')) return values;
+  const { general, mouse, hands, render } = values;
+  const inputs = general?.inputs && [...general.inputs.filter(input => input !== 'hand'), ...(takesHand ? ['hand'] : [])];
+  const shared = { ...(inputs ? { inputs } : {}), ...(general?.perspective !== undefined ? { perspective: general.perspective } : {}) };
+  return { ...(Object.keys(shared).length ? { general: shared } : {}), ...(mouse ? { mouse } : {}), ...(hands ? { hands } : {}), ...(render ? { render } : {}) };
+}
+/** The app's manifest as another platform choice sees it: a copy, with that choice's own authored settings. */
+export function manifestOn(manifest, choice) {
+  return platformChoiceOf(manifest) === choice ? { ...manifest } : switchRunSettings(manifest, selectPlatform(manifest, choice), choice);
+}
+
+const stable = value => Array.isArray(value) ? value.map(stable)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;
+/** Values without layouts that no longer exist. `known` null: the library is not available, so every id is kept. */
+export function effectivePortableValues(values, known = null) {
+  const ids = values?.debug?.layoutIds;
+  if (!known || !ids || ids.every(id => known.includes(id))) return values;
+  return { ...values, debug: { layoutIds: ids.filter(id => known.includes(id)) } };
+}
+/** Whether two stored values mean the same choice. An explicit choice differs from an unset one even at the same result. */
+export const samePortableValues = (a, b, known = null) => JSON.stringify(stable(effectivePortableValues(a ?? {}, known))) === JSON.stringify(stable(effectivePortableValues(b ?? {}, known)));
+/** The preset of this platform's list the values equal: the previous choice if it is one of them, else the first; null is Custom. */
+export function matchingPortablePreset(list, values, previousId, known = null) {
+  const matches = (list ?? []).filter(preset => samePortableValues(preset.values, values, known));
+  return matches.find(preset => preset.id === previousId) ?? matches[0] ?? null;
+}
+
+/** A display provider's name as a stored choice can name it. */
+export const logicalDisplay = name => !name || name === 'desktop' ? 'desktop' : `provider:${String(name).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
+/** The provider a stored display choice names among `names`; its saved id while it is not there. */
+export const displayNameOf = (choice, names = []) => choice === 'desktop' ? 'desktop' : names.find(name => logicalDisplay(name) === choice) ?? choice.slice('provider:'.length);
+
+/** Headset choices as they act: a hidden Hand ray or model choice stays saved but has no effect while its input is off. */
+export function headsetValues(manifest, general = {}) {
+  const saved = { ...manifest?.headset };
+  if (general.inputs) { saved.hands = general.inputs.includes('hand'); saved.controllers = general.inputs.includes('controller'); }
+  if (general.handRay !== undefined) saved.handRay = general.handRay;
+  if (general.controllerModels !== undefined) saved.controllerModels = general.controllerModels;
+  if (saved.hands === false) delete saved.handRay;
+  if (saved.controllers === false) delete saved.controllerModels;
+  return saved;
+}
+/**
+ * A manifest copy that carries the stored values over the authored ones, and the two values a manifest does not hold. An
+ * unset value keeps the app's own. Screen numbers are dropped: they mean nothing beyond the machine they were chosen on.
+ */
+export function projectPortableValues(platform, manifest, values = {}, { displayNames = [] } = {}) {
+  let next = { ...manifest };
+  const { general = {}, mouse = {}, hands, render } = values;
+  if (platform === 'headset') {
+    const headset = headsetValues(next, general);
+    if (Object.keys(headset).length) next.headset = headset; else delete next.headset;
+    return { manifest: next, flat: undefined, fullscreen: undefined };
+  }
+  if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
+  if (platform === 'desktop' && general.display) next.display = displayNameOf(general.display, displayNames);
+  if (mouse.cursor !== undefined) next.cursor = mouse.cursor;
+  if (mouse.cursorScale !== undefined) next.cursorScale = mouse.cursorScale;
+  if (hands) next.handPreset = hands.presetId; else delete next.handPreset;
+  if (render) next = withRenderIntent(next, render.preset ? render : { ...renderIntent(next), ...render });
+  const { monitor: _monitor, ...desktop } = next.plugins?.desktop ?? {};
+  if (general.fullscreen !== undefined) desktop.fullscreen = general.fullscreen;
+  if (next.plugins?.desktop || Object.keys(desktop).length) next.plugins = { ...next.plugins, desktop };
+  return { manifest: next, flat: general.perspective === undefined ? undefined : !general.perspective, fullscreen: general.fullscreen };
+}

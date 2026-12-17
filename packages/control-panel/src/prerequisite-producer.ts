@@ -198,7 +198,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // prerequisite dialog still bypasses the app's bindings. No change to prerequisite consumers, audited setup
 // resources, dependency pins, build recipes or admission checks. Before these twelve native changes the
 // producer fingerprint was cf5888501ba536ff99c78b10d0d4695d3df511aa4739576d0aa61b53a88ea510.
-export const REVIEWED_PREREQUISITE_PRODUCER = '7e48683b7e22d73d5b8e773c1ff56606ef6a3a4e20661b4c7b3c323cb1259735';
+// Reviewed for verified monitor placement (run-preset-cutover): builtin_placement.h/.cpp verify the managed monitor's
+// target key against live display topology and report @monitor-placement; builtin_providers.cpp, main.cpp and
+// presenter.h/.cpp place the window on that target only, with no primary fallback. The prerequisite dialog, its
+// capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
+// Before these changes the producer fingerprint was 7e48683b7e22d73d5b8e773c1ff56606ef6a3a4e20661b4c7b3c323cb1259735.
+export const REVIEWED_PREREQUISITE_PRODUCER = '4856e7fa7cce7f57c4c82e8281ab25dd5cb374af9ded4353b04bb7c37d6555ad';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

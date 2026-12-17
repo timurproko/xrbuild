@@ -1,6 +1,6 @@
 // The public Headset packager's Run declaration as its owner publishes it (embedded/plugins/platform-headset/packager/
 // src/run-declaration.mjs), written out for pure tests that cannot import another package's source. The HTTP test in
-// headset-run-presets.test.ts checks that real discovery serves exactly this checked declaration.
+// package-run-parity.test.ts checks that real discovery serves exactly this checked declaration.
 import { admitRunDeclaration, type CheckedRunDeclarationV1 } from '../../src/run-declarations.ts';
 import { runRegistryOf } from '../../src/run-declarations.ts';
 

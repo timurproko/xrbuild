@@ -3,55 +3,42 @@
 // offers the selected app's profile and switch (the choice its next run takes); other pages say how to see Debug.
 // The profile picks the widgets shown here, which always show for the running app. Whether the app also draws the
 // Debug overlay inside itself is an app setting (the Apps page's Settings card, setOverlay): what a run launches with,
-// applied live to a running app through /api/debug/overlay.
+// applied live to a running app through /api/debug/overlay. Both are the app's saved Run settings (its layouts are Run
+// values, the switch is this computer's); while the app runs, a change reaches that run only.
+import { createRunSettings, runGroupValues } from './run-settings-state.js';
 import { toast } from './toast.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** Whether a project is built for a WebXR headset (manifest `target`; unset = the host): it has no host debug channel. */
 const isHeadset = (m) => m?.target === 'webxr';
-const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 export const DEBUG_IDLE_TEXT = 'No debug yet.';
 
-// Each app's profile choice lives in this browser: 'none' is off, '' follows the default profile, else a profile id.
-const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
-const debugLastPresetKey = (p) => `panel.debugLastPreset.${preferenceId(p)}`;
-export function debugChoice(p) {
-  try {
-    const saved = localStorage.getItem(debugPresetKey(p));
-    // Older explicit default selections left an empty remembered profile; retain that opt-in.
-    return saved ?? (localStorage.getItem(debugLastPresetKey(p)) === '' ? '' : 'none');
-  } catch { return 'none'; }
-}
-function debugProfileChoice(p) {
-  const choice = debugChoice(p);
-  if (choice !== 'none') return choice;
-  try { const last = localStorage.getItem(debugLastPresetKey(p)); return last && last !== 'none' ? last : ''; } catch { return ''; }
-}
-/** The profile the widgets show while the overlay is off: remembered without turning the overlay on. */
-function setProfileOnly(p, value) { try { localStorage.setItem(debugLastPresetKey(p), value); } catch { /* storage unavailable */ } }
-function setDebugChoice(p, value) {
-  try {
-    const previous = debugChoice(p);
-    if (value !== 'none') localStorage.setItem(debugLastPresetKey(p), value);
-    else if (previous !== 'none') localStorage.setItem(debugLastPresetKey(p), previous);
-    localStorage.setItem(debugPresetKey(p), value);
-  } catch { /* storage unavailable */ }
+/** Layouts shown together: their cards in library order, each with an id of its own and its layout's camera. */
+export function composeLayouts(layouts) {
+  if (layouts.length < 2) return layouts[0] ?? null;
+  return { cards: layouts.flatMap(layout => layout.cards.map(card => {
+    const widget = typeof card === 'string' ? { id: card, topic: card } : card;
+    return { ...widget, id: `${layout.id}.${widget.id}`, ...(widget.topic === 'core.cameras' && !widget.camera && layout.camera ? { camera: layout.camera } : {}) };
+  })) };
 }
 
 /**
  * `elements`: the tab's nodes (box, profile, empty, card, none, warn, note). `origin`: the panel. Pages may configure
- * `selected()` (Apps: the selected app, shown while nothing runs) and `project(id)` (a project they already hold).
+ * `selected()` (Apps: the selected app, shown while nothing runs), `project(id)` (a project they already hold) and `settings`
+ * (the Run settings they already hold; run-settings-state.js).
  */
 export function createConsoleDebug({ origin, elements }) {
   const { box, profile, empty, card, none, warn, note, timeline } = elements;
-  const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null, loaded: false };
+  const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, library: null, mounted: null, key: '', loading: null, loaded: false };
   const projects = new Map(), fetching = new Set();
+  /** What was chosen for the current run: its layouts and switch, gone with it. */
+  let runChoice = null;
   let run = null, hooks = {}, overlayWrites = Promise.resolve(), startingTimeline = false;
   const api = async (route, init) => {
     const response = await fetch(new URL(route, origin), { cache: 'no-store', ...init });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) { const error = new Error(data.error ?? `HTTP ${response.status}`); error.status = response.status; throw error; }
+    if (!response.ok) { const error = new Error(data.error ?? `HTTP ${response.status}`); error.status = response.status; error.reason = data.details?.reason; throw error; }
     return data;
   };
 
@@ -65,7 +52,7 @@ export function createConsoleDebug({ origin, elements }) {
         view.client ??= client.createDebugClient();
         view.client.setPlugins((await api('/api/debug/topics')).plugins);
         view.presetsModule = presets;
-        view.presets = store.document;
+        view.presets = store.document; view.library = store;
       } else {
         view.mounted?.dispose(); view.mounted = null; view.key = '';
         view.client?.close(); view.client = null; view.presets = null;
@@ -78,10 +65,29 @@ export function createConsoleDebug({ origin, elements }) {
   /** Loads once, when Debug is first needed on this page. */
   const ensure = () => view.loaded || view.loading ? view.loading ?? Promise.resolve() : load().catch(() => {});
 
-  /** The app's Debug profile choice, { id, preset, fallback }, on any platform; null without the Debug module. */
+  const own = createRunSettings({ request: (method, route, body) => api(route, { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }),
+    route: projectUrl, changed: () => render() });
+  const settings = () => hooks.settings ?? own;
+  /** The app's Debug choice: its layout ids (undefined: never chosen) and whether the overlay shows in the app. */
+  function choiceOf(p) {
+    if (runChoice && runChoice.projectId === p.id && runChoice.startedMs === run?.startedMs) return runChoice;
+    const saved = settings().view(p.id);
+    if (!saved && !settings().problem(p.id)) void settings().ensure(p.id).catch(() => {});
+    // A running app shows what it was started with, whatever is saved meanwhile; without the overlay only the widgets here follow.
+    if (active() && run.projectId === p.id && Array.isArray(run.debugLayoutIds)) return { layoutIds: run.debugLayoutIds.length ? run.debugLayoutIds : saved?.values?.debug?.layoutIds, on: !!run.debugLayoutIds.length };
+    return { layoutIds: saved?.values?.debug?.layoutIds, on: !!saved?.debugOverlayEnabled };
+  }
+  /** The layouts an app's Debug tab shows, in library order: the chosen ones that still exist, else the library's first. */
+  function layoutsOf(p) {
+    const { layoutIds } = choiceOf(p), doc = view.presets, chosen = doc.presets.filter(x => layoutIds?.includes(x.id));
+    const first = chosen.length || layoutIds && !layoutIds.length ? null : view.presetsModule.resolveAppPreset(doc, '').preset;
+    return { shown: first ? [first] : chosen, missing: !!layoutIds?.length && chosen.length < layoutIds.length };
+  }
+  /** The app's Debug on any platform, { id, preset } of what its overlay draws ('none': nothing); null without the module. */
   function profileOf(p) {
     if (!p || !view.status?.available || !view.presets || !view.presetsModule) return null;
-    return view.presetsModule.resolveAppPreset(view.presets, debugChoice(p));
+    const { on, layoutIds } = choiceOf(p), chosen = on ? view.presets.presets.filter(x => layoutIds?.includes(x.id)) : [];
+    return chosen.length ? { id: chosen[0].id, preset: composeLayouts(chosen) } : { id: 'none', preset: null };
   }
   /** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
   const resolved = (p) => (p && !isHeadset(p.manifest) ? profileOf(p) : null);
@@ -100,18 +106,18 @@ export function createConsoleDebug({ origin, elements }) {
   const target = () => (active() ? runningProject() : hooks.selected?.() ?? null);
 
   /**
-   * The profiles as a single-choice chip group (the editor's named list), centred in the console toolbar: exactly one is
-   * checked. A deleted saved profile falls back to the default, which then says so to assistive technology.
+   * The profiles as a single-choice chip group (the editor's named list), centred in the console toolbar. Choosing one
+   * shows only that one; an app that shows several keeps them until then. A deleted choice says so to assistive technology.
    */
   function chips(p) {
     if (!profileOf(p)) return '';
-    const doc = view.presets;
-    const chosen = view.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
-    // With no saved profile, the app uses the Debug page's Custom values, shown as the one checked chip.
-    const listed = doc.presets.length ? doc.presets : [{ id: chosen.id, name: 'Custom' }];
+    const doc = view.presets, { shown, missing } = layoutsOf(p), ids = shown.map(x => x.id);
+    // With no saved profile, the Debug page's Custom values show, as the one checked chip.
+    const listed = doc.presets.length ? doc.presets : [{ id: ids[0], name: 'Custom' }], focusable = ids[0] ?? listed[0]?.id;
+    const description = missing ? 'previous profile deleted' : ids.length > 1 ? `shown with ${ids.length - 1} more` : '';
     return `<span class="run-debug-controls xrb-filter-group" role="radiogroup" aria-label="Debug profile" data-no-tooltip data-project="${esc(p.id)}">${listed.map((x) => {
-      const on = x.id === chosen.id;
-      return `<button type="button" class="xrb-filter-chip debug-profile-chip" role="radio" data-profile="${esc(x.id)}" aria-checked="${on}" tabindex="${on ? 0 : -1}"${on && chosen.fallback ? ' aria-description="previous profile deleted"' : ''}><span class="xrb-filter-label">${esc(x.name)}</span></button>`;
+      const on = ids.includes(x.id);
+      return `<button type="button" class="xrb-filter-chip debug-profile-chip" role="radio" data-profile="${esc(x.id)}" aria-checked="${on}" tabindex="${x.id === focusable ? 0 : -1}"${on && description ? ` aria-description="${esc(description)}"` : ''}><span class="xrb-filter-label">${esc(x.name)}</span></button>`;
     }).join('')}</span>`;
   }
   /** The checked profile id shown (for tests and pages). */
@@ -150,7 +156,7 @@ export function createConsoleDebug({ origin, elements }) {
     // Every app shows its Debug profile; the live widgets need a running Desktop app (Browser has no channel). They
     // follow the profile whether the in-app overlay is on or off.
     const chosen = profileOf(p), browser = !!chosen && isHeadset(p.manifest);
-    const preset = chosen && !browser ? view.presetsModule.resolveAppPreset(view.presets, debugProfileChoice(p)).preset ?? null : null;
+    const preset = chosen && !browser ? composeLayouts(layoutsOf(p).shown) : null;
     const live = !!preset && running;
     view.client?.connect(live && run.phase === 'running' && run.channelUrl ? run.channelUrl : null);
     view.client?.setPaused?.(!!run?.paused);
@@ -178,23 +184,47 @@ export function createConsoleDebug({ origin, elements }) {
   }
 
   /** A profile change for the running app updates its live overlay too (the run keeps the profile it started with). */
-  function syncOverlay(p) {
+  function syncOverlay(p, refused = () => {}) {
     if (run?.phase !== 'running' || run.projectId !== p.id || !run.channelUrl) return;
-    // Custom is no preset id: the empty choice resolves to it when no profile is saved.
-    const shown = resolved(p)?.id ?? 'none';
-    const body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, preset: shown === view.presetsModule.CUSTOM ? '' : shown };
+    const { on, layoutIds } = choiceOf(p), body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, layoutIds: on && !isHeadset(p.manifest) ? [...layoutIds ?? []] : [] };
     overlayWrites = overlayWrites.then(() => api('/api/debug/overlay', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).catch(error => {
-      if (error.status !== 409) toast({ id: 'live-debug-overlay', title: 'Debug', message: `Could not update the running Debug overlay: ${error.message}`, tone: 'warn' });
+      // The run ended meanwhile: nothing to say. Too many cards is a reason to show; the run keeps its last overlay.
+      refused();
+      if (error.status !== 409 || error.reason) toast({ id: 'live-debug-overlay', title: 'Debug', message: `Could not update the running Debug overlay: ${error.message}`, tone: 'warn' });
     });
+  }
+  /** Saves a Debug choice of an app that does not run; while it runs the choice is that run's alone. */
+  function change(p, next) {
+    if (active() && run.projectId === p.id) {
+      const before = runChoice;
+      runChoice = { ...choiceOf(p), ...next, projectId: p.id, startedMs: run.startedMs };
+      const chosen = runChoice;
+      render(); syncOverlay(p, () => { if (runChoice === chosen) { runChoice = before; render(); hooks.changed?.(p); } }); hooks.changed?.(p);
+      return;
+    }
+    const failed = (error) => toast({ id: 'debug-choice', title: 'Not saved', message: error.message, tone: 'err' });
+    if (next.layoutIds) void settings().edit(p.id, (saved) => runGroupValues(saved.values, 'debug', { layoutIds: next.layoutIds })).catch(failed);
+    if (next.on !== undefined) void settings().overlay(p.id, next.on).catch(failed);
+    render(); hooks.changed?.(p);
   }
   /** Choosing a profile: the widgets here follow it; with the in-app overlay on, the next launch and a running app too. */
   function choose(id) {
     const p = target();
-    if (!p || !view.presets) return;
-    const value = id === view.presets.defaultPreset || id === view.presetsModule.CUSTOM ? '' : id;
-    // With the overlay off the profile still changes the widgets here, without turning the overlay on.
-    if (debugChoice(p) === 'none') setProfileOnly(p, value); else setDebugChoice(p, value);
-    render(); syncOverlay(p); hooks.changed?.(p);
+    if (p && view.presets?.presets.some(x => x.id === id)) return withStored(id, stored => change(p, { layoutIds: [stored] }));
+  }
+  /**
+   * The built-in profiles shown before anything was saved in Debug have no lasting ids: the first app choice stores them, and
+   * the choice names the stored one.
+   */
+  function withStored(id, then) {
+    if (view.library?.stored !== false) { then(id); return; }
+    const { revision } = view.library;
+    return api('/api/debug/presets/initialize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision }) }).then(store => {
+      view.presets = store.document; view.library = store; then(store.ids?.[id] ?? id);
+    }).catch(async error => {
+      if (error.status === 409) await load().catch(() => {});
+      toast({ id: 'debug-choice', title: 'Not saved', message: error.message, tone: 'err' });
+    });
   }
   profile.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-profile]');
@@ -213,13 +243,19 @@ export function createConsoleDebug({ origin, elements }) {
   return {
     load, ensure, render, profileOf, resolved, shownProfile,
     /** The run state from the page's or the console's own events. */
-    setRun(next) { run = next; if (next?.phase === 'idle') projects.clear(); render(); },
+    setRun(next) { run = next; if (next?.phase === 'idle' || runChoice && runChoice.startedMs !== next?.startedMs) runChoice = null; if (next?.phase === 'idle') projects.clear(); render(); },
+    /** The Run settings of an app (or of every app) changed; a page that holds them itself reads them itself. */
+    settingsChanged(projectId) { if (hooks.settings) return; if (!projectId) void own.reloadAll(); else if (own.view(projectId)) void own.reload(projectId).catch(() => {}); },
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },
     /** Whether the app's runs draw the Debug overlay inside the app (an app setting; the widgets here show either way). */
-    overlayOn: (p) => debugChoice(p) !== 'none',
-    /** Turns the app's in-app overlay on or off, with the profile shown here; a running app follows at once. */
-    setOverlay(p, on) { setDebugChoice(p, on ? debugProfileChoice(p) : 'none'); render(); syncOverlay(p); hooks.changed?.(p); },
+    overlayOn: (p) => choiceOf(p).on,
+    /** Turns the app's in-app overlay on or off. Turned on with no layout chosen, it shows the one shown here. */
+    setOverlay(p, on) {
+      const { layoutIds } = choiceOf(p), shown = on && !layoutIds?.length && view.presets?.presets.length ? view.presets.presets[0].id : null;
+      if (shown) return withStored(shown, stored => change(p, { on, layoutIds: [stored] }));
+      change(p, { on });
+    },
   };
 }

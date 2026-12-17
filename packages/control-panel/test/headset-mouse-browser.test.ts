@@ -104,16 +104,3 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
     await tab('publish'); await settled([], 'BUILD (Station) -> PUBLISH: no settings card');
   });
 });
-
-// What a Headset build packages: no host configuration at all, so no cursor or cursor scale goes into it; a Station
-// or Desktop build carries both (Settings > Mouse).
-test('a Headset build packages no cursor; a host build carries cursor and scale', async t => {
-  const f = await componentSettingsFixture(t);
-  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }], problems: [] };
-  const own = { ...(await f.get()).manifest, cursor: 'arrow', cursorScale: 3 };
-  const inputs = (manifest: object) => (f.server.panel as any).packageRunInputs(manifest, {}, { cursor: 'arrow', cursorScale: 3 });
-  const headset = await inputs({ ...own, target: 'webxr', platform: 'headset' });
-  assert.equal(headset.config, undefined, 'a Headset package gets no host config, so no cursor');
-  const host = await inputs({ ...own, display: 'desktop', inputs: ['mouse', 'keyboard'] });
-  assert.equal(host.config?.cursor, 'arrow'); assert.equal(host.config?.cursorScale, 3);
-});

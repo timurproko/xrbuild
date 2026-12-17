@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 // One Desktop fields -> saved preset -> shared platform/surface wiring path. Combinations stay in pure models.
 test('Desktop Run fields and saved preset survive reload and a Build surface switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const f = await componentSettingsFixture(t);
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
@@ -29,19 +30,19 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await until(`!!document.querySelector('[data-preset-save-name]')`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desktop wall';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
-    await until(`fetch('/api/run/presets').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desktop wall'))`);
-    const preset = (await f.request('GET', '/api/run/presets')).json.presets.find((p: any) => p.name === 'Desktop wall');
-    assert.deepEqual(preset, { id: preset.id, name: 'Desktop wall', display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false });
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset.id)}`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desktop wall'))`);
+    const preset = (await client.presets('launcher')).find(p => p.name === 'Desktop wall');
+    assert.deepEqual(preset, { id: preset!.id, name: 'Desktop wall', values: { general: { fullscreen: true } } });
+    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset!.id)}`);
     await load();
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset.id)}`);
+    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset!.id)}`);
     assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', 'Fullscreen', '3D']);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"][aria-selected="true"]') && !!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
-    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset.id);
+    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset!.id);
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`!!document.querySelector('#act-fullscreen')`);
     assert.equal(await evaluate(`document.querySelector('#act-fullscreen').checked`), true);
-    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset.id);
+    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset!.id);
   });
 });

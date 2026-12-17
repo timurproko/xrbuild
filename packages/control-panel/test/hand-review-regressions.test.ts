@@ -7,12 +7,13 @@ import { createServer } from '../src/server.ts';
 import { Panel } from '../src/panel.ts';
 import { freePort } from '../src/host-runner.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
-import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-run-settings.ts';
 import { readHandsState, saveHandsState, saveHandAdjustments, validHandProviderKey } from '../src/hands-state.ts';
 import { readProject } from '../src/projects.ts';
 import { writeBuildReceipt } from '../src/publication.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { runSettingsClient } from './run-settings.client.ts';
+import { hostSelection } from './host-selection.ts';
 
 async function fixture(t: TestContext) {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'hand-review' }));
@@ -31,11 +32,10 @@ test('preview stamps effective bundled inputs in both directions and retains the
     await f.write(path.join(dir, 'xrb-project.json'), original);
     await f.write(path.join(dir, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
     const p = (await discoverProjectCatalog(f.core, f.workspace)).projects[0].project;
-    const setInputs = async (inputs: string[]) => saveProjectRunSettings(f.core, f.workspace, p, { inputs }, (await readProjectRunSettings(f.core, f.workspace, p)).revision);
-    await setInputs(['hand']); await f.choose({ owner: 'core', id: 'webxr' });
     const port = await freePort(); server = createServer({ repo: f.core, workspace: f.workspace, port });
     server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
-    const base = `http://127.0.0.1:${port}`;
+    const base = `http://127.0.0.1:${port}`, client = runSettingsClient(base), setInputs = (inputs: string[]) => client.choose(p.id, { general: { inputs } });
+    await setInputs(['hand']); await f.choose({ owner: 'core', id: 'webxr' });
     const document = async (url: string) => { const r = await fetch(url); assert.equal(r.status, 200, await r.clone().text()); return r.text(); };
     assert.match(await document(base + '/preview/bundled%3Ademo/?app-hand=webxr'), /__APP_HAND_POLICY__="webxr"/);
     await setInputs(['mouse']);
@@ -44,8 +44,8 @@ test('preview stamps effective bundled inputs in both directions and retains the
     server.panel.launchBrowser = async () => ({} as never);
     server.panel.runner.startPreview = async (_request, _mode, launch) => { await launch(null); };
     const launch = async () => {
-      const r = await fetch(base + '/api/projects/bundled%3Ademo/preview', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'built' }) });
-      assert.equal(r.status, 200, await r.clone().text()); return (await r.json()).url as string;
+      const r = await client.act(p.id, 'preview', { mode: 'built' });
+      assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json.url as string;
     };
     await setInputs(['hand']); const handRun = await launch();
     await setInputs(['mouse']); await f.choose({ owner: 'core', id: 'simulated' });
@@ -83,7 +83,7 @@ test('publication always resolves browser context even when the selected package
     const skipped = await panel.jobs.wait(await panel.publish(p));
     assert.equal(skipped.state, 'done', skipped.error ?? '');
     assert.match(published, /__APP_HAND_POLICY__="off"/);
-    assert.equal(skipped.lines.filter((line: string) => /Hands: Native source does not run in the browser; running without hand input\./.test(line)).length, 1);
+    assert.equal(skipped.lines.filter((line: string) => /^Hand is off in the published page: Native source does not run in the browser\.$/.test(line)).length, 1);
     await f.choose({ owner: 'core', id: 'webxr' });
     await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.1 }, (await readHandsState(f.core, f.workspace)).revision);
     const job = await panel.publish(p), done = await panel.jobs.wait(job);
@@ -114,7 +114,7 @@ test('implicit native identities preserve underscores, capitals, dots and long n
     server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
     const base = `http://127.0.0.1:${port}`;
     const launch = async () => {
-      const args = await server!.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<Panel['hostArgs']>[0], { name: 'Demo', kind: 'app', inputs: ['hand'] });
+      const manifest = { name: 'Demo', kind: 'app' as const, inputs: ['hand'] }, args = await server!.panel.hostArgs({ id: 'demo', dir: f.root } as Parameters<Panel['hostArgs']>[0], manifest, undefined, await hostSelection(server!.panel, manifest));
       return JSON.parse(await fs.readFile(args[0].slice('--config='.length), 'utf8'));
     };
     assert.equal((await launch()).input, name, 'unique-real initial default is also persistable');

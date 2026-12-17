@@ -1,147 +1,138 @@
-// Exercise the real transport/menu adapter, replacing only its DOM menu at the import boundary. File IO belongs in
-// this ordinary Node suite, not test:run-model. The literal expectations were run against main before consumer edits.
+// The real menu adapter over the real page settings (run-settings-state.js), replacing only the DOM menu at the import
+// boundary and the panel behind `request` by its documented rules: every write names the revision it was made from.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { BASELINE_HEADSET_COPY, BASELINE_PRESET_LIFECYCLE, BASELINE_PRESET_ORDER } from './fixtures/run-model-baseline.ts';
-import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
+import { createRunSettings, runFieldValues } from '../ui/run-settings-state.js';
+import { matchingPortablePreset } from '../ui/portable-run-adapter.js';
 
 const file = new URL('../ui/run-presets.js', import.meta.url);
 const menu = 'data:text/javascript,' + encodeURIComponent(`export function mountPresetMenu(slot, options) {
   slot.options = options; return { refresh() { slot.refreshed = (slot.refreshed ?? 0) + 1; }, close() { slot.closed = true; }, dispose() { slot.disposed = true; } };
 }`);
 const source = (await readFile(file, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, specifier) => `from '${specifier === './preset-menu.js' ? menu : new URL(specifier, file).href}'`);
-const { mountRunPresets, runPresetStore, runPresetKind } = await import('data:text/javascript,' + encodeURIComponent(source));
-const registry = headsetRegistry();
+const { mountRunPresets } = await import('data:text/javascript,' + encodeURIComponent(source));
 const clone = (value: any) => structuredClone(value);
+const stale = () => Object.assign(new Error('changed elsewhere'), { status: 409 });
 
-function fixture(row: any, presets: any[] = [row.record]) {
+/** One app on one platform, with that platform's library. Another platform's presets are never served to it. */
+function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { general: { fullscreen: true } } }, { id: 'b', name: 'B', values: { general: { fullscreen: false } } }] as any[], values = { general: { fullscreen: true } } as any } = {}) {
   const trace: any[] = [], slot: any = {};
-  let chosen = row.chosen, current = clone(row.values), reply: any, fail: Error | undefined, applyError: Error | undefined;
-  const store = runPresetStore({ api: async (...args: any[]) => { trace.push(['request', ...args]); if (fail) throw fail; return clone(reply); } });
-  store.set({ presets: clone(presets), revision: 'store-revision' });
-  const mounted = mountRunPresets(slot, { store, registry: () => registry,
-    current: () => current, chosen: () => chosen,
-    choose: (id: string) => { trace.push(['choose', id]); chosen = id; },
-    apply: async (values: any) => { trace.push(['apply', clone(values)]); if (applyError) throw applyError; current = clone(values); },
-    defaults: () => clone(row.defaults), runDefaults: () => row.runDefaults, compatible: (p: any) => runPresetKind(p, registry) === row.kind,
-  });
-  return { trace, slot, store, mounted, view: () => slot.options.load(),
-    mutate: (operation: string, args: any, revision = 'menu-revision') => slot.options.mutate(operation, args, { revision }),
-    reply: (presets: any[], extra = {}) => { reply = { presets: clone(presets), revision: 'next', ...extra }; },
-    fail: (error: Error) => { fail = error; }, failApply: (error: Error) => { applyError = error; },
-    chosen: () => chosen, current: () => clone(current), edit: (values: any) => { current = clone(values); },
+  let work = 1, library = 1, made = 0, locked = false, previous: string | undefined;
+  const view = () => {
+    const preset = matchingPortablePreset(presets, values, previous, null);
+    return clone({ platform, values, presets, previousPresetId: previous, libraryRevision: `lib${library}`, workingRevision: `w${work}`, receipt: { platform, revision: `r${work}.${library}` }, choice: preset ? { kind: 'preset', id: preset.id, name: preset.name } : { kind: 'custom' } });
   };
+  const find = (id: string) => { const preset = presets.find(item => item.id === id); if (!preset) throw Object.assign(new Error('Run preset is missing'), { status: 404 }); return preset; };
+  const request = async (method: string, route: string, body?: any) => {
+    if (method === 'GET') return view();
+    trace.push(clone(body));
+    if (route === '/api/portable-presets') {
+      assert.equal(body.platform, platform);
+      if (body.revision !== `lib${library}`) throw stale();
+      const { edit } = body; let createdId: string | undefined;
+      if (edit.action === 'add') presets = [...presets, { id: createdId = `new${++made}`, name: edit.name, values: edit.values }];
+      else if (edit.action === 'overwrite') find(edit.id).values = edit.values;
+      else if (edit.action === 'rename') find(edit.id).name = edit.name;
+      else if (edit.action === 'delete') { find(edit.id); presets = presets.filter(item => item.id !== edit.id); }
+      else presets = edit.order.map(find);
+      library++; return clone({ createdId, revision: `lib${library}` });
+    }
+    if (body.revision !== `w${work}` || body.action === 'apply' && body.libraryRevision !== `lib${library}`) throw stale();
+    if (body.action === 'apply') { values = clone(find(body.presetId).values); previous = body.presetId; }
+    else if (body.action === 'clear') { values = {}; previous = undefined; } else values = body.values;
+    work++; return view();
+  };
+  const settings = createRunSettings({ request, route: (id: string) => `/api/projects/${id}`, changed: () => {} });
+  let after = 0;
+  const mounted = mountRunPresets(slot, { projectId: 'app', settings, onError: () => {}, after: () => { after++; }, locked: () => locked });
+  return { trace, slot, settings, mounted, saved: () => clone(values), list: () => clone(presets), after: () => after, lock: () => { locked = true; },
+    show: () => slot.options.load(), mutate: async (operation: string, args: any, state?: any) => slot.options.mutate(operation, args, state ?? await slot.options.load()),
+    elsewhere: (edit: () => void) => { edit(); library++; } };
 }
+const HEADSET = [{ id: 'both', name: 'Both', values: { general: { inputs: ['hand', 'controller'], handRay: true } } }, { id: 'hands', name: 'Hands', values: { general: { inputs: ['hand'] } } }];
 
-for (const row of BASELINE_PRESET_LIFECYCLE) {
-  test(`baseline adapter ${row.kind}: selected, Custom, select and reset`, async () => {
-    const f = fixture(row);
-    assert.deepEqual(await f.view(), { presets: [row.record], revision: 'store-revision', selected: row.chosen });
-    f.edit(row.defaults);
-    assert.equal((await f.view()).selected, '~custom');
-    assert.equal((await f.mutate('select', { id: row.chosen })).selected, row.chosen);
-    assert.deepEqual(f.trace, [['choose', row.chosen], ['apply', row.values]]);
-    f.trace.length = 0;
-    await f.slot.options.reset();
-    assert.deepEqual(f.trace, [['choose', ''], ['apply', row.defaults]]);
-    assert.equal((await f.view()).selected, '~custom');
-    f.mounted.dispose();
-  });
-
-  test(`baseline adapter ${row.kind}: create and overwrite choose only after the request`, async () => {
-    const f = fixture(row), added = { ...row.record, id: 'new', name: 'New' };
-    f.reply([row.record, added], { id: 'new' });
-    assert.equal((await f.mutate('save', { name: 'New' })).selected, 'new');
-    assert.deepEqual(f.trace, [['request', 'POST', '', { name: 'New', values: row.values, revision: 'menu-revision' }], ['choose', 'new']]);
-    f.trace.length = 0;
-    f.reply([row.record, added]);
-    assert.equal((await f.mutate('save', { id: row.chosen })).selected, row.chosen);
-    assert.deepEqual(f.trace, [['request', 'PUT', `/${row.chosen}/values`, { values: row.values, revision: 'menu-revision' }], ['choose', row.chosen]]);
-    f.mounted.dispose();
-  });
-
-  test(`baseline adapter ${row.kind}: duplicate and rename do not apply or choose`, async () => {
-    const f = fixture(row), copy = { ...row.record, id: 'copy', name: 'Copy' };
-    f.edit(row.defaults); f.reply([row.record, copy]);
-    assert.equal((await f.mutate('duplicate', { id: row.chosen, name: 'Copy' })).selected, '~custom');
-    assert.deepEqual(f.trace, [['request', 'POST', '', { name: 'Copy', values: row.values, revision: 'menu-revision' }]]);
-    f.trace.length = 0; f.reply([{ ...row.record, name: 'Renamed' }, copy]);
-    await f.mutate('rename', { id: row.chosen, name: 'Renamed' });
-    assert.deepEqual(f.trace, [['request', 'PATCH', `/${row.chosen}`, { name: 'Renamed', revision: 'menu-revision' }]]);
-    assert.equal(f.chosen(), row.chosen);
-    f.mounted.dispose();
-  });
-
-  test(`baseline adapter ${row.kind}: delete the selected last preset keeps values as Custom`, async () => {
-    const f = fixture(row); f.reply([]);
-    assert.deepEqual(await f.mutate('delete', { id: row.chosen }), { presets: [], revision: 'next', selected: '~custom' });
-    assert.deepEqual(f.trace, [['request', 'DELETE', `/${row.chosen}`, { revision: 'menu-revision' }]]);
-    assert.equal(f.chosen(), row.chosen, 'the remembered origin is not cleared by deletion');
-    assert.deepEqual(f.current(), row.values);
-    f.mounted.dispose();
-  });
-
-  test(`baseline adapter ${row.kind}: apply failure keeps choice timing and request failure never chooses`, async () => {
-    const f = fixture(row), error = new Error('refused');
-    f.edit(row.defaults); f.failApply(error);
-    await assert.rejects(f.mutate('select', { id: row.chosen }), error);
-    assert.deepEqual(f.trace, [['choose', row.chosen], ['apply', row.values]]);
-    assert.deepEqual(f.current(), row.defaults);
-    assert.equal((await f.view()).selected, '~custom');
-    f.trace.length = 0; f.fail(error);
-    await assert.rejects(f.mutate('save', { name: 'New' }), error);
-    assert.deepEqual(f.trace, [['request', 'POST', '', { name: 'New', values: row.defaults, revision: 'menu-revision' }]]);
-    assert.equal(f.store.get().revision, 'store-revision');
-    f.mounted.dispose();
-  });
-}
-
-test('baseline adapter: Duplicate preserves old-valid Headset host fields', async () => {
-  const f = fixture({ ...BASELINE_PRESET_LIFECYCLE[2], record: BASELINE_HEADSET_COPY.record });
-  f.reply([BASELINE_HEADSET_COPY.record]);
-  await f.mutate('duplicate', { id: 'old-vr', name: 'Copy' });
-  assert.deepEqual(f.trace, [['request', 'POST', '', { name: 'Copy', values: BASELINE_HEADSET_COPY.values, revision: 'menu-revision' }]]);
-  f.mounted.dispose();
+for (const platform of ['desktop', 'browser']) test(`${platform}: the list, the one in use, selecting and resetting`, async () => {
+  const f = fixture(platform);
+  const shown = await f.show();
+  assert.deepEqual([shown.presets.map((p: any) => p.id), shown.revision, shown.selected], [['a', 'b'], 'lib1', 'a']);
+  assert.equal((await f.mutate('select', { id: 'b' })).selected, 'b');
+  assert.deepEqual(f.trace, [{ action: 'apply', platform, revision: 'w1', presetId: 'b', libraryRevision: 'lib1' }], 'a preset is applied by its id and the two revisions, never by values');
+  f.trace.length = 0; await f.slot.options.reset();
+  assert.deepEqual(f.trace, [{ action: 'clear', platform, revision: 'w2' }]);
+  assert.equal((await f.show()).selected, '~custom'); assert.deepEqual(f.saved(), {});
+  assert.equal(f.after(), 2);
 });
 
-test('baseline adapter: reorder moves only the listed platform and preserves unavailable owners', async () => {
-  const f = fixture(BASELINE_PRESET_LIFECYCLE[0], clone(BASELINE_PRESET_ORDER.records));
-  f.reply([]);
-  await f.mutate('reorder', { id: 'd3', index: 0 });
-  assert.deepEqual(f.trace, [['request', 'PUT', '/order', { order: BASELINE_PRESET_ORDER.moved, revision: 'menu-revision' }]]);
-  f.mounted.dispose();
+test('saving makes a new preset of the values shown, and only a deliberate save overwrites one', async () => {
+  const f = fixture('desktop');
+  await f.settings.edit('app', (view: any) => runFieldValues(view, 'inputs', ['mouse']));
+  assert.deepEqual(f.list()[0].values, { general: { fullscreen: true } }, 'editing a value changes no preset');
+  assert.equal((await f.show()).selected, '~custom');
+  f.trace.length = 0;
+  const values = { general: { fullscreen: true, inputs: ['mouse'] } };
+  assert.equal((await f.mutate('save', { name: 'New' })).selected, 'new1');
+  assert.deepEqual(f.trace, [{ platform: 'desktop', revision: 'lib1', edit: { action: 'add', name: 'New', values } }], 'the saved values are already the ones in use');
+  await f.mutate('save', { id: 'b' });
+  assert.deepEqual(f.list().find((p: any) => p.id === 'b').values, values);
+  assert.equal((await f.show()).selected, 'b', 'of two equal presets the one just saved is in use');
 });
 
-test('baseline adapter: a missing selected record refuses without choose/apply/request', async () => {
-  const f = fixture(BASELINE_PRESET_LIFECYCLE[0]);
+test('duplicating, renaming and reordering leave the app\'s values alone', async () => {
+  const f = fixture('desktop');
+  assert.equal((await f.mutate('duplicate', { id: 'b', name: 'Copy' })).selected, 'a');
+  await f.mutate('rename', { id: 'b', name: 'Renamed' });
+  await f.mutate('reorder', { id: 'new1', index: 0 });
+  assert.deepEqual(f.list().map((p: any) => p.name), ['Copy', 'A', 'Renamed']);
+  assert.ok(f.trace.every(body => body.edit), 'only the library was written');
+  assert.deepEqual(f.saved(), { general: { fullscreen: true } });
+});
+
+test('deleting the preset in use keeps its values as Custom', async () => {
+  const f = fixture('desktop');
+  const left = await f.mutate('delete', { id: 'a' });
+  assert.deepEqual([left.presets.map((p: any) => p.id), left.selected], [['b'], '~custom']);
+  assert.deepEqual(f.saved(), { general: { fullscreen: true } });
+});
+
+test('a list that changed since it was shown is refused, for applying and for saving, and nothing is applied', async () => {
+  const f = fixture('desktop'), shown = await f.show();
+  f.elsewhere(() => { f.slot.seen = true; });
+  await assert.rejects(f.mutate('select', { id: 'b' }, shown), { status: 409 });
+  await assert.rejects(f.mutate('save', { id: 'a' }, shown), { status: 409 });
+  assert.deepEqual(f.saved(), { general: { fullscreen: true } });
+  assert.equal((await f.show()).revision, 'lib2', 'the new list shows');
+  assert.equal((await f.mutate('select', { id: 'b' })).selected, 'b');
+});
+
+test('a preset that is not in the list is refused before anything is sent', async () => {
+  const f = fixture('desktop');
   await assert.rejects(f.mutate('select', { id: 'gone' }), /^Error: Run preset is missing$/);
+  await assert.rejects(f.mutate('save', { id: 'gone' }), /^Error: Run preset is missing$/);
   assert.deepEqual(f.trace, []);
-  f.mounted.dispose();
 });
 
-test('a stale platform menu still chooses before the application boundary refuses its old list', async () => {
-  const desktop = BASELINE_PRESET_LIFECYCLE[0], browser = BASELINE_PRESET_LIFECYCLE[1];
-  const f = fixture(desktop, [desktop.record, browser.record]);
-  const error = new Error('Choose a Run preset for the selected platform'); f.failApply(error);
-  await assert.rejects(f.mutate('select', { id: browser.chosen }), error);
-  assert.deepEqual(f.trace, [['choose', browser.chosen], ['apply', browser.values]]);
-  assert.equal((await f.view()).selected, '~custom');
-  assert.deepEqual(f.current(), desktop.values);
-  f.mounted.dispose();
+test('while the app runs its values stay: a preset can be saved, not applied or reset', async () => {
+  const f = fixture('desktop'); await f.show(); f.lock();
+  await assert.rejects(f.mutate('select', { id: 'b' }), /Stop the app/);
+  await assert.rejects(f.slot.options.reset(), /Stop the app/);
+  assert.deepEqual(f.trace, []);
+  await f.mutate('save', { name: 'While running' });
+  assert.equal(f.trace.length, 1);
 });
 
-test('store coalesces reads and menu subscription is disposed without changing transport', async () => {
-  let resolve!: (value: any) => void, calls = 0;
-  const store = runPresetStore({ api: () => { calls++; return new Promise(r => resolve = r); } });
-  const a = store.ensure(), b = store.reload();
-  const value = { presets: [], revision: 'r' };
-  resolve(value); assert.equal(await a, value); assert.equal(await b, value); assert.equal(calls, 1);
-  assert.equal(await store.ensure(), value); assert.equal(calls, 1);
-  const slot: any = {}, mounted = mountRunPresets(slot, { store, registry: () => registry, current: () => BASELINE_PRESET_LIFECYCLE[0].values, chosen: () => '', choose() {}, apply() {}, defaults() {} });
-  const reload = store.reload(); resolve(value); await reload;
-  assert.equal(slot.refreshed, 1);
-  mounted.close(); assert.equal(slot.closed, true); mounted.dispose(); assert.equal(slot.disposed, true);
-  const again = store.reload(); resolve(value); await again;
-  assert.equal(slot.refreshed, 1, 'disposed menus no longer refresh');
+test('Headset inputs switch off and on again without losing the ray choice saved beside them', async () => {
+  const f = fixture('headset', { presets: clone(HEADSET), values: clone(HEADSET[0].values) });
+  assert.equal((await f.show()).selected, 'both');
+  for (const inputs of [['hand'], ['controller'], [], ['hand', 'controller']]) {
+    await f.settings.edit('app', (view: any) => runFieldValues(view, 'inputs', inputs));
+    assert.deepEqual(f.saved(), { general: { inputs, handRay: true } });
+  }
+  assert.equal((await f.show()).selected, 'both', 'the same values again are the same preset again');
+});
+
+test('the menu redraws, closes and goes away with its page', () => {
+  const f = fixture('desktop');
+  f.mounted.refresh(); f.mounted.close(); f.mounted.dispose();
+  assert.deepEqual([f.slot.refreshed, f.slot.closed, f.slot.disposed], [1, true, true]);
 });

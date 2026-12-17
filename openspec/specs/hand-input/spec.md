@@ -8,7 +8,7 @@ Makes Hand a logical application input backed by one globally selected skeleton 
 
 ### Requirement: Logical Hand input
 
-The application Input selector SHALL offer Hand alongside Mouse and Keyboard rather than individual skeleton providers. A new Hand choice SHALL require an installed, enabled provider compatible with the execution context. Where no compatible source runs, Hand SHALL NOT be shown, and a saved Hand choice SHALL be kept for contexts that run it.
+The app Input selector SHALL show logical Hand alongside Mouse and Keyboard, not individual skeleton providers. A new Hand choice SHALL require an installed, enabled compatible source. A previously selected but incompatible Hand value SHALL stay selected as unavailable.
 
 #### Scenario: Installed native source
 - **WHEN** an enabled native skeleton provider is installed for a native application
@@ -16,7 +16,7 @@ The application Input selector SHALL offer Hand alongside Mouse and Keyboard rat
 
 #### Scenario: No compatible source
 - **WHEN** no installed enabled source supports the application's execution context
-- **THEN** Hand is not offered or shown, and a saved Hand selection stays saved and is offered again in a context that runs it
+- **THEN** Hand is not offered as a new choice, but previously selected Hand remains selected as unavailable until corrected or supported again
 
 ### Requirement: Provider declaration and identity
 
@@ -32,18 +32,18 @@ Plugins and core SHALL register hand skeleton sources with stable owner-qualifie
 
 ### Requirement: One global selected source
 
-Hands SHALL store one global source choice in the selected workspace, never per application. With no choice, exactly one installed enabled real source compatible with the execution context SHALL be the initial default; zero or several SHALL require a choice. Discovery SHALL NOT create state. Source changes SHALL apply on next launch, not hot-switch running acquisition; adjustment Apply SHALL NOT switch the running source.
+Standalone Hands SHALL retain its workspace base choice. App operations SHALL resolve the current platform's Hands reference or applicable unset default and pin at most one source in the admitted operation. An unset source MAY use the unique installed, enabled, compatible real source; otherwise Hand requires a choice. Resolution SHALL NOT write Hands settings, and changes SHALL NOT switch live acquisition.
 
 #### Scenario: Two logical-Hand applications
-- **WHEN** the user saves a different source in Hands
-- **THEN** both applications use that source on their next launch and an existing running application retains its launch source
+- **WHEN** two apps share a Hands library preset and the user saves a different source in that preset
+- **THEN** both apps' next launches use that source, and an existing running app retains its original source
 
 #### Scenario: Unique real source initially
-- **WHEN** no choice exists and exactly one real source is installed and enabled in the execution context
-- **THEN** Hands shows it selected and the first launch pins it before starting
+- **WHEN** no source is set and exactly one real source is installed and enabled in the execution context
+- **THEN** the launch pins that source in its snapshot before starting without saving it as a new Hands choice
 
 #### Scenario: Zero or multiple real sources initially
-- **WHEN** no choice exists and zero or several real sources qualify
+- **WHEN** no source is set and zero or several real sources qualify
 - **THEN** Hand requires an explicit choice and synthetic or replay sources are not automatically selected
 
 #### Scenario: Adjustment after source Save
@@ -64,15 +64,15 @@ A missing, disabled, unconfigured, incompatible or failed selected source SHALL 
 
 ### Requirement: Consistent execution and package resolution
 
-Managed native runs, development runs, browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. A native context with a source that does not support it SHALL fail explicitly; a browser context SHALL follow per-platform Hand availability, except headset builds, which follow the headset default. Packages SHALL freeze a portable resolved selection without requiring the author's panel or workspace at runtime.
+Managed native runs, Browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. An incompatible source SHALL block managed Run, including built and dev Browser preview. Headset delivery SHALL retain its own WebXR input policy. Packages SHALL freeze a portable resolution without the author's workspace or panel at runtime.
 
 #### Scenario: Native built and dev runs
 - **WHEN** the same Hand-enabled app is launched in built and development modes
 - **THEN** both receive the same selected concrete provider and effective provider settings
 
 #### Scenario: Browser context mismatch
-- **WHEN** a Hand-enabled browser preview or publication of an app not built for the headset selects a native-only source
-- **THEN** it runs without Hand input, logs once that the selected source does not run in the browser, and neither starts a native worker nor selects WebXR
+- **WHEN** a managed Browser built or dev Run requests Hand with a native-only tracker
+- **THEN** the action refuses with the platform mismatch reason before admitting a preview, with no reduced-input launch, native worker or substitute WebXR source
 
 #### Scenario: WebXR source
 - **WHEN** the selected browser source is WebXR
@@ -84,19 +84,19 @@ Managed native runs, development runs, browser previews and packages SHALL resol
 
 ### Requirement: Normalize all provider inputs to Hand
 
-Saved concrete hand-provider inputs SHALL be read as logical Hand, including unknown names and arrays naming several providers. They SHALL launch the global source, without per-app assignments, adoption steps or semantics versions. Reads SHALL NOT rewrite manifests; the next settings Save SHALL write canonical inputs and preserve plugin configuration.
+Saved concrete hand-provider inputs SHALL be read as logical Hand, including unknown names and arrays naming several providers. Historical names SHALL NOT select individual sources; the admitted Hands reference or applicable unset default supplies the source. Reads SHALL NOT rewrite manifests; the next applicable input Save SHALL preserve plugin configuration.
 
 #### Scenario: Old application names another provider
-- **WHEN** an application's saved input names a different provider from the global choice
-- **THEN** it launches the global provider and its file remains unchanged until settings are saved
+- **WHEN** an application's saved input names a different provider from its resolved Hands reference or unset default
+- **THEN** Run uses the resolved source and does not rewrite the app manifest to match it
 
 #### Scenario: Several old names
 - **WHEN** an input list names several concrete hand providers
-- **THEN** they are represented as one Hand and only the global source launches
+- **THEN** they are represented as one Hand and at most one resolved source launches
 
 #### Scenario: Next settings save
-- **WHEN** settings for an old application are saved
-- **THEN** canonical inputs replace historical provider input names and plugins configuration is retained
+- **WHEN** inputs for an old application are explicitly saved
+- **THEN** the new working values hold canonical logical inputs and the app's unrelated plugin configuration is retained
 
 ### Requirement: Preserve published signals and shared processing
 
@@ -834,15 +834,23 @@ Both existing recordings SHALL compare raw, unchanged SDK defaults, gate-only an
 
 ### Requirement: Per-platform Hand availability
 
-Hand availability SHALL be decided per platform by one shared rule from the selected source's declared platform, and the panel, runs and packages SHALL use that same rule. A browser preview or publication whose selected source does not support the browser SHALL run without Hand input and report that once, without failing, starting a native worker or silently selecting WebXR.
+The panel, Run and delivery SHALL compute Hand availability from the same declared source facts for the relevant platform. Managed Run SHALL refuse an incompatible selected Hand source. Only a non-Headset Publish with an otherwise resolved native-only source MAY project browser Hand Off and log the mismatch once; it SHALL NOT substitute a source or modify saved intent.
 
 #### Scenario: Shared answer for every caller
-- **WHEN** the panel inventory, a run and a package ask whether Hand is available on a platform
-- **THEN** they all receive the same answer, provider and reason from the shared rule
+- **WHEN** panel inventory, Run and delivery ask whether Hand is available for the same execution context
+- **THEN** they receive the same availability, provider identity and reason from the shared rule, without treating a Publish projection as a valid managed Run
 
 #### Scenario: Panel offers Hand per platform
-- **WHEN** an app is set to a platform the selected Hand source does not support
-- **THEN** the Input choice does not offer Hands for that platform and the app's saved Hand input is kept for the other platform
+- **WHEN** a saved Hand selection's source does not support the app's current Run platform
+- **THEN** it remains selected and visibly unavailable, and a fresh compatible choice can be made without replacing the saved preset
+
+#### Scenario: Incompatible non-Headset publication
+- **WHEN** a non-Headset app is published with Hand selected and a resolved tracker whose only problem is that it supports native execution but not Browser
+- **THEN** the publisher stages and serves Hand Off and logs the mismatch once, without starting a native worker, choosing WebXR, changing publication identity or rewriting the saved input or reference
+
+#### Scenario: Missing reference is not a Publish mismatch
+- **WHEN** a non-Headset Publish cannot resolve an explicit applicable Hands reference or the saved source is missing or disabled
+- **THEN** the operation reports that failure rather than treating it as a native-only source or choosing a fallback
 
 ### Requirement: Headset builds receive WebXR hands by default
 

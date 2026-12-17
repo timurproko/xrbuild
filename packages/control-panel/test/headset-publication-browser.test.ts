@@ -9,9 +9,9 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { readProject } from '../src/projects.ts';
 import { writeBuildReceipt } from '../src/publication.ts';
-import { readRunPresets, mutateRunPresets } from '../src/run-presets-state.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 const UNPUBLISHED = 'Publish this app before building for Headset.';
 
@@ -41,11 +41,9 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published',
     identityFields: [{ key: 'id', label: 'Package ID', kind: 'text', required: true, hidden: true }, { key: 'title', label: 'Title', kind: 'text', required: false }, { key: 'version', label: 'Version', kind: 'version', required: true }],
     validate: () => [], build: async () => { throw new Error('not built in this test'); } } } as any], problems: [] };
-  const values = { display: 'desktop', monitor: 0, fullscreen: false, flat: false, inputs: ['controller'],
-    headset: { hands: false, controllers: true, handRay: false, controllerModels: 'off' } };
-  const presets = await readRunPresets(repo, workspace, server.panel.runRegistry());
-  const added = await mutateRunPresets(repo, workspace, 'add', undefined, { name: 'Controllers', values, revision: presets.revision }, server.panel.runRegistry());
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  const client = runSettingsClient(server.url), values = { general: { inputs: ['controller'], handRay: false, controllerModels: 'off' } };
+  const added = await client.addPreset('glasses', 'headset', 'Controllers', values);
   {  // the server and workspace are released by the test's teardown, in that order
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -72,7 +70,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       // Not published: Build is refused with one line and Go to Publish, in the existing styles.
       await open();
       await until(`!!document.querySelector('[data-package-publication]')`);
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), UNPUBLISHED);
+      await until(`document.querySelector('[data-package-publication-text]')?.textContent === ${JSON.stringify(UNPUBLISHED)}`); // the platform's own name, once the plugins are read
       assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), UNPUBLISHED);
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
       assert.equal(await evaluate(`document.querySelector('[data-go-publish]').textContent.trim()`), 'Go to Publish');
@@ -81,17 +79,15 @@ test('Build > Headset is refused until the app is published, says so with Go to 
 
       // The server refuses on its own when the page is bypassed, before any job.
       for (let i = 0; i < 100 && JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).platform !== 'headset'; i++) await sleep(100);
-      const direct = await evaluate(`fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: '0.2.1' }) }).then(async r => r.status + ' ' + await r.text())`);
+      const direct = await evaluate(`fetch('/api/projects/glasses/portable-run').then(r => r.json()).then(({ receipt }) => fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ receipt, version: '0.2.1' }) })).then(async r => r.status + ' ' + await r.text())`);
       assert.match(String(direct), /^409 .*Publish the app first/);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
 
-      // An untouched default Headset choice has no preference yet. Going to Publish must retain it for reloads.
-      await evaluate(`for (const key of ['panel.platformSlot.glasses', 'panel.surfaceChoice.display.glasses', 'panel.surfaceChoice.build.glasses']) localStorage.removeItem(key)`);
       // Go to Publish opens this app's Publish tab and starts nothing.
       await evaluate(`document.querySelector('[data-go-publish]').click()`);
       await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected') === 'true'`);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'Go to Publish starts no job');
-      assert.equal(await evaluate(`localStorage.getItem('panel.platformSlot.glasses')`), 'headset', 'default Headset choice is retained before the Publish switch');
+      assert.equal((await client.view('glasses')).platform, 'headset', 'showing Publish does not change the Run platform');
       assert.equal(await evaluate(`window.__dialogs + document.querySelectorAll('dialog[open]').length`), 0, 'no new dialog');
 
       // Published (from the Publish tab, where the app sits on its Run platform): Build > Headset proceeds.
@@ -114,25 +110,24 @@ test('Build > Headset is refused until the app is published, says so with Go to 
         await evaluate(`document.querySelector('#act-publish, #act-update').click()`);
         await until(`window.__publishRequests.length === ${count}`);
       };
-      // Custom survives the switch to Publish's non-Headset Run platform.
+      // The page sends what it showed, never values of its own.
+      const sent = async (index: number) => { const body: any = await evaluate(`window.__publishRequests[${index}]`); assert.deepEqual(Object.keys(body), ['receipt']); assert.equal(body.receipt.platform, 'headset'); return body.receipt.revision; };
       await publishFromUi(1);
       await pageCount(2);
       await until(`!document.querySelector('#job-progress-close').hidden`);
-      assert.deepEqual(await evaluate(`window.__publishRequests[0]`), { run: { display: 'desktop', monitor: 0, fullscreen: false, flat: false,
-        inputs: ['hand'], headset: { hands: true, controllers: false, handRay: true, controllerModels: 'simple' } } });
-      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":true,"controllers":false,"handRay":true,"controllerModels":"simple"\}/);
-      assert.notEqual((await readProject(dir, 'glasses', 'Apps'))!.manifest!.platform, 'headset', 'Publish really switched platforms');
+      const first = await sent(0);
+      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":true,"controllers":false,"handRay":true,"controllerModels":"realistic"\}/, 'models for controllers that are off have no effect');
       await evaluate(`document.querySelector('#job-progress-close').click()`);
 
       // Select a saved preset through the real menu, then reload before publishing.
       await open();
       await until(`!!document.querySelector('[data-run-adjust]')`);
       await evaluate(`document.querySelector('[data-run-adjust]').click(); document.querySelector('.run-adjust-presets [data-presets-button]').click()`);
-      await until(`!!document.querySelector('.run-adjust-presets [data-preset-id="${added.id}"]')`);
-      await evaluate(`document.querySelector('.run-adjust-presets [data-preset-id="${added.id}"]').click()`);
+      await until(`!!document.querySelector('.run-adjust-presets [data-preset-id="${added}"]')`);
+      await evaluate(`document.querySelector('.run-adjust-presets [data-preset-id="${added}"]').click()`);
       await until(`document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')?.value === 'off'`);
       await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
-      await until(`fetch('/api/projects/glasses').then(r=>r.json()).then(p=>p.manifest.headset.hands===false&&p.manifest.headset.controllers===true)`);
+      await until(`fetch('/api/projects/glasses/portable-run').then(r=>r.json()).then(v=>v.choice.kind==='preset'&&v.choice.name==='Controllers')`);
       await open(); // full page load restores both the shared slot and the Headset preset preference
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
       await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
@@ -140,7 +135,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await publishFromUi(1); // request capture is document-local and reset by reload
       await pageCount(3);
       await until(`!document.querySelector('#job-progress-close').hidden`);
-      assert.deepEqual(await evaluate(`window.__publishRequests[0]`), { runPreset: added.id, run: values });
+      const second = await sent(0); assert.notEqual(second, first);
       assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"off"\}/);
       await evaluate(`document.querySelector('#job-progress-close').click()`);
 
@@ -152,7 +147,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await until(`window.__publishRequests.length === 3`);
       await pageCount(4);
       await until(`!document.querySelector('#job-progress-close').hidden`);
-      assert.deepEqual(await evaluate(`window.__publishRequests[2]`), { runPreset: added.id, run: values });
+      assert.equal(await sent(2), second);
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);

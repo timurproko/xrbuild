@@ -7,6 +7,10 @@ import { freePort } from '../src/host-runner.ts';
 import { JobRunner } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { execFileSync } from 'node:child_process';
+import vm from 'node:vm';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { runSettingsClient, withReceipt } from './run-settings.client.ts';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const root = await temporaryDirectory(t, { prefix: 'source-ui' }), workspace = path.join(root, 'workspace'), core = path.join(root, 'core');
@@ -35,7 +39,7 @@ test('source exports exclude concurrent jobs', () => {
 
 test('HTTP source export is a job, opens output only on success and reports gate failures', { skip: process.platform !== 'win32' }, async t => {
   const f = await fixture(t);
-  const post = () => fetch(`${f.server.url}api/projects/sample/export-source`, { method: 'POST', headers: { Origin: new URL(f.server.url).origin } });
+  const post = async () => fetch(`${f.server.url}api/projects/sample/export-source`, { method: 'POST', headers: { Origin: new URL(f.server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(await withReceipt(f.server.url, 'POST', '/api/projects/sample/export-source')) });
   const response = await post(); assert.equal(response.status, 202);
   const summary = await response.json() as { id: number };
   const job = await f.server.panel.jobs.wait(f.server.panel.jobs.get(summary.id)!);
@@ -90,4 +94,49 @@ test('gear menu preserves JSON, keyboard dismissal and source export progress', 
     assert.equal(f.opened.length, 1);
     assert.ok(await evaluate(`document.querySelector('#job-progress-output').textContent.includes('source export:')`));
   });
+});
+
+/** The exported ZIP's files and the settings its page declares. */
+async function unpacked(root: string, zip: string, name: string) {
+  const out = path.join(root, 'unpacked', name); await fs.mkdir(out, { recursive: true });
+  execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-x', '-f', zip, '-C', out], { windowsHide: true });
+  const files = (await fs.readdir(out, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => path.relative(out, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+  const html = await fs.readFile(path.join(out, files.find(file => /(^|\/)index\.html$/.test(file))!), 'utf8'), page: Record<string, any> = {};
+  for (const script of html.matchAll(/<!--app-(?:hand-policy|controller-mapping)--><script>([\s\S]*?)<\/script>/g)) vm.runInNewContext(script[1], page);
+  return { files, html, page: JSON.parse(JSON.stringify(page)) };
+}
+
+test('the admitted Headset settings are in the exported source, with simple rays and without publication, signing or native files', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any, file = path.join(f.workspace, 'projects/unsorted/sample/app.json');
+  const touched: string[] = [];
+  panel.packagers = { found: [{ dir: f.workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [],
+    setupStatus: async () => { touched.push('setup'); return { state: 'setup-required' }; }, prepareBuild: async () => { touched.push('signing'); }, build: async () => { touched.push('build'); return {}; } } }], problems: [] };
+  panel.publishers = { found: [], problems: [] };
+  await f.put('projects/unsorted/sample/app.json', JSON.stringify({ name: 'Source sample', kind: 'app', entry: 'dist', inputs: ['mouse'], plugins: { headset: { embed: 'true' } } }));
+  await client.platform('sample', 'headset'); const before = await fs.readFile(file), index = await fs.readFile(path.join(path.dirname(file), 'index.html'));
+  let round = 0;
+  for (const [controllerModels, declared] of [['realistic', 'simple'], ['simple', 'simple'], ['off', 'off']]) {
+    await client.choose('sample', { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels } });
+    const reply = await client.act('sample', 'export-source'); assert.equal(reply.status, 202, JSON.stringify(reply.json));
+    const job: any = await f.server.panel.jobs.wait(f.server.panel.jobs.get(reply.json.id)!); assert.equal(job.state, 'done', job.error ?? '');
+    const made = await unpacked(f.root, job.result.zip, String(++round));
+    assert.deepEqual(made.page.__APP_XR_INPUTS__, { hands: true, controllers: true, handRay: true, controllerModels: declared }, controllerModels);
+    assert.equal(made.page.__APP_HAND_POLICY__, 'webxr'); assert.ok(made.page.__APP_CONTROLLER_MAPPING__, 'the app\'s own mapping goes along');
+    assert.deepEqual(made.files.filter(name => /native\/|config\.json$|\.glb$|app-debug|portable-run|active-run-slot|run-local|presets\.json|signing|keystore/.test(name)), []);
+    assert.doesNotMatch(made.html, /receipt|presetId|slot:/); assert.equal(made.html.includes(f.workspace), false);
+  }
+  assert.deepEqual(touched, [], 'no packager, signing or setup takes part'); assert.deepEqual(await fs.readFile(file), before); assert.deepEqual(await fs.readFile(path.join(path.dirname(file), 'index.html')), index);
+});
+
+test('gear menu exports the admitted settings the page shows, once its own last edit is saved', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await fixture(t), bodies: any[] = [], exportSource = f.server.panel.sourceExport.bind(f.server.panel), client = runSettingsClient(f.server.url);
+  f.server.panel.sourceExport = async (p, body) => { bodies.push(structuredClone(body)); return exportSource(p, body); };
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    await navigate(f.server.url, `!!document.querySelector('#project-tools') && !!document.querySelector('[data-run-param="fullscreen"]')`);
+    await evaluate(`(document.querySelector('[data-run-param="fullscreen"]')).click(); document.querySelector('#project-tools').click(); document.querySelector('#export-source').click()`);
+    await until(`document.querySelector('#job-progress-title')?.textContent === 'Source exported'`);
+  });
+  const { receipt } = await client.view('sample');
+  assert.deepEqual(bodies, [{ receipt }], 'Export sends the receipt of what was just saved, and nothing else');
 });

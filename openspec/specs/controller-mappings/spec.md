@@ -61,11 +61,12 @@ An app SHALL choose a schema with `controllerMapping` in `app.json`; unset or na
 
 ### Requirement: WebXR outputs carry the resolved mapping
 
-Every output of a WebXR app, its Headset package, preview, publication and source export, SHALL carry the mapping of its resolved schema in its page, together with the schema's id, name and a content revision. Host apps SHALL NOT be stamped. Stamping SHALL be idempotent and safe for any schema name. The job log SHALL name the schema and warn about bindings to actions the app does not declare.
+Compatible WebXR previews, staged built pages, publications and source exports SHALL carry the app's independently resolved controller mapping, id, name and content revision. A mapping SHALL NOT be embedded as a portable Run preset value. Host app pages SHALL NOT be stamped. Stamping SHALL be idempotent and safe; delivery logs SHALL identify the schema and warn about undeclared actions.
 
 #### Scenario: Package carries the mapping
-- **WHEN** a Headset package is built for an app using a user schema
-- **THEN** the package's page carries that schema's mapping, id, name and revision
+- **WHEN** a Headset Build is prepared for an app using a user schema
+- **THEN** its staged WebXR page and requested source include the applicable mapping, id, name and revision
+- **AND** the installed launcher runs only its live published page, whose mapping changes only by Publish, not by building the launcher
 
 #### Scenario: Name with markup
 - **WHEN** a schema's name contains `</script>`
@@ -74,6 +75,10 @@ Every output of a WebXR app, its Headset package, preview, publication and sourc
 #### Scenario: Undeclared app action
 - **WHEN** a schema binds `fire` and the app does not declare `fire`
 - **THEN** the build succeeds, keeps the binding and logs a warning naming the input and `fire`
+
+#### Scenario: Mapping edited after admission
+- **WHEN** either controller is edited under the same schema id after an operation is admitted
+- **THEN** the operation stamps both sides and the content revision it resolved at admission; a later Publish can deliver the new revision at the same route
 
 ### Requirement: The runtime applies the baked mapping at start
 
