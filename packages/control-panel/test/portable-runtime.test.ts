@@ -159,7 +159,8 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');
   for (const [label, record] of [
     ['other roots', { check: key([rootA]), files }],
-    ['another verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER + 1), files }],
+    ['previous verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER - 1), files }],
+    ['newer verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER + 1), files }],
     ['another reviewed table', { check: key([rootA, rootB], PORTABLE_VERIFIER, {}), files }],
     ['no recorded key', { check: null, files }],
     ['other bytes at the path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative, relative === 'dxcompiler.dll' ? '0'.repeat(64) : hash]) }],

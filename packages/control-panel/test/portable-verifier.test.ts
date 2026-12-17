@@ -19,8 +19,10 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  *
  * Verifier 1 (host-verification-fast): the rules as they were when verified files started to be reused; the windows
  * moved to portable-scan-worker.ts unchanged.
+ * Verifier 2: binary UNC boundaries can change a native file's path verdict. Track the new Radiance parser
+ * alongside its caller so the shared scanner's rule inputs stay covered.
  */
-const RECORDED = { verifier: 1, files: '53d3c25c1994db9fc2ed22e28fe41f4540dc7041f8efef6041eccad19d3179ce' };
+const RECORDED = { verifier: 2, files: 'b62ec13c92adb928f1c15fc598065ad8d8db9144b8ec1e54370b16f4a4c108d3' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

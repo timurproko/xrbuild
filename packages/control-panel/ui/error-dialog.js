@@ -3,11 +3,22 @@ import { installJobLogCopy } from './job-log.js';
 
 let nextId = 0;
 const mounted = new WeakMap();
+const styled = new WeakSet();
+
+function loadStyles(doc) {
+  if (styled.has(doc)) return;
+  const sheet = doc.createElement('link');
+  sheet.rel = 'stylesheet';
+  sheet.href = new URL('./error-dialog.css', import.meta.url).href;
+  doc.head.append(sheet);
+  styled.add(doc);
+}
 
 /** An error summary above a bounded, copyable diagnostic block. Close is safe; Retry is always an explicit press. */
 export function showErrorDialog({ title, message, details, retry }, { doc = document, container = doc.body } = {}) {
   let view = mounted.get(container);
   if (!view) {
+    loadStyles(doc);
     const id = `xrb-error-${++nextId}`, dialog = doc.createElement('dialog');
     dialog.className = 'xrb-dialog xrb-error-dialog';
     dialog.dataset.xrbErrorDialog = '';

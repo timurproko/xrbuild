@@ -35,6 +35,9 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
       };
       window.__start=async()=>{const {updateInPlace}=await import('/rebuild-dialog.js');return updateInPlace(location.origin);};`);
     await evaluate('__start()');
+    const sized = `document.querySelector('${dialog}').getBoundingClientRect().width === Math.min(540, innerWidth - 32)`;
+    for (let i = 0; i < 50 && !await evaluate(sized); i++) await sleep(20);
+    assert.equal(await evaluate(sized), true, 'the panel-only stylesheet bounds the dialog');
     const details = await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`);
     const state = await evaluate(`(()=>{const d=document.querySelector('${dialog}'),p=d.querySelector('[data-error-message]'),log=d.querySelector('pre');return {
       title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-xrb-tooltip-title]'),
