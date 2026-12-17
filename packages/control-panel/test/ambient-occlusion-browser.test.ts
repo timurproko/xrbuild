@@ -11,7 +11,7 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
     plugins: [{ name: 'ao-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `
       import * as THREE from 'three';
       import { createRuntime, excludeFromAmbientOcclusion } from '@app/runtime';
-      export default async function probe() {
+      export default async function* probe() {
         const r = new THREE.WebGLRenderer({ antialias: false }), gl = r.getContext(), errors = [];
         if (!r.extensions.has('EXT_color_buffer_float')) throw new Error('test needs WebGL2 float color attachments');
         r.debug.onShaderError = (g,p,v,f) => errors.push(g.getProgramInfoLog(p),g.getShaderInfoLog(v),g.getShaderInfoLog(f));
@@ -63,6 +63,7 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
         for (const ambientOcclusion of ['full','off','full','off','half','off','half']) {
           rt.setRendering({ antialias:'off', ambientOcclusion }); await wait(ambientOcclusion !== 'off');
           rt.render(scene,firstCamera); firstFrames.push(read());
+          yield 'cache transition: ' + ambientOcclusion;
         }
         // Clear only the gray material's shader cache for an independent Half reference.
         gray.dispose(); rt.render(scene,firstCamera); const coldHalf = read();
@@ -72,6 +73,7 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
           fullMismatch:changed(firstFrames[0],firstFrames[2]), halfMismatch:changed(coldHalf,firstFrames[4])+changed(coldHalf,firstFrames[6]),
           offMismatch:changed(firstFrames[1],firstFrames[3])+changed(firstFrames[1],firstFrames[5]),
         };
+        yield 'cold Half reference';
         masks.length = 0;
         for (const stereo of [false,true]) {
           const w = stereo ? 192 : 160, h = 128;
@@ -97,6 +99,7 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
               }
             }
             result.push({stereo,ambientOcclusion,w,h,dark,maxDark,uiChanges,uiPixels,counts:[uiDraws,glassDraws],baseCounts,depths:[...depths],masks:[...masks],error:gl.getError(),restored:gray===scene.children[1].material && r.getRenderTarget()===null});
+            yield (stereo ? 'SBS: ' : 'mono: ') + ambientOcclusion;
           }
         }
         // Exercise the colour pass with original material identities, same-depth sort ties and
@@ -133,6 +136,7 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
           authoredFrames.push({ calls, order, overlap:sample(40), hook:sample(120),
             sameMetadata:circular.userData.self === circular.userData,
             restored:!Object.hasOwn(circular,'onBeforeCompile') && !Object.hasOwn(circular,'customProgramCacheKey') });
+          yield 'authored draws: ' + ambientOcclusion;
         }
         const locked = new THREE.MeshStandardMaterial({ color: '#ffffff' });
         Object.defineProperty(locked,'customProgramCacheKey',{ value:locked.customProgramCacheKey });
@@ -155,7 +159,19 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
     build: { write: false, target: 'es2022', lib: { entry, name: 'aoProbe', formats: ['iife'] }, minify: false },
   });
   await withBrowser(async ({ evaluate }) => {
-    const { result, errors, authoredFrames, fallback, cacheTransition } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn aoProbe(); })()`);
+    // Keep one renderer and its shader cache, but don't put every software draw and readback in one CDP request.
+    await evaluate(`(() => { ${bundle.output[0].code}\nglobalThis.__aoProbe = aoProbe(); })()`);
+    const { result, errors, authoredFrames, fallback, cacheTransition } = await (async () => {
+      let last = 'bundle loaded';
+      for (let step = 0; step < 32; step++) {
+        const { done, value } = await evaluate('globalThis.__aoProbe.next()').catch(cause => {
+          throw new Error(`AO probe failed after ${last}`, { cause });
+        });
+        if (done) return value;
+        last = value;
+      }
+      assert.fail(`AO probe did not finish after ${last}`);
+    })();
     assert.deepEqual(errors, []);
     assert.ok(cacheTransition.fullContact > 30 && cacheTransition.halfContact > 30, JSON.stringify(cacheTransition));
     assert.equal(cacheTransition.fullMismatch, 0, 'cached Full matches cold Full pixel-for-pixel within rounding');
