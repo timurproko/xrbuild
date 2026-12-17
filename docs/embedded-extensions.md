@@ -295,14 +295,14 @@ packager that declares nothing. A declaration that omits `capabilities` takes th
 metadata, else its target's, when it is checked: the served declaration is the platform's one capability answer.
 Forced values see each other's forced values, whatever the parameter order.
 
-Values are stored by their owner. In an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`; in
-the workspace's `config/run/presets.json` (still version 1) a plugin platform's preset is
-`{ "id", "name", "runPlatform": "<origin key>/<platform>", "parameters": { "<id>": value } }`. Development-only parameters
-(`preset: false`) are never stored in a preset. Desktop, Browser and Headset presets keep their existing record shapes,
-and reading never rewrites the file. A preset whose platform is not available now (plugin disabled or removed) is kept
-exactly as stored through rename, reorder and delete of presets, but cannot be overwritten or used to build until its
-owner is back. Owner-qualified records are new: an older XR Build reports a store holding one as invalid, so downgrading
-after saving a plugin platform preset is not supported (delete that preset first).
+Values are stored by their owner: in an app manifest a plugin parameter lives under `plugins.<platform>.run.<id>`. A
+platform a plugin declares itself has no Run presets and is not a Run platform of its own: its fields show as the app's
+Custom values and its Build uses them. Run presets exist for Desktop, Browser and Headset.
+
+The `presets` section of a declaration (`kind`, `legacy`, `record`, `reservedMarkers`) is still checked, so declarations
+written for earlier versions stay valid, but nothing is read or written through it: the earlier preset file
+`config/run/presets.json` is not imported. The panel removes that one file at start when it is a plain file nothing else
+holds, without reading it; otherwise it leaves it and says so in its log.
 
 The page now consumes that same checked declaration for fields, feature tabs, preset lifecycle, current values,
 application, defaults, selected/Custom state and summary chips. Summaries use effective values in declaration order

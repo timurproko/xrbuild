@@ -20,7 +20,9 @@ The module exports `publisher` or a default object with:
 - `routePrefix`: optional path prefix; `apps` when omitted.
 - `validate({id, slug})`: synchronous field errors.
 - `status({id, slug})`: remote truth, including selected/deployed URL and operation state.
-- `publish({app, publication, log})`: publish the supplied build entry.
+- `publish({app, publication, log})`: publish the supplied build entry. Its pages already carry the app's Run settings as they
+  were when Publish was pressed: the Headset ones while the app's Run platform is Headset, else those of an ordinary page.
+  A desktop-only tracker becomes Hand off in that page (see [Hands](hands.md)); the publisher has nothing to resolve.
 - `unpublish({publication, log})`: remove only that publication.
 
 See `packages/control-panel/src/publishers.ts` for exact TypeScript interfaces.

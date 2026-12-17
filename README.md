@@ -39,7 +39,7 @@ toolchain. Installation requires your consent and may show an administrator prom
 
 **Settings → Apps (core) → Theme** offers System, Light and Dark, applied immediately and saved only in this browser. The **Dev shortcut** (or repository-development CLI) exposes **Design** in the app menu. Its [gallery](packages/control-panel/ui/DESIGN-SYSTEM.md#appearance-and-case-gallery) at `/design` collects shared components in Main and simulated workflow cases without installing anything; normal user launches do not show that menu entry.
 
-Headset apps choose a **[controller mapping schema](docs/controller-mappings.md)** in **Settings → Controllers**: built-in Default, Left-handed mirror and Trigger only, or an editable copy drawn on both controllers, with the app's own actions. **Build → Headset** chooses its Run preset or Custom inputs, Controller models and Hand ray; Publish carries those values and the resolved LEFT/RIGHT mappings into the published page. Changing them requires **re-publishing**, not just rebuilding the Headset launcher. An installed launcher at the same address uses them on its next page load; no APK rebuild is needed solely for input settings.
+Headset apps choose a **[controller mapping schema](docs/controller-mappings.md)** in **Settings → Controllers**: built-in Default, Left-handed mirror and Trigger only, or an editable copy drawn on both controllers, with the app's own actions. With **Headset** as the app's platform, its Run preset or Custom settings choose the inputs, Controller models and Hand ray; Publish carries those values and the resolved LEFT/RIGHT mappings into the published page. Changing them requires **re-publishing**, not just rebuilding the Headset launcher. An installed launcher at the same address uses them on its next page load; no APK rebuild is needed solely for input settings.
 
 The **[Debug module](docs/debug.md)** composes live diagnostic cards (frame rate and lows, session, input cameras) into workspace presets; each app picks a preset and has a separate enable switch. Debug's centered Start/Stop runs a hidden diagnostic scene with varied real rendering work, not the app selected on Apps, for real frame/renderer and machine graphs without input devices or user-project changes. Its UI loads current checked sources without application-component rebuilds; the sidebar has shared tabs and a saved resizable width.
 
@@ -98,7 +98,9 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 Each app has one saved **Run platform** (Desktop, Browser or Headset) and, per platform, its own Run settings, kept by the
 panel on this machine, not in the browser or in the app's files. **Run**, **Build** and **Publish** start with exactly what
 the page shows when pressed; later edits do not reach a job that waits, and a page that is out of date is asked to reload.
-A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place.
+A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place. The one exception is
+**Publish** with a tracker that only works on the desktop: the page goes out with Hand off, and the log says why. The screen
+chosen for Run stays on this machine; no package, export or published page contains it.
 
 An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
 presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.
