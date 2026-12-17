@@ -12,11 +12,19 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const chooseSynthetic = async (core: string, workspace: string) =>
   saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
 
-test('Apps Input shows Hands in option and summary, persists hand, and hides it while keeping it saved once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+const input = `document.querySelector('#component-settings [name="inputs"]')`, drop = `${input}?.closest('.dropdown')`;
+const summary = `${drop}?.querySelector('.dropdown-btn').textContent`;
+/** The Input list's options as shown: label and whether it is checked. */
+const listed = `(async()=>{${drop}.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')]);${drop}.querySelector('.dropdown-btn').click();return items;})()`;
+const choose = (inputs: string[]) => `(()=>{${input}.value=${JSON.stringify(JSON.stringify(inputs))};${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`;
+const saved = (url: string) => fetch(new URL('/api/projects/example/portable-run', url)).then(r => r.json()).then(v => v.values.general?.inputs);
+
+test('Apps Input shows Hands in option and summary, saves it to the Run settings, and keeps it checked as not available once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-hands-label' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');
   await fs.writeFile(file, JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', inputs: ['hand'] }));
+  const own = await fs.readFile(file, 'utf8');
   let available = true;
   const app = createServer({ repo: core, workspace, port: await freePort() });
   app.panel.nativeProviders = async () => ({ providers: [
@@ -27,31 +35,31 @@ test('Apps Input shows Hands in option and summary, persists hand, and hides it 
   await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      await navigate(app.url, `!!document.querySelector('#settings [name="inputs"]')`);
-      const summary = () => evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').textContent`);
-      assert.equal(await summary(), 'Hands');
-      await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.textContent.trim()==='Hands')`), true);
-      await evaluate(`window.inputSaveStatus=null;const original=fetch;window.fetch=async(...args)=>{const response=await original(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))window.inputSaveStatus=response.status;return response;};document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click();const e=document.querySelector('#settings [name="inputs"]');e.value='["mouse","hand"]';e.dispatchEvent(new Event('change',{bubbles:true}));`);
-      // Do not repeatedly open the Windows manifest while the atomic writer is renaming it.
-      for (let i = 0; i < 100 && await evaluate('inputSaveStatus===null'); i++) await sleep(30);
-      assert.equal(await evaluate('inputSaveStatus'), 200);
-      const saved = JSON.parse(await fs.readFile(file, 'utf8'));
-      assert.deepEqual(saved.inputs, ['mouse', 'hand']); assert.equal(await summary(), '2 selected', 'several choices are counted');
+      const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
+      await navigate(app.url, `${summary} === 'Hands' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`);
+      assert.deepEqual(await evaluate(listed), [['Mouse', 'false'], ['Keyboard', 'false'], ['Hands', 'true']]);
+      await evaluate(choose(['mouse', 'hand']));
+      for (let i = 0; i < 100 && JSON.stringify(await saved(app.url)) !== '["mouse","hand"]'; i++) await sleep(30);
+      assert.deepEqual(await saved(app.url), ['mouse', 'hand'], 'the choice is a Run setting of the app');
+      assert.equal(await evaluate(summary), '2 selected', 'several choices are counted');
+      assert.equal(await fs.readFile(file, 'utf8'), own, 'the app itself is not rewritten');
       available = false;
-      await navigate(app.url, `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent === 'Mouse'`);
-      assert.equal(await summary(), 'Mouse', 'an unavailable Hands is not named');
-      await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>/Hands/.test(e.textContent))`), false, 'an unavailable Hands is not listed');
-      assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand']);
-      await evaluate(`window.inputSaveStatus=null;const original=fetch;window.fetch=async(...args)=>{const response=await original(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))window.inputSaveStatus=response.status;return response;};document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click();const e=document.querySelector('#settings [name="inputs"]');e.value='["mouse","keyboard"]';e.dispatchEvent(new Event('change',{bubbles:true}));`);
-      for (let i = 0; i < 100 && await evaluate('inputSaveStatus===null'); i++) await sleep(30);
-      assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'keyboard', 'hand'], 'the hidden Hands choice stays saved');
+      await navigate(`${app.url}?gone`, `${summary} === '2 selected' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`);
+      await until(`(async()=>JSON.stringify(await ${listed}))().then(s=>s.includes('Hands (not available)'))`);
+      assert.deepEqual(await evaluate(listed), [['Mouse', 'true'], ['Keyboard', 'false'], ['Hands (not available)', 'true']], 'an unavailable Hands stays checked and says so');
+      // It can be unchecked, and then not checked again.
+      await evaluate(choose(['mouse', 'keyboard']));
+      for (let i = 0; i < 100 && JSON.stringify(await saved(app.url)) !== '["mouse","keyboard"]'; i++) await sleep(30);
+      assert.deepEqual(await saved(app.url), ['mouse', 'keyboard']);
+      await until(`!${drop}.dataset.options.includes('hand')`);
+      await evaluate(choose(['mouse', 'keyboard', 'hand'])); await sleep(500);
+      assert.deepEqual(await saved(app.url), ['mouse', 'keyboard'], 'an unavailable Hands cannot be added');
+      assert.equal(await fs.readFile(file, 'utf8'), own);
     });
   } finally { await app.close(); }
 });
 
-test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+test('Apps Input offers Hands per platform: a Desktop-only provider reads not available on Browser and is offered on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-hands-platform' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');
@@ -66,16 +74,15 @@ test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on
   await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      const button = `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent`;
-      const hint = `document.querySelector('#settings [name="inputs"]').closest('.xrb-field-label')?.textContent ?? ''`;
-      await navigate(app.url, `(${button} ?? '') === 'Mouse'`);
+      const hint = `${input}.closest('.xrb-field-label')?.textContent ?? ''`;
+      await navigate(app.url, `${summary} === '2 selected' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`);
+      for (let i = 0; i < 60 && !JSON.stringify(await evaluate(listed)).includes('not available'); i++) await sleep(50);
+      assert.deepEqual(await evaluate(listed), [['Mouse', 'true'], ['Keyboard', 'false'], ['Hands (not available)', 'true']], 'Browser keeps the saved Hand input, not available there');
       assert.doesNotMatch(await evaluate(hint), /does not run in the browser/, 'no explanation is shown');
       assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand'], 'the saved Hand input is kept on Browser');
       await write();
-      await navigate(app.url, `(${button} ?? '') === '2 selected'`);
-      assert.doesNotMatch(await evaluate(hint), /does not run in the browser/);
-      await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.textContent.trim()==='Hands')`), true, 'Desktop offers Hands again');
+      await navigate(`${app.url}?desktop`, `${summary} === '2 selected' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`);
+      assert.deepEqual(await evaluate(listed), [['Mouse', 'true'], ['Keyboard', 'false'], ['Hands', 'true']], 'Desktop offers Hands again');
     });
   } finally { await app.close(); }
 });

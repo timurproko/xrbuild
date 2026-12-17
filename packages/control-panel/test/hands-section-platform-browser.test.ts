@@ -7,9 +7,10 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
-// Settings' input sections follow the Input list: where the platform cannot run the preset's hands (Browser with a
-// native-only preset), the Input list has no Hands and Settings has no HANDS either, on Run and Publish; if HANDS
-// was the open tab, the first remaining tab shows. Desktop and Station keep HANDS; a Headset build never had it.
+// The HANDS section follows where the preset's hands run: Browser with a native-only preset has no HANDS on any workflow
+// tab, and General keeps the saved Hand input checked as "Hands (not available)"; if HANDS was the open tab, the first
+// remaining tab shows. Desktop keeps HANDS with its preset selector, Station follows Browser's Run slot; Headset shows only General and App. No
+// placeholder tab stands in for a missing section.
 test('Settings has no HANDS where the platform does not offer Hands as an input', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
@@ -47,25 +48,27 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
       await until(`!!document.querySelector('[data-surface="${surface}"]') && !document.querySelector('[data-surface="${surface}"]').disabled`, `${surface} is offered`);
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
-      // Publish has no settings card (PR #182 item 13).
-      if (surface === 'publish') await until(`!document.querySelector('.component-settings-card')`, 'Publish has no settings card');
-      else await until(`!!document.querySelector('[data-settings-section="ui kit"]')`, 'Settings is drawn');
+      await until(`!!document.querySelector('.component-settings-card [data-settings-key="app"]')`, 'Settings is drawn');
       await sleep(300);
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
       return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab),
-        stacked: [...card.querySelectorAll('#component-settings > .component-settings-group')].map(g => g.dataset.settingsSection),
+        stacked: [...card.querySelectorAll('#component-settings [data-settings-key]')].map(g => g.dataset.settingsKey),
         open: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null }; })()`) as Promise<any>;
 
-    // Browser (WebXR, no platform): no HANDS on Run (Build has no Browser platform: Desktop, Station, Headset; Publish has
-    // no settings card at all, PR #182 item 13).
+    const handsGeneral = () => evaluate(`(async()=>{const d=document.querySelector('#component-settings [name="inputs"]')?.closest('.dropdown');if(!d)return null;d.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));
+      const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')]);d.querySelector('.dropdown-btn').click();return items.find(([label])=>label.startsWith('Hands'))??null;})()`);
+    const before = JSON.stringify((await f.get()).manifest);
+
+    // Browser (WebXR, no platform): no HANDS on Run, Build or Publish; General keeps the Hand input as not available.
     await choose('webxr', undefined);
-    await open('display');
-    const v = await view();
-    assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser Run: no HANDS (${v.tabs.join(', ')})`);
-    assert.ok(v.tabs.includes('ui kit'), 'Browser Run: the other sections stay');
-    await open('publish');
-    assert.equal(await evaluate(`!!document.querySelector('.component-settings-card')`), false, 'Publish has no settings card');
+    for (const surface of ['display', 'publish'] as const) {
+      await open(surface);
+      const v = await view();
+      assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
+      assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render', 'app'].includes(tab)), [], 'no placeholder tab');
+      assert.deepEqual(await handsGeneral(), ['Hands (not available)', 'true'], `Browser ${surface}: General keeps the saved Hand input`);
+    }
     // HANDS was the open tab: the first remaining tab shows instead.
     await open('display', 'hands');
     const fallback = await view();
@@ -73,16 +76,22 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     assert.equal(fallback.open, fallback.tabs[0], 'the first remaining tab is open');
     await evaluate(`localStorage.removeItem('panel.appSettingsCollapsed')`);
 
-    // Desktop and Station (native): HANDS is there.
+    // Desktop and Station (native): HANDS is there, with its preset selector and the adjustment entry, not inline fields.
     await choose(undefined, undefined);
     await open('display');
     assert.ok((await view()).tabs.includes('hands'), 'Desktop keeps HANDS');
+    assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="hands"] [name="handPreset"]') && !!document.querySelector('[data-settings-key="hands"] [data-hands-adjust]')`), true, 'the preset selector and its gear');
+    assert.equal(await evaluate(`document.querySelectorAll('.component-settings-card [data-presets-button]').length`), 1, 'one preset menu: Run presets in the header, no second one for Hands');
     await choose(undefined, 'station');
     await open('build');
-    assert.ok((await view()).tabs.includes('hands'), 'Station keeps HANDS');
-    // Headset build: no HANDS, as before.
+    // Station builds from the Browser Run slot: its lower Settings are Browser's, and this preset's hands do not run there.
+    assert.ok(!(await view()).tabs.includes('hands'), 'Station follows the Browser Run settings');
+    // Headset: only General and App.
     await choose('webxr', 'headset');
     await open('build');
-    assert.ok(!(await view()).tabs.includes('hands'), 'Headset build has no HANDS');
+    // (This fixture's Headset declares no Run fields, so General has nothing to show; settings-sections-locked covers both.)
+    assert.deepEqual((await view()).tabs.filter((tab: string) => tab !== 'general'), ['app'], 'Headset has General and App only');
+    const after = (await f.get()).manifest;
+    assert.equal(JSON.stringify({ ...after, target: undefined, platform: undefined }), JSON.stringify({ ...JSON.parse(before), target: undefined, platform: undefined }), 'drawing Settings wrote nothing else');
   });
 });
