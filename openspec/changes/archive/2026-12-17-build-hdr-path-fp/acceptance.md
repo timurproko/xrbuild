@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-17-build-hdr-path-fp/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-17-build-hdr-path-fp/acceptance.md",
   "finalizedDate": "2026-12-17",
-  "specBaseSha": "20019c33b7313b8b8544f72adb6f7b341ad3dcc1",
+  "specBaseSha": "56145a5324ac83e045c7938ae3a21817750d55f8",
   "acceptanceScenarios": [
     "Framed Radiance pixels no longer fail delivery on path-shaped noise; headers, trailing bytes, malformed rasters and other real leaks remain checked.",
     "The status bar shows one maintenance chip and offers a runnable Update to recover the latest failed Rebuild.",
@@ -31,7 +31,7 @@ The maintainer integration decision accepts these scenarios:
     "Generic errors and failed Updates use the same accessible dialog; Update keeps complete copyable diagnostics, Close and an explicit Retry."
   ],
   "archiveDigest": "1273f9d56e08946b3441784461fe011797158b7acb3037f0f954c75265628b67",
-  "specDigest": "bdc4ab98435b44d4af372db43447080e1577fe02e11e8c3fa5f58cfc77a64a37",
+  "specDigest": "13bc3aab9d67e48f4eadb44a4d967d8e623e0b0b8f1904d2ab0a5a50892facae",
   "tasksDigest": "3aba6c22c1f3e62188d0a2f14a034a7d770c7a720745fb08f50cf8319b26c184",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
