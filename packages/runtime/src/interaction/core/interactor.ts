@@ -350,6 +350,16 @@ export class Interactor {
     else this.directPaused.delete(handId);
   }
 
+  /** A fingertip already this close to a specific poke target must retreat before a newly opened control can arm. */
+  inPokeApproachZone(object: THREE.Object3D, world: THREE.Vector3): boolean {
+    for (const target of this.targets) {
+      if (target.kind !== 'poke' || target.object !== object || !target.enabled) continue;
+      const p = this.toLocal(this.frameOf(target), world), tune = this.tuningOf(target);
+      if (p.z - target.top < Math.max(.002, tune.holdLift) && this.insideWithMargin(target, p.x, p.y, tune.pokeMargin)) return true;
+    }
+    return false;
+  }
+
   /**
    * Metres from a hand's index fingertip or pinch point to the nearest enabled target it could take by touch (inside
    * an open modal only): a poke target's surface, a pinch or grab target's engage sphere, a volume's sphere. 0 inside

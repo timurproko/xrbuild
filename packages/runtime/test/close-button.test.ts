@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument } from '../src/close-button.ts';
 import { suspendAppUi } from '../src/app-ui-scope.ts';
 import { mountDebugCloseButton } from '../src/debug-close-button.ts';
-import type { SceneCloseConfirmation } from '../src/debug-close-confirmation.ts';
+import { SceneCloseConfirmation } from '../src/debug-close-confirmation.ts';
 import type { CloseCursorAppearance } from '../src/debug-close-cursor.ts';
 import { KP, type Hand } from '../src/hands.ts';
 import type { DisplayInfo, HostInfo } from '../src/host.ts';
@@ -310,6 +310,27 @@ function poking(tip: THREE.Vector3): SceneHand {
   return { hand, points, tip, pinchPoint: tip, palm: { position: tip, quaternion: new THREE.Quaternion() } };
 }
 
+test('a stationary hand cannot press Confirm while the close sheet arrives or after it settles', () => {
+  const f = fixture(), previous = globalThis.document;
+  Object.assign(globalThis, { document: f.document });
+  const panel = new PanelFrame(), camera = new THREE.PerspectiveCamera(), eyes = nominalEyes(), visible = { x: 1, y: 1 };
+  const proofDisplay = { ...display, widthM: .55, heightM: .336 };
+  const choices: string[] = [], reference = new SceneCloseConfirmation('Close?', proofDisplay, () => {});
+  const confirmation = new SceneCloseConfirmation('Close?', proofDisplay, choice => choices.push(choice));
+  try {
+    reference.update(panel, camera, true, eyes, [], 0, true, visible);
+    const point = (z: number) => reference.buttons.confirm.localToWorld(new THREE.Vector3(0, 0, z));
+    // The original repro closes at 272 ms when this exact panel-space tip stays still.
+    const stationary = poking(new THREE.Vector3(.051585, -.0213014, .0451));
+    for (let time = 0; time <= 1000; time += 16) confirmation.update(panel, camera, true, eyes, [stationary], time, false, visible);
+    assert.equal(confirmation.dialog.reveal, 1);
+    assert.deepEqual(choices, [], 'sheet motion and a fingertip already in the press zone cannot confirm');
+    confirmation.update(panel, camera, true, eyes, [poking(point(.027))], 1024, false, visible);
+    confirmation.update(panel, camera, true, eyes, [poking(point(.013))], 1040, false, visible);
+    assert.deepEqual(choices, ['confirm'], 'after retreat, a fresh poke confirms');
+  } finally { confirmation.dispose(); reference.dispose(); Object.assign(globalThis, { document: previous }); }
+});
+
 test('Cancel, Escape, and a native backdrop click dismiss without closing; titles fall back gracefully', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = fixture(), control = f.mount(), { dispose } = control;
@@ -566,7 +587,7 @@ for (const spansPanel of [true, false]) {
         const size = buttons.cancel.getWorldScale(new THREE.Vector3());
         const modal = foreground();
         const h = (z: number) => poking(cancel.clone().add(new THREE.Vector3(0, 0, z * size.z)));
-        for (const z of [.016, -.004]) modal.update(runtime.view.panel, camera, true, runtime.currentEyes, [h(z)], clock, false, { x: 1, y: 1 });
+        for (const z of [.010, .016, -.004]) modal.update(runtime.view.panel, camera, true, runtime.currentEyes, [h(z)], clock, false, { x: 1, y: 1 });
         assert.equal(buttons.cancel.clicks, 1, 'direct hand poke takes the real Cancel button');
         const handHeld = modal.releaseBarrier();
         assert.equal(handHeld([h(-.004)]), true, 'the dismissing fingertip still owns its press after the dialog is retired');

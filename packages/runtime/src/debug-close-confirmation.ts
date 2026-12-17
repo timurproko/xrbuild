@@ -76,6 +76,7 @@ export class SceneCloseConfirmation {
   private readonly scale = new THREE.Vector3();
   private last?: number;
   private ready = false;
+  private readonly approached = new Set<number>();
   private hands: SceneHand[] = [];
   private readonly display: DisplayInfo;
 
@@ -195,13 +196,23 @@ export class SceneCloseConfirmation {
     // emulation and let the Kit's normal HandRays arbitration prefer a direct poke near the sheet.
     const eye = panel.pointToWorld([(eyes.left[0] + eyes.right[0]) / 2, (eyes.left[1] + eyes.right[1]) / 2,
       (eyes.left[2] + eyes.right[2]) / 2]);
-    const accepting = this.dialog.isOpen && (this.ready || this.dialog.reveal >= .85);
-    if (accepting) this.rays.update(handRays ?? hands.map(hand => ({ handId: hand.hand.id,
-      ray: new THREE.Ray(eye, hand.points[KP.INDEX_TIP].clone().sub(eye).normalize()) })), hands);
+    const accepting = this.dialog.isOpen && this.dialog.reveal === 1;
+    // Geometry motion isn't finger travel. Once settled, each finger must first be outside the button press
+    // zones. A hand already in a zone (or already pinching) has to disengage before it can operate the sheet.
+    const present = new Set(hands.map(h => h.hand.id));
+    for (const id of this.approached) if (!accepting || !present.has(id)) this.approached.delete(id);
+    const eligible = accepting ? hands.filter(h => {
+      if (this.approached.has(h.hand.id)) return true;
+      if (h.hand.coasting || h.hand.pinching || h.hand.grabbing || actions.some(choice => this.interaction.inPokeApproachZone(this.buttons[choice], h.tip))) return false;
+      this.approached.add(h.hand.id);
+      return true;
+    }) : [];
+    if (accepting) this.rays.update(handRays ?? eligible.map(hand => ({ handId: hand.hand.id,
+      ray: new THREE.Ray(eye, hand.points[KP.INDEX_TIP].clone().sub(eye).normalize()) })), eligible);
     // This Interactor only owns the sheet. Use its actual metre scale so the Kit's poke thresholds and ray planes
     // follow the animated button geometry, including the fit scale on panels of different sizes.
     const { x, y, z: depthScale } = this.buttons.cancel.getWorldScale(this.scale);
-    this.interaction.update(accepting ? hands : [], (x + y + depthScale) / 3);
+    this.interaction.update(eligible, (x + y + depthScale) / 3);
     for (const choice of actions) this.buttons[choice].update(dt);
     for (const [material, opacity] of this.fadeMaterials) material.opacity = opacity * this.dialog.reveal;
     this.ready = accepting;

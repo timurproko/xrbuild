@@ -153,6 +153,8 @@ export class Dialog extends Control {
   update(dt: number): void {
     // Opens by growing and coming forward a little; closes the same way back, then hides.
     this.shown = dialogProgress(this.shown, this.isOpen ? 1 : 0, dt);
+    // End the approach at the actual rest position so a consumer can arm input only once the geometry stops.
+    if (this.isOpen && this.shown >= 1 - DIALOG_CHROME.hidden) this.shown = 1;
     if (!this.isOpen && this.shown < DIALOG_CHROME.hidden) this.visible = false;
     this.sheet.scale.setScalar(dialogScale(this.shown));
     this.sheet.position.z = this.lift - (1 - this.shown) * 0.02;
