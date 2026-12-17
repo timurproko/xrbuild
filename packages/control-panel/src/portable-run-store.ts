@@ -223,18 +223,29 @@ const replaced = (file: PortableFile, subject: string) => new HttpError(409,
 const assertCurrent = async (scope: AppScope) => {
   if (await appFingerprint(scope.root, scope.source) !== scope.fingerprint) throw new HttpError(409, 'The app folder was replaced; reload the projects');
 };
-function entriesOf(file: PortableFile, scope: AppScope, bytes: Buffer | null): PortableRunEntries {
-  if (!bytes) return {};
-  const { owner, entries } = decode(file, bytes, raw => {
+interface RunDocument<T> { keys: readonly string[]; parse(raw: Record<string, unknown>): T }
+/** Ownership is usable only after both the fingerprint and the entire stored value have been checked. */
+function decodeOwned<T>(file: PortableFile, bytes: Buffer, { keys, parse }: RunDocument<T>): { owner: string; value: T } {
+  return decode(file, bytes, raw => {
     if (typeof raw.appFingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(raw.appFingerprint)) return invalid('Owner is invalid');
+    return { owner: raw.appFingerprint, value: parse(raw) };
+  }, ['appFingerprint', ...keys]);
+}
+const WORKING_DOCUMENT: RunDocument<PortableRunEntries> = {
+  keys: ['entries'],
+  parse(raw) {
     const source = plainRecord(raw.entries, 'Entries', RUN_PLATFORMS);
-    return { owner: raw.appFingerprint, entries: Object.fromEntries(RUN_PLATFORMS.filter(platform => platform in source).map(platform => {
+    return Object.fromEntries(RUN_PLATFORMS.filter(platform => platform in source).map(platform => {
       const entry = plainRecord(source[platform], 'Entry', ['values', 'previousPresetId']);
       return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: presetId(entry.previousPresetId) } : {}) }];
-    })) as PortableRunEntries };
-  }, ['appFingerprint', 'entries']);
+    })) as PortableRunEntries;
+  },
+};
+function entriesOf(file: PortableFile, scope: AppScope, bytes: Buffer | null): PortableRunEntries {
+  if (!bytes) return {};
+  const { owner, value } = decodeOwned(file, bytes, WORKING_DOCUMENT);
   if (owner !== scope.fingerprint) throw replaced(file, 'These portable Run settings belong');
-  return entries;
+  return value;
 }
 /** Commits one change of one platform's entry; `sources` are locked first and rechecked with the destination. */
 async function commitEntries(workspace: string, scope: AppScope, revision: string, sources: Array<{ file: PortableFile; revision: string }>, change: (entries: PortableRunEntries, sources: Array<Buffer | null>) => void): Promise<PortableRunWorkingCopy> {
@@ -301,14 +312,17 @@ export interface PortableRunCompanion<T> {
   read(): Promise<{ value: T | null; revision: string }>;
   replace(revision: string, value: T): Promise<{ value: T; revision: string }>;
 }
-/** `parse` checks the stored fields named by `keys`; a document of another folder that used this name is refused, not shown. */
-export function portableRunCompanion<T extends object>(workspace: string, app: PortableRunAppScope, name: string, label: string, keys: string[], parse: (raw: Record<string, unknown>) => T): PortableRunCompanion<T> {
-  const scope = scopeOf(app), working = workingFile(workspace, scope);
-  const file: PortableFile = { ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 };
+/** A companion's file name and the parser used for both ordinary reads and Reset. */
+export interface PortableRunCompanionFile<T extends object = object> extends RunDocument<T> { name: string; label: string }
+const companionFile = (working: PortableFile, { name, label }: PortableRunCompanionFile): PortableFile =>
+  ({ ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 });
+/** A document of another folder that used this name is refused, not shown. */
+export function portableRunCompanion<T extends object>(workspace: string, app: PortableRunAppScope, document: PortableRunCompanionFile<T>): PortableRunCompanion<T> {
+  const scope = scopeOf(app), file = companionFile(workingFile(workspace, scope), document);
   const valueOf = (bytes: Buffer | null): T | null => {
     if (!bytes) return null;
-    const { owner, value } = decode(file, bytes, raw => ({ owner: raw.appFingerprint, value: parse(raw) }), ['appFingerprint', ...keys]);
-    if (owner !== scope.fingerprint) throw replaced(file, `${label} belongs`);
+    const { owner, value } = decodeOwned(file, bytes, document);
+    if (owner !== scope.fingerprint) throw replaced(file, `${file.label} belongs`);
     return value;
   };
   return {
@@ -331,8 +345,6 @@ export function portableRunCompanion<T extends object>(workspace: string, app: P
 }
 
 // ---- Reset after a replaced folder ----
-/** A companion document of the app's address, by file name, with the fields it stores beside its owner. */
-export interface PortableRunCompanionFile { name: string; label: string; keys: string[] }
 export interface PortableRunReset { reset: string[]; kept: Array<{ document: string; reason: string }> }
 /**
  * Removes, each at the revision it was read with, exactly the app's Run documents that a former folder of this name owns: the
@@ -342,19 +354,18 @@ export interface PortableRunReset { reset: string[]; kept: Array<{ document: str
 export async function resetReplacedPortableRunApp(workspace: string, app: PortableRunAppScope, companions: readonly PortableRunCompanionFile[]): Promise<PortableRunReset> {
   const scope = scopeOf(app), working = workingFile(workspace, scope);
   await assertCurrent(scope);
-  const documents = [{ file: working, keys: ['appFingerprint', 'entries'] },
-    ...companions.map(({ name, label, keys }) => ({ file: { ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 }, keys: ['appFingerprint', ...keys] }))];
+  const documents: Array<{ file: PortableFile; document: RunDocument<object> }> = [{ file: working, document: WORKING_DOCUMENT },
+    ...companions.map(document => ({ file: companionFile(working, document), document }))];
   const result: PortableRunReset = { reset: [], kept: [] };
-  for (const { file, keys } of documents) {
+  for (const { file, document } of documents) {
     const keep = (error: unknown) => { result.kept.push({ document: file.relative, reason: error instanceof Error ? error.message : String(error) }); };
-    let snapshot: Awaited<ReturnType<typeof readPortableFile>>, owner: unknown;
+    let revision: string;
     try {
-      snapshot = await readPortableFile(file);
-      if (!snapshot.bytes) continue;
-      owner = decode(file, snapshot.bytes, raw => raw.appFingerprint, keys);
+      const snapshot = await readPortableFile(file);
+      if (!snapshot.bytes || decodeOwned(file, snapshot.bytes, document).owner === scope.fingerprint) continue;
+      revision = snapshot.revision;
     } catch (error) { keep(error); continue; }
-    if (owner === scope.fingerprint) continue;
-    const retired = await retirePortableFile(file, snapshot.revision);
+    const retired = await retirePortableFile(file, revision);
     if (retired.result === 'retired') result.reset.push(file.relative);
     else if (retired.result === 'kept') keep(retired.reason);
   }

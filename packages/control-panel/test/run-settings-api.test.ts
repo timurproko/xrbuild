@@ -89,3 +89,47 @@ test('Reset after a replaced folder needs its confirmation and a stopped app, an
   assert.deepEqual(await snapshot(), before); assert.deepEqual(f.sent, []);
   const after = await f.ok('GET', 'portable-run'); assert.equal(after.values.general.fullscreen, true); assert.equal(after.debugOverlayEnabled, true);
 });
+
+for (const [description, damage] of [
+  ['missing fingerprint and invalid overlay', { appFingerprint: undefined, debugOverlayEnabled: 'yes' }],
+  ['valid foreign fingerprint and invalid overlay', { debugOverlayEnabled: 'yes' }],
+  ['invalid fingerprint and valid overlay', { appFingerprint: 'unknown' }],
+  ['valid foreign fingerprint and valid overlay', null],
+] as const) {
+  test(`Reset after replacing the app folder: ${description}`, async t => {
+    const f = await fixture(t), view = await f.ok('GET', 'portable-run');
+    const saved = await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
+    await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: saved.localRevision });
+    const folder = path.join(f.workspace, 'config/projects');
+    const localName = (await fs.readdir(folder, { recursive: true })).find(name => path.basename(name) === 'run-local.json')!;
+    const local = path.join(folder, localName), relative = `config/projects/${localName.split(path.sep).join('/')}`;
+    if (damage) {
+      const stored = JSON.parse(await fs.readFile(local, 'utf8'));
+      await fs.writeFile(local, JSON.stringify({ ...stored, ...damage }));
+    }
+    const bytes = await fs.readFile(local);
+    // Keep the old folder outside discovery so the replacement cannot reuse its identity.
+    const former = path.join(f.workspace, 'former-launcher');
+    await fs.rename(f.local, former);
+    await fs.cp(former, f.local, { recursive: true });
+
+    const replaced = await f.refused(409, 'GET', 'portable-run');
+    assert.equal(replaced.details.reason, 'app-replaced');
+    assert.match(replaced.details.document, /\/portable-run-working\.json$/);
+    const result = await f.ok('POST', 'portable-run/reset', { confirm: 'replaced-app' });
+    if (damage) {
+      assert.deepEqual(result.reset, [replaced.details.document]);
+      assert.equal(result.kept.length, 1);
+      assert.equal(result.kept[0].document, relative);
+      assert.match(result.kept[0].reason, /cannot be read/);
+      assert.deepEqual(await fs.readFile(local), bytes);
+    } else {
+      assert.deepEqual(result.reset, [replaced.details.document, relative]);
+      assert.deepEqual(result.kept, []);
+      await assert.rejects(fs.stat(local), { code: 'ENOENT' });
+      const fresh = await f.ok('GET', 'portable-run');
+      assert.deepEqual(fresh.values, {});
+      assert.equal(fresh.debugOverlayEnabled, false);
+    }
+  });
+}

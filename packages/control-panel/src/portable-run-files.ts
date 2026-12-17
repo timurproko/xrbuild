@@ -16,10 +16,11 @@ export interface PortableSnapshot { bytes: Buffer | null; revision: string }
 export interface PortableFileIo {
   open(file: string, flags: string | number, mode?: number): Promise<fs.FileHandle>;
   rename(from: string, to: string): Promise<void>;
+  unlink(file: string): Promise<void>;
   delay(ms: number): Promise<void>;
   platform: NodeJS.Platform;
 }
-const REAL: PortableFileIo = { open: fs.open, rename: fs.rename, delay: ms => new Promise(resolve => setTimeout(resolve, ms)), platform: process.platform };
+const REAL: PortableFileIo = { open: fs.open, rename: fs.rename, unlink: fs.unlink, delay: ms => new Promise(resolve => setTimeout(resolve, ms)), platform: process.platform };
 const seam = new AsyncLocalStorage<PortableFileIo>();
 const io = () => seam.getStore() ?? REAL;
 /** Tests only: replace IO steps for the operations started inside `work`, leaving every other caller alone. */
@@ -110,12 +111,12 @@ export async function readPortableFile(file: PortableFile): Promise<PortableSnap
   throw changed(file);
 }
 
-/** What became of a file an earlier version left behind. A kept one stays unread, with the reason to report. */
+/** What became of a file considered for removal. A kept file stays in place, with the reason to report. */
 export type Retirement = { result: 'absent' | 'retired' } | { result: 'kept'; reason: string };
 /**
- * Removes exactly one document nothing reads any more, without opening it: only a plain file this path holds itself, under its
- * former writer's lock. A link, an obstructed path, a writer's lock or a program holding it leaves everything as it is. With an
- * expected `revision`, the document is read once under the lock and kept unless it is still exactly that one.
+ * Removes exactly one plain file under its writer's lock. With an expected `revision`, recheck its bytes under the lock
+ * before every unlink attempt: a sharing delay can allow an in-place edit without changing the file's identity.
+ * Retirement of the unused legacy preset file has no expected revision and never reads its contents.
  */
 export async function retirePortableFile(file: PortableFile, revision?: string): Promise<Retirement> {
   const target = pathOf(file), locks: Owned[] = [];
@@ -126,13 +127,13 @@ export async function retirePortableFile(file: PortableFile, revision?: string):
     if (!found) return { result: 'absent' };
     plain(found);
     await lockFile(file, locks);
-    if (revision !== undefined && (await readPortableFile(file)).revision !== revision) throw changed(file);
     for (let attempt = 1; ; attempt++) {
+      if (revision !== undefined && (await readPortableFile(file)).revision !== revision) throw changed(file);
       guard(file);
       const entry = await entryAt(target);
       if (!entry) return { result: 'absent' };
       if (!same(plain(entry), found)) throw changed(file);
-      try { await fs.unlink(target); return { result: 'retired' }; }
+      try { await io().unlink(target); return { result: 'retired' }; }
       catch (error) {
         if (!SHARING.includes(codeOf(error))) throw error;
         if (attempt >= MAX_ATTEMPTS) throw conflict(`${file.label} is in use by another program`);
