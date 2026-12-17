@@ -27,6 +27,6 @@
 
 ## 7. Shared error dialog for Update
 
-- [ ] 7.1 Once the live integration is complete, add one reusable error dialog for generic errors and failed Update, with complete structured failure diagnostics, Retry and Close, and no duplicate tooltip. Cover a long file list, partial success, real clipboard copy, and Retry/Close behavior without changing restart/cancellation flows.
-- [ ] 7.2 Document the component in the design system and exercise it in the Dialogs gallery browser test. Keep this as a separate implementation commit from the live fixes.
-- [ ] 7.3 Run final focused typecheck, diff checks and name guard on the integrated branch and record targeted results in the handoff.
+- [x] 7.1 Once the live integration is complete, add one reusable error dialog for generic errors and failed Update, with complete structured failure diagnostics, Retry and Close, and no duplicate tooltip. Cover a long file list, partial success, real clipboard copy, and Retry/Close behavior without changing restart/cancellation flows.
+- [x] 7.2 Document the component in the design system and exercise it in the Dialogs gallery browser test. Keep this as a separate implementation commit from the live fixes.
+- [x] 7.3 Run final focused typecheck, diff checks and name guard on the integrated branch and record targeted results in the handoff.

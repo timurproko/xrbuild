@@ -388,13 +388,17 @@ test('Dialogs case shows each shared dialog template on its own, without any req
     const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument;return ${expression};})()`);
     await navigate(`${f.url}design?case=dialogs&state=confirmation`,frameReady);
     f.apiRequests.length=0;
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['confirmation','question','message','loading','progress','success','failure']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['confirmation','question','message','error','loading','progress','success','failure']);
     assert.equal(await evaluate(`[...document.querySelectorAll('#design-main [data-component-section]')].some(section=>section.id==='dialogs')`),false,'Main no longer carries the dialogs');
     const open=async(state:string)=>{await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);await until(evaluate,`new URL(document.querySelector('#preview').contentWindow.location.href).searchParams.get('state')==='${state}' && ${frameReady}`);};
     for(const [state,title,field] of [['confirmation','Confirmation',true],['question','Question',false],['message','Message',true]] as const){
       await open(state);
       assert.deepEqual(await frame(`[doc.querySelector('#example-dialog').open,doc.querySelector('#example-dialog-title').textContent,doc.querySelector('#example-dialog-field').hidden]`),[true,title,field],state);
     }
+    await open('error');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`), ['Update needs attention']);
+    assert.match(await frame(`doc.querySelector('[data-error-details]').textContent`), /Core:[\s\S]*Workspace:[\s\S]*Pending:/);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-xrb-error-dialog] button')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
     await open('loading');
     assert.deepEqual(await frame(`[doc.querySelector('.xrb-loading-card h3').textContent,doc.querySelector('.xrb-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){

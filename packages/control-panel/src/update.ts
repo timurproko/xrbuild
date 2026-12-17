@@ -189,9 +189,12 @@ export class UpdateError extends Error {
   fetched = false;
   defaultBranch: string | null = null;
   readonly step: UpdateStep;
-  constructor(step: UpdateStep, message: string) {
+  /** Full repository-relative paths, separate from the compact failure message. */
+  readonly blockingFiles?: string[];
+  constructor(step: UpdateStep, message: string, blockingFiles?: string[]) {
     super(`${STEP_TITLES[step]}: ${message}`);
     this.step = step;
+    if (blockingFiles?.length) this.blockingFiles = [...blockingFiles];
   }
 }
 
@@ -212,6 +215,7 @@ export interface RepoOutcome {
   pending: boolean;
   marker: string | null;
   retained?: string[];
+  blockingFiles?: string[];
 }
 
 export interface UpdateResult {
@@ -319,7 +323,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const git = cancellableGit(options.git ?? runGit, ctx);
   const prefix = options.role === 'core' ? 'Core: ' : 'Workspace: ';
   let defaultBranch: string | null = null, fresh = false;
-  const fail = (at: UpdateStep, message: string) => Object.assign(new UpdateError(at, `${prefix}${message}`), { fetched: fresh, defaultBranch });
+  const fail = (at: UpdateStep, message: string, blockingFiles?: string[]) => Object.assign(new UpdateError(at, `${prefix}${message}`, blockingFiles), { fetched: fresh, defaultBranch });
   const step = (id: UpdateStep) => ctx.line(`step ${id}`);
   const quiet = (args: string[]) => readOnly(git)(args, dir);
   const out = (line: string) => ctx.line(redactRemote(line));
@@ -423,7 +427,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         const journal = await markerPath(dir, readOnly(git), 'xrb-update-checkout');
         if (!journal || !await fs.stat(journal).then(() => true, () => false)) await fs.rm(marker, { force: true });
       }
-      if (error instanceof CheckoutRefusal) { if (!error.outputLogged) out(error.output); throw fail('pull', error.message); }
+      if (error instanceof CheckoutRefusal) { if (!error.outputLogged) out(error.output); throw fail('pull', error.message, error.files); }
       throw fail('pull', (error as Error).message);
     }
   }
@@ -597,7 +601,10 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       outcome.to = await checkoutHead(target.dir, git).catch(() => null);
       outcome.error = redactRemote((e as Error).message);
       outcome.step = e instanceof UpdateError ? e.step : 'check';
-      if (e instanceof UpdateError) { outcome.fetched = e.fetched; outcome.defaultBranch = e.defaultBranch; }
+      if (e instanceof UpdateError) {
+        outcome.fetched = e.fetched; outcome.defaultBranch = e.defaultBranch;
+        if (e.blockingFiles) outcome.blockingFiles = e.blockingFiles;
+      }
       ctx.line(outcome.error);
     }
   }

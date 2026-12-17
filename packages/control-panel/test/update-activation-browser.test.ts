@@ -75,7 +75,7 @@ const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
 const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
 const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
 const reconnecting = `document.querySelector('[data-toast-id="panel-reconnecting"]')`;
-const errorModal = `document.querySelector('#ask[open] #ask-title')?.textContent === 'Something went wrong'`;
+const errorModal = `document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong'`;
 
 function interceptReads(panel: ReturnType<typeof createServer>, intercept: (route: string | undefined, response: ServerResponse, forward: () => void) => boolean) {
   const server = panel.server;
@@ -162,7 +162,8 @@ test('an unexpected Apps refresh disconnect shows reconnecting feedback until th
       mode = 'error';
       f.original.hub.send('projects-changed', {});
       await until(() => evaluate(errorModal), 'a real HTTP failure still shows the error dialog');
-      assert.match(await evaluate(`document.querySelector('#ask-details').textContent`), /Fixture inventory error/);
+      assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`), /Fixture inventory error/);
+      assert.equal(await evaluate(`document.querySelector('[data-error-retry]').hidden`), true, 'generic errors do not replay actions');
     });
   } finally { for (const { response } of pings) response.destroy(); }
 });

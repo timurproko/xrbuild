@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
 import { isRestartingResponse } from '../ui/navigation.js';
-import { isPanelNetworkError } from '../ui/panel-availability.js';
+import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/panel-availability.js';
 
 test('no blocker when the panel is idle', () => {
   assert.equal(launchBlocker({}), null);
@@ -56,7 +56,8 @@ async function reportHarness() {
   let restarts = 0, reconnects = 0, answer: unknown = true;
   const document = { xrbPanelRestarting: false };
   const ask = async (options: Record<string, unknown>) => { asked.push(options); return options.closeOnly ? null : answer; };
-  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
+  const showErrorDialog = (options: Record<string, unknown>) => { asked.push(options); };
+  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'isPluginDiscoveryPending', 'showErrorDialog', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, isPluginDiscoveryPending, showErrorDialog, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
   return { asked, report, document, reconnects: () => reconnects, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
 }
 
@@ -69,7 +70,8 @@ test('error dialog offers Restart only for restart-required refusals', async () 
   assert.equal(h.restarts(), 1);
 
   h.report({ message: "This project's settings are being saved", data: { details: { reason: 'settings-saving', restart: false } } });
-  assert.equal(h.asked[1].closeOnly, true);
+  assert.equal(h.asked[1].title, 'Something went wrong');
+  assert.equal(h.asked[1].retry, undefined);
   assert.equal(h.asked[1].details, "This project's settings are being saved", 'reason metadata stays out of the copied details');
 });
 

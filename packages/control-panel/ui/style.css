@@ -236,6 +236,8 @@ dialog.ask .ask-address { white-space: nowrap; }
 dialog.ask .log { max-height: 200px; }
 .ask-buttons { margin-top: 6px; }
 #ask-cancel, #ask-ok { width: 96px; box-sizing: border-box; }
+dialog.xrb-error-dialog { width: min(540px, calc(100vw - 32px)); box-sizing: border-box; }
+.xrb-error-dialog .log { overflow-wrap: anywhere; }
 #archive { width: min(560px, 92vw); }
 #archive-list { max-height: 60vh; overflow: auto; }
 

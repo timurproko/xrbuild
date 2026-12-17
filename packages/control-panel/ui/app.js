@@ -18,7 +18,8 @@ import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
 import { sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
-import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
+import {followLog, installJobLogCopy, installLogFollowing, readJobLog} from './job-log.js';
+import {showErrorDialog} from './error-dialog.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
@@ -331,14 +332,14 @@ function report(e) {
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';
   const data = typeof rawDetails === 'string' ? rawDetails : rawDetails ? JSON.stringify(rawDetails, null, 2) : '';
   const details = [rawMessage, data].filter((value, index, values) => value && values.indexOf(value) === index).join('\n\n');
-  ask({ title: 'Something went wrong', message: 'XR Build could not complete this action. Review or copy the details below.', details, closeOnly: true });
+  showErrorDialog({ title: 'Something went wrong', message: 'XR Build could not complete this action. Review or copy the details below.', details });
 }
 
 /**
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+function ask({ title, message = '', address = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -354,14 +355,6 @@ function ask({ title, message = '', address = '', details = '', input = null, li
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
   if (link) { termsLink.href = link; termsLink.textContent = 'Read the terms'; }
-  const detailsElement = $('#ask-details');
-  const detailsBlock = $('#ask-details-block');
-  const copyButton = $('#ask-copy');
-  detailsElement.textContent = details;
-  detailsBlock.hidden = !details;
-  detailsBlock.querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
-  // The shared copy confirmation: a "Copied" pill before the icon, as in every copy block.
-  copyButton.onclick = details ? () => copyWithStatus(copyButton, async () => details) : null;
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');
@@ -398,7 +391,6 @@ function ask({ title, message = '', address = '', details = '', input = null, li
       dlg.removeEventListener('cancel', onCancel);
       okBtn.onclick = null;
       inputElement.oninput = null;
-      copyButton.onclick = null;
       closeButton.onclick = null;
       $('#ask-cancel').onclick = null;
       if (dlg.open) dlg.close();

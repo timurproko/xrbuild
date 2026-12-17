@@ -17,7 +17,7 @@ const cases = {
   dialogs: {
     title: 'Dialogs', preview: '/design-system/dialogs.html', defaultState: 'confirmation',
     groups: [
-      ['Dialogs', [['confirmation', 'Confirmation'], ['question', 'Question'], ['message', 'Message']]],
+      ['Dialogs', [['confirmation', 'Confirmation'], ['question', 'Question'], ['message', 'Message'], ['error', 'Error']]],
       ['Progress', [['loading', 'Loading'], ['progress', 'Progress'], ['success', 'Success'], ['failure', 'Failure']]],
     ],
   },

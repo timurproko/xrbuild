@@ -9,7 +9,7 @@ import { sleep, withBrowser } from './browser-fixture.ts';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 };
 const checking = `document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`;
-const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open]')`;
+const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-xrb-error-dialog][open]')`;
 const projectsVisible = (name: string) => `(() => {
   const dashboard = document.querySelector('#dashboard');
   return !!dashboard && !dashboard.hidden && !dashboard.inert && getComputedStyle(dashboard).visibility === 'visible'
@@ -36,7 +36,7 @@ async function fixture(t: TestContext) {
 }
 
 const watchModal = `new MutationObserver(() => {
-  if (document.querySelector('#ask[open] #ask-title')?.textContent === 'Something went wrong') window.__discoveryErrorModal = true;
+  if (document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong') window.__discoveryErrorModal = true;
 }).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });`;
 
 // Neither an SSE event nor a job ending is needed for the automatic refresh.
