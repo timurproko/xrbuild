@@ -135,6 +135,58 @@ test('a change notification refreshes the next receipt without letting a stalled
   assert.deepEqual(sent, ['r2', 'r2'], 'a completed read does not replay the action');
 });
 
+test('an announced receipt is refreshed after the older passive GET fails', async () => {
+  const passive = Promise.withResolvers<any>(), fresh = Promise.withResolvers<any>();
+  const view = (revision: string) => ({ platform: 'desktop', values: {}, receipt: { platform: 'desktop', revision } });
+  const reads = [view('r1'), passive.promise, fresh.promise];
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request() { return reads.shift(); } });
+  await settings.ensure('sample');
+  const reload = settings.reload('sample');
+  await flush();
+  assert.equal(reads.length, 1, 'passive GET is in flight');
+  const announced = settings.reload('sample', { forReceipt: true });
+  void announced.catch(() => {});
+  const receipt = settings.receipt('sample');
+  passive.reject(new Error('older read failed'));
+  try {
+    await flush();
+    assert.equal(reads.length, 0, 'the notification starts a replacement GET');
+  } finally { fresh.resolve(view('r2')); await Promise.allSettled([announced, reload, receipt]); }
+  assert.equal((await receipt).revision, 'r2');
+  assert.equal(settings.problem('sample'), null);
+});
+
+test('a replacement GET shares the original receipt deadline and does not retry its own failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const passive = Promise.withResolvers<any>(), fresh = Promise.withResolvers<any>();
+  let reads = 0;
+  const requests = [{ platform: 'desktop', values: {}, receipt: { platform: 'desktop', revision: 'r1' } }, passive.promise, fresh.promise];
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request() { return requests[reads++]; } });
+  await settings.ensure('sample');
+  void settings.reload('sample').catch(() => {});
+  await flush();
+  const announced = assert.rejects(settings.reload('sample', { forReceipt: true }), /replacement read failed/);
+  void announced.catch(() => {});
+  void fresh.promise.catch(() => {});
+  const sent: string[] = [];
+  const action = settings.receipt('sample').then(receipt => sent.push(receipt.revision));
+  try {
+    await flush();
+    t.mock.timers.tick(900);
+    passive.reject(new Error('older read failed'));
+    await flush();
+    assert.equal(reads, 3);
+    assert.deepEqual(sent, []);
+    t.mock.timers.tick(100);
+    await flush();
+    assert.deepEqual(sent, ['r1'], 'the replacement does not reset the one-second budget');
+  } finally { fresh.reject(new Error('replacement read failed')); await Promise.all([announced, action]); }
+  await flush();
+  assert.equal(reads, 3, 'failure without newer demand does not spin');
+  assert.equal((await settings.receipt('sample')).revision, 'r1');
+  assert.deepEqual(sent, ['r1'], 'failure never replays the action');
+});
+
 test('an edit of one platform is never written to the platform chosen before it was saved', async () => {
   const w = world({ general: { fullscreen: true } }); await w.settings.ensure('a');
   void w.settings.platform('a', 'browser');

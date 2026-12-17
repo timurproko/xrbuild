@@ -48,7 +48,7 @@ export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
   const of = id => {
     if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
-      recovering: null, reloadVersion: 0, refreshForReceipt: false, stale: false, problem: null });
+      recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null });
     return apps.get(id);
   };
   const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
@@ -60,20 +60,27 @@ export function createRunSettings({ request, route, changed }) {
     const app = of(id);
     app.stale = true;
     app.reloadVersion++;
-    app.refreshForReceipt ||= forReceipt;
+    if (forReceipt) app.refreshForReceipt = app.reloadVersion;
     return app.reading ??= (async () => {
       try {
         while (app.stale) {
           const queue = app.queue;
           await queue;
           if (queue !== app.queue) continue;
+          const version = app.reloadVersion;
           app.stale = false;
-          await read(id, app, () => queue === app.queue);
+          try { await read(id, app, () => queue === app.queue); }
+          catch (error) {
+            // A receipt notification arrived after this GET began. Its fresh read still belongs to this loop,
+            // so an already waiting action keeps one deadline across both passes.
+            if (app.refreshForReceipt > version) continue;
+            throw error;
+          }
           if (queue !== app.queue) app.stale = true;
           if (app.stale) changed(id);
         }
         return app.view;
-      } finally { app.reading = null; app.refreshForReceipt = false; changed(id); }
+      } finally { app.reading = null; app.refreshForReceipt = 0; changed(id); }
     })();
   }
   function recoverAfterDiscovery(id, app) {

@@ -11,8 +11,8 @@
 
 ## 3. A receipt refresh survives a failed passive read
 
-- [ ] 3.1 Preserve newer receipt refresh demand across an older failed read; in `run-settings-state.test.ts`, cover the replacement GET, another failure without a retry loop, and the unchanged bounded action wait.
-- [ ] 3.2 Add a focused Apps browser regression that signals a receipt change during a passive GET, rejects that GET, and verifies the next workflow action submits the new receipt without a second press.
+- [x] 3.1 Preserve newer receipt refresh demand across an older failed read; in `run-settings-state.test.ts`, cover the replacement GET, another failure without a retry loop, and the unchanged bounded action wait.
+- [x] 3.2 Add a focused Apps browser regression that signals a receipt change during a passive GET, rejects that GET, and verifies the next workflow action submits the new receipt without a second press.
 
 ## 4. Fullscreen close cancels app-owned input
 
