@@ -9,7 +9,6 @@ import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runPlatformOn } from '../ui/portable-run-adapter.js';
 import { logicalInputNames } from '../ui/provider-choice.js';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { BASELINE_CHIPS, BASELINE_PAGE_CHIPS, BASELINE_DISABLED_PROVIDER } from './fixtures/run-model-baseline.ts';
 
 const source = await readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
 const between = (start: string, end: string) => {
@@ -76,7 +75,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     renderDetail: () => trace.push(['render']), report: () => {},
   };
   const api = new Function('io', 'model', `const {${Object.keys(io)}}=io; const {${Object.keys(models)}}=model; ${seams}
-    return { devPreference, appRunPreset, projectRunView, pickedMonitor, autoCursorFor, runSettingsField };`)(io, models);
+    return { devPreference, projectRunView, pickedMonitor, autoCursorFor };`)(io, models);
   return { p, api, trace, fields, prefs, plugins };
 }
 
@@ -125,47 +124,8 @@ test('the saved screen: by what choosing it sends while it is connected, by its 
   assert.deepEqual(fixture(second, { monitors, view: { pendingMonitor: 'handle-9', values: {} } }).api.pickedMonitor({ id: 'app-id', runShown: true }), { option: 'handle-9' }, 'a screen just chosen shows before it is saved');
 });
 
-test('RUN names the preset the panel matched, and Custom for another platform\'s values', () => {
-  const presets = [{ id: 'saved', name: 'Saved', values: {} }], choice = { kind: 'preset', id: 'saved', name: 'Saved' };
-  const f = fixture({ kind: 'app' }, { presets, choice });
-  assert.deepEqual(f.api.appRunPreset(f.p), choice);
-  f.api.runSettingsField(f.p); assert.deepEqual(f.fields, ['saved']);
-  f.p.runShown = false; assert.equal(f.api.appRunPreset(f.p), null);
-});
-
-// Read rendered chip spans from the ACTUAL page seam, not a second chip renderer or model-derived expectation.
-const chips = (f: ReturnType<typeof fixture>): string[] => [...f.api.runSettingsField(f.p).matchAll(/<span class="state neutral">(.*?)<\/span>/g)].map((m: RegExpMatchArray) => m[1]);
-for (const row of BASELINE_CHIPS) test(`literal page chips: ${row.platform} ${row.chips.join(' / ')}`, () => {
-  const v: any = row.values;
-  const manifest = { kind: 'app', ...(row.platform !== 'desktop' ? { target: 'webxr' } : {}), ...(row.platform === 'headset' ? { platform: 'headset', headset: v.headset } : { display: v.display, inputs: v.inputs, plugins: { desktop: { monitor: v.monitor } } }) };
-  const f = fixture(manifest, { prefs: { 'panel.fullscreen.pref-id': v.fullscreen ? '1' : '0', 'panel.flat.pref-id': v.flat ? '1' : '0' } });
-  assert.deepEqual(chips(f), row.chips);
-});
-for (const row of BASELINE_PAGE_CHIPS) test(`literal page chip context: ${row.name}`, () => {
-  for (const loadingSettings of [false, true]) {
-    const f = fixture({ kind: 'app', ...row.manifest }, { ...(row as any), loadingSettings });
-    // Which screen was chosen is known once the app's settings are read; one that is gone says so.
-    const screen = !!Number((row.manifest as any).plugins?.desktop?.monitor), [first, ...rest] = row.chips;
-    const missing = /missing/.test(row.name);
-    const expected = !screen ? row.chips : [loadingSettings ? 'Primary monitor' : missing && row.loaded !== false ? `${first} (not available)` : first, ...rest];
-    if (loadingSettings && screen) assert.deepEqual(chips(f).slice(1), rest); else assert.deepEqual(chips(f), expected, `settings loading=${loadingSettings}`);
-  }
-});
-test('actual page keeps an uncached prototype-named display ID, while own cached names still win', () => {
-  const uncached = fixture({ display: 'constructor' });
-  assert.deepEqual(chips(uncached), ['constructor', 'Mouse, Keyboard', 'Fullscreen', '3D']);
-  assert.deepEqual(uncached.trace, []);
-  const cached = fixture({ display: 'constructor' }, { prefs: { 'panel.displayLabel.constructor': 'Saved screen' } });
-  assert.deepEqual(chips(cached), ['Saved screen', 'Mouse, Keyboard', 'Fullscreen', '3D']);
-});
-
-test('literal provider label cache: remember a known name, then keep it while providers load', () => {
-  const f = fixture({ display: 'stereo-panel' }, { providers: [{ role: 'display', name: 'stereo-panel', screenName: 'Wall', displayMode: '3D' }] });
-  assert.deepEqual(chips(f), ['Wall', 'Mouse, Keyboard', 'Fullscreen', '3D']);
-  assert.deepEqual(f.trace, [['set', 'panel.displayLabel.stereo-panel', 'Wall']]);
-  f.plugins.providers = [];
-  assert.deepEqual(chips(f), ['Wall', 'Mouse, Keyboard', 'Fullscreen', '3D']);
-});
+// The page draws no summary chips: the Settings header's Run presets menu says which preset the values equal
+// (run-settings-view.test.ts); the chip model keeps its own tests in run-model.test.ts.
 
 test('Auto cursor preview uses backend model values, not an owner-qualified preset or similarly named plugin parameter', () => {
   const checked = validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [{ id: 'flat', label: 'Plugin flag', control: 'switch', default: true }], tabs: [{ feature: 'mouse' }] });

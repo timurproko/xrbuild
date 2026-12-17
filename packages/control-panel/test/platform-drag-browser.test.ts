@@ -22,8 +22,8 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
     const order = `Array.from(document.querySelectorAll('#settings .platform-options button'),b=>b.dataset.choice)`;
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression+' '+JSON.stringify(await evaluate(`({writes:window.__layoutWrites,done:window.__layoutDone,snapshot:window.__dropSnapshot,events:window.__dragEvents,order:${order},surface:document.querySelector('.project-workflow-tabs [aria-selected="true"]')?.dataset.surface,toasts:[...document.querySelectorAll('.xrb-toast')].map(e=>e.textContent)})`))); };
     const ready = async () => {
-      await until(`document.querySelector('#settings [name="display"]') && !document.querySelector('#settings .runtime-settings').textContent.includes('Refreshing') && document.querySelectorAll('.platform-options button').length===3`);
-      await evaluate(`window.__displayBefore=document.querySelector('#settings [name="display"]');window.__dragEvents=[];document.addEventListener('dragstart',e=>window.__dragEvents.push({type:e.type,trusted:e.isTrusted}),true);document.addEventListener('dragend',e=>window.__dragEvents.push({type:e.type,trusted:e.isTrusted}),true);window.__layoutWrites=0;window.__layoutDone=0;window.__holdLayout=true;window.__failAt=0;window.__releaseLayout=null;const read=window.fetch;window.fetch=async(...args)=>{if(String(args[0]).endsWith('/api/layout/platform-slots')&&args[1]?.method==='PATCH'){window.__layoutWrites++;if(window.__holdLayout)await new Promise(resolve=>window.__releaseLayout=resolve);if(window.__failAt===window.__layoutWrites){window.__layoutDone++;return new Response(JSON.stringify({error:'fixture layout refused'}),{status:500,headers:{'content-type':'application/json'}});}const response=await read(...args);window.__layoutDone++;return response;}return read(...args);};`);
+      await until(`document.querySelector('#component-settings [name="display"]') && !document.querySelector('#component-settings .runtime-settings').textContent.includes('Refreshing') && document.querySelectorAll('.platform-options button').length===3`);
+      await evaluate(`window.__displayBefore=document.querySelector('#component-settings [name="display"]');window.__dragEvents=[];document.addEventListener('dragstart',e=>window.__dragEvents.push({type:e.type,trusted:e.isTrusted}),true);document.addEventListener('dragend',e=>window.__dragEvents.push({type:e.type,trusted:e.isTrusted}),true);window.__layoutWrites=0;window.__layoutDone=0;window.__holdLayout=true;window.__failAt=0;window.__releaseLayout=null;const read=window.fetch;window.fetch=async(...args)=>{if(String(args[0]).endsWith('/api/layout/platform-slots')&&args[1]?.method==='PATCH'){window.__layoutWrites++;if(window.__holdLayout)await new Promise(resolve=>window.__releaseLayout=resolve);if(window.__failAt===window.__layoutWrites){window.__layoutDone++;return new Response(JSON.stringify({error:'fixture layout refused'}),{status:500,headers:{'content-type':'application/json'}});}const response=await read(...args);window.__layoutDone++;return response;}return read(...args);};`);
     };
     const evidence = async (name: string) => {
       if (process.env.XRB_TEST_ROOT) await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, name + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -35,7 +35,7 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
     let dragCount = 0;
     const nativeDrag = async (to: 'first' | 'last' | 'self' | 'cancel', choice: string | null = null) => {
       const prefix = `platform-drag-${++dragCount}`;
-      await evaluate(`window.__dragEvents=[];window.__dropSnapshot=null;window.__displayBefore=document.querySelector('#settings [name="display"]')`);
+      await evaluate(`window.__dragEvents=[];window.__dropSnapshot=null;window.__displayBefore=document.querySelector('#component-settings [name="display"]')`);
       const point = await evaluate(`(()=>{const a=[...document.querySelectorAll('.platform-options button')],from=${choice ? `a.find(b=>b.dataset.choice===${JSON.stringify(choice)})` : 'a[0]'},r=from.getBoundingClientRect(),first=a[0].getBoundingClientRect(),last=a.at(-1).getBoundingClientRect();from.focus();return {x:r.left+r.width/2,y:r.top+r.height/2,dropX:${to === 'first' ? 'first.left-80' : to === 'last' ? 'last.right+100' : 'r.left+r.width/2'},dropY:last.bottom+65,choice:from.dataset.choice};})()`);
       await send('Input.setInterceptDrags', { enabled: to !== 'cancel' });
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
@@ -48,7 +48,7 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, x: point.x, y: point.y });
         await send('Input.setInterceptDrags', { enabled: false }); return null;
       }
-      await evaluate(`document.addEventListener('drop',()=>window.__dropSnapshot={order:${order},dragging:!!document.querySelector('.platform-options .dragging'),sameField:window.__displayBefore===document.querySelector('#settings [name="display"]'),refreshing:document.querySelector('#settings .runtime-settings')?.textContent.includes('Refreshing')??false,selected:document.querySelector('.platform-options [aria-pressed="true"]').dataset.choice,focused:document.activeElement?.dataset.choice,completed:window.__layoutDone},{capture:true,once:true})`);
+      await evaluate(`document.addEventListener('drop',()=>window.__dropSnapshot={order:${order},dragging:!!document.querySelector('.platform-options .dragging'),sameField:window.__displayBefore===document.querySelector('#component-settings [name="display"]'),refreshing:document.querySelector('#component-settings .runtime-settings')?.textContent.includes('Refreshing')??false,selected:document.querySelector('.platform-options [aria-pressed="true"]').dataset.choice,focused:document.activeElement?.dataset.choice,completed:window.__layoutDone},{capture:true,once:true})`);
       const data = { items: [{ mimeType: 'text/plain', data: point.choice }], dragOperationsMask: 16 };
       await send('Input.dispatchDragEvent', { type: 'dragEnter', x: point.dropX, y: point.dropY, data });
       await send('Input.dispatchDragEvent', { type: 'dragOver', x: point.dropX, y: point.dropY, data });
@@ -62,7 +62,7 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
       await until(`typeof window.__releaseLayout==='function'`);
       await evaluate(`window.__holdLayout=false;window.__releaseLayout()`); await until(`window.__layoutDone===${count}`);
     };
-    await navigate(f.server.url, `!!document.querySelector('#settings [name="display"]')`); await ready();
+    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
     assert.deepEqual(await evaluate(order), ['host:', 'webxr:headset', 'webxr:']);
     const dropped = await nativeDrag('first', 'webxr:headset'), runFirst = ['webxr:headset', 'host:', 'webxr:'];
     assert.deepEqual(dropped.order, runFirst, 'same-event movement before the held reply');
@@ -71,15 +71,15 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
     assert.deepEqual((await f.request('GET', '/api/layout/platform-slots')).json.platformSlots, ['desktop', 'headset', 'alt']);
     await release(1);
     await until(`fetch('/api/layout/platform-slots').then(r=>r.json()).then(c=>JSON.stringify(c.platformSlots)==='["headset","desktop","alt"]')`);
-    assert.equal(await evaluate(`window.__displayBefore===document.querySelector('#settings [name="display"]')`), true);
-    await navigate(f.server.url, `!!document.querySelector('#settings [name="display"]')`); await ready();
+    assert.equal(await evaluate(`window.__displayBefore===document.querySelector('#component-settings [name="display"]')`), true);
+    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
     assert.deepEqual(await evaluate(order), runFirst, 'slots survive reload');
     await switchSurface('build'); assert.deepEqual(await evaluate(order), toBuild(runFirst));
     const buildFirst = (await nativeDrag('first', 'host:station')).order;
     assert.deepEqual(buildFirst, ['host:station', 'webxr:headset', 'host:']);
     await switchSurface('display'); assert.deepEqual(await evaluate(order), ['webxr:', 'webxr:headset', 'host:'], 'other surface uses the optimistic slots before acknowledgement');
     await release(1);
-    await navigate(f.server.url, `!!document.querySelector('#settings [name="display"]')`); await ready();
+    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
     assert.deepEqual(await evaluate(order), ['webxr:', 'webxr:headset', 'host:']);
     // Two quick drags on different surfaces share a queue and one optimistic order.
     const runNext = (await nativeDrag('last')).order;
@@ -88,7 +88,7 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
     assert.equal(await evaluate(`window.__layoutWrites`), 1); await release(2);
     assert.deepEqual(await evaluate(order), buildNext);
     await switchSurface('display');
-    await navigate(f.server.url, `!!document.querySelector('#settings [name="display"]')`); await ready();
+    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
     const runSaved = await evaluate(order); assert.deepEqual(toBuild(runSaved), buildNext);
     await switchSurface('build'); assert.deepEqual(await evaluate(order), buildNext);
     // The first save succeeds; the newer cross-surface save fails and both roll back to that confirmed order.

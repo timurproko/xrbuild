@@ -84,148 +84,6 @@ function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string 
   return run;
 }
 
-test('app Debug header persists across tabs, profiles, reloads and run states; the switch drives only the in-app overlay', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server = await fixture(t);
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    // Debug lives in the console drawer: open it on Debug so its widgets and controls are laid out.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1')` });
-    const wait = async (expression: string) => {
-      for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(40); }
-      assert.fail(expression + ': ' + await evaluate(`JSON.stringify({message:document.querySelector('#run-debug-empty').textContent,selection:document.querySelector('#projects .proj.selected')?.dataset.id,errors:__errors})`));
-    };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      if(!localStorage.getItem('panel.selected'))localStorage.setItem('panel.selected','sample');
-      globalThis.__errors=[]; addEventListener('error',e=>__errors.push(e.message)); addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
-      globalThis.__sockets=[]; const NativeSocket=WebSocket;
-      globalThis.WebSocket=class extends NativeSocket {
-        constructor(url,...args) {
-          if(!String(url).includes('debug-fixture.test')) { super(url,...args); return; }
-          const socket={readyState:1,sent:[],closed:false,send(data){this.sent.push(JSON.parse(new TextDecoder().decode(new Uint8Array(data,16))));},close(){this.closed=true;this.readyState=3;}};
-          __sockets.push(socket);setTimeout(()=>socket.onopen?.(),0);return socket;
-        }
-      };` });
-    const ready = `!!document.querySelector('#run-debug-profile [data-profile]') && !!document.querySelector('#settings-debug-overlay')`;
-    const cards = `document.querySelectorAll('#run-debug .app-debug-card').length`;
-    await navigate(`${server.url}?project=sample`, ready);
-    assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
-    await wait(`${ready} || __errors.length>0`);
-    assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Run','Publish','Build']);
-    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    await wait(`document.querySelector('#run-state').textContent==='Ready'`);
-    assert.equal(await evaluate(`document.querySelectorAll('#detail [data-profile]').length`), 0);
-    // Nothing runs: the selected app's profile and switch, and one short note instead of widgets.
-    assert.equal(await evaluate(cards), 0, 'no widgets while nothing runs');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'No debug yet.');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-open')`), null);
-    // The profiles are a single-choice chip group, centred in the console toolbar like the Jobs and Logs filters.
-    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [role="radiogroup"]').getAttribute('aria-label')`), 'Debug profile');
-    assert.equal(await evaluate(`document.querySelectorAll('#run-debug-profile [role="radio"][aria-checked="true"]').length`), 1, 'exactly one profile is chosen');
-    assert.equal(await evaluate(`!!document.querySelector('#xrb-console select, #xrb-console .dropdown-btn')`), false, 'no dropdown');
-    // The in-app overlay is an app setting: a DEBUG section of the Settings card with one Overlay switch, not a console control.
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').closest('.component-settings-group').querySelector('h2').textContent`), 'Debug');
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay-label').textContent`), 'Overlay');
-    assert.ok(await evaluate(`(()=>{const field=document.querySelector('#settings-debug-overlay-label').closest('.xrb-field-label'),l=document.querySelector('#settings-debug-overlay-label').getBoundingClientRect(),s=document.querySelector('#settings-debug-overlay').getBoundingClientRect(),f=field.getBoundingClientRect();return !!field.closest('.settings-grid')&&s.top>=l.bottom-1&&Math.abs(s.left-f.left)<2})()`), 'Overlay is a Settings field: its switch sits under the title at the start of the field column');
-    assert.equal(await evaluate(`!!document.querySelector('#xrb-console [role="switch"], #xrb-console input[type="checkbox"]')`), false, 'the console Debug toolbar has no switch');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'the profile control has no tooltip');
-
-    for (const surface of ['display', 'publish', 'build']) {
-      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
-      await wait(`!!document.querySelector('#detail [data-surface="${surface}"][aria-selected="true"]')`);
-      assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, surface);
-      assert.equal(await evaluate(`document.querySelectorAll('#run-debug-profile [role="radiogroup"]').length`), 1, surface);
-      assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`), false, surface);
-    }
-    for (const width of [1280, 720, 420]) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      assert.ok(await evaluate(`{const h=document.querySelector('#xrb-console .xrb-tab-toolbar').getBoundingClientRect(),s=document.querySelector('#activity-debug-filters').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profiles stay inside the toolbar at ${width}px`);
-    }
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    // The chips sit centred in the toolbar; arrow keys move between them and Enter chooses, like a click.
-    assert.ok(await evaluate(`(()=>{const g=document.querySelector('#run-debug-profile [role="radiogroup"]').getBoundingClientRect(),h=document.querySelector('#xrb-console .xrb-tab-toolbar').getBoundingClientRect();return Math.abs((g.left+g.right)/2-(h.left+h.right)/2)<2})()`), 'profile chips are centred in the toolbar');
-    assert.deepEqual(await evaluate(`(()=>{const c=getComputedStyle(document.querySelector('#run-debug-profile [aria-checked="true"]')),f=getComputedStyle(document.querySelector('#activity-jobs-filters .xrb-filter-chip'));return [c.height===f.height,c.borderRadius===f.borderRadius,c.fontSize===f.fontSize]})()`), [true, true, true], 'profile chips match the filter chips');
-    await evaluate(`document.querySelector('#run-debug-profile [aria-checked="true"]').focus()`);
-    const before = await evaluate(`document.xrbConsole.debug.shownProfile()`);
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-    const focusedProfile = await evaluate(`document.activeElement.dataset.profile`);
-    assert.notEqual(focusedProfile, before, 'arrows move between the chips');
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), before, 'moving focus does not choose');
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await wait(`document.xrbConsole.debug.shownProfile()===${JSON.stringify(focusedProfile)}`);
-    assert.equal(await evaluate(`document.activeElement.dataset.profile`), focusedProfile, 'focus stays on the chosen chip');
-    const toggle = (on: boolean) => evaluate(`{const t=document.querySelector('#settings-debug-overlay');if(t.checked!==${on})t.click();}`);
-    const pick = (value: string) => evaluate(`document.querySelector('#run-debug-profile [data-profile=${JSON.stringify(value)}]').click()`);
-    await toggle(true); await pick('cameras');
-    await savedDebug(server, true, ['cameras'], 'the choice is saved for the next runs');
-    await navigate(`${server.url}?project=sample`, `${ready} && document.xrbConsole.debug.shownProfile()==='cameras'`);
-
-    fakeRun(server, 'sample', undefined, ['cameras']);
-    await wait(`${cards}===2 && __sockets.length===1 && __sockets[0].sent.length>0`);
-    assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras'], 'the Cameras profile subscribes only to its camera widgets');
-    await evaluate(`globalThis.__profileNode=document.querySelector('#run-debug-profile [aria-checked="true"]');__profileNode.focus()`);
-    server.hub.send('status', { pageFps: 60 }); await sleep(100);
-    assert.ok(await evaluate(`document.querySelector('#run-debug-profile [aria-checked="true"]')===__profileNode && document.activeElement===__profileNode`), 'live renders preserve the focused chip');
-    // The switch turns off only the overlay inside the app: the widgets here stay, and the profile stays choosable.
-    await toggle(false);
-    await savedDebug(server, true, ['cameras'], 'a change during a run is for that run only');
-    assert.equal(await evaluate(`${cards}===2 && !__sockets[0].closed && document.querySelector('#run-debug-empty').hidden`), true, 'widgets keep showing with the overlay off');
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]') || !document.querySelector('#run-debug-profile [data-profile]')`), false, 'the profile stays usable');
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras', 'off retains the selected profile');
-    assert.doesNotMatch(await evaluate(`document.querySelector('#run-card').textContent`), /Debug is off/);
-    assert.deepEqual(server.panel.runner.state().debugLayoutIds, ['cameras'], 'page selection does not mutate the frozen overlay');
-    await pick('performance');
-    await wait(`${cards}===4`);
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), false, 'a profile picked with the overlay off does not turn it on');
-    await toggle(true);
-    await savedDebug(server, true, ['cameras'], 'the saved choice waits for the next run');
-    // The running app stays the target whatever app is selected.
-    await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
-    await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='other'`);
-    assert.equal(await evaluate(`${cards}===4 && document.querySelector('.run-debug-controls').dataset.project==='sample'`), true, 'selecting another app keeps the running app Debug');
-    assert.equal(await evaluate(`__sockets.at(-1).closed`), false);
-    fakeRun(server, null);
-    await wait(`__sockets.at(-1).closed && ${cards}===0`);
-    assert.equal(await evaluate(`document.querySelector('.run-debug-controls').dataset.project`), 'other', 'with nothing running the selected app profile shows');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'No debug yet.');
-    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-
-    await evaluate(`localStorage.setItem('panel.selected','sample')`);
-    await runSettingsClient(server.url).choose('sample', { debug: { layoutIds: ['deleted-profile'] } });
-    await navigate(`${server.url}?project=sample`, ready);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'performance');
-    assert.match(await evaluate(`document.querySelector('#run-debug-profile [aria-checked="true"]').getAttribute('aria-description')`), /previous profile deleted/);
-    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'deleted-profile fallback is explained without a tooltip');
-    await toggle(false);
-    await savedDebug(server, false, ['deleted-profile'], 'a deleted layout stays chosen');
-    await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#run-debug-profile [data-profile]') && !document.querySelector('#settings-debug-overlay').checked`);
-    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, 'an off overlay stays accessible after reload');
-
-    const store = await fetch(`${server.url}api/debug/presets`).then(r => r.json());
-    const made = await fetch(`${server.url}api/debug/presets/create`, { method: 'POST', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision: store.revision, action: 'add', name: 'Empty' }) });
-    assert.equal(made.status, 200); const empty = (await made.json()).createdId;
-    await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#run-debug-profile [data-profile="${empty}"]')`);
-    await toggle(true); await pick(empty);
-    await savedDebug(server, true, [empty], 'choosing another one replaces it');
-    fakeRun(server, 'sample', undefined, [empty]);
-    await wait(`document.querySelector('#run-debug-empty').textContent==='No widgets added.'`);
-    fakeRun(server, null);
-    await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
-    // A Browser (WebXR) app keeps its Debug profile and switch like any app; with no host debug channel it mounts no
-    // widgets and says why instead.
-    await wait(`!document.querySelector('#run-card').hidden && document.querySelector('.run-debug-controls')?.dataset.project==='headset'`);
-    assert.equal(await evaluate(cards), 0);
-    assert.equal(await evaluate(`!!document.querySelector('#settings-debug-overlay')`), false, 'a WebXR app has no in-app overlay setting');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), false);
-    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /^(No debug yet\.|Debug widgets show while the app runs on Desktop\.)$/);
-    await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
-    await wait(`document.querySelector('.run-debug-controls')?.dataset.project==='sample' && !document.querySelector('#run-card').hidden`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), empty, 'supported apps restore their saved profile');
-    assert.deepEqual(await evaluate(`__errors`), []);
-  });
-  assert.equal(server.panel.jobs.list().length, 0, 'viewing and profile changes start no jobs');
-});
-
 test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -447,76 +305,6 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
 });
 
-test('app Debug switch preserves legacy off choices and uses the editor profile list', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server = await fixture(t);
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    // Debug lives in the console drawer: open it on Debug so its widgets and controls are laid out.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1')` });
-    const wait = async expression => { for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('fixture-seeded')){localStorage.setItem('fixture-seeded','1');localStorage.setItem('panel.selected','sample');}` });
-    const ready = `!!document.querySelector('#settings-debug-overlay') && !!document.querySelector('#run-debug-profile [data-profile]')`;
-    fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
-    await navigate(server.url, `${ready} && document.querySelectorAll('#run-debug .app-debug-card').length===4`);
-    // A legacy "off" choice turns off only the overlay inside the app: the running app's widgets still show here.
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), false);
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`), false);
-    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-profile="none"], #run-debug-profile [data-profile=""]')`), null);
-    // Only the pill answers the pointer: the field's title and the empty row beside the pill neither toggle nor highlight it.
-    const outside = await evaluate(`(()=>{document.querySelector('#settings-debug-overlay').closest('.component-settings-group').scrollIntoView({block:'start'});const s=document.querySelector('#settings-debug-overlay').getBoundingClientRect(),l=document.querySelector('#settings-debug-overlay-label').getBoundingClientRect(),f=document.querySelector('#settings-debug-overlay').closest('.xrb-field-label').getBoundingClientRect();return [{x:s.right+40,y:s.top+s.height/2},{x:Math.min(f.right-4,s.right+200),y:s.top+s.height/2},{x:l.left+l.width/2,y:l.top+l.height/2}]})()`);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-    const restingBorder = await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).borderColor`);
-    for (const point of outside) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).borderColor`), restingBorder, `hovering ${JSON.stringify(point)} leaves the switch unhighlighted`);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
-      assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), false, `a click at ${JSON.stringify(point)} outside the pill leaves it off`);
-    }
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').getAttribute('aria-labelledby')`), 'settings-debug-overlay-label', 'the switch keeps its accessible name');
-    const switchPoint = await evaluate(`(()=>{document.querySelector('#settings-debug-overlay').closest('.component-settings-group').scrollIntoView({block:'start'});const r=document.querySelector('#settings-debug-overlay').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...switchPoint, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...switchPoint, button: 'left', clickCount: 1 });
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), true);
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).outlineStyle`), 'none', 'pointer toggles show no focus ring');
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await evaluate(`document.querySelector('#settings-debug-overlay').focus()`);
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-    assert.equal(await evaluate(`document.activeElement.id`), 'settings-debug-overlay', 'keyboard focus survives toggling');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).outlineStyle`), 'solid', 'keyboard toggles keep their focus indicator');
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 4);
-    // Everything up to here changed this run only. Idle again, the choices are the app's.
-    fakeRun(server, null);
-    await wait(`document.querySelectorAll('#run-debug .app-debug-card').length===0 && !document.querySelector('#settings-debug-overlay').checked`);
-    await savedDebug(server, false, undefined, 'the run changed nothing saved');
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    await evaluate(`Array.from(document.querySelectorAll('#run-debug-profile [data-profile]')).find(b=>b.textContent==='Cameras').click()`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras');
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    await savedDebug(server, false, ['cameras'], 'the switch leaves the layout chosen');
-    fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras');
-    await navigate(server.url, ready);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras');
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`), false, 'the profile stays choosable with the overlay off');
-    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 2, 'and its widgets show');
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`), 'cameras');
-    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 2);
-    const appOptions = await evaluate(`Array.from(document.querySelectorAll('#run-debug-profile [data-profile]')).map(c=>[c.dataset.profile,c.textContent])`);
-    assert.equal(await evaluate(`!!document.querySelector('#xrb-console [role="switch"]')`), false, 'the overlay switch lives in the Settings card, not beside the profile');
-    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-presets [data-presets-button]') && !document.querySelector('#debug-root').hidden`);
-    await evaluate(`document.querySelector('#debug-presets [data-presets-button]').click()`);
-    await wait(`!document.querySelector('.debug-presets-menu').hidden && document.querySelectorAll('.debug-presets-menu [data-preset-id]').length>0`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.debug-presets-menu [data-preset-id]')).map(o=>[o.dataset.presetId,o.querySelector('.xrb-preset-label').textContent])`), appOptions);
-    assert.equal(await evaluate(`!!document.querySelector('.debug-presets-menu.xrb-preset-menu')`), true, 'Debug manages the same profiles through the shared icon menu');
-  });
-});
-
 test('Debug Library refreshes disabled plugin visibility without rewriting saved cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t), workspace = server.panel.workspace;
   const plugin = path.join(workspace, 'plugins/topic-fixture'); await fs.mkdir(plugin, { recursive: true });
@@ -543,33 +331,6 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
     assert.equal(await evaluate(`!!document.querySelector('#debug-board [data-topic="plugin.topic-fixture.counter"]')`), true);
     const after = await fetch(server.url + 'api/debug/presets').then(r => r.json());
     assert.deepEqual(after.document, stored.document); assert.equal(after.revision, stored.revision);
-  });
-});
-
-test('app Debug profile width and switch position remain stable and compact across selections', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server = await fixture(t);
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    // Debug lives in the console drawer: open it on Debug so its widgets and controls are laid out.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1')` });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
-    fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
-    await navigate(server.url, `!!document.querySelector('#run-debug-profile [data-profile]') && document.querySelectorAll('#run-debug .app-debug-card').length>0`);
-    const rect = () => evaluate(`(()=>{const g=document.querySelector('#run-debug-profile [role="radiogroup"]').getBoundingClientRect(),h=document.querySelector('#xrb-console .xrb-tab-toolbar').getBoundingClientRect();return {width:Math.round(g.width),center:Math.round((g.left+g.right)/2),toolbar:Math.round((h.left+h.right)/2),middle:Math.abs((g.top+g.bottom)/2-(h.top+h.bottom)/2)}})()`);
-    const first = await rect();
-    for (const profile of ['cameras', 'everything', 'performance']) {
-      await evaluate(`document.querySelector('#run-debug-profile [data-profile="${profile}"]').click()`);
-      const current = await rect();
-      assert.deepEqual([current.width, current.center], [first.width, first.center], 'choosing a profile does not move or resize the chips');
-      assert.ok(Math.abs(current.center - current.toolbar) < 2 && current.middle < 2, 'the chips stay centred in the toolbar');
-    }
-    // The toolbar's divider-to-widgets spacing matches the other tabs.
-    assert.ok(await evaluate(`(()=>{const h=document.querySelector('#xrb-console .xrb-tab-toolbar').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-16)<1})()`), 'widgets start one card gap under the console tabs, like the Logs');
-    for (const width of [900, 700]) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
-      await sleep(160);
-      assert.ok(await evaluate(`(()=>{const h=document.querySelector('#xrb-console .xrb-tab-toolbar').getBoundingClientRect(),c=document.querySelector('#activity-debug-filters').getBoundingClientRect(),t=document.querySelector('#xrb-console [role="tablist"]').getBoundingClientRect(),e=document.querySelector('#xrb-console .xrb-tab-toolbar-end').getBoundingClientRect();return c.left>=t.right-1&&c.right<=e.left+1&&c.left>=h.left&&c.right<=h.right+1})()`), `profiles never overlap the tabs or actions at ${width}px`);
-    }
   });
 });
 
@@ -605,39 +366,6 @@ test('Debug drag grips highlight full destination slots and persist their positi
     assert.equal(await evaluate(`document.activeElement.closest('.app-debug-card')?.dataset.topic`), 'core.machine', 'keyboard moves retain handle focus');
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .debug-drag-handle').length===5`);
     assert.deepEqual(await order(), ['core.frame', 'core.renderer', 'core.machine', 'core.session', 'core.system']);
-  });
-});
-
-test('the overlay is an app setting and fresh apps launch with the in-app overlay off', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server=await fixture(t);
-  await withBrowser(async({navigate,evaluate,send})=>{
-    const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
-    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');const nativeFetch=fetch;window.__launches=[];window.fetch=(url,options={})=>{if(options.method==='POST'&&String(url).endsWith('/run')){__launches.push(JSON.parse(options.body));return Promise.resolve(new Response(JSON.stringify({error:'Hand requires a provider choice in Hands'}),{status:409,headers:{'content-type':'application/json'}}))}return nativeFetch(url,options)}`});
-    await navigate(server.url,`!!document.querySelector('#settings-debug-overlay')`);
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`),false);
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`),false,'the profile stays choosable with the overlay off');
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`),'No debug yet.');
-    await evaluate(`document.querySelector('#run-dock button').click()`);await wait(`__launches.length===1&&!document.querySelector('#run-dock button').disabled`);
-    assert.deepEqual(await evaluate(`Object.keys(__launches[0]).sort()`),['mode','receipt'],'a run carries no Debug choice of the page: the saved one starts');
-    await savedDebug(server, false, undefined, 'an unconfigured app has no in-app overlay');
-    // The Settings card carries only the overlay switch (DEBUG, Overlay); the profile stays in the console's Debug tab.
-    assert.equal(await evaluate(`!!document.querySelector('#settings-debug-preset,#settings .run-debug-controls,#component-settings .run-debug-controls')`),false);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#component-settings h2')).filter(h=>h.textContent==='Debug').map(h=>h.closest('.component-settings-group').querySelectorAll('[role="switch"]').length)`),[1]);
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`),true);
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`),false);
-    await evaluate(`document.querySelector('#run-debug-profile [data-profile="cameras"]').click()`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`),'cameras');
-    await evaluate(`document.querySelector('#run-dock button').click()`);await wait(`__launches.length===2&&!document.querySelector('#run-dock button').disabled`);
-    await savedDebug(server, true, ['cameras'], 'the header selection is what the next launch uses');
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`),false);
-    assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`),false);
-    await navigate(server.url,`!!document.querySelector('#settings-debug-overlay')`);
-    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`),false);
-    await evaluate(`document.querySelector('#settings-debug-overlay').click()`);
-    assert.equal(await evaluate(`document.xrbConsole.debug.shownProfile()`),'cameras','re-enabling restores the saved profile');
-    assert.equal(server.panel.jobs.list().length,0);
   });
 });
 
@@ -991,18 +719,199 @@ for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden whe
   assert.equal(server.panel.jobs.list().length, 0);
 });
 
-test('the first Debug choice stores the shown built-in profiles and names the stored one', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server = await fixture(t, 'enabled', false, false), library = async () => (await fetch(server.url + 'api/debug/presets')).json();
+// ---- Settings Debug layouts: the app's one editor for its layouts and its in-app overlay switch ----
+const layoutsInput = `document.querySelector('#component-settings [name="debugLayouts"]')`, layoutsDrop = `${layoutsInput}?.closest('.dropdown')`;
+const overlaySwitch = `document.querySelector('#settings-debug-overlay')`;
+/** The Layouts options as [name, checked], opening the list and closing it again. */
+const listedLayouts = `(async()=>{${layoutsDrop}.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')==='true']);document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await new Promise(r=>setTimeout(r,50));return items;})()`;
+const chooseLayouts = (ids: string[]) => `(()=>{const i=${layoutsInput};i.value=${JSON.stringify(JSON.stringify(ids))};i.dispatchEvent(new Event('change',{bubbles:true}));})()`;
+const switchState = `(()=>{const s=${overlaySwitch};return s?{checked:s.checked,disabled:s.disabled}:null})()`;
+const debugLibrary = async (server: { url: string }) => (await fetch(server.url + 'api/debug/presets')).json();
+async function debugCall(server: { url: string }, method: string, route: string, body?: object) {
+  const reply = await fetch(server.url + 'api/debug/presets' + route, { method, headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  assert.equal(reply.status, 200, await reply.clone().text()); return reply.json();
+}
+/** Deletes layouts from the Debug library, as its own page does. */
+const deleteLayouts = async (server: { url: string }, ids: string[]) => { const library = await debugLibrary(server); return debugCall(server, 'PUT', '', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => !ids.includes(p.id)) } }); };
+const localRevision = async (server: { url: string }) => (await runSettingsClient(server.url).view('sample')).localRevision;
+
+test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay switch of each app, with widgets only in the console', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(20); } assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.selected','sample');` });
-    await navigate(server.url, `!!document.querySelector('#run-debug-profile [data-profile="cameras"]') && !!document.querySelector('#settings-debug-overlay')`);
-    assert.equal((await library()).stored, false, 'showing Debug stores nothing');
-    await evaluate(`document.querySelector('#run-debug-profile [data-profile="cameras"]').click()`);
-    await wait(`/^l-/.test(document.querySelector('#run-debug-profile [aria-checked="true"]')?.dataset.profile)`);
-    const stored = await library(), cameras = stored.document.presets.find((p: any) => p.name === 'Cameras').id; assert.equal(stored.stored, true); assert.match(cameras, /^l-[0-9a-f]{32}-[0-9a-z]{12}$/);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');
+      if(!localStorage.getItem('panel.selected'))localStorage.setItem('panel.selected','sample');
+      globalThis.__errors=[]; addEventListener('error',e=>__errors.push(e.message)); addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
+      globalThis.__sockets=[]; const NativeSocket=WebSocket;
+      globalThis.WebSocket=class extends NativeSocket {
+        constructor(url,...args) {
+          if(!String(url).includes('debug-fixture.test')) { super(url,...args); return; }
+          const socket={readyState:1,sent:[],closed:false,send(data){this.sent.push(JSON.parse(new TextDecoder().decode(new Uint8Array(data,16))));},close(){this.closed=true;this.readyState=3;}};
+          __sockets.push(socket);setTimeout(()=>socket.onopen?.(),0);return socket;
+        }
+      };` });
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`${expression}: ${JSON.stringify(await evaluate(`({errors:__errors,switch:${switchState},value:${layoutsInput}?.value})`))}`); };
+    const cards = `document.querySelectorAll('#run-debug .app-debug-card').length`, ready = `!!${layoutsInput} && !!${overlaySwitch}`;
+    const library = (await debugLibrary(server)).document.presets.map((p: any) => ({ id: p.id, name: p.name }));
+    const id = (name: string) => library.find((p: any) => p.name === name).id;
+    await navigate(`${server.url}?project=sample`, ready);
+    // The section is DEBUG: Layouts, then Overlay; the console's Debug toolbar has no chooser and no switch.
+    assert.equal(await evaluate(`${overlaySwitch}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
+    assert.equal(await evaluate(`${layoutsInput}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .xrb-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Layouts', 'Overlay']);
+    assert.equal(await evaluate(`document.querySelectorAll('#xrb-console [data-profile], #xrb-console [role="radiogroup"], #xrb-console [role="switch"], #xrb-console .dropdown-btn').length`), 0, 'no console editor');
+    assert.deepEqual(await evaluate(listedLayouts), library.map((p: any) => [p.name, false]), 'every layout of the Debug library, in its order, none chosen');
+    assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true }, 'with no layout the overlay is Off and cannot be turned on');
+    assert.equal(await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()`), 'None');
+    // Keyboard: open, move and toggle two layouts; the saved set keeps the library's order whatever the order chosen.
+    const [first, second] = [library.at(-1), library[0]];
+    await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').focus()`);
+    const key = async (k: string, code = k, vk = 0) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk }); };
+    await key('ArrowDown', 'ArrowDown', 40); await wait(`!!document.querySelector('.dropdown-list [role="option"]')`);
+    await key('End', 'End', 35); await key(' ', 'Space', 32);
+    await key('Home', 'Home', 36); await key(' ', 'Space', 32);
+    await key('Tab', 'Tab', 9);
+    await savedDebug(server, false, [first.id, second.id].sort(), 'both are saved, the overlay still Off');
+    await wait(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()==='2 selected'`);
+    assert.deepEqual(JSON.parse(await evaluate(`${layoutsInput}.value`)), [second.id, first.id], 'shown in the library order');
+    assert.deepEqual(await evaluate(switchState), { checked: false, disabled: false }, 'choosing layouts never turns the overlay on');
+    await evaluate(`${overlaySwitch}.click()`);
+    await savedDebug(server, true, [first.id, second.id].sort(), 'turned on explicitly');
+    // Another app keeps its own choice.
+    await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
+    await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='other' && ${ready} && ${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()==='None'`);
+    assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true });
+    assert.equal((await runSettingsClient(server.url).view('other')).values.debug, undefined, 'nothing saved for the other app');
+    await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
+    await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='sample' && ${layoutsDrop}?.querySelector('.dropdown-btn').textContent.trim()==='2 selected'`);
+    // A run shows the layouts it started with; a change while it runs is that run's only and goes with Stop.
+    fakeRun(server, 'sample', undefined, [id('Cameras')]);
+    await wait(`${cards}===2 && __sockets.length===1 && __sockets[0].sent.length>0`);
+    assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras'], 'the widgets follow the run\'s layouts');
+    await evaluate(chooseLayouts([id('Performance')]));
+    await wait(`${cards}===4`);
+    await evaluate(`${overlaySwitch}.click()`);
+    await savedDebug(server, true, [first.id, second.id].sort(), 'a change during a run is for that run only');
+    assert.deepEqual(server.panel.runner.state().debugLayoutIds, [id('Cameras')], 'the frozen run is not rewritten');
+    fakeRun(server, null);
+    await wait(`__sockets.at(-1).closed && ${cards}===0 && ${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()==='2 selected'`);
+    assert.deepEqual(await evaluate(switchState), { checked: true, disabled: false }, 'the saved choice comes back after Stop');
+    // Deleting one of two layouts in Debug keeps the other and the overlay On.
+    await deleteLayouts(server, [first.id]);
+    await navigate(`${server.url}?project=sample`, `${ready} && ${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()===${JSON.stringify(second.name)}`);
+    assert.deepEqual(await evaluate(switchState), { checked: true, disabled: false });
+    // A Browser (WebXR) app has no in-app overlay setting.
+    await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
+    await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='headset' && !document.querySelector('#run-card').hidden`);
+    assert.equal(await evaluate(`!!${overlaySwitch}`), false);
+    assert.deepEqual(await evaluate(`__errors`), []);
+  });
+  assert.equal(server.panel.jobs.list().length, 0, 'choosing layouts starts no jobs');
+});
+
+test('Settings Debug layouts: final deselection saves Off, reselection waits for the switch, and a stale toggle never turns it back On', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`${expression}: ${JSON.stringify(await evaluate(switchState))}`); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');const nativeFetch=fetch;window.__launches=[];window.fetch=(url,options={})=>{if(options.method==='POST'&&String(url).endsWith('/run')){__launches.push(JSON.parse(options.body));return Promise.resolve(new Response(JSON.stringify({error:'Hand requires a provider choice in Hands'}),{status:409,headers:{'content-type':'application/json'}}))}return nativeFetch(url,options)}` });
+    const ready = `!!${layoutsInput} && !!${overlaySwitch}`;
+    await navigate(server.url, ready);
+    await evaluate(`document.querySelector('#run-dock button').click()`); await wait(`__launches.length===1&&!document.querySelector('#run-dock button').disabled`);
+    assert.deepEqual(await evaluate(`Object.keys(__launches[0]).sort()`), ['mode', 'receipt'], 'a run carries no Debug choice of the page: the saved one starts');
+    await savedDebug(server, false, undefined, 'an unconfigured app has no in-app overlay');
+    await evaluate(chooseLayouts(['cameras'])); await wait(`!${overlaySwitch}.disabled`);
+    await evaluate(`${overlaySwitch}.click()`); await savedDebug(server, true, ['cameras'], 'On with a layout');
+    // The last layout unchosen: Off is saved, under a new revision, and shows after a reload.
+    const on = await localRevision(server);
+    await evaluate(chooseLayouts([]));
+    await savedDebug(server, false, [], 'emptying the set turns the overlay Off');
+    assert.notEqual(await localRevision(server), on);
+    await navigate(server.url, `${ready} && ${overlaySwitch}.disabled`);
+    assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true });
+    // Choosing another layout enables the switch but leaves it Off until it is switched on.
+    await evaluate(chooseLayouts(['performance'])); await wait(`!${overlaySwitch}.disabled`);
+    await savedDebug(server, false, ['performance'], 'reselection does not turn it on');
+    assert.deepEqual(await evaluate(switchState), { checked: false, disabled: false });
+    await evaluate(`${overlaySwitch}.click()`); await savedDebug(server, true, ['performance'], 'On only after the toggle');
+    // Another client empties the set while this page still shows it: the page's toggle refreshes and cannot turn it On.
+    await evaluate(`${overlaySwitch}.click()`); await savedDebug(server, false, ['performance'], 'switched off here');
+    await runSettingsClient(server.url).choose('sample', { debug: { layoutIds: [] } });
+    const stale = await fetch(server.url + 'api/projects/sample/portable-run/overlay', { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: await localRevision(server) }) });
+    assert.equal(stale.status, 409, 'On is refused while nothing is chosen');
+    await wait(`${overlaySwitch}.disabled && !${overlaySwitch}.checked`);
+    await savedDebug(server, false, [], 'nothing resurrected On');
+    assert.equal(server.panel.jobs.list().length, 0);
+  });
+});
+
+test('Settings Debug layouts: delete and recreate before refresh leaves the old choice missing, Off and never replaced', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`${expression}: ${JSON.stringify(await evaluate(`({switch:${switchState},value:${layoutsInput}?.value})`))}`); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
+    const ready = `!!${layoutsInput} && !!${overlaySwitch}`, client = runSettingsClient(server.url);
+    let library = await debugCall(server, 'POST', '/create', { revision: (await debugLibrary(server)).revision, action: 'add', name: 'Lab' });
+    const lab = library.createdId as string;
+    for (const old of [lab, 'cameras']) {
+      const name = library.document.presets.find((p: any) => p.id === old).name;
+      // Persisted in the working selection with the overlay On, and in a named Run preset.
+      await client.choose('sample', { debug: { layoutIds: [old] } }); await client.overlay('sample', true);
+      const named = await client.addPreset('sample', 'desktop', `With ${name}`, { debug: { layoutIds: [old] } });
+      await navigate(server.url, `${ready} && ${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()===${JSON.stringify(name)} && ${overlaySwitch}.checked`);
+      // With the app's Settings closed, Debug deletes the layout and a new one takes its name with other cards
+      // (for a built-in, by Debug's Reset).
+      await navigate(server.url + 'debug/', `!!document.querySelector('#debug-presets [data-presets-button]')`);
+      library = await deleteLayouts(server, [old]);
+      library = old === lab ? await debugCall(server, 'POST', '/create', { revision: library.revision, action: 'add', name }) : await debugCall(server, 'POST', '/reset', { revision: library.revision });
+      const replacement = library.document.presets.find((p: any) => p.name === name).id;
+      assert.notEqual(replacement, old, 'a recreated layout never reuses the old id');
+      await navigate(server.url, `${ready} && ${overlaySwitch}.disabled`);
+      assert.equal(await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()`), 'None', 'the working picker is empty');
+      assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true }, 'and Off');
+      assert.deepEqual((await evaluate(listedLayouts)).filter(([label]: [string]) => label === name), [[name, false]], 'the replacement is offered unchecked');
+      // Applying the old named preset from the Settings header menu still never chooses the replacement.
+      await evaluate(`document.querySelector('.component-settings-card .run-presets [data-presets-button]').click()`);
+      await wait(`!!document.querySelector('.run-presets [data-preset-id="${named}"]')`);
+      await evaluate(`document.querySelector('.run-presets [data-preset-id="${named}"]').click()`);
+      await wait(`!!document.querySelector('.run-presets [data-preset-id="${named}"][aria-checked="true"]') || (async()=>(await fetch('/api/projects/sample/portable-run').then(r=>r.json())).choice?.id===${JSON.stringify(named)})()`);
+      const view = await client.view('sample');
+      assert.deepEqual(view.values.debug.layoutIds, [old], 'the old reference is copied as it is');
+      assert.deepEqual(view.missingLayouts, [old], 'and stays missing');
+      await navigate(server.url, `${ready} && ${overlaySwitch}.disabled`);
+      assert.equal(await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()`), 'None');
+      // Choosing the replacement explicitly is a fresh choice: the overlay is saved Off until it is switched on.
+      await evaluate(chooseLayouts([replacement])); await wait(`!${overlaySwitch}.disabled`);
+      await savedDebug(server, false, [replacement], 'reselection after deletion saves Off');
+      assert.deepEqual(await evaluate(switchState), { checked: false, disabled: false });
+    }
+  });
+});
+
+test('Settings Debug layouts: a Debug library that cannot be read prunes nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t), client = runSettingsClient(server.url);
+  await client.choose('sample', { debug: { layoutIds: ['cameras'] } }); await client.overlay('sample', true);
+  const before = await client.view('sample');
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');const nativeFetch=fetch;window.fetch=(url,options={})=>String(url).endsWith('/api/debug/presets')?Promise.resolve(new Response('{"error":"unreadable"}',{status:500})):nativeFetch(url,options);` });
+    await navigate(server.url, `!!document.querySelector('[data-settings-key="app"]')`);
+    await sleep(300);
+    assert.equal(await evaluate(`!!${layoutsInput}`), false, 'without its library Debug offers no choice');
+  });
+  const after = await client.view('sample');
+  assert.deepEqual([after.values, after.debugOverlayEnabled, after.workingRevision, after.localRevision], [before.values, before.debugOverlayEnabled, before.workingRevision, before.localRevision], 'nothing saved');
+});
+
+test('Settings Debug layouts: the first choice stores the shown built-in layouts and names the stored one', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t, 'enabled', false, false);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
+    await navigate(server.url, `!!${layoutsInput} && !!${overlaySwitch}`);
+    assert.equal((await debugLibrary(server)).stored, false, 'showing Debug stores nothing');
+    await evaluate(chooseLayouts(['cameras']));
+    let stored: any;
+    for (let i = 0; i < 100 && !(stored = await debugLibrary(server)).stored; i++) await sleep(30);
+    const cameras = stored.document.presets.find((p: any) => p.name === 'Cameras').id; assert.match(cameras, /^l-[0-9a-f]{32}-[0-9a-z]{12}$/);
     await savedDebug(server, false, [cameras], 'the app names the stored layout');
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .app-debug-card').length>0`);
-    assert.equal((await library()).revision, stored.revision, 'the Debug page shows the same library');
+    assert.equal((await debugLibrary(server)).revision, stored.revision, 'the Debug page shows the same library');
   });
 });

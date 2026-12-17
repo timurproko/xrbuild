@@ -1,13 +1,15 @@
 import { mountPresetMenu } from './preset-menu.js';
 import { CUSTOM_RUN, reorderedPresetIds } from './run-preset-model.js';
 
+const PLATFORM_NAMES = { desktop: 'Desktop', browser: 'Browser', headset: 'Headset' };
+
 /**
  * The presets icon of one app: the presets of its Run platform, and the one its values equal. Choosing one copies its values
  * to the app; only Save, Rename, Delete and reordering change a preset. Every change names the revision the menu showed, so a
  * list changed elsewhere is refused and shown again. `settings` are the page's Run settings (run-settings-state.js);
  * `locked()` tells whether the app runs, when its values stay as they are.
  */
-export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false }) {
+export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false, platform = () => null }) {
   const view = () => {
     const shown = settings.view(projectId), choice = shown?.choice;
     return { presets: shown?.presets ?? [], revision: shown?.libraryRevision ?? '', selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
@@ -25,16 +27,20 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     else if (operation === 'duplicate') await library({ action: 'add', name: args.name, values: preset.values });
     else if (operation === 'save') {
       const saved = await library(preset ? { action: 'overwrite', id: preset.id, values: values() } : { action: 'add', name: args.name, values: values() });
-      const id = preset?.id ?? saved.createdId;
-      // Another preset may hold the same values: the one just saved is the one in use.
-      if (view().selected !== id && !locked()) await apply(id);
+      const id = preset?.id ?? saved.createdId, working = settings.workingRevision(projectId);
+      // Another preset may hold the same values: the one just saved is the one in use. The Apply is decided on the values the
+      // Save stored, so it is fenced by the working revision read with them: an edit queued or saved meanwhile wins, never undone.
+      if (view().selected !== id && !locked() && !settings.saving(projectId)) {
+        try { await settings.apply(projectId, id, undefined, working); }
+        catch (error) { if (error?.status !== 409) throw error; }
+      }
     }
     after();
     return view();
   }
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'run', noun: 'Run', onError,
-    load: async () => { await settings.ensure(projectId); return view(); },
+    classPrefix: 'run', noun: 'Run', onError, bound: true, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
+    load: async () => { await settings.settled(projectId); return view(); },
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },
   });

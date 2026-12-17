@@ -56,11 +56,12 @@ Omitting a theme SHALL select Default and retain the existing appearance, author
 
 ### Requirement: Theme selection is scoped and declared per consuming app
 
-Apps SHALL select a theme through a scoped provider or controlled prop, with a side-effect-free declared per-app default identifier. Explicit control or scene choices SHALL override inheritance; inherited choices SHALL override app fallback defaults. Omitted selection SHALL fall back to Default without global mutable style or automatic persistence. Explicit project settings SHALL be applied through the existing scene prop; selectors SHALL remain outside app scenes.
+Apps SHALL select themes through a scoped provider or controlled prop, with a side-effect-free per-app default. Explicit selections SHALL override inheritance, then app defaults. Omission SHALL fall back to Default without global state or automatic persistence. Saved project selections SHALL use the scene prop; a declared panel selector SHALL live inside App, outside the scene and Run presets.
 
 #### Scenario: Real consuming apps
-- **WHEN** UI Kit or Launcher runs with Default or an explicitly supplied Accent selection
-- **THEN** its existing controls use that theme within its single SDK runtime and no selector, message or button is introduced inside the app; any declared panel selector uses the conditional component-library settings tab
+- **WHEN** UI Kit or Launcher runs with Default or Accent
+- **THEN** its controls use that theme within its single runtime and no selector, message or button appears in the scene
+- **AND** the app's declared selector is inside App, never a UI KIT tab, and a Run preset apply or reset does not change it
 
 #### Scenario: Nested and independent consumers
 - **WHEN** two consuming subtrees choose different themes and one changes or removes its override

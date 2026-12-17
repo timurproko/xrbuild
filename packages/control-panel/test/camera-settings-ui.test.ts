@@ -40,7 +40,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
   assert.match(app, /const displayOptions = displaySurface \? runParameters\.row/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
-  assert.match(app, /runParameterHtml\(p, \{ dialog: true \}\)\.fields/);
+  assert.doesNotMatch(app, /runParameterHtml\(p, \{ dialog: true \}\)/, 'no Run adjust dialog: Settings holds these fields');
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   // Opening a tab goes through the platform flow, before any per-surface form handling, and saves no platform.
@@ -83,9 +83,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
   assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and 2D keep their act- ids on Run');
-  assert.match(app, /const runtimeSettings = runParameters\.fields;/);
+  assert.match(app, /const general = runParameterHtml\(rp\)\.fields;/, 'the remaining Run fields are Settings\' GENERAL section');
   assert.match(declarations, /id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors'/);
-  assert.match(app, /runtimeSettings \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
+  assert.match(app, /settingsSection\('general', '<h2>General<\/h2>', general \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);

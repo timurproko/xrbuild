@@ -15,6 +15,13 @@ import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } 
 import { readActiveRunSlot, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
 import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
 
+/** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
+function debugLayoutCount(view: RunSettingsView): number | null {
+  if (view.missingLayouts === null) return null;
+  const ids = (view.values as { debug?: { layoutIds?: string[] } }).debug?.layoutIds ?? [];
+  return ids.filter(id => !view.missingLayouts!.includes(id)).length;
+}
+
 /** What the panel knows of the machine; each is asked for again whenever it decides something. */
 export interface RunCapabilitySources {
   owners(): RunRegistry;
@@ -86,7 +93,7 @@ export class RunSettings {
     const { action } = object(body), keys: Record<string, string[]> = { write: ['values'], clear: [], apply: ['presetId', 'libraryRevision'], monitor: ['handle'] };
     if (typeof action !== 'string' || !Object.hasOwn(keys, action)) throw new HttpError(400, 'Run settings action is invalid');
     const request = fields(body, ['action', 'platform', 'revision', ...keys[action]]), platform = platformOf(request.platform), revision = text(request.revision, 'App Run settings revision');
-    const { scope } = await this.app(p.key ?? p.id);
+    const { scope } = await this.app(p.key ?? p.id), before = platform === 'desktop' ? await this.view(p) : null;
     if (action === 'apply') await copyPortableRunPresetToWorkingCopy(this.workspace, scope, platform, { presetId: text(request.presetId, 'Run preset'), libraryRevision: text(request.libraryRevision, 'Run preset library revision') }, revision);
     else if (action === 'clear') await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'clear' });
     else {
@@ -94,8 +101,17 @@ export class RunSettings {
       const values = action === 'monitor' ? await this.withMonitor(platform, entry?.values ?? {}, request.handle) : request.values;
       await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'write', values, ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}) });
     }
+    const after = await this.view(p);
+    // An edit that leaves no Debug layout, or chooses one after there was none, turns the saved overlay Off before it is
+    // answered: it shows again only when switched on with layouts chosen. An unknown library (null) is not an empty one.
+    const shown = (view: RunSettingsView | null) => view?.platform === 'desktop' ? debugLayoutCount(view) : null;
+    if (after.debugOverlayEnabled && before && (shown(after) === 0 || shown(before) === 0 && shown(after) !== null)) {
+      await saveRunLocalSettings(this.workspace, scope, false, after.localRevision);
+      this.changed(p);
+      return this.view(p);
+    }
     this.changed(p);
-    return this.view(p);
+    return after;
   }
   /** The values with a screen picked from this panel's list. The screen is remembered first, so a saved slot always means one. */
   private async withMonitor(platform: RunPlatform, saved: PortableRunValues, handle: unknown): Promise<PortableRunValues> {
@@ -107,6 +123,10 @@ export class RunSettings {
   async saveOverlay(p: Project, body: unknown): Promise<RunSettingsView> {
     const { enabled, revision } = fields(body, ['enabled', 'revision']);
     if (this.running(p.id)) throw new HttpError(409, 'The app is running; its saved Debug overlay changes only while it is stopped');
+    if (enabled === true) {
+      const view = await this.view(p);
+      if (view.platform === 'desktop' && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug layout to turn the overlay on');
+    }
     await saveRunLocalSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, enabled, revision);
     this.changed(p);
     return this.view(p);

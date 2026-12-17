@@ -57,7 +57,8 @@ export interface RunOptionSource { options: Array<{ value: string; label: string
 export interface RunFieldDescriptor {
   id: string; label: string; control: 'dropdown' | 'multi-select' | 'switch';
   group: 'dropdowns' | 'switches' | 'platform-row';
-  value: unknown; options: Array<{ value: string; label: string }> | null; tooltip: string | null;
+  /** `unavailable`: a saved choice not offered now, kept so it can be unchecked. */
+  value: unknown; options: Array<{ value: string; label: string; unavailable?: boolean }> | null; tooltip: string | null;
   disabled: boolean; reason: string | null; forced: boolean; refreshing: boolean;
   /** The selected value's label when no offered option carries it (shown, never offered). */
   valueLabel?: string;
@@ -65,7 +66,7 @@ export interface RunFieldDescriptor {
   sides?: 'on-left' | 'on-right'; onLabel?: string; offLabel?: string; inverted?: true;
 }
 export function runFields(declaration: Readonly<CheckedRunDeclarationV1>, context: {
-  values: RunValues; facts?: Record<string, unknown>; sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean;
+  values: RunValues; stored?: RunValues; facts?: Record<string, unknown>; sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean;
 }): RunFieldDescriptor[];
 export type RunChipObservation =
   | { control: 'switch'; label: string; offLabel?: string; value: unknown; visible: boolean }
@@ -73,6 +74,8 @@ export type RunChipObservation =
   | { control: 'multi'; value: unknown; optionLabels: Record<string, string>; visible: boolean };
 export function runChipObservations(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, options?: { facts?: Record<string, unknown>; labels?: Record<string, (value: unknown) => string> }): RunChipObservation[];
 export function runFeatureTabs(declaration: Readonly<CheckedRunDeclarationV1>, context: { values: RunValues; facts?: Record<string, unknown> }): string[];
+export const SETTINGS_SECTIONS: readonly string[];
+export function settingsOrder(saved: unknown): string[];
 export function settingsTabSelection(tabs: readonly string[], remembered: string | null | undefined): { active: string | null; remember: string | null };
 export interface DisplayScreen { index: number; name: string; primary?: boolean }
 export interface DisplayProvider { name: string; role?: string; builtin?: boolean; screenName?: string; displayMode?: string }

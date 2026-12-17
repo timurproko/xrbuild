@@ -9,8 +9,8 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
-// Settings has no MOUSE for a Build on a WebXR platform (Headset): its package runs in a headset browser, with no
-// mouse cursor. Desktop and Station builds and the Run tab keep MOUSE, as does the stacked view's section list.
+// Settings has no MOUSE on a WebXR platform (Headset): it runs in a headset browser, with no mouse cursor. Desktop and
+// Station keep MOUSE, on Build and Run alike, as does the stacked view's section list.
 test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run keep it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
@@ -30,7 +30,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
       await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => (k.startsWith('panel.surfaceChoice.') || k.startsWith('panel.platformSlot.'))).forEach(k => localStorage.removeItem(k))`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]') && !!document.querySelector('[data-settings-section="ui kit"]')`);
+      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]') && !!document.querySelector('[data-settings-section="app"]')`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
     };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
@@ -40,16 +40,16 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
     await choose('webxr', 'headset');
     await open('build');
-    // Headset Build has RUN (its presets), LEFT and RIGHT while Controllers is selected (the default), and UI KIT; no
-    // MOUSE or HANDS sections (PR #182 items 11 and 27, verified live by the owner).
-    const headset = ['run', 'left', 'right', 'ui kit'];
-    assert.deepEqual(await sections(), { tabs: headset, stacked: headset }, 'Headset: no MOUSE; RUN, LEFT and RIGHT instead');
+    // Headset has GENERAL (its inputs) and APP (Controllers and UI Kit); no MOUSE or HANDS sections.
+    const headset = ['general', 'app'];
+    assert.deepEqual(await sections(), { tabs: headset, stacked: headset }, 'Headset: no MOUSE; GENERAL and APP');
 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
     await open('build');
-    const host = ['run', 'mouse', 'hands', 'render', 'ui kit'];
-    assert.deepEqual(await sections(), { tabs: host, stacked: host }, 'Station keeps MOUSE');
+    // Station shares the Browser slot: Settings read Browser's Run sections (Browser has no Render settings).
+    const station = ['general', 'mouse', 'hands', 'app'], host = ['general', 'mouse', 'hands', 'render', 'app'];
+    assert.deepEqual(await sections(), { tabs: station, stacked: station }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
     assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
@@ -60,10 +60,10 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
   });
 });
 
-// Each surface shows its platform's sections whatever tab came before: Run and Desktop/Station Build the full set (RUN,
-// MOUSE, HANDS with its gear, UI KIT), Headset RUN/LEFT/RIGHT/UI KIT. Publish has no settings card (PR #182 item 13), and
-// Run and Build share the selected platform slot (item 30), so Headset on Build is Headset on Run.
-test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Every surface shows the Run platform's sections whatever tab came before: Desktop/Station the full set (GENERAL, MOUSE,
+// HANDS with its gear, RENDER, APP), Headset GENERAL/APP. Publish shows the same Settings card, and Run and Build share
+// the selected platform slot, so Headset on Build is Headset on Run and Publish.
+test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
@@ -89,18 +89,18 @@ test('RUN, PUBLISH and BUILD each show their own Settings sections, in any order
       for (let i = 0; i < 150 && JSON.stringify((await view()).tabs) !== JSON.stringify(tabs); i++) await sleep(50);
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
     };
-    const full = ['run', 'mouse', 'hands', 'render', 'ui kit'];
+    const full = ['general', 'mouse', 'hands', 'render', 'app'], station = ['general', 'mouse', 'hands', 'app'];
     await tab('display'); await settled(full, 'RUN');
-    const headset = ['run', 'left', 'right', 'ui kit'];
-    await tab('publish'); await settled([], 'RUN -> PUBLISH: no settings card');
-    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): RUN, LEFT, RIGHT; no MOUSE or HANDS');
-    await tab('publish'); await settled([], 'BUILD (Headset) -> PUBLISH: no settings card');
+    const headset = ['general', 'app'];
+    await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
+    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): GENERAL and APP; no MOUSE or HANDS');
+    await tab('publish'); await settled(headset, 'BUILD (Headset) -> PUBLISH: Headset sections');
     await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build gets Headset back');
     await settled(headset, 'PUBLISH -> BUILD: Headset again');
     await tab('display'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Run follows the Headset slot');
     await settled(headset, 'BUILD (Headset) -> RUN: Headset sections');
-    await tab('build'); await platform('host:station'); await settled(full, 'BUILD (Station): the full set');
-    await tab('display'); await settled(full, 'BUILD (Station) -> RUN: the full set');
-    await tab('publish'); await settled([], 'BUILD (Station) -> PUBLISH: no settings card');
+    await tab('build'); await platform('host:station'); await settled(station, 'BUILD (Station): the Browser sections');
+    await tab('display'); await settled(station, 'BUILD (Station) -> RUN: the Browser sections');
+    await tab('publish'); await settled(station, 'BUILD (Station) -> PUBLISH: the Browser sections');
   });
 });

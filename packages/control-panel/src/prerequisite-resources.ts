@@ -144,10 +144,17 @@ import { digest, plainPath } from './package-content.ts';
 // App settings sliders add three style.css rules scoped to .app-setting-range-row. The only two added
 // marker occurrences are the existing --xrb-space-stack and --xrb-select-h tokens (69 -> 71).
 // Exact stylesheet bytes reviewed; no visible text, setup script, template or native input changes.
+// Re-pinned (run-preset-settings): setup.mjs bundles tab-reorder.js, which keeps a pinned tab (Settings' App) after the
+// others and out of drags and saved orders (same 62 markers and identities). design-system.css drops the retired console
+// Debug chip rule (.run-debug-controls; same 1118 markers, shifted). style.css drops the retired Run tab presets icon,
+// Run adjust dialog and controller-only header rules, and adds the lower Settings header's presets icon, scrolling tabs,
+// divider, Hands gear offset and APP subgroups (71 -> 79 markers: the existing .xrb-tab, .xrb-icon-button,
+// .xrb-section-label, .xrb-section-divider classes and --xrb-space-stack / --xrb-edge-icon tokens). No visible text,
+// template or native input changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['cfb2db28e7722574c6355680b09285e5f00a5fd15021eed3b62016e916f723dd', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
-  'design-system.css': ['f3edf5c171bb80ea5ed6023f5d43d16e1f42874c84db59d53922b179d15307bb', 1118, '2d4bb2703fe3ebb671448307e572cddc4754963a9646f23796036a940ca18bd9'],
-  'style.css': ['aa0736f11c5afb6303e2701477da07d4605a0c45ea0f4ade4bc3c9af421be463', 71, '1bfcb5f0e1f7fd4dad47376dd34c93145104fdd05dfb038564a104357c9caff6'],
+  'setup.mjs': ['bdbd590593f519c14524deac3da176d75e79323624697c5ac4bf45b0e2a8585b', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
+  'design-system.css': ['0f4f20c65a0e724351cf91e9377e929bd9e772dca955e7fa488cc9f5e3c012e1', 1118, '66d2ce5c6e17199025581916e984ad41d92db97ccd25da160530dbb70b80af8b'],
+  'style.css': ['221ad9f656d55938770e7e4b9aa927a3be76d5a7c571cf550d5adb5178859fab', 79, '19c7952453e765aa68a631b1821b53d0201d8fb5a5fd31f622cbab8b9e6296ce'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

@@ -106,7 +106,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       const publishFromUi = async (count: number) => {
         await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
         await until(`!!document.querySelector('#act-publish:not(:disabled), #act-update:not(:disabled)')`);
-        assert.equal(await evaluate(`!!document.querySelector('#component-settings')`), false, 'no Publish settings card');
+        assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Publish shows the same Settings card, with Headset General');
         await evaluate(`document.querySelector('#act-publish, #act-update').click()`);
         await until(`window.__publishRequests.length === ${count}`);
       };
@@ -121,17 +121,17 @@ test('Build > Headset is refused until the app is published, says so with Go to 
 
       // Select a saved preset through the real menu, then reload before publishing.
       await open();
-      await until(`!!document.querySelector('[data-run-adjust]')`);
-      await evaluate(`document.querySelector('[data-run-adjust]').click(); document.querySelector('.run-adjust-presets [data-presets-button]').click()`);
-      await until(`!!document.querySelector('.run-adjust-presets [data-preset-id="${added}"]')`);
-      await evaluate(`document.querySelector('.run-adjust-presets [data-preset-id="${added}"]').click()`);
-      await until(`document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')?.value === 'off'`);
-      await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+      const runPresets = `document.querySelector('.component-settings-card .run-presets-menu')`;
+      await until(`!!${runPresets}?.querySelector('[data-presets-button]:not(:disabled)')`);
+      await evaluate(`${runPresets}.querySelector('[data-presets-button]').click()`);
+      await until(`!!${runPresets}.querySelector('[data-preset-id="${added}"]')`);
+      await evaluate(`${runPresets}.querySelector('[data-preset-id="${added}"]').click()`);
+      await until(`document.querySelector('#component-settings [name="headsetControllerModels"]')?.value === 'off'`);
       await until(`fetch('/api/projects/glasses/portable-run').then(r=>r.json()).then(v=>v.choice.kind==='preset'&&v.choice.name==='Controllers')`);
       await open(); // full page load restores both the shared slot and the Headset preset preference
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
       await until(`!!document.querySelector('#act-publish:not(:disabled)')`);
-      await navigate(server.url, `!!document.querySelector('#act-publish:not(:disabled)')`); // cold Publish loads no Run preset menu
+      await navigate(server.url, `!!document.querySelector('#act-publish:not(:disabled)')`); // a cold Publish load
       await publishFromUi(1); // request capture is document-local and reset by reload
       await pageCount(3);
       await until(`!document.querySelector('#job-progress-close').hidden`);

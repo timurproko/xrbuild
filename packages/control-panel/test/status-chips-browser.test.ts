@@ -2,24 +2,31 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { mutateHandPresets, readHandPresetsState, writeHandPresetState } from '../src/hands-presets-state.ts';
 
-// The summary chips beside a dropdown (RUN's values; the Hands readiness uses the same line) stay on one line: as many as
-// fit, whole, then a '…' chip whose tooltip shows every label as the same chips; only '…' when not even one fits; all chips
-// and no '…' when they fit. The person's 125% zoom.
-test('summary chips stay on one line: the chips that fit, then …, which lists them all', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// The status chips beside a dropdown (the Hands preset's readiness; Run values have no chips) stay on one line: as many
+// as fit, whole, then a '…' chip whose tooltip shows every label as the same chips; only '…' when not even one fits; all
+// chips and no '…' when they fit. The person's 125% zoom.
+test('Hands status chips stay on one line: the chips that fit, then …, which lists them all', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
+  // A hand provider here, so Desktop shows HANDS with its preset's readiness.
+  f.server.panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fixture' }], error: null, rejected: [] }) as any;
+  const list = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Near', revision: (await readHandPresetsState(f.core, f.workspace)).revision });
+  await writeHandPresetState(f.core, f.workspace, list.selected, list.revision, () => ({ provider: { owner: 'core', id: 'simulated' }, sizeFactor: .8 }));
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 864, deviceScaleFactor: 1.25, mobile: false });
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`localStorage.setItem('panel.selected', 'launcher'); document.querySelector('[data-id="launcher"]')?.click()`);
-    await until(`!!document.querySelector('[data-settings-section="run"] .status-chips .state')`);
-    const line = `document.querySelector('[data-settings-section="run"] .status-chips')`;
-    // Narrows (or widens) the RUN section; the chips refit through their ResizeObserver.
-    const width = async (px: number | null) => { await evaluate(`document.querySelector('[data-settings-section="run"]').style.width = ${px === null ? "''" : `'${px}px'`}`); await sleep(250); };
+    await evaluate(`document.querySelector('.component-settings-card [data-tab="hands"]')?.click()`);
+    await until(`!![...document.querySelectorAll('[data-settings-key="hands"] .status-chips > .state:not(.status-chips-more)')].find(c => c.textContent.trim())`,
+      JSON.stringify(await evaluate(`({tabs:[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab),hands:document.querySelector('[data-settings-key="hands"]')?.outerHTML.slice(0,1500)})`)));
+    const line = `document.querySelector('[data-settings-key="hands"] .status-chips')`;
+    // Narrows (or widens) the HANDS section; the chips refit through their ResizeObserver.
+    const width = async (px: number | null) => { await evaluate(`document.querySelector('[data-settings-key="hands"]').style.width = ${px === null ? "''" : `'${px}px'`}`); await sleep(250); };
     const measure = () => evaluate(`(() => { const l = ${line}, lr = l.getBoundingClientRect(), box = l.closest('.field-with-status').querySelector('.dropdown-btn').getBoundingClientRect();
       const shown = [...l.querySelectorAll(':scope > .state')].filter(c => c.getClientRects().length), more = l.querySelector('.status-chips-more');
-      return { labels: [...l.querySelectorAll(':scope > .state:not(.status-chips-more)')].map(c => c.textContent.trim()), shown: shown.map(c => c.textContent.trim()),
+      return { labels: [...l.querySelectorAll(':scope > .state:not(.status-chips-more)')].filter(c => !c.hidden).map(c => c.textContent.trim()), shown: shown.map(c => c.textContent.trim()),
         tops: [...new Set(shown.map(c => Math.round(c.getBoundingClientRect().top)))], whole: shown.every(c => { const r = c.getBoundingClientRect(); return r.left >= lr.left - 0.5 && r.right <= lr.right + 0.5; }),
         centred: shown.every(c => { const r = c.getBoundingClientRect(); return Math.abs((r.top + r.height / 2) - (box.top + box.height / 2)) <= 0.5; }),
         more: more && !more.hidden ? more.dataset.tooltip : null, rowHeight: l.closest('.field-with-status').getBoundingClientRect().height, boxHeight: box.height }; })()`) as Promise<any>;
@@ -27,21 +34,22 @@ test('summary chips stay on one line: the chips that fit, then …, which lists 
     // Wide: every chip, no '…', one line centred on the dropdown; the row is the dropdown's height.
     await width(null);
     const wide = await measure();
-    assert.ok(wide.labels.length >= 3, `RUN shows its values (${wide.labels})`);
+    assert.ok(wide.labels.length >= 1, `HANDS shows its preset's readiness (${wide.labels})`);
     assert.deepEqual(wide.shown, wide.labels, 'wide: every chip shows');
     assert.equal(wide.more, null, 'wide: no …');
     assert.equal(wide.tops.length, 1, 'one line');
     assert.ok(wide.centred, 'centred on the dropdown');
     assert.ok(Math.abs(wide.rowHeight - wide.boxHeight) <= 1, `the row is the dropdown's height (${wide.rowHeight} vs ${wide.boxHeight})`);
 
-    // Narrow: some chips, then '…'; no second line; no chip cut.
+    // Narrow: as many chips as fit, then '…'; no second line; no chip cut. With one chip that is only '…'.
     let narrow: any = null;
-    for (const px of [760, 720, 680, 640, 600, 560]) {
+    for (const px of [400, 360, 320, 280, 240, 200, 160]) {
       await width(px);
       const m = await measure();
-      if (m.more !== null && m.shown.length >= 2) { narrow = m; break; }
+      if (m.more !== null) { narrow = m; break; }
     }
-    assert.ok(narrow, 'a narrow section shows some chips and …');
+    if (!narrow) { await evaluate(`${line}.style.width = '40px'`); await sleep(250); narrow = await measure(); }
+    assert.ok(narrow.more !== null, `a narrow section shows …: ${JSON.stringify(narrow)}`);
     assert.equal(narrow.shown.at(-1), '…', 'the … chip ends the line');
     assert.deepEqual(narrow.shown.slice(0, -1), narrow.labels.slice(0, narrow.shown.length - 1), 'the first chips, in order');
     assert.ok(narrow.shown.length - 1 < narrow.labels.length, 'not every chip fits');
@@ -59,16 +67,18 @@ test('summary chips stay on one line: the chips that fit, then …, which lists 
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
     await until(`[...document.querySelectorAll('.xrb-tooltip')].some(t => t.matches(':popover-open') && t.querySelector('.state'))`, 'hover shows the chips');
     // The popover holds the row's own chips: the same class, every label in order, and the same look.
-    const popover = await evaluate(`(() => { const tip = [...document.querySelectorAll('.xrb-tooltip')].find(t => t.matches(':popover-open')), row = [...${line}.querySelectorAll(':scope > .state:not(.status-chips-more)')];
+    const popover = await evaluate(`(() => { const tip = [...document.querySelectorAll('.xrb-tooltip')].find(t => t.matches(':popover-open')), row = [...${line}.querySelectorAll(':scope > .state:not(.status-chips-more)')].filter(c => !c.hidden);
       const look = el => { const c = getComputedStyle(el); return [c.backgroundColor, c.color, c.fontSize, c.fontWeight, c.paddingTop, c.paddingLeft, c.borderRadius, Math.round(el.getBoundingClientRect().height * 10) / 10].join('|'); };
       const chips = [...tip.children], visibleRow = row.find(el => el.getClientRects().length);
       const tops = [...new Set(chips.map(c => Math.round(c.getBoundingClientRect().top)))], gap = chips.length > 1 && Math.round(chips[0].getBoundingClientRect().top) === Math.round(chips[1].getBoundingClientRect().top) ? chips[1].getBoundingClientRect().left - chips[0].getBoundingClientRect().right : null;
       return { classes: chips.map(c => c.className), rowClasses: row.map(c => [...c.classList].filter(n => n !== 'is-overflow').join(' ')), labels: chips.map(c => c.textContent), allChips: chips.every(c => c.classList.contains('state')),
-        looks: [...new Set(chips.map(look))], rowLook: look(visibleRow), tipBg: getComputedStyle(tip).backgroundColor, cardBg: getComputedStyle(${line}.closest('.card') ?? document.body).backgroundColor, width: tip.getBoundingClientRect().width, rows: tops.length, gap }; })()`) as any;
+        looks: [...new Set(chips.map(look))], rowLook: visibleRow ? look(visibleRow) : null, tipBg: getComputedStyle(tip).backgroundColor, cardBg: getComputedStyle(${line}.closest('.card') ?? document.body).backgroundColor, width: tip.getBoundingClientRect().width, rows: tops.length, gap }; })()`) as any;
     assert.ok(popover.allChips, 'every item in the popover is a chip');
     assert.deepEqual(popover.labels, narrow.labels, 'every label, the visible ones too, in the same order');
     assert.deepEqual(popover.classes, popover.rowClasses, "the row's chip class");
-    assert.deepEqual(popover.looks, [popover.rowLook], `the same chip look as the row (${JSON.stringify(popover)})`);
+    // With one chip none stays visible beside '…'; the popover then still uses the one chip look.
+    assert.deepEqual(popover.looks.length, 1, `one chip look (${JSON.stringify(popover)})`);
+    if (popover.rowLook !== null) assert.deepEqual(popover.looks, [popover.rowLook], `the same chip look as the row (${JSON.stringify(popover)})`);
     assert.equal(popover.tipBg, popover.cardBg, 'on the same surface as the row, so the colours match');
     assert.ok(popover.width <= 320.5, `a sensible width (${popover.width})`);
     // It shrinks to its content: its widest row of chips plus its padding and border, up to the cap.

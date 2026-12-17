@@ -35,17 +35,17 @@ test('startup inventory Refreshing predates Save preset and recovers when its re
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const read=fetch;window.__inventoryReads=0;window.__releaseInventory=[];window.__holdInventory=true;window.fetch=async(...args)=>{const u=new URL(String(args[0]),location.href);if(['/api/plugins','/api/monitors'].includes(u.pathname)){window.__inventoryReads++;if(window.__holdInventory)await new Promise(r=>window.__releaseInventory.push(r));}return read(...args);};})()`});
     const until=async(s:string)=>{for(let i=0;i<160;i++){if(await evaluate(s))return;await sleep(50);}assert.fail(s);};
-    await navigate(f.server.url,`!!document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]')`);
-    await until(`!!document.querySelector('#settings [name="display"]')&&!!document.querySelector('#settings [name="inputs"]')`);
+    await navigate(f.server.url,`!!document.querySelector('.component-settings-card .run-presets [data-presets-button]')`);
+    await until(`!!document.querySelector('#component-settings [name="display"]')&&!!document.querySelector('#component-settings [name="inputs"]')`);
     assert.equal(await evaluate(`document.querySelector('.runtime-settings').textContent.includes('Refreshing')`),true);
     const before=await evaluate(`window.__inventoryReads`);
-    await evaluate(`document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').click()`);await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
+    await evaluate(`document.querySelector('.component-settings-card .run-presets [data-presets-button]').click()`);await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     assert.equal(await evaluate(`document.querySelector('.xrb-preset-save h3').textContent`),'Save preset');assert.equal(await evaluate(`window.__inventoryReads`),before,'opening the dialog starts no inventory refresh');
     await evaluate(`document.querySelector('[data-preset-save-cancel]').click();window.__holdInventory=false;for(const done of window.__releaseInventory)done()`);
     await until(`!document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
     const ready=await evaluate(`window.__inventoryReads`);
-    await evaluate(`document.querySelector('.project-workflow-tabs .run-presets [data-presets-button]').click()`);await until(`!!document.querySelector('.run-presets [data-preset-store]')`);await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
+    await evaluate(`document.querySelector('.component-settings-card .run-presets [data-presets-button]').click()`);await until(`!!document.querySelector('.run-presets [data-preset-store]')`);await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     assert.equal(await evaluate(`document.querySelector('.runtime-settings').textContent.includes('Refreshing')`),false);assert.equal(await evaluate(`window.__inventoryReads`),ready);
     await evaluate(`document.querySelector('[data-preset-save-cancel]').click()`);
   });

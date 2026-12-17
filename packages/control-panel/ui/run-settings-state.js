@@ -59,6 +59,8 @@ export function createRunSettings({ request, route, changed }) {
     })();
   }
   const ensure = async id => of(id).view ?? reload(id);
+  /** The view once a read under way has answered: what a menu shows after another client changed it. */
+  const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
   /** One write after those before it. `show` is how the page shows it meanwhile. */
   function write(id, perform, show) {
     const app = of(id), edit = show ? { show } : null;
@@ -84,9 +86,9 @@ export function createRunSettings({ request, route, changed }) {
     if (edit) changed(id);
     return done;
   }
-  const act = (id, action, body, show) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: view.workingRevision, ...body(view) }), show);
+  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }), show);
   return {
-    ensure, reload,
+    ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
     reloadAll: () => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id))),
     problem: id => apps.get(id)?.problem ?? null,
@@ -107,11 +109,16 @@ export function createRunSettings({ request, route, changed }) {
       }, view => view.platform === platform ? apply(view) : view);
     },
     clear: id => act(id, 'clear', () => ({}), view => ({ ...view, values: {}, previousPresetId: undefined })),
-    /** `revision` is the library the preset was chosen from; a changed one is refused and shown again. */
-    apply: (id, presetId, revision) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
+    /**
+     * `revision` is the library the preset was chosen from; a changed one is refused and shown again. `working`, when given,
+     * is the working revision the Apply was decided on: an edit saved after it makes the Apply stale, so it never undoes it.
+     */
+    apply: (id, presetId, revision, working) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
       const preset = view.presets?.find(item => item.id === presetId);
       return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
-    }),
+    }, working),
+    /** The working revision of what was last served (no edit under way counted). */
+    workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),

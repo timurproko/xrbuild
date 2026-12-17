@@ -319,9 +319,10 @@ const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondit
  * offered, or from a supplied option source), shown value, tooltip and why it is disabled. Hidden fields are left out.
  * `live` holds values the running app reports, shown by `live` switches while it runs.
  * @param {object} declaration
- * @param {{ values: Record<string, unknown>, facts?: Record<string, unknown>, sources?: Record<string, { options: Array<{ value: string, label: string }>, value?: string, refreshing?: boolean }>, live?: Record<string, unknown>, dialog?: boolean, factsPending?: boolean }} context
+ * `stored` (the saved values before availability) keeps a saved multi-select choice that is not offered now in the field.
+ * @param {{ values: Record<string, unknown>, stored?: Record<string, unknown>, facts?: Record<string, unknown>, sources?: Record<string, { options: Array<{ value: string, label: string }>, value?: string, refreshing?: boolean }>, live?: Record<string, unknown>, dialog?: boolean, factsPending?: boolean }} context
  */
-export function runFields(declaration, { values, facts = {}, sources = {}, live = {}, dialog = false, factsPending = false }) {
+export function runFields(declaration, { values, stored = null, facts = {}, sources = {}, live = {}, dialog = false, factsPending = false }) {
   const effective = effectiveValues(declaration, values, facts);
   const context = { values: effective, facts: valueFacts(declaration, effective, facts), capabilities: declaration.capabilities };
   const fields = [];
@@ -345,6 +346,16 @@ export function runFields(declaration, { values, facts = {}, sources = {}, live 
       field.options = source ? source.options.map(o => ({ value: o.value, label: o.label })) : (p.options ?? []).filter(o => offered(o, context)).map(o => ({ value: o.value, label: o.label }));
       field.value = forced ? clone(forced.value) : source?.value ?? (projection && p.control === 'dropdown' ? projection.optionOf(values[p.id]) : clone(values[p.id]));
       field.refreshing = source ? !!source.refreshing : factsPending && !!p.options?.some(o => o.availableWhen);
+      // A saved multi-select choice that is not offered now stays checked, read as "<label> (not available)" once the
+      // facts are known (while they are pending it is not called missing); it can be unchecked, never newly checked.
+      if (p.control === 'multi-select' && !source && Array.isArray(stored?.[p.id])) {
+        const kept = stored[p.id].filter(v => !field.options.some(o => o.value === v) && p.options?.some(o => o.value === v));
+        if (kept.length) {
+          field.options = p.options.filter(o => field.options.some(shown => shown.value === o.value) || kept.includes(o.value))
+            .map(o => kept.includes(o.value) ? { value: o.value, label: factsPending ? o.label : `${o.label} (not available)`, unavailable: !factsPending } : { value: o.value, label: o.label });
+          field.value = field.options.map(o => o.value).filter(v => field.value.includes(v) || kept.includes(v));
+        }
+      }
       // A selected value no offered option carries (a missing display provider) keeps its own label, outside the menu.
       if (source?.valueLabel !== undefined) field.valueLabel = source.valueLabel;
     }
@@ -392,6 +403,21 @@ export function runFeatureTabs(declaration, { values, facts = {} }) {
 export function settingsTabSelection(tabs, remembered) {
   const active = tabs.includes(remembered) ? remembered : tabs[0] ?? null;
   return { active, remember: remembered && active && active !== remembered ? active : null };
+}
+
+/** Settings' movable sections in their default order; APP follows them, pinned. */
+export const SETTINGS_SECTIONS = Object.freeze(['general', 'mouse', 'hands', 'debug', 'render']);
+/**
+ * A saved Settings order in today's sections: RUN became GENERAL, library and controller tabs moved into APP, anything else
+ * unknown or repeated is dropped, and a section not saved yet joins at the end.
+ */
+export function settingsOrder(saved) {
+  const order = [];
+  for (const key of Array.isArray(saved) ? saved : []) {
+    const section = key === 'run' ? 'general' : key;
+    if (SETTINGS_SECTIONS.includes(section) && !order.includes(section)) order.push(section);
+  }
+  return [...order, ...SETTINGS_SECTIONS.filter(section => !order.includes(section))];
 }
 
 // ---- Display option source ----

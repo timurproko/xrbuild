@@ -1,0 +1,2 @@
+# Keep the approved standalone export byte-for-byte, including mixed line endings.
+preset-ux.html -text

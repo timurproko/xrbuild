@@ -7,7 +7,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { checkedExtension, EXTENSION_RUN, extensionPlatform } from './fixtures/run-declaration-extension.ts';
 
 // Real public-contract discovery; only the declaration contributes these parameters. No injected packager or API data.
-test('a public declaration extends Run fields and chips through real discovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('a public declaration extends Run fields through real discovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   const dir = path.join(f.workspace, 'plugins/run-extension');
   await fs.mkdir(dir, { recursive: true });
@@ -38,13 +38,14 @@ test('a public declaration extends Run fields and chips through real discovery',
       await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click();document.querySelector('[data-surface="display"]').click()`);
       await until(`!!document.querySelector('#act-lantern-pulseEnabled') && !document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
     };
-    const values = () => evaluate(`({on:document.querySelector('#act-lantern-pulseEnabled').checked,style:document.querySelector('#settings [name="lanternPulseStyle"]')?.value??null})`);
-    const chips = () => evaluate(`[...document.querySelectorAll('.run-settings-group .run-chips .state:not([aria-label="All values"])')].map(e=>e.textContent)`);
+    const values = () => evaluate(`({on:document.querySelector('#act-lantern-pulseEnabled').checked,style:document.querySelector('#component-settings [name="lanternPulseStyle"]')?.value??null})`);
+    // No value chips: General shows the fields themselves.
+    const chips = () => evaluate(`[...document.querySelectorAll('.run-chips .state, [data-run-chip]')].map(e=>e.textContent)`);
     const savedValues = async (on: boolean, style?: string) => {
       await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>p.manifest.plugins?.lantern?.run?.pulseEnabled===${on}${style ? `&&p.manifest.plugins.lantern.run.pulseStyle===${JSON.stringify(style)}` : ''})`);
     };
     const setStyle = async (style: string) => {
-      await evaluate(`document.querySelector('#settings [name="lanternPulseStyle"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+      await evaluate(`document.querySelector('#component-settings [name="lanternPulseStyle"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list [role="option"]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>e.textContent.trim())`), ['Soft', 'Vivid']);
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(e=>e.textContent.trim()===${JSON.stringify(style === 'vivid' ? 'Vivid' : 'Soft')}).click()`);
@@ -57,14 +58,14 @@ test('a public declaration extends Run fields and chips through real discovery',
     await evaluate(`document.querySelector('#act-lantern-pulseEnabled').click()`);
     await savedValues(true);
     assert.deepEqual(await values(), { on: true, style: 'soft' }, 'the newly visible dropdown uses its declared default');
-    assert.deepEqual(await chips(), ['Soft', 'Pulse enabled']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['pulseStyle', 'pulseEnabled']);
+    assert.deepEqual(await chips(), []);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['pulseStyle', 'pulseEnabled']);
     assert.equal(await evaluate(`document.querySelector('[name="lanternPulseStyle"]').closest('label').textContent.trim().startsWith('Pulse style')`), true);
     await setStyle('vivid');
-    assert.deepEqual(await chips(), ['Vivid', 'Pulse enabled']);
+    assert.deepEqual(await chips(), []);
 
     // Such a platform has no Run presets: those belong to Desktop, Browser and Headset. Its fields are the app's own settings.
-    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').closest('.dropdown').dataset.options`), 'custom');
+    assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"]')`), false, 'no Run preset dropdown');
     assert.equal(await evaluate(`!!document.querySelector('.run-presets [data-presets-button]')`), false);
     await load();
     assert.deepEqual(await values(), { on: true, style: 'vivid' }, 'its values survive a reload');

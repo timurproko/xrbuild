@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { runSettingsClient } from './run-settings.client.ts';
+import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 
 // One Desktop fields -> saved preset -> shared platform/surface wiring path. Combinations stay in pure models.
 test('Desktop Run fields and saved preset survive reload and a Build surface switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
@@ -17,14 +17,14 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     const load = async () => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click();document.querySelector('[data-surface="display"]').click()`);
-      await until(`!!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-settings-group [name="runPreset"]')`);
+      await until(`!!document.querySelector('#component-settings #act-fullscreen') && !!document.querySelector('.component-settings-card .run-presets [data-presets-button]')`);
     };
-    const chips = () => evaluate(`[...document.querySelectorAll('.run-settings-group .run-chips .state:not([aria-label="All values"])')].map(e=>e.textContent)`);
+    const shown = () => evaluate(checkedRunPreset());
     await load();
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
-    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', '3D']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
+    assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
-    await until(`document.querySelector('#act-fullscreen')?.checked && document.querySelector('.run-chips').textContent.includes('Fullscreen')`);
+    await until(`document.querySelector('#act-fullscreen')?.checked`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
@@ -33,16 +33,19 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desktop wall'))`);
     const preset = (await client.presets('launcher')).find(p => p.name === 'Desktop wall');
     assert.deepEqual(preset, { id: preset!.id, name: 'Desktop wall', values: { general: { fullscreen: true } } });
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset!.id)}`);
+    for (let i = 0; i < 60 && await shown() !== preset!.id; i++) await sleep(50);
+    assert.equal(await shown(), preset!.id, 'the saved preset is checked');
     await load();
-    await until(`document.querySelector('.run-settings-group [name="runPreset"]').value===${JSON.stringify(preset!.id)}`);
-    assert.deepEqual(await chips(), ['Primary monitor', 'Mouse, Keyboard', 'Fullscreen', '3D']);
+    for (let i = 0; i < 60 && await shown() !== preset!.id; i++) await sleep(50);
+    assert.equal(await shown(), preset!.id, 'and still after a reload');
+    assert.equal(await evaluate(`document.querySelector('#act-fullscreen').checked`), true);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"][aria-selected="true"]') && !!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
-    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset!.id);
+    await until(`!!document.querySelector('.component-settings-card .run-presets [data-presets-button]')`);
+    assert.equal(await shown(), preset!.id, 'Build shows the same checked preset');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`!!document.querySelector('#act-fullscreen')`);
     assert.equal(await evaluate(`document.querySelector('#act-fullscreen').checked`), true);
-    assert.equal(await evaluate(`document.querySelector('.run-settings-group [name="runPreset"]').value`), preset!.id);
+    assert.equal(await shown(), preset!.id);
   });
 });

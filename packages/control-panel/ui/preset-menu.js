@@ -11,15 +11,20 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * `readOnlyIds` (a Set) are presets that cannot be renamed, deleted or dragged, like `protectedId`. With
  * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
  * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
+ * With `bound`, an action acts on exactly what was shown when it was taken: a row on the list it was drawn from, the Save
+ * dialog on the list it opened with, even when a newer read arrives before it runs. `mutate` then gets that list, whose
+ * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb' }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
-  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
-    <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="Presets" hidden></div>
+  // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
+  const name = () => escapeHtml(typeof label === 'function' ? label() : label);
+  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="${name()}" aria-haspopup="menu" aria-expanded="false" data-tooltip="${name()}">${iconSvg('presets')}</button>
+    <div class="menu xrb-preset-menu ${classPrefix}-presets-menu" role="menu" aria-label="${name()}" hidden></div>
     <div class="menu xrb-preset-context ${classPrefix}-presets-context" role="menu" aria-label="Preset actions" hidden></div>`;
   const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.xrb-preset-menu'), context = slot.querySelector('.xrb-preset-context');
   let reading = null, readSequence = 0;
-  let state = null, editing = null, contextId = null, busy = false, disposed = false, editor = null, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
+  let state = null, shown = null, editing = null, contextId = null, busy = false, disposed = false, editor = null, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
   const isCustom = () => customValues && !!state && !state.presets.some(p => p.id === state.selected);
   const locked = id => id === protectedId || readOnlyIds.has(id);
   /** The button's dot and label follow custom values; the last preset in use is where Save preset starts. */
@@ -28,7 +33,9 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!isCustom()) origin = state.selected; else if (origin && !state.presets.some(p => p.id === origin)) origin = null;
     const custom = isCustom();
     button.classList.toggle('xrb-presets-custom', custom);
-    if (!button.disabled) { const label = custom ? 'Presets: custom values' : 'Presets'; button.setAttribute('aria-label', label); button.dataset.tooltip = custom ? 'Custom values' : 'Presets'; }
+    const text = typeof label === 'function' ? label() : label;
+    menu.setAttribute('aria-label', text);
+    if (!button.disabled) { button.setAttribute('aria-label', custom ? `${text}: custom values` : text); button.dataset.tooltip = custom ? 'Custom values' : text; }
   }
   function clearDrag() { dragging = destination = null; for (const row of menu.querySelectorAll('[data-preset-id]')) { row.removeAttribute('data-drop'); row.removeAttribute('data-dragging'); } }
   const placement = () => ({ anchor: button, align: 'end' });
@@ -38,7 +45,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!state || disposed) return;
     editor?.dispose(); editor = null;
     menu.style.width = editing?.width ? `${editing.width}px` : '';
-    sync();
+    sync(); shown = state;
     menu.innerHTML = (isCustom() ? `<button type="button" class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemcheckbox" aria-checked="true" data-preset-custom data-preset-name="Custom"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${iconSvg('check')}</span></button><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="${!readOnlyIds.has(p.id)}" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
       + (customValues ? `${state.presets.length ? '<hr role="separator">' : ''}<button type="button" role="menuitem" data-preset-store>Save preset…</button><hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>` : '');
     if (editing) {
@@ -54,8 +61,10 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     }
     if (!menu.hidden) positionFloating(menu, placement());
   }
-  async function perform(operation, args = {}) {
+  async function perform(operation, { context: opened, ...args } = {}) {
     if (busy || disposed) return;
+    // Captured before any wait: the list this action was taken on (the rows drawn, or the Save dialog's list).
+    const captured = bound ? (opened ?? shown ?? state) : null;
     busy = true; button.disabled = true;
     try {
       await reading;
@@ -63,7 +72,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       if (operation === 'reset') { close(); await reset(); state = await load(); sync(); }
       else {
         const previous = state.selected;
-        state = await mutate(operation, args, state); sync();
+        state = await mutate(operation, args, captured ?? state); sync();
         if (disposed) return;
         if (operation === 'select' || previous !== state.selected) { close(); await onSelected(state.selected); } else render();
       }
@@ -163,7 +172,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     saveDialog?.remove();
     const dialog = saveDialog = doc.createElement('dialog');
     dialog.className = `xrb-dialog xrb-preset-save ${classPrefix}-preset-save`;
-    const title = 'Save preset', start = isCustom() ? origin : state.selected;
+    const title = 'Save preset', start = isCustom() ? origin : state.selected, opened = state;
     dialog.setAttribute('aria-label', title);
     dialog.innerHTML = `<form method="dialog" class="xrb-stack"><div class="xrb-dialog-header"><h3>${escapeHtml(title)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-preset-save-close>${iconSvg('close')}</button></div>
       <label><span>Save to</span><select data-preset-save-target><option value="">New preset…</option>${state.presets.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === start ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
@@ -184,8 +193,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       if (save.disabled) return;
       const id = target.value, label = name.value.trim();
       if (!id && !label) { error.textContent = 'Enter a name.'; error.hidden = false; name.focus(); return; }
-      if (!id && state.presets.some(p => p.name === label)) { error.textContent = 'A preset with this name already exists.'; error.hidden = false; name.focus(); return; }
-      finish(); void perform('save', id ? { id } : { name: label.slice(0, maxName) });
+      if (!id && (bound ? opened : state).presets.some(p => p.name === label)) { error.textContent = 'A preset with this name already exists.'; error.hidden = false; name.focus(); return; }
+      finish(); void perform('save', { ...(id ? { id } : { name: label.slice(0, maxName) }), context: opened });
     });
     showName(); dialog.showModal(); (target.value ? dialog.querySelector('[data-preset-save-ok]') : name).focus();
   }

@@ -77,10 +77,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .project-workflow-tabs { margin-bottom: 4px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
-/* Run presets: the icon sits in the Run tab's actions. RUN in Settings shows its values as chips beside the Preset dropdown,
-   in the Ready chip's style and place (Hands), on one line (see .status-chips). */
-.project-workflow-tabs .run-presets { display: flex; align-items: center; }
-/* The summary chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
+/* The Hands readiness chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
 .field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
 .status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 .status-chips > .state { flex: none; }
@@ -91,13 +88,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
 .xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); }
 .xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
-/* The same 32px box as the Hands dialog's icon (its 28px glyph), so the two headers line up. */
-.run-adjust-dialog .run-adjust-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: var(--accent); }
-.run-adjust-dialog .run-adjust-icon svg { width: 28px; height: 28px; }
-.run-adjust-dialog .run-adjust-form { margin-top: 16px; }
-.run-adjust-dialog .run-adjust-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
-.run-adjust-dialog .run-adjust-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
-.run-adjust-dialog .run-adjust-grid { grid-template-columns: minmax(0, 1fr); }
 .hands-adjust-dialog:focus { outline: none; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
@@ -394,6 +384,9 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
+/* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
+.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .xrb-icon-button { right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 2 * (28px + 8px)); }
+.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) > .settings-owner-heading:has(~ #component-settings > .component-settings-group:not([hidden]) > .component-settings-heading) > .settings-section-tabs { margin-right: 44px; }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
@@ -460,10 +453,24 @@ dialog.ask .log { max-height: 200px; }
 .app-setting-range-row > [data-app-setting-value] { grid-column: 2; grid-row: 1; min-inline-size: 4ch; text-align: end; color: var(--fg); font-variant-numeric: tabular-nums; }
 .app-setting-range-row > .field-error { grid-column: 1 / -1; }
 
-/* Controllers use the Settings header's shared presets menu, directly before its chevron. */
-.settings-owner-heading > .controller-presets { display: flex; flex: none; margin-left: auto; font-size: .82rem; letter-spacing: normal; text-transform: none; }
-.component-settings-card .controller-presets + .card-collapse { margin-left: 0; }
-.settings-owner-heading:has(> .controller-presets) > .settings-section-tabs { margin-right: 0; }
+/* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */
+.settings-owner-heading > .run-presets-menu, .settings-owner-heading > .run-presets { display: flex; flex: none; align-items: center; margin-left: auto; font-size: .82rem; font-weight: 400; letter-spacing: normal; text-transform: none; }
+.settings-owner-heading > .run-presets:empty { display: none; }
+.component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
+.settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: 8px; }
+/* Compact, the tabs scroll sideways rather than wrap; APP follows its divider, which is no tab. */
+.component-settings-card > .settings-owner-heading > .settings-section-tabs { overflow-x: auto; scrollbar-width: none; }
+.settings-section-tabs > .xrb-tab { flex: none; }
+.settings-section-tabs > [draggable="true"] { cursor: grab; }
+.settings-section-tabs > .settings-tabs-divider { display: flex; flex: none; align-self: center; width: 1px; height: 16px; background: var(--line); }
+/* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
+.settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
+.settings-subgroup.xrb-section-divider { padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
+.settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
+.settings-subgroup-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-subgroup-heading > h3 { flex: 1 1 auto; }
+.settings-subgroup-heading > .controller-presets { display: flex; flex: none; font-size: .82rem; }
+.settings-empty { margin: 0; }
 .controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }
 .controller-settings-group .xrb-controller-half,
 .controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }

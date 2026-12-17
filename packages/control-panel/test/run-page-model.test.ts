@@ -135,9 +135,12 @@ test('field edits write exactly what the Display, Input and Headset fields alway
   assert.deepEqual(edit({ kind: 'app' }, 'display', { value: 'sr-display' })!.manifest, { kind: 'app', display: 'sr-display' });
   // Browser's monitor puts the app on the desktop, as the shared Display field has.
   assert.deepEqual(edit({ ...BROWSER, display: 'sr-display' }, 'display', { value: 'desktop:1' })!.manifest, { ...BROWSER, display: 'desktop', plugins: { desktop: { monitor: 1 } } });
-  // Input: the chosen list replaces the legacy single input; a hidden Hands choice stays saved for where it runs.
+  // Input: the chosen list replaces the legacy single input. A saved Hands not offered here shows checked as not available:
+  // it stays while checked, goes when unchecked, and one that is not saved cannot be added.
   assert.deepEqual(edit({ kind: 'app', input: 'none' }, 'inputs', { value: '["keyboard"]' })!.manifest, { kind: 'app', inputs: ['keyboard'] });
-  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard', 'hand'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard","hand"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard', 'hand'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse'] }, 'inputs', { value: '["mouse","hand"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['mouse'] });
   assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: true } })!.manifest, { kind: 'app', inputs: ['keyboard'] });
   // Headset: defaults elided, the object removed when empty (withHeadsetInput / withControllerModels).
   assert.deepEqual(edit({ ...HEADSET }, 'inputs', { value: '["controller"]' })!.manifest, { ...HEADSET, headset: { hands: false } });
@@ -194,9 +197,9 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
   { name: 'a Browser monitor no longer connected stays selected', manifest: { kind: 'app', target: 'webxr', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
     fields: [{ id: 'display', value: 'desktop:3', valueLabel: 'Selected monitor (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
-  { name: 'saved Hands with no hand provider here is neither shown nor offered', manifest: { kind: 'app', target: 'host', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
+  { name: 'saved Hands with no hand provider here stays checked as not available, never offered to add', manifest: { kind: 'app', target: 'host', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
     fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
-      { id: 'inputs', value: ['mouse'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
+      { id: 'inputs', value: ['mouse', 'hand'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands (not available)', unavailable: true }] }] },
   { name: 'an unknown Headset controller model reads as Realistic', manifest: { kind: 'app', target: 'webxr', platform: 'headset', headset: { controllerModels: 'weird' } }, observed: MAIN_SCREEN,
     fields: [{ id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }] }] },

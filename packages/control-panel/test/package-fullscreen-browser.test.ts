@@ -8,7 +8,7 @@ import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Build takes Fullscreen from the Run values: no Build toggle, the RUN section shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Build takes Fullscreen from the Run values: no Build toggle, General shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'package-fullscreen' });
   const project = path.join(workspace, 'projects/Apps/full-proof');
@@ -27,16 +27,16 @@ test('Build takes Fullscreen from the Run values: no Build toggle, the RUN secti
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Full proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('.run-settings-group .run-chips')`);
-      assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false, 'Build has no Fullscreen toggle');
-      assert.equal(await evaluate(`document.querySelector('input[name="runPreset"]').value`), 'custom', 'with no preset chosen, RUN shows Custom: the current Run values');
-      assert.doesNotMatch(String(await evaluate(`document.querySelector('.run-settings-group .run-chips').textContent`)), /Windowed|Fullscreen/, 'an off switch has no chip');
+      await until(`!!document.querySelector('#component-settings #act-fullscreen') && !!document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]')`);
+      assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false, 'Build has no Fullscreen toggle of its own');
+      assert.equal(await evaluate(`!!document.querySelector('#build-settings #act-fullscreen, [name="runPreset"], .run-chips')`), false, 'Fullscreen is General\'s, with no Run preset dropdown or chips');
+      assert.equal(await evaluate(`document.querySelector('#component-settings #act-fullscreen').checked`), false);
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
-      await until(`!!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-presets [data-presets-button]')`);
-      await evaluate(`document.querySelector('#act-fullscreen').click()`);
-      await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+      await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && !!document.querySelector('#component-settings #act-fullscreen') && !!document.querySelector('.run-presets-menu [data-presets-button]')`);
+      await evaluate(`document.querySelector('#component-settings #act-fullscreen').click()`);
+      await until(`document.querySelector('.run-presets-menu [data-presets-button]').classList.contains('xrb-presets-custom')`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`/Fullscreen/.test(document.querySelector('.run-settings-group .run-chips')?.textContent ?? '')`);
+      await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && document.querySelector('#component-settings #act-fullscreen')?.checked === true`);
     });
   } finally { await server.close(); }
 });

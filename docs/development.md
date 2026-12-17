@@ -91,15 +91,19 @@ and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset
 supplied data and return data and effects. The page consumes them through thin adapters:
 
 - `settings-writer.js` performs queued settings saves.
-- `run-presets.js` is the Run presets menu over `run-settings-state.js`: choose, save, overwrite, delete and reset, with the
-  library revision the menu showed. `test/run-preset-adapters.test.ts` drives it on a page stand-in.
+- `run-presets.js` is the one Run presets menu in the lower Settings header, over `run-settings-state.js`: choose, save,
+  overwrite, delete and reset. It opts the shared `preset-menu.js` into `bound`: a row or Save dialog acts on the list it
+  showed, with that list's revision, even when a newer read lands first, so a list changed elsewhere is refused.
+  `test/run-preset-adapters.test.ts` drives it on a page stand-in; `test/run-preset-wiring-browser.test.ts` holds a
+  refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
-  `platformRunOwners`) into Run and Run dialog fields, edits and their effects, and the settings sections (MOUSE,
-  HANDS, DEBUG, LEFT/RIGHT controllers) its tab conditions show; `ui/app.js` only draws them and supplies facts.
+  `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
+  RENDER, then the pinned APP) its tab conditions show; `ui/app.js` only draws them and supplies facts.
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
   preview reads the host/Browser backend's model values.
-- `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips.
+- `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips. The page
+  no longer draws them (the Settings header shows the checked preset instead); the model stays for its parity tests.
   `ui/app.js` supplies monitor/provider/cache data, executes returned provider-name remember effects and draws the
   resulting labels. No per-platform chip arrays or legacy-record gate remain; visibility, boolean tags and order
   come from the declaration. Source-specific chip labels remain distinct from selected-unavailable field labels.
@@ -116,16 +120,15 @@ and Export, including a Build that waits. `test/run-preset-cutover.test.ts` chec
 presets is read, imported or used.
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
-Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only, deliberately
-excluded from snapshots/chips/Custom. A missing provider's field says `(not available)` while its chip keeps the
-previously cached provider name or main's raw-ID fallback; disabled providers still count as fullscreen in chips.
-Chips name only what is selected: visible true switches emit their `onLabel` (else their label) and false ones their
-declared `offLabel` (Camera reads 2D or 3D); hidden switches, an empty Input and Dev server never emit chips, and a provider's chip leaves out its
-default mode.
+Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only,
+deliberately excluded from snapshots and preset matching. A saved choice that is not available stays selected and reads
+`<name> (not available)` once the facts are known, never while they load: a display or screen in its field, a multi-select
+choice (Hands without a hand provider) checked in its list, where it can be unchecked but never newly checked. A display or
+screen that is not available disables Start with the reason, as the panel refuses that Run; nothing is chosen in its place.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
-covers real discovery, UI saving, reload and chips.
+covers real discovery, UI saving and reload.
 Their table tests run in about a second with no browser, server or files (the
 HTTP slot-order store case is in `test/platform-order-store.test.ts`):
 

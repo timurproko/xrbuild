@@ -8,7 +8,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
-// Hand ray is a normal switch: every press flips it and its chip at once while the saves run in order in the background.
+// Hand ray is a normal General switch: every press flips it at once while the saves run in order in the background.
 test('Hand ray flips instantly on every quick press while saves are held, and a failed save rolls back', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any, run: HEADSET_DECLARATION })), problems: [] };
@@ -22,14 +22,14 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    await until(`!!document.querySelector('#act-headset-handRay') && !!document.querySelector('.run-settings-group .run-chips') && ${runSettingsRead('launcher')}`);
+    await until(`!!document.querySelector('#component-settings #act-headset-handRay') && ${runSettingsRead('launcher')}`);
     await sleep(100);
-    const state = () => evaluate(`(()=>{const s=document.querySelector('#act-headset-handRay');return {checked:s.checked,disabled:s.disabled,busy:!!s.closest('[aria-busy="true"]'),chip:[...document.querySelectorAll('.run-settings-group .run-chips .state')].some(e=>e.textContent==='Hand ray')};})()`);
+    const state = () => evaluate(`(()=>{const s=document.querySelector('#act-headset-handRay');return {checked:s.checked,disabled:s.disabled,busy:!!s.closest('[aria-busy="true"]'),chips:document.querySelectorAll('.run-chips, .status-chips [data-run-chip]').length};})()`);
     for (let press = 1; press <= 5; press++) {
       // Each press synchronously, against whatever switch is on screen now.
       await evaluate(`document.querySelector('#act-headset-handRay').click()`);
       const on = press % 2 === 1;
-      assert.deepEqual(await state(), { checked: on, disabled: false, busy: false, chip: on }, `press ${press} shows at once with its chip, while the save is held`);
+      assert.deepEqual(await state(), { checked: on, disabled: false, busy: false, chips: 0 }, `press ${press} shows at once, without a chip, while the save is held`);
     }
     assert.equal(await handRay(), undefined, 'nothing is saved yet: the writes are held');
     await until(`window.__held.length>0`);
@@ -44,6 +44,6 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
     await evaluate(`window.__fail=true;document.querySelector('#act-headset-handRay').click()`);
     assert.equal((await state()).checked, false, 'the press shows at once');
     await until(`document.querySelector('#act-headset-handRay').checked===true && [...document.querySelectorAll('.xrb-toast, [role="status"], [role="alert"]')].some(e=>/Not saved/.test(e.textContent))`);
-    assert.equal((await state()).chip, true, 'the chip rolls back with the switch');
+    assert.equal((await state()).chips, 0, 'no chip summary returns');
   });
 });
