@@ -25,7 +25,8 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   const keystore = path.join(keyDir, 'android.keystore'), secret = path.join(keyDir, 'secret.json');
   await fs.writeFile(keystore, 'test-only-key'); await fs.writeFile(secret, JSON.stringify({ alias: 'mobile', password: 'test-secret' }));
   const keysBefore = await Promise.all([fs.readFile(keystore), fs.readFile(secret)]);
-  const source = await platformSource(root);
+  // The applicable Run settings as the panel hands them to the source a packager asks for.
+  const source = { ...await platformSource(root), handPolicy: 'webxr' as const, headsetInputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' as const } };
   for (const name of ['.hidden', '_parts']) await fs.mkdir(path.join(source.sourceDir, name));
   await fs.writeFile(path.join(source.sourceDir, '.hidden/required.js'), 'export const hidden = true;');
   await fs.writeFile(path.join(source.sourceDir, '_parts/helper.js'), 'export const helper = true;');
@@ -70,6 +71,8 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     async prepare(input: any) { exported = input.source; targetProject = input.project; throw observed; }, async build() { throw observed; },
   }, options, path.join(root, 'source-probe')), (error: unknown) => error === observed);
   assert.ok(exported!);
+  const names = Object.keys(exported!.files);
+  assert.deepEqual(names.filter(name => /^native\/|(^|\/)config\.json$|\.glb$|app-debug|portable-run|active-run-slot|run-local|presets\.json|signing|keystore/.test(name)), [], 'no host, overlay, models, panel files or keys in Headset source');
   assert.equal(Object.hasOwn(targetProject, 'embed'), false, 'a published-only target input carries no Embedded member');
   assert.equal(targetProject.launchUrl, 'https://example.test/apps/fixture/');
   // An obsolete Embedded value from an old caller does not resurrect the member or the local app path.
@@ -83,6 +86,9 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   // Inspect the delivered APK, independently of the pre-compilation copy and production verifier.
   assert.equal(await readZipEntry(result.file, 'assets/source/.hidden/required.js'), 'export const hidden = true;');
   assert.equal(await readZipEntry(result.file, 'assets/source/_parts/helper.js'), 'export const helper = true;');
+  const page = await readZipEntry(result.file, 'assets/source/index.html');
+  assert.match(page, /__APP_HAND_POLICY__\s*=\s*"webxr"/); assert.match(page, /"controllerModels":"simple"/, 'source has no model files, so it declares the simple ray');
+  assert.doesNotMatch(page, /receipt|presetId|slot:/);
   assert.deepEqual(unzipFixture(await fs.readFile(result.file)).filter(([entry]: [string, Buffer]) => entry.startsWith('assets/app/')), [], 'no executable built-app assets in the APK');
   for (const mode of ['missing', 'changed']) {
     const badPackager = await createPackager(context, { loadToolchain: async () => ({}), buildApk: async (o: any) => {

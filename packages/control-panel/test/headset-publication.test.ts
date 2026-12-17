@@ -42,10 +42,12 @@ async function fixture(t: test.TestContext, versioned = false) {
   await write(mappings, { version: 2, schemas: [{ id: mappingId, name: 'Custom', owner: 'sample', bindings: { left: { trigger: 'fire' }, right: { squeeze: 'grab' } } }] });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  const captures: Array<{ html: string; page: Record<string, any>; files: string[]; app: string; identity: PublicationIdentity }> = [];
+  const captures: Array<{ html: string; page: Record<string, any>; files: string[]; texts: Record<string, string>; app: string; identity: PublicationIdentity }> = [];
   const publish = async (options: { app: string; publication: PublicationIdentity; version?: string }) => {
     const html = await fs.readFile(path.join(options.app, 'index.html'), 'utf8');
-    captures.push({ html, page: globals(html), files: await fs.readdir(options.app, { recursive: true }), app: options.app, identity: options.publication });
+    const texts: Record<string, string> = {}, files = await fs.readdir(options.app, { recursive: true });
+    for (const file of files) if ((await fs.stat(path.join(options.app, file))).isFile()) texts[file] = await fs.readFile(path.join(options.app, file), 'latin1');
+    captures.push({ html, page: globals(html), files, texts, app: options.app, identity: options.publication });
     return { url: 'https://example.test/apps/sample/', ...(versioned ? { releaseId: 'rel-1', version: options.version } : {}) };
   };
   const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
@@ -168,4 +170,21 @@ test('mapping edits under the same ID publish both new binding bytes and a new r
   assert.deepEqual(after.page.__APP_CONTROLLER_MAPPING__.bindings, { left: { squeeze: 'grab' }, right: { trigger: 'fire' } });
   assert.equal(after.page.__APP_CONTROLLER_SCHEMA__.id, mappingId); assert.notEqual(after.page.__APP_CONTROLLER_SCHEMA__.revision, before.page.__APP_CONTROLLER_SCHEMA__.revision);
   assert.equal(after.page.__APP_XR_INPUTS__.controllers, false);
+});
+
+test('a published page carries nothing of the screen chosen for Run, its picker or this panel', async t => {
+  for (const versioned of [false, true]) {
+    const f = await fixture(t, versioned), target = 'b'.repeat(64), panel = f.server.panel as any;
+    panel.monitors = async () => ['a'.repeat(64), target].map((targetKey, index) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: !index, width: 100, height: 100, targetKey }));
+    for (const platform of ['desktop', 'browser']) {
+      await f.client.platform('sample', platform);
+      const view = await f.client.view('sample'), { handle } = (await f.client.request('GET', '/api/monitors')).json.monitors[1];
+      assert.equal((await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'monitor', platform, revision: view.workingRevision, handle })).status, 200);
+      const { values, receipt } = await f.client.view('sample'); assert.match(values.general.monitor, /^slot:/);
+      const published = await f.publishPage();
+      assert.ok(Object.keys(published.texts).length > 1);
+      for (const [file, text] of Object.entries(published.texts)) for (const secret of [target, values.general.monitor, handle, receipt.revision, 'managedMonitor', 'DISPLAY2', f.workspace, f.workspace.replaceAll('\\', '/')]) assert.equal(text.includes(secret), false, `${platform} ${file}: ${secret}`);
+      assert.equal(published.files.some(file => /portable-run|active-run-slot|run-local|presets\.json/.test(file)), false);
+    }
+  }
 });

@@ -14,6 +14,7 @@ import { assertDebugAssets, portableDebugConfig } from '../src/package-content.t
 import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
 import { execFileSync } from 'node:child_process';
 import { platformSource } from './helpers/platform-source.ts';
+import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
@@ -117,13 +118,15 @@ async function delivery(t: Parameters<typeof runOperationFixture>[0]) {
   await fs.rename(path.join(dir, 'xrb-project.json'), path.join(dir, 'app.json')); await fs.cp(source.sourceDir, dir, { recursive: true }); await fs.copyFile(path.join(source.dependencyRoot, 'package.json'), path.join(f.workspace, 'package.json'));
   await fs.writeFile(path.join(f.workspace, 'pnpm-lock.yaml'), (await fs.readFile(path.join(source.dependencyRoot, 'pnpm-lock.yaml'), 'utf8')).replaceAll('  app', '  projects/unsorted/desk'));
   f.panel.preparationNeeded = async () => false; f.panel.workspacePackagesStale = async () => false; f.panel.prepareFor = async () => {}; f.panel.ensureBrowserBuild = async () => {}; f.panel.openInShell = () => {};
+  // As the shipped Desktop packager: a package that opens the published page leaves the app out.
+  const shipped = (input: any, name: string) => input.project.embed !== false || !name.startsWith('app/');
   f.panel.packagers = { found: [{ dir, plugin: { key: 'bundled:desktop' }, packager: { name: 'desktop-package', label: 'Desktop', standalone: true, identityFields: [], validate: () => [],
     artifact: {
-      plan: (input: any) => ({ version: 1, paths: Object.fromEntries(Object.keys(input.built.files).map(name => [name, name])) }),
+      plan: (input: any) => ({ version: 1, paths: Object.fromEntries(Object.keys(input.built.files).filter(name => shipped(input, name)).map(name => [name, name])) }),
       inspect: async (file: string, visit: any) => { for (const [name, data] of Object.entries<string>(JSON.parse(await fs.readFile(file, 'utf8')))) await visit(name, (async function* () { yield Buffer.from(data, 'base64'); })()); },
     },
     build: async (o: any) => {
-      const file = path.join(o.out, 'desk.json'), files = Object.keys(o.stagedTree.files); await fs.mkdir(o.out, { recursive: true });
+      const file = path.join(o.out, 'desk.json'), files = Object.keys(o.stagedTree.files).filter(name => shipped({ project: o }, name)); await fs.mkdir(o.out, { recursive: true });
       await fs.writeFile(file, JSON.stringify(Object.fromEntries(await Promise.all(files.map(async name => [name, (await fs.readFile(path.join(o.stagedTree.root, name))).toString('base64')]))))); return { file, sizeBytes: 1 };
     } } }], problems: [] };
   const run = async () => { const reply = await f.client.act('desk', 'run', { mode: 'built' }); assert.equal(reply.status, 200, JSON.stringify(reply.json)); return f.started.at(-1)!.config; };
@@ -132,7 +135,7 @@ async function delivery(t: Parameters<typeof runOperationFixture>[0]) {
     const reply = await f.client.act('desk', 'package', { version: `1.0.${version.next++}` }); assert.equal(reply.status, 202, JSON.stringify(reply.json));
     const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error);
     const payload: Record<string, string> = JSON.parse(await fs.readFile(job.result.zip, 'utf8')), text = (name: string) => Buffer.from(payload[name], 'base64').toString();
-    return { file: job.result.zip as string, made: { config: JSON.parse(text('config.json')), overlay: Object.keys(payload).filter(name => /debug\//.test(name)).sort(), page: text('app/index.html'), texts: Object.keys(payload).map(text) } };
+    return { file: job.result.zip as string, made: { config: JSON.parse(text('config.json')), overlay: Object.keys(payload).filter(name => /debug\//.test(name)).sort(), page: payload['app/index.html'] === undefined ? '' : text('app/index.html'), names: Object.keys(payload), texts: Object.keys(payload).map(text) } };
   };
   const exported = async () => {
     const reply = await f.client.act('desk', 'export-source'); assert.equal(reply.status, 202, JSON.stringify(reply.json));
@@ -204,4 +207,43 @@ test('a Run on a chosen screen leaves nothing of it, or of this panel, in what B
   // Build keeps the version it made, and nothing else.
   const after = JSON.parse(await fs.readFile(manifest, 'utf8')); delete after.plugins['desktop-package'];
   assert.deepEqual(after, JSON.parse(before.toString()), 'the app\'s own settings are not rewritten');
+});
+
+test('an online Build opens the published page and puts neither the app nor its overlay beside it', { skip: process.platform !== 'win32' }, async t => {
+  const f = await delivery(t), file = path.join(f.dir, 'app.json'), own = JSON.parse(await fs.readFile(file, 'utf8')), calls: string[] = [];
+  f.panel.publishers = { found: [{ dir: f.dir, publisher: { name: 'web', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => ({ state: 'published', deployedSlug: 'desk', selectedUrl: 'https://example.test/apps/desk/' }),
+    publish: async () => { calls.push('publish'); }, unpublish: async () => { calls.push('unpublish'); } } }], problems: [] };
+  await f.client.choose('desk', { debug: { layoutIds: ['half'] }, render: { quality: 'low' } }); await f.client.overlay('desk', true);
+  const local = await f.build(); assert.equal(local.made.overlay.length, OVERLAY_FILES.length); assert.ok(local.made.names.includes('app/index.html'));
+  await fs.writeFile(file, JSON.stringify({ ...own, publication: { enabled: true, publisher: 'web', id: '11111111-1111-4111-8111-111111111111', slug: 'desk' }, plugins: { 'desktop-package': { embed: 'false' } } }));
+  const online = await f.build();
+  assert.deepEqual(online.made.names.filter(name => name.startsWith('app/')), []); assert.deepEqual(online.made.overlay, []);
+  assert.equal(online.made.config.url, 'https://example.test/apps/desk/'); assert.equal(online.made.config.debug, undefined);
+  assert.deepEqual(calls, [], 'Build never changes what is published');
+  const source = await f.exported();
+  assert.ok(source.files.some(name => name.endsWith('index.html')), 'Export is the same whatever Embed says'); assert.equal(source.texts.some(text => text.includes('https://example.test/apps/desk/')), false);
+});
+
+test('hand processing that cannot be packaged, or a tracker that is gone, refuses Build and Export and leaves the last ones alone', { skip: process.platform !== 'win32' }, async t => {
+  const f = await delivery(t), plugin = path.join(f.workspace, 'plugins/surface');
+  await fs.mkdir(path.join(plugin, 'runtime'), { recursive: true }); await fs.writeFile(path.join(plugin, 'runtime/worker.mjs'), 'throw Error("must not execute")');
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Surface', type: 'plugin', version: '1.0.0', handMesh: { version: 2, id: 'surface', label: 'Surface', program: 'runtime/worker.mjs', args: [], capabilities: [], settingsVersion: 1,
+    settings: [{ key: 'compute', label: 'Processor', type: 'select', default: 'threaded', options: [{ value: 'threaded', label: 'CPU' }, { value: 'accelerated', label: 'Other' }] }], packagePolicy: { version: 1, execution: { setting: 'compute', values: ['threaded'] } } } }));
+  const presetId = await f.tracker('Tracker', 'simulated', 1);
+  await f.client.choose('desk', { general: { inputs: ['mouse', 'hand'] }, hands: { presetId } });
+  const built = await f.build(), source = await f.exported(), files = [built.file, source.zip], kept = await Promise.all(files.map(file => fs.readFile(file))), jobs = f.panel.jobs.list().length;
+  const refused = async (reason: RegExp) => {
+    for (const [action, body] of [['package', { version: '1.0.1', confirm: ['replace-version'] }], ['export-source', {}]] as const) {
+      const reply = await f.client.act('desk', action, body); let error = reply.json.error;
+      if (reply.status === 202) { const job = await f.done(reply.json.id); assert.equal(job.state, 'failed', action); error = job.error; } else assert.equal(reply.status, 409, action);
+      assert.match(error, reason, action);
+    }
+    assert.deepEqual(await Promise.all(files.map(file => fs.readFile(file))), kept);
+  };
+  const state = (await f.client.request('GET', `/api/hands/postprocessing?presetId=${presetId}`)).json;
+  const set = await f.client.request('PUT', '/api/hands/postprocessing', { presetId, selected: { owner: 'workspace:surface', id: 'surface' }, enabled: true, values: { compute: 'accelerated' }, revision: state.revision, registryRevision: state.registryRevision });
+  assert.equal(set.status, 200, JSON.stringify(set.json));
+  await refused(new RegExp(CPU_PACKAGE_REASON.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  f.trackers.native = false; await refused(/not available|not installed|missing|unavailable/i);
+  assert.ok(jobs);
 });

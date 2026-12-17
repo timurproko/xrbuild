@@ -2625,11 +2625,12 @@ ${target.identity.slug}`;
     // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
     if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
-    const debug = await this.deliveryDebug(settings);
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     const { embed, launchUrl } = publication;
+    // The overlay's files ship beside the app, so a package that opens the published page has none.
+    const debug = embed === false ? undefined : await this.deliveryDebug(settings);
     const selectedMesh = meshChoice(mesh?.choice);
     if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
       try { await checkPublishedAddress(launchUrl); }
