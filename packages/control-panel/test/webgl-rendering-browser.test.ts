@@ -36,6 +36,7 @@ async function closeKeyProbeBundle() {
         }
         return { seen, cancellations, held: () => Object.fromEntries(Object.entries(held).map(([field, keys]) => [field, [...keys]])),
           unregister() { failing?.(); clear?.(); },
+          disposeOnCancel() { registerInputCancellation(() => { cancellations.push('disposed'); controller.dispose(); }); },
           remount() { controller.dispose(); controller = mount(); canvas.focus(); }
         };
       }` : null }],
@@ -102,6 +103,19 @@ test('fullscreen close calls app input cancellation for a focused closed-shadow 
     await openCloseModal(browser);
     assert.deepEqual(await evaluate('keyProbe.cancellations'), ['failed', 'cleared'], 'removed hooks do not run on the next takeover');
     assert.deepEqual(await evaluate('keyProbe.held()'), held, 'without the hook the closed shadow boundary still hides the target');
+  });
+});
+
+test('fullscreen close stops takeover if an input cancellation hook disposes the runtime', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+  const bundle = await closeKeyProbeBundle();
+  await withBrowser(async browser => {
+    const { evaluate } = browser;
+    await evaluate(`(() => { ${bundle}\nwindow.keyProbe=closeKeyProbe(); window.takeoverErrors=[];
+      addEventListener('error',event=>takeoverErrors.push(event.message)); keyProbe.disposeOnCancel(); })()`);
+    await openCloseModal(browser);
+    assert.deepEqual(await evaluate('keyProbe.cancellations'), ['disposed']);
+    assert.equal(await evaluate(`!!document.querySelector('[aria-label="Close app"]')`), false);
+    assert.deepEqual(await evaluate('window.takeoverErrors'), [], 'takeover must not touch the disposed modal');
   });
 });
 

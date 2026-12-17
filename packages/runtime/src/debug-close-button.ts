@@ -239,9 +239,11 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     setVisible(true);
     doc.body.append(modal.root);
     modal.sync('default', focus);
+    const opened = modal;
     releaseAppKeys();
     cancelAppInput(doc);
-    modal.buttons.cancel.focus({ preventScroll: true });
+    if (modal !== opened) return; // App-owned release or cancellation may synchronously dispose the runtime.
+    opened.buttons.cancel.focus({ preventScroll: true });
     onModalChange?.(true);
     onInputLock?.(true, event);
     if (!sceneModal) { point = { x: event.clientX, y: event.clientY }; updateCursor(); }
