@@ -25,7 +25,8 @@ export function composeLayouts(layouts) {
 /**
  * `elements`: the tab's nodes (box, profile, empty, card, none, warn, note). `origin`: the panel. Pages may configure
  * `selected()` (Apps: the selected app, shown while nothing runs), `project(id)` (a project they already hold) and `settings`
- * (the Run settings they already hold; run-settings-state.js).
+ * (the Run settings they already hold; run-settings-state.js), `startTimeline(p)` (a Run with the hand timeline) and `blocker(p)`
+ * (why Start is disabled now, or null; that Run is disabled for the same reason).
  */
 export function createConsoleDebug({ origin, elements }) {
   const { box, profile, empty, card, none, warn, note, timeline } = elements;
@@ -117,13 +118,15 @@ export function createConsoleDebug({ origin, elements }) {
     const status = summary ? `<p>Raw ${number(summary.rates.raw.hz)} · admitted ${number(summary.rates.admit.hz)} · draw ${number(summary.rates.draw.hz)} · Present ${number(summary.rates.present.hz)} Hz</p><p>P50 / p95 gaps: raw ${pair(summary.rates.raw.gapMs)} · draw ${pair(summary.rates.draw.gapMs)} · Present ${pair(summary.rates.present.gapMs)}.</p><p>Observation age at draw return: ${pair(summary.agesMs.observationAtDrawReturn)} (${summary.agesMs.observationAtDrawReturn.count} joins). Dropped records: ${Object.values(summary.drops).reduce((a, b) => a + b, 0)}${summary.pageTailUnknown ? ' plus an unknown page tail' : ''}. Draw-to-paint correlation unavailable.</p>`
       : capture ? `<p>${phaseText[capture.phase] ?? ''}</p>` : '';
     const download = capture?.phase === 'ready' ? `<a class="small" href="${esc(projectUrl(p.id))}/hand-timeline/${encodeURIComponent(capture.id)}" download>Download timeline</a>` : '';
-    const launch = canStart ? `<button type="button" class="small" data-hand-timeline-run ${startingTimeline ? 'disabled' : ''}>Run with hand timeline</button>` : '';
+    // The same reason that keeps Start disabled (an unavailable screen, for one) keeps this Run disabled too.
+    const blocker = canStart ? hooks.blocker?.(p) ?? null : null;
+    const launch = canStart ? `<button type="button" class="small" data-hand-timeline-run ${startingTimeline || blocker ? 'disabled' : ''}${blocker ? ` data-tooltip="${esc(blocker)}" title="${esc(blocker)}"` : ''}>Run with hand timeline</button>` : '';
     const markup = `<h2>Hand timeline</h2>${status}<div>${launch} ${download}</div>`;
     if (timeline.dataset.markup !== markup) { timeline.innerHTML = markup; timeline.dataset.markup = markup; }
   }
   timeline?.addEventListener('click', async event => {
     const button = event.target.closest('[data-hand-timeline-run]'), p = target();
-    if (!button || !p || active() || startingTimeline || !hooks.startTimeline || isHeadset(p.manifest)) return;
+    if (!button || !p || active() || startingTimeline || !hooks.startTimeline || isHeadset(p.manifest) || hooks.blocker?.(p)) return;
     startingTimeline = true;
     renderTimeline(p);
     try { await hooks.startTimeline(p); }

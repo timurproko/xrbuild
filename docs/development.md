@@ -102,13 +102,9 @@ supplied data and return data and effects. The page consumes them through thin a
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
   preview reads the host/Browser backend's model values.
-- `run-page-model.js` composes declaration observations through `run-parameter-summary.js` for summary chips. The page
-  no longer draws them (the Settings header shows the checked preset instead); the model stays for its parity tests.
-  `ui/app.js` supplies monitor/provider/cache data, executes returned provider-name remember effects and draws the
-  resulting labels. No per-platform chip arrays or legacy-record gate remain; visibility, boolean tags and order
-  come from the declaration. Source-specific chip labels remain distinct from selected-unavailable field labels.
-  Literal page chip cases passed against the actual old renderer before switching (`96c99dc8`); the same answers
-  now exercise the real page summary adapter and pure composition.
+- The page draws no Run summary chips: the Settings header shows the checked preset instead, and `run-page-model.js` has no
+  summary composition. `run-parameter-summary.js` and the chip observations in `run-model.js` remain only for the
+  declaration parity tests.
 - `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 

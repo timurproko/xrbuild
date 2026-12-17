@@ -32,7 +32,8 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
       const id = preset?.id ?? saved.createdId, working = settings.workingRevision(projectId);
       // Another preset may hold the same values: the one just saved is the one in use. The Apply is decided on the values the
       // Save stored, so it is fenced by the working revision read with them: an edit queued or saved meanwhile wins, never undone.
-      if (view().selected !== id && !locked() && !settings.saving(projectId)) {
+      // Only a queued change of the values skips it; an overlay switch or another library write does not.
+      if (view().selected !== id && !locked() && !settings.changing(projectId)) {
         try { await settings.apply(projectId, id, undefined, working); }
         catch (error) { if (error?.status !== 409) throw error; }
       }
@@ -41,7 +42,7 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     return view();
   }
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'run', noun: 'Run', onError, bound: true, nameProblem: runPresetNameProblem, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
+    classPrefix: 'run', noun: 'Run', onError, bound: true, nameProblem: runPresetNameProblem, disabledReason: () => locked() ? 'Stop the app to change its Run presets' : null, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
     load: async () => { await settings.settled(projectId); return view(); },
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },

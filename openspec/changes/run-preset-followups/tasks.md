@@ -29,8 +29,8 @@ Targeted tests only, from the task checkout root in Git Bash with an owned `.art
 
 ## 5. Settings page follow-ups
 
-- [ ] 5.1 Disable the Run presets button while the app runs (`ui/run-presets.js`, `ui/preset-menu.js` `disabled` option) and refresh it on run state.
-- [ ] 5.2 Pass `runBlocker` to `ui/console-debug.js` and disable Run with hand timeline with its reason.
-- [ ] 5.3 Track queued value edits separately in `ui/run-settings-state.js` and gate the post-Save Apply on them.
-- [ ] 5.4 Remove `runSummary` and `runSummaryDisplays` from `ui/run-page-model.js`, its `.d.ts` and `test/run-page-model.test.ts`.
-- [ ] 5.5 Cover the disabled button, the timeline blocker, Save with a queued overlay write and the fenced Apply's ignored stale 409 in `test/run-preset-wiring-browser.test.ts`, `test/run-preset-adapters.test.ts` and the console Debug browser test.
+- [x] 5.1 Disable the Run presets button while the app runs (`ui/run-presets.js`, `ui/preset-menu.js` `disabledReason` option) and refresh it on run state.
+- [x] 5.2 Pass `runBlocker` to `ui/console-debug.js` and disable Run with hand timeline with its reason.
+- [x] 5.3 Track queued value edits (edit, clear, apply, monitor, platform) separately in `ui/run-settings-state.js` and gate the post-Save Apply on them.
+- [x] 5.4 Remove `runSummary` and `runSummaryDisplays` from `ui/run-page-model.js`, its `.d.ts`, `test/run-page-model.test.ts` and the unused page chip fixture, and update `docs/development.md`.
+- [x] 5.5 Cover the disabled button in `test/settings-run-lock-browser.test.ts`, the timeline blocker in `test/console-debug-timeline.test.ts`, and Save with a queued overlay write or value edit and the fenced Apply's ignored stale 409 in `test/run-preset-adapters.test.ts`.

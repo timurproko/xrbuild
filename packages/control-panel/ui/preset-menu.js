@@ -15,7 +15,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * dialog on the list it opened with, even when a newer read arrives before it runs. `mutate` then gets that list, whose
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => escapeHtml(typeof label === 'function' ? label() : label);
@@ -36,6 +36,18 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     const text = typeof label === 'function' ? label() : label;
     menu.setAttribute('aria-label', text);
     if (!button.disabled) { button.setAttribute('aria-label', custom ? `${text}: custom values` : text); button.dataset.tooltip = custom ? 'Custom values' : text; }
+  }
+  // `disabledReason()` names why the whole menu is unavailable now (the Run menu while its app runs); read on every refresh.
+  let lockedReason = null;
+  function syncLock() {
+    const reason = disabledReason() || null;
+    if (reason === lockedReason) return;
+    lockedReason = reason;
+    if (reason) close();
+    button.disabled = busy || !!reason;
+    const text = typeof label === 'function' ? label() : label;
+    if (reason) { button.dataset.tooltip = reason; button.setAttribute('aria-label', `${text}: ${reason}`); }
+    else { button.dataset.tooltip = text; button.setAttribute('aria-label', text); sync(); }
   }
   function clearDrag() { dragging = destination = null; for (const row of menu.querySelectorAll('[data-preset-id]')) { row.removeAttribute('data-drop'); row.removeAttribute('data-dragging'); } }
   const placement = () => ({ anchor: button, align: 'end' });
@@ -84,7 +96,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     } catch (error) {
       if (disposed) return;
       onError(error); state = await load().catch(() => state); sync(); render();
-    } finally { busy = false; if (!disposed) button.disabled = false; }
+    } finally { busy = false; if (!disposed) button.disabled = !!lockedReason; }
   }
   function refreshRead() {
     if(disposed||reading)return reading;
@@ -210,5 +222,6 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   doc.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, placement()); }, { capture: true, signal });
   doc.defaultView.addEventListener('resize', close, { signal });
   void refreshRead();
-  return { close, refresh(next) { if (next) { readSequence++; state = next; sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
+  syncLock();
+  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
 }
