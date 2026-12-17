@@ -1,5 +1,7 @@
 #pragma once
 // Private factory: neither the publisher nor lifecycle functions are installed on the page global.
+// MSVC refuses one string literal above 16380 bytes (C2026); the script is split into adjacent raw
+// literals at line boundaries, which the compiler concatenates into the same bytes.
 inline constexpr const char* kDeliveredObserver = R"app((function(publish,hostNow,fault){
 'use strict';
 const apply=Reflect.apply,desc=Object.getOwnPropertyDescriptor,keys=Object.keys,create=Object.create,setProto=Object.setPrototypeOf,
@@ -66,7 +68,8 @@ function newTransaction(route='native-default'){if(transaction>=Number.MAX_SAFE_
 // An end received after the latest native start may be that composition's own end overtaking its DOM start.
 // The native start may also arrive after its DOM start. A trusted start claims the newest native start no earlier DOM
 // composition claimed; if every native start is already claimed, its own is still in flight: it waits (no end can
-// settle it) until that start arrives, which then discards every older end, so a stale end plus a page-forged end
+)app"
+R"app(// settle it) until that start arrives, which then discards every older end, so a stale end plus a page-forged end
 // cannot settle it meanwhile.
 // Native reports a start for every IME composition, even one composed while no editable has focus, which no DOM
 // composition ever claims. Such an orphan is dropped, with every native end, at the document's next trusted focus change
@@ -161,7 +164,8 @@ return {
  // The grant carries the run's current applied state: applied here, before registration, it is the genuine initial receipt.
  start(kinds,value,initial){if(active||stopped)return;const list=parse(kinds),state=parse(initial);for(let i=0;i<list.length;i++)allowed[list[i]]=true;
   applied={paused:state.paused===true,revision:state.revision,commandId:state.commandId};holdFrames(applied.paused);active=true;focused=value;
-  publish(stringify(clean({kind:'register',clock,control:{paused:applied.paused,revision:applied.revision,commandId:applied.commandId}})));},
+)app"
+R"app(  publish(stringify(clean({kind:'register',clock,control:{paused:applied.paused,revision:applied.revision,commandId:applied.commandId}})));},
  // Private native command: applied in this renderer task, after every event already dispatched; works while frames are held
  // and after observation stopped (then without an in-band record). Returns the record's sequence, or 0 when none.
  pause(commandId,revision,paused){if(typeof commandId!=='string'||typeof paused!=='boolean'||!finite(revision))return -1;holdFrames(paused);applied={paused,revision,commandId};return controlRecord();},

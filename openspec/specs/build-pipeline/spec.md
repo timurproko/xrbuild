@@ -571,6 +571,12 @@ Core-built plugins SHALL be `app_*.dll` files exporting `app_plugin_query` and `
 - **WHEN** its host starts
 - **THEN** it does not read `xrb-app.json` and starts with the default configuration
 
+#### Scenario: Core test-built plugin fixture
+
+- **GIVEN** a core test lane builds an ABI test input plugin for the provider worker
+- **WHEN** the worker scans that plugin's folder for the selected binary
+- **THEN** the fixture is named `app_*.dll`, the catalog finds it, and the test exercises the real provider path
+
 ### Requirement: Declared plugin dependencies are prepared before resolving
 
 Before a package job resolves, Build SHALL check every declared dependency projected by the payload of a plugin the app uses against its pins. A missing or mismatched dependency SHALL be prepared in the same job through the declaring plugin's `delivery-dependency-setup` export and checked against its pins again. Without that export, Build SHALL refuse before resolving, naming the dependency, its plugin and the next step.
