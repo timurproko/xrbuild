@@ -12,6 +12,7 @@ import { stagePackagerInputs } from '../src/package-staging.ts';
 import { appLaunchUrl } from '@app/runtime/core';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient } from './run-settings.client.ts';
+import { hostSelection } from './host-selection.ts';
 
 async function fixture(t: test.TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'preset-runtime' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
@@ -98,14 +99,14 @@ test('publication and staged packages embed one resolved snapshot and never carr
   assert.match(inherited, /"sizeFactor":1.2/); assert.doesNotMatch(inherited, /"sizeFactor":0.7/);
   assert.equal((await f.app.panel.previewHandProfile(new URL(`${f.base}/preview/web-child/`), child)).sizeFactor, .7);
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
-  const selection = await f.panel.effectiveSelection(p.manifest, 'webxr');
+  const selection = await hostSelection(f.panel, p.manifest!, 'webxr');
   assert.equal(selection.handPolicy, 'webxr'); assert.equal(selection.handPresetId, id);
   await writeHandPresetState(f.core, f.workspace, id, (await readHandPreset(f.core, f.workspace, id)).state.revision, () => ({ sizeFactor: .6 }));
   // Publication stages a fresh copy for the job and disposes it afterwards: the copy is checked while it exists.
   const html = await f.panel.withPublicationInputs({ line() {}, async run() {} }, p, p.manifest, selection, undefined, undefined, (published: string) => fs.readFile(path.join(published, 'index.html'), 'utf8'));
   assert.match(html, /"sizeFactor":1.2/); assert.match(html, /__APP_HAND_PROFILE_FROZEN__=true/); assert.doesNotMatch(html, /handMeshRuntime/);
   const nativeId = await f.preset('Native', 'simulated', .9), native = await f.project('native', nativeId);
-  const nativeSelection = await f.panel.effectiveSelection(native.manifest, 'native');
+  const nativeSelection = await hostSelection(f.panel, native.manifest!);
   const staged = await stagePackagerInputs({ app: path.join(native.dir, 'dist'), runtimeDir: path.join(f.core, 'native/host/build/Release'), plugins: [], selection: nativeSelection, handPolicy: nativeSelection.handPolicy, config: { input: nativeSelection.input, inputs: nativeSelection.inputs, display: 'desktop', platform: '', plugins: {} },
     projectName: 'Native', identity: { id: 'native', title: 'Native', version: '1.0.0' }, out: path.join(f.root, 'out'), workDir: path.join(f.root, 'work'), log() {} }, path.join(f.root, 'staged'));
   assert.equal(staged.config!.input, 'simulated'); assert.equal((staged.config as any).handProfile.sizeFactor, .9); assert.equal(staged.handProfile!.sizeFactor, .9);

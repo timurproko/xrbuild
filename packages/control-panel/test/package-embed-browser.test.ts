@@ -87,7 +87,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       // Without a publication the disabled Build explains itself in a tooltip; nothing is shown as an error.
       assert.match(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), /^Publish the app first, or check Embedded/);
       assert.equal(await evaluate(`!!document.querySelector('#detail .field-error:not(:empty)')`), false);
-      const response: any = await evaluate(`fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(async r=>({status:r.status,text:await r.text()}))`);
+      const response: any = await evaluate(`fetch('/api/projects/embed-proof/portable-run').then(r=>r.json()).then(({receipt})=>fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt})})).then(async r=>({status:r.status,text:await r.text()}))`);
       assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
       // Reverse ordering: on Desktop, hold an Embed write, then select Station. The platform request
       // must not start until SettingsWriter completes, and must preserve its saved fields.

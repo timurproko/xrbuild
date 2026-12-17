@@ -13,6 +13,7 @@ import { Panel } from '../src/panel.ts';
 import { launchPreviewBrowser } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 import { runSettingsClient } from './run-settings.client.ts';
+import { withReceipt } from './run-settings.client.ts';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -37,7 +38,8 @@ async function write(rel: string, data: string | Buffer) {
 }
 
 /** Raw request with explicit headers (fetch would set Host and Origin itself). */
-function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
+async function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
+  if (opts.body === '{}') opts = { ...opts, body: JSON.stringify(await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, {})) };
   return new Promise<{ status: number; body: string; json: any; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
     const headers: Record<string, string> = { host: opts.host ?? `127.0.0.1:${port}` };
     if (opts.origin !== null && (method !== 'GET' || opts.origin !== undefined)) headers.origin = opts.origin ?? `http://127.0.0.1:${port}`;

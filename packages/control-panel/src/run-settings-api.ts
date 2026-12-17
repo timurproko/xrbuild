@@ -5,6 +5,7 @@ import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
 import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
+import { deliveryChoice, manifestOn } from '../ui/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
@@ -64,6 +65,11 @@ export class RunSettings {
   capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
   recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }
 
+  /** The app on the platform Build makes from its saved Run platform, with its own settings there. */
+  async deliveryManifest(p: Project): Promise<Manifest> {
+    const manifest = p.manifest!, { platform } = await this.slot(p);
+    return manifestOn(manifest, deliveryChoice(manifest, platform));
+  }
   async slot(p: Project): Promise<ActiveRunSlot> {
     const { scope, project } = await this.app(p.key ?? p.id);
     return readActiveRunSlot(this.workspace, scope, runSlotSeed(project.manifest));

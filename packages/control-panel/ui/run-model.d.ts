@@ -28,11 +28,7 @@ export function readParameter(param: CheckedRunParameterV1, source?: RunValueSou
 export function writeParameter<T extends object>(param: CheckedRunParameterV1, value: RunValue, manifest: T, options?: { ownerKey?: string; runDefaults?: Record<string, boolean> | null; elide?: boolean; edit?: boolean }):
   { manifest: T; preference: { name: string; value: boolean } | null };
 export function runRegistry(entries: RunRegistryEntry[], options?: { reservedMarkers?: string[] }): RunRegistry;
-export function classifyRecord(registry: RunRegistry, record: unknown): { entry: Readonly<RunRegistryEntry>; problem?: string } | { unavailable: true; reason: string };
 export function presetParameters(declaration: Readonly<CheckedRunDeclarationV1>): CheckedRunParameterV1[];
-export function valuesOfRecord(entry: Readonly<RunRegistryEntry>, record: RunRecord, options?: { lenient?: boolean }): RunValues;
-export function recordOf(entry: Readonly<RunRegistryEntry>, values: RunValues, options?: { keep?: RunRecord }): RunRecord;
-export function legacyEnvelopeProblem(record: RunRecord): string | null;
 export interface RunConditionContext { values?: RunValues; facts?: Record<string, unknown>; capabilities?: Record<string, boolean | undefined> }
 export function evaluateCondition(condition: RunConditionV1, context: RunConditionContext): boolean;
 export function valueFacts(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, facts?: Record<string, unknown>): Record<string, unknown>;

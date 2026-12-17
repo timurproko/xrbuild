@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { automaticDevLaunch } from '@xr-build/dev-panel';
 import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
+import { retireOldRunPresets } from './portable-run-store.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
@@ -1041,7 +1042,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
     }).finally(() => { if (mutation) activeMutations--; });
   });
-  server.once('listening', () => { panel.remoteUpdates.start(); panel.watchPackages(); });
+  let retirement: Promise<void> | null = null;
+  server.once('listening', () => {
+    panel.remoteUpdates.start(); panel.watchPackages();
+    retirement = retireOldRunPresets(panel.repo, panel.workspace).then(outcome => { if (outcome.result === 'kept') log(`[panel] config/run/presets.json is no longer used and was left as it is: ${outcome.reason}`); });
+  });
   panel.onQuit = () => void closeServer();
   panel.onRestart = () => void closeServer();
   let closeWork: Promise<void> | null = null;
@@ -1052,6 +1057,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       hub.closeAll();
+      await retirement;
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();

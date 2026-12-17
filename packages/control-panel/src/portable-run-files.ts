@@ -110,6 +110,37 @@ export async function readPortableFile(file: PortableFile): Promise<PortableSnap
   throw changed(file);
 }
 
+/** What became of a file an earlier version left behind. A kept one stays unread, with the reason to report. */
+export type Retirement = { result: 'absent' | 'retired' } | { result: 'kept'; reason: string };
+/**
+ * Removes exactly one document nothing reads any more, without opening it: only a plain file this path holds itself, under its
+ * former writer's lock. A link, an obstructed path, a writer's lock or a program holding it leaves everything as it is.
+ */
+export async function retirePortableFile(file: PortableFile): Promise<Retirement> {
+  const target = pathOf(file), locks: Owned[] = [];
+  const plain = (entry: BigIntStats) => { if (!entry.isFile() || entry.nlink !== 1n) throw unsafe(file); return entry; };
+  try {
+    guard(file);
+    const found = await entryAt(target);
+    if (!found) return { result: 'absent' };
+    plain(found);
+    await lockFile(file, locks);
+    for (let attempt = 1; ; attempt++) {
+      guard(file);
+      const entry = await entryAt(target);
+      if (!entry) return { result: 'absent' };
+      if (!same(plain(entry), found)) throw changed(file);
+      try { await fs.unlink(target); return { result: 'retired' }; }
+      catch (error) {
+        if (!SHARING.includes(codeOf(error))) throw error;
+        if (attempt >= MAX_ATTEMPTS) throw conflict(`${file.label} is in use by another program`);
+        await io().delay(RETRY_MS * attempt);
+      }
+    }
+  } catch (error) { return { result: 'kept', reason: error instanceof HttpError ? error.message : `${file.label} could not be removed (${codeOf(error) || 'unknown error'})` }; }
+  finally { for (const lock of locks) await removeOwned(lock); }
+}
+
 interface Owned { path: string; identity?: Identity }
 /** Removes a lock or temp this operation created, and only while the path still holds that same file. Never hides the real outcome. */
 async function removeOwned(owned: Owned): Promise<void> {

@@ -7,6 +7,7 @@ import { freePort } from '../src/host-runner.ts';
 import { JobRunner } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withReceipt } from './run-settings.client.ts';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const root = await temporaryDirectory(t, { prefix: 'source-ui' }), workspace = path.join(root, 'workspace'), core = path.join(root, 'core');
@@ -35,7 +36,7 @@ test('source exports exclude concurrent jobs', () => {
 
 test('HTTP source export is a job, opens output only on success and reports gate failures', { skip: process.platform !== 'win32' }, async t => {
   const f = await fixture(t);
-  const post = () => fetch(`${f.server.url}api/projects/sample/export-source`, { method: 'POST', headers: { Origin: new URL(f.server.url).origin } });
+  const post = async () => fetch(`${f.server.url}api/projects/sample/export-source`, { method: 'POST', headers: { Origin: new URL(f.server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(await withReceipt(f.server.url, 'POST', '/api/projects/sample/export-source')) });
   const response = await post(); assert.equal(response.status, 202);
   const summary = await response.json() as { id: number };
   const job = await f.server.panel.jobs.wait(f.server.panel.jobs.get(summary.id)!);

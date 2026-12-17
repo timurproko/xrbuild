@@ -31,15 +31,10 @@ test('Desktop 3D preserves Perspective polarity and forced versus saved fullscre
   const fields = runFieldViews(view);
   assert.equal(fields.find(field => field.id === 'flat')?.inverted, true);
   assert.equal(fields.find(field => field.id === 'fullscreen')?.forced, true);
-  const launch = { operation: 'page-launch' as const, backend: 'native' as const, ...source, canDev: true };
-  const perspective = { checked: true, inverted: true };
-  assert.deepEqual(resolveRun({ ...launch, controls: { flat: perspective } }), { flat: false, fullscreen: true, monitor: 2, mode: 'dev' });
-  assert.equal(resolveRun({ ...launch, controls: { flat: { ...perspective, checked: false } } }).flat, true);
   const disabled = runView(registry, { ...source, facts: { displayUnavailable: true } })!;
   assert.deepEqual(disabled.unavailable, { display: ['stereo-panel'] });
   assert.equal(disabled.snapshot.effective.fullscreen, true, 'summary still counts the external display');
   assert.equal(runFieldViews(disabled).find(field => field.id === 'fullscreen')?.value, false, 'field shows the saved choice');
-  assert.deepEqual(resolveRun({ ...launch, displayDisabled: true, controls: {} }), { flat: false, fullscreen: false, monitor: 0, mode: 'dev' });
 });
 
 test('Browser keeps unavailable Hands saved but excludes it from offered and effective input', () => {

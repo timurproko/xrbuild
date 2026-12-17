@@ -5,11 +5,14 @@ import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { Panel } from '../src/panel.ts';
 import { readHandsState, resolveHeadsetInput, saveHandsState } from '../src/hands-state.ts';
-import { headsetInputsOf, isHeadsetBuild, validateManifest, type Manifest } from '../src/projects.ts';
+import { headsetInputsOf, isHeadsetBuild, readProject, validateManifest, type Manifest } from '../src/projects.ts';
 import type { HandProvider, HandRegistry } from '../src/hand-providers.ts';
 import type { ProviderList } from '../src/host-build.ts';
 import { handPolicyDocument } from '../src/hand-policy-document.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
+import { hostSelection } from './host-selection.ts';
+import { projectRunOperation } from '../src/run-operation-snapshot.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const webxr: HandProvider = { owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr', purpose: 'tracked', available: true, reason: '', aliases: [] };
 const native: HandProvider = { owner: 'workspace:input-example', id: 'live', label: 'Desktop tracker', transport: 'native', runtimeName: 'live', purpose: 'tracked', available: true, reason: '', aliases: ['live'] };
@@ -50,37 +53,43 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   const panel = new Panel(core, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
   panel.nativeProviders = async () => list;
   onTeardown(t, () => panel.dispose());
-  const select = (m: Manifest, context: 'webxr' | 'native') => (panel as unknown as { effectiveSelection(m: Manifest, c: string): Promise<{ handPolicy: string; handSource: unknown; handSkipped?: string; inputs?: string[]; headsetInputs?: unknown }> }).effectiveSelection(m, context);
+  panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
+    packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
+  // What Publish stages for the app, from its admitted Run settings.
+  const select = async (m: Manifest) => {
+    const dir = path.join(workspace, 'projects/unsorted/fresh'), deliver = panel as any; await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(m));
+    const p = (await readProject(dir, 'fresh', 'unsorted'))!, { settings } = await deliver.admitDelivery(p, 'publish', {});
+    return { ...await deliver.deliverySelection(projectRunOperation(p.manifest!, settings), settings), notices: settings.notices };
+  };
 
   // A fresh app (Mouse only) built for the headset, with no Hands choice saved yet.
   const fresh: Manifest = { name: 'Fresh', kind: 'app', inputs: ['mouse'], target: 'webxr', platform: 'headset' };
   const before = await readHandsState(core, workspace);
-  const selected = await select(fresh, 'webxr');
+  const selected = await select(fresh);
   assert.equal(selected.handPolicy, 'webxr');
-  assert.deepEqual(selected.handSource, { owner: 'core', id: 'webxr' });
-  assert.equal(selected.handSkipped, undefined);
+  assert.equal(selected.notices.length, 0);
   assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } }, 'webxr')).headsetInputs, { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual((await select({ ...fresh, headset: { handRay: true } }, 'webxr')).headsetInputs, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' });
+  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } })).headsetInputs, { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' });
+  assert.deepEqual((await select({ ...fresh, headset: { handRay: true } })).headsetInputs, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' });
   assert.deepEqual(await readHandsState(core, workspace), before, 'a headset build never pins or writes the Hands choice');
 
   // The Hands preset names a desktop-only tracker: the headset still takes WebXR hands, without a skipped notice.
   await saveHandsState(core, workspace, { owner: 'workspace:input-example', id: 'live' }, before.revision);
   const pinned = await readHandsState(core, workspace);
-  const tracked = await select({ ...fresh, inputs: ['mouse', 'hand'] }, 'webxr');
-  assert.equal(tracked.handPolicy, 'webxr'); assert.equal(tracked.handSkipped, undefined);
+  const tracked = await select({ ...fresh, inputs: ['mouse', 'hand'] });
+  assert.equal(tracked.handPolicy, 'webxr'); assert.equal(tracked.notices.length, 0);
   assert.deepEqual((await readHandsState(core, workspace)).provider, pinned.provider);
 
   // The author turns hands off for the headset.
-  assert.equal((await select({ ...fresh, inputs: ['mouse', 'hand'], headset: { hands: false } }, 'webxr')).handPolicy, 'off');
+  assert.equal((await select({ ...fresh, inputs: ['mouse', 'hand'], headset: { hands: false } })).handPolicy, 'off');
 
   // Not a headset: the Browser target and host targets resolve exactly as before.
-  const plain = await select({ name: 'Browser', kind: 'app', inputs: ['mouse'], target: 'webxr', headset: { hands: true } }, 'webxr');
+  const plain = await select({ name: 'Browser', kind: 'app', inputs: ['mouse'], target: 'webxr', headset: { hands: true } });
   assert.equal(plain.handPolicy, 'off'); assert.equal(plain.headsetInputs, undefined, 'only a headset build declares headset inputs');
-  const browser = await select({ name: 'Browser', kind: 'app', inputs: ['mouse', 'hand'], target: 'webxr' }, 'webxr');
-  assert.equal(browser.handPolicy, 'off'); assert.match(browser.handSkipped ?? '', /does not run in the browser/);
-  assert.equal((await select({ name: 'Host', kind: 'app', inputs: ['mouse'] }, 'native')).handPolicy, 'off');
-  assert.equal((await select({ name: 'Host', kind: 'app', inputs: ['mouse', 'hand'], headset: { hands: true } }, 'native')).handPolicy, 'native');
+  const browser = await select({ name: 'Browser', kind: 'app', inputs: ['mouse', 'hand'], target: 'webxr' });
+  assert.equal(browser.handPolicy, 'off'); assert.match(browser.notices[0], /does not run in the browser/);
+  const host = { name: 'Host', kind: 'app' as const, inputs: ['mouse'], headset: { hands: true } };
+  assert.equal((await hostSelection(panel, host)).handPolicy, 'off'); assert.equal((await hostSelection(panel, { ...host, inputs: ['mouse', 'hand'] })).handPolicy, 'native');
 });
 
 test('headset pages stamp their declared inputs next to the hand policy; other pages carry none', async t => {

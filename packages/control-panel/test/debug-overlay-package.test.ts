@@ -11,6 +11,7 @@ import { buildDelivery } from '../src/build-pipeline.ts';
 import { stageDesktopPackage } from '@xr-build/desktop-package/testing';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
+import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -51,7 +52,8 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     await fs.writeFile(path.join(app, 'index.html'), '<html><head></head><body>Example</body></html>');
     await fs.writeFile(path.join(runtime, 'app-host.exe'), 'inert host fixture');
     const options: PackagerBuildOptions = { app, runtimeDir: runtime, plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} }, projectName: 'Example', identity: { id: 'example', version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
-    const debug = await tools.packageSnapshot('cameras');
+    await storeDebugLayouts(path.join(root, 'workspace'));
+    const debug = await debugPackage(tools, ['cameras']);
     const inputs = await stagePackagerInputs({ ...options, debug }, path.join(root, 'inputs'));
     assert.equal(inputs.debug, undefined, 'adapters see only checked app bytes and the portable config, not source directories');
     assert.equal(inputs.config!.debug!.module, './xrb-debug/cards.mjs', 'legacy publication staging keeps its compatible paths');
@@ -83,7 +85,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     assert.equal(typeof cards.createCards(charts).mountCards, 'function');
     debug!.config.preset.cards.length = 0;
     assert.deepEqual(inputs.config!.debug!.preset.cards, CAMERAS_CARDS, 'later preset edits cannot mutate staged config');
-    const none = await stagePackagerInputs({ ...options, debug: await tools.packageSnapshot('none') }, path.join(root, 'none-inputs'));
+    const none = await stagePackagerInputs({ ...options, debug: await debugPackage(tools, []) }, path.join(root, 'none-inputs'));
     await stageDesktopPackage(none, path.join(root, 'none-package'));
     assert.equal(JSON.parse(await fs.readFile(path.join(root, 'none-package/app.json'), 'utf8')).debug, undefined);
     for (const directory of ['xrb-debug', 'app-debug']) await assert.rejects(fs.stat(path.join(root, 'none-package/app', directory)), /ENOENT/);

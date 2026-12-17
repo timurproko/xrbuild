@@ -1,13 +1,13 @@
 // The new portable Run model: one ordered preset list per Run platform for the workspace, in config/run/portable-presets.json, and
 // a separate working copy per app, in config/projects/<scope>/portable-run-working.json. Separate from the older Run presets and
-// app choices, which this never reads, imports or changes. Nothing uses it before the runtime cutover.
+// app choices, which this never reads or imports; the older preset file is only removed (retireOldRunPresets).
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogProject, ExtensionOrigin, ProjectCatalog } from './extension-catalog.ts';
 import { HttpError } from './http.ts';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
-import { assertPlainDirectories, readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
+import { assertPlainDirectories, readPortableFile, replacePortableFile, retirePortableFile, type PortableFile, type Retirement } from './portable-run-files.ts';
 import { isRunPlatform, plainList, plainRecord, pluginBlockId, portablePluginRegistry, PortableRunValueError, RUN_PLATFORMS, type PortablePluginRegistry } from './portable-run-plugins.ts';
 import { parsePortableRunValues, type PortableRunValues, type RunPlatform } from './portable-run-values.ts';
 import { liveId } from './projects.ts';
@@ -70,6 +70,9 @@ function authorizePlugins(platform: RunPlatform, values: PortableRunValues, save
 }
 
 const libraryFile = (core: string, workspace: string): PortableFile => ({ core, workspace, relative: 'config/run/portable-presets.json', label: 'The portable Run preset library', limit: LIBRARY_BYTES });
+/** The presets of the version before this model: never read or imported, only removed while that is safe. */
+export const retireOldRunPresets = (core: string, workspace: string): Promise<Retirement> =>
+  retirePortableFile({ core, workspace, relative: 'config/run/presets.json', label: 'The old Run preset file', limit: 0 });
 function parseLists(raw: Record<string, unknown>): PortableRunLists {
   const source = plainRecord(raw.lists, 'Lists', RUN_PLATFORMS), ids = new Set<string>();
   const list = <P extends RunPlatform>(platform: P): PortableRunPreset<P>[] => {

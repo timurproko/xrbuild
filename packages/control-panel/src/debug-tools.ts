@@ -75,12 +75,6 @@ export class DebugTools {
     if (!preset) return undefined;
     return { shortcut: await this.shortcut(), module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset) };
   }
-  async nativeConfig(choice: string | undefined, panelUrl: string): Promise<DebugOverlayConfig | undefined> {
-    const config=await this.resolve(choice,panelUrl);
-    if(config || choice !== 'none' || !(await this.available()))return config;
-    // Keep the shell shortcut registered so availability can change mid-run even without Keyboard input.
-    return {available:false,shortcut:await this.shortcut(),module:new URL('/debug/tools/cards.mjs',panelUrl).href,charts:new URL('/charts/index.js',panelUrl).href,preset:{cards:[]}};
-  }
   /** What an app operation may use of Debug, read once: every stored layout and the shortcut. Null without a usable owner. */
   async operationState(): Promise<DebugOperationState | null> {
     let instance: Instance;
@@ -108,13 +102,6 @@ export class DebugTools {
     return { config: { ...this.managedConfig(state, preset, 'http://127.0.0.1/'), module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js' }, cardsDir, chartsDir: path.join(this.core, 'packages/charts/src') };
   }
   async listPresets() { return (await this.get()).listPresets?.() ?? []; }
-  async packageSnapshot(choice?: string) {
-    const config = await this.resolve(choice, 'http://127.0.0.1/');
-    if (!config) return undefined;
-    const cardsDir = (await this.get()).overlayDirectory?.();
-    if (!cardsDir) throw new Error('The Debug plugin cannot provide portable overlay files.');
-    return { config: { ...config, module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js' }, cardsDir, chartsDir: path.join(this.core, 'packages/charts/src') };
-  }
   async available(): Promise<boolean> { try { await this.get(); return true; } catch { return false; } }
   async status() {
     try {

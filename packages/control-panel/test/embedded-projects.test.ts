@@ -31,6 +31,7 @@ import { isRetentionLock } from '../src/owned-lock.ts';
 import { embeddedProjectRoot, withEmbeddedProjectLock } from '../src/embedded-project-state.ts';
 import { spawnSync } from 'node:child_process';
 import { runSettingsClient } from './run-settings.client.ts';
+import { hostSelection } from './host-selection.ts';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'project-origins' });
@@ -449,7 +450,7 @@ test('native bundled run uses packaged entry and user-owned scoped config, icons
   assert.deepEqual(await snapshot(f.core), before);
   assert.equal((await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'dev' })).status, 409);
   const p = await f.bundled('demo');
-  await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: ['--render-icon=icon.png'] } }), /Prepare embedded/);
+  await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: ['--render-icon=icon.png'] } }, undefined, await hostSelection(f.panel, p.manifest!)), /Prepare embedded/);
 });
 
 test('copy strips deployment, signing, machine and generated state and belongs only to the selected project root', async t => {

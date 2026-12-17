@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as pageModel from '../ui/run-page-model.js';
-import * as presetModel from '../ui/run-preset-model.js';
 import * as runModel from '../ui/run-model.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runPlatformOn } from '../ui/portable-run-adapter.js';
@@ -21,7 +20,7 @@ const between = (start: string, end: string) => {
 const seams = between('/** Dev server is how this browser', '/** Launch backend: what the running app reports') +
   between('/**\n * Whether the fields Run shows', '// The runtime\'s cursor styles') +
   between('const autoCursorFor =', '/**\n * The cursor itself');
-const models = { ...pageModel, ...presetModel, ...runModel, runPlatformOn };
+const models = { ...pageModel, ...runModel, runPlatformOn };
 
 /** The start seam over recorded requests: `saved` is what the app runs on, whatever tab the page shows. */
 function starter(saved: string, options: any = {}) {
@@ -77,7 +76,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     renderDetail: () => trace.push(['render']), report: () => {},
   };
   const api = new Function('io', 'model', `const {${Object.keys(io)}}=io; const {${Object.keys(models)}}=model; ${seams}
-    return { currentRunValues, devPreference, appRunPreset, projectRunView, pickedMonitor, autoCursorFor, runSettingsField };`)(io, models);
+    return { devPreference, appRunPreset, projectRunView, pickedMonitor, autoCursorFor, runSettingsField };`)(io, models);
   return { p, api, trace, fields, prefs, plugins };
 }
 
@@ -178,7 +177,6 @@ test('Auto cursor preview uses backend model values, not an owner-qualified pres
     const f = fixture({ kind: 'app', platform, display, inputs: ['mouse'] }, { prefs: { 'panel.flat.pref-id': flat ? '1' : '0' } });
     f.plugins.platformRuns.visor = checked.declaration;
     f.plugins.platformRunOwners.visor = { runPlatform: 'workspace:packager/visor', builds: { target: 'host' } };
-    if (platform) assert.deepEqual(f.api.currentRunValues(f.p), { runPlatform: 'workspace:packager/visor', parameters: { flat: true } });
     assert.equal(f.api.autoCursorFor(f.p), expected, `${platform ?? 'Desktop'} ${display} flat=${flat}`);
   }
 });

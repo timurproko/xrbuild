@@ -15,6 +15,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { DebugTools } from '../src/debug-tools.ts';
+import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { nativeBuildRootLeak } from '../src/portable-native.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -60,7 +61,8 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
     await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><html><head></head><body><script type="module" src="app.js"></script></body></html>');
     await fs.writeFile(path.join(app, 'app.js'), 'document.body.dataset.ready="true";');
   }
-  const debug = await debugTools.packageSnapshot('cameras');
+  await storeDebugLayouts(path.join(root, 'workspace'));
+  const debug = await debugPackage(debugTools, ['cameras']);
   assert.ok(debug, 'native package must exercise the bundled overlay closure');
   const selection = { input: runtimeName, inputs: [runtimeName], display: 'desktop', platform: '' };
   const staged = path.join(root, 'verified'), messages: string[] = [], title = process.env.XRB_TEST_PACKAGE_TITLE ?? 'Native smoke';

@@ -11,12 +11,12 @@ import { readProject, type Manifest } from '../src/projects.ts';
 import { writeBuildReceipt, receiptMatchesOutput } from '../src/publication.ts';
 import type { PublicationIdentity } from '../src/publishers.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { mutateRunPresets, readRunPresets } from '../src/run-presets-state.ts';
 import { mutateControllerMappings, readControllerMappings } from '../src/controller-mappings-state.ts';
 import { headsetInputs } from '@app/runtime/core';
+import { runSettingsClient } from './run-settings.client.ts';
 
-const custom = (headset: object) => ({ display: 'desktop', monitor: 0, fullscreen: false, flat: false,
-  inputs: [ ...((headset as any).hands === false ? [] : ['hand']), ...((headset as any).controllers === false ? [] : ['controller']) ], headset });
+type Headset = { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: string };
+const values = ({ hands, controllers, handRay, controllerModels }: Headset) => ({ general: { inputs: [...(hands ? ['hand'] : []), ...(controllers ? ['controller'] : [])], handRay, controllerModels } });
 const mappingId = 'c-00000000-0000-4000-8000-000000000001';
 const globals = (html: string) => {
   const context: Record<string, any> = {};
@@ -57,25 +57,28 @@ async function fixture(t: test.TestContext, versioned = false) {
     packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
+  const client = runSettingsClient(server.url);
   const request = async (body: object) => {
     assert.equal(await receiptMatchesOutput(workspace, (await project()).id, path.join(dir, 'dist')), true, `receipt for ${(await project()).id}`);
-    const response = await fetch(new URL('/api/projects/sample/publish', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...(versioned ? { version: '0.1.0', expectedRevision: 'r1' } : {}), ...body }) });
-    return { status: response.status, body: await response.json() as any };
+    const { status, json } = await client.act('sample', 'publish', { ...(versioned ? { version: '0.1.0', expectedRevision: 'r1' } : {}), ...body });
+    return { status, body: json };
   };
-  const publishPage = async (body: object) => {
+  const publishPage = async (body: object = {}) => {
     const response = await request(body);
     assert.equal(response.status, 202, JSON.stringify(response.body));
     const job = await server.panel.jobs.wait(server.panel.jobs.get(response.body.id)!);
     assert.equal(job.state, 'done', job.error);
     return { ...captures.at(-1)!, job };
   };
-  return { workspace, dir, server, captures, write, project, request, publishPage, mappings };
+  return { workspace, dir, server, client, captures, write, project, request, publishPage, mappings };
 }
 
-for (const versioned of [false, true]) test(`actual ${versioned ? 'versioned' : 'legacy'} publisher page gets selected Headset values and app mappings from a non-Headset Publish platform`, async t => {
+for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'legacy'} publisher's page is the Headset one while the app runs on Headset, whatever platform Publish shows`, async t => {
   const f = await fixture(t, versioned), panel = f.server.panel as any;
   const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8'), mappingBytes = await fs.readFile(f.mappings, 'utf8');
+  // Chosen in one page; every publication below is another client that only reads what the panel has saved.
+  await f.client.platform('sample', 'headset');
+  const slot = (await f.client.view('sample')).slotRevision;
   for (const expected of [
     { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' },
     { hands: false, controllers: true, handRay: true, controllerModels: 'simple' },
@@ -83,19 +86,22 @@ for (const versioned of [false, true]) test(`actual ${versioned ? 'versioned' : 
     { hands: true, controllers: false, handRay: true, controllerModels: 'realistic' },
     { hands: false, controllers: false, handRay: false, controllerModels: 'off' },
   ]) {
-    const run = custom(expected), published = await f.publishPage({ run });
+    await f.client.choose('sample', values(expected));
+    // A choice whose input is off has no effect, so it is not declared.
+    const declared = { ...expected, handRay: expected.hands && expected.handRay, controllerModels: expected.controllers ? expected.controllerModels : 'realistic' };
+    const published = await f.publishPage();
     assert.equal(published.job.operation, versioned ? 'update' : 'publish');
     assert.deepEqual(published.identity, { id: '11111111-1111-4111-8111-111111111111', slug: 'sample' });
-    assert.deepEqual(published.page.__APP_XR_INPUTS__, expected);
+    assert.deepEqual(published.page.__APP_XR_INPUTS__, declared);
     assert.equal(published.page.__APP_HAND_POLICY__, expected.hands ? 'webxr' : 'off');
-    assert.equal(headsetInputs(published.page.__APP_HAND_POLICY__, published.page.__APP_XR_INPUTS__).handRay, expected.hands && expected.handRay);
+    assert.equal(headsetInputs(published.page.__APP_HAND_POLICY__, published.page.__APP_XR_INPUTS__).handRay, declared.handRay);
     assert.deepEqual(published.page.__APP_CONTROLLER_MAPPING__.bindings, { left: { trigger: 'fire' }, right: { squeeze: 'grab' } });
     assert.equal(published.page.__APP_CONTROLLER_SCHEMA__.id, mappingId);
     assert.match(published.page.__APP_CONTROLLER_SCHEMA__.revision, /^[a-f0-9]+$/);
     assert.ok(published.html.indexOf('__APP_XR_INPUTS__') < published.html.indexOf('type="module"'));
     if (versioned) assert.match(published.html, /0\.1\.0/);
-    const build = await panel.packageRunInputs({ ...(await f.project()).manifest, target: 'webxr', platform: 'headset' }, { run });
-    assert.deepEqual(build.selection.headsetInputs, expected, 'same effective declaration values as Build');
+    const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+    assert.deepEqual(build.selection.headsetInputs, declared, 'Build stages the same values');
     assert.deepEqual(build.controllers.mapping.bindings, published.page.__APP_CONTROLLER_MAPPING__.bindings);
     const models = published.files.filter(file => file.startsWith('xr-controllers'));
     if (expected.controllers && expected.controllerModels === 'realistic') {
@@ -103,47 +109,63 @@ for (const versioned of [false, true]) test(`actual ${versioned ? 'versioned' : 
       assert.ok(models.some(file => file.endsWith('manifest.json'))); assert.ok(models.some(file => file.endsWith('VENDORED-NOTICE.txt')));
       assert.ok(models.some(file => /licen[cs]e/i.test(file)));
     } else assert.deepEqual(models, []);
+    // Nothing of this panel or workspace goes live.
+    assert.doesNotMatch(published.html, /slot:|targetKey|managedMonitor|receipt|presetId/); assert.equal(published.html.includes(f.workspace), false);
   }
-  assert.equal(await fs.readFile(path.join(f.dir, 'app.json'), 'utf8'), original, 'publication never writes platform/settings');
+  assert.equal(await fs.readFile(path.join(f.dir, 'app.json'), 'utf8'), original, 'publication never writes platform or settings');
   assert.equal(await fs.readFile(f.mappings, 'utf8'), mappingBytes);
+  const after = await f.client.view('sample'); assert.deepEqual([after.platform, after.slotRevision], ['headset', slot]);
 });
 
-test('saved preset is authoritative; missing preset falls back only to checked Custom values and reports it', async t => {
-  const f = await fixture(t), registry = f.server.panel.runRegistry();
-  const run = custom({ hands: true, controllers: false, handRay: true, controllerModels: 'simple' });
-  const store = await readRunPresets(REPO, f.workspace, registry);
-  const added = await mutateRunPresets(REPO, f.workspace, 'add', undefined, { name: 'Hands', values: run, revision: store.revision }, registry);
-  const file = path.join(f.workspace, 'config/run/presets.json'), before = await fs.readFile(file, 'utf8');
-  const selected = await f.publishPage({ runPreset: added.id, run: custom({ hands: false, controllers: true, handRay: false, controllerModels: 'off' }) });
-  assert.deepEqual(selected.page.__APP_XR_INPUTS__, run.headset);
-  assert.ok(selected.job.lines.some((line: string) => line.includes('Run preset "Hands"')));
-  const fallback = await f.publishPage({ runPreset: 'r-00000000-0000-4000-8000-000000000099', run });
-  assert.deepEqual(fallback.page.__APP_XR_INPUTS__, run.headset);
-  assert.ok(fallback.job.lines.some((line: string) => line.includes('no longer exists')));
-  const jobs = f.server.panel.jobs.list().length;
-  for (const [body, status] of [
-    [{ runPreset: 'r-00000000-0000-4000-8000-000000000099' }, 409],
-    [{ run: { ...run, inputs: ['mouse'] } }, 400],
-    [{ run: { display: 'desktop', monitor: 0, inputs: ['mouse'], fullscreen: false, flat: false } }, 400],
-  ] as const) assert.equal((await f.request(body)).status, status);
+test('a preset and Custom values publish alike; old request fields, stale settings and a missing owner start nothing', async t => {
+  const f = await fixture(t), jobs = f.server.panel.jobs;
+  await f.client.platform('sample', 'headset');
+  const hands = { hands: true, controllers: false, handRay: true, controllerModels: 'realistic' };
+  const id = await f.client.addPreset('sample', 'headset', 'Hands', values(hands));
+  const before = await f.client.view('sample');
+  await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'apply', platform: 'headset', revision: before.workingRevision, libraryRevision: before.libraryRevision, presetId: id });
+  const named = await f.publishPage();
+  assert.deepEqual(named.page.__APP_XR_INPUTS__, hands); assert.ok(named.job.lines.some((line: string) => line === 'Run settings: Headset, preset "Hands"'));
+  await f.client.choose('sample', { general: { ...values(hands).general, handRay: false } });
+  const custom = await f.publishPage();
+  assert.equal(custom.page.__APP_XR_INPUTS__.handRay, false); assert.ok(custom.job.lines.some((line: string) => line === 'Run settings: Headset, Custom'));
+  const { receipt } = await f.client.view('sample'), count = jobs.list().length, post = (body: object) => f.client.request('POST', '/api/projects/sample/publish', body);
+  for (const body of [{}, { runPreset: id }, { receipt, runPreset: id }, { receipt, run: { headset: hands } }, { receipt: { ...receipt, platform: 'other' } }]) assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  await f.client.choose('sample', values(hands));
+  const stale = await post({ receipt }); assert.deepEqual([stale.status, stale.json.details?.stale], [409, 'run-settings']);
   f.server.panel.packagers = { found: [], problems: [] };
-  assert.equal((await f.request({ run })).status, 400, 'unavailable owner refuses unchecked records');
-  assert.equal(f.server.panel.jobs.list().length, jobs, 'refused requests start no job');
-  assert.equal(await fs.readFile(file, 'utf8'), before, 'reads/publications never rewrite presets');
+  const refused = await f.request({}); assert.equal(refused.status, 409); assert.match(refused.body.error, /not available/);
+  assert.equal(jobs.list().length, count, 'refused requests start no job');
 });
 
-test('mapping edits under the same ID publish both new binding bytes and a new revision; existing requests stay unchanged', async t => {
-  const f = await fixture(t), run = custom({ hands: true, controllers: true, handRay: false, controllerModels: 'off' });
-  const before = await f.publishPage({ run });
+test('an app on Desktop or Browser publishes an ordinary page, though its Headset settings are filled in', async t => {
+  const f = await fixture(t);
+  await f.client.platform('sample', 'headset'); await f.client.choose('sample', values({ hands: true, controllers: true, handRay: true, controllerModels: 'realistic' }));
+  for (const platform of ['browser', 'desktop']) {
+    await f.client.platform('sample', platform); await f.client.choose('sample', { render: { quality: 'low' }, ...(platform === 'desktop' ? { general: { monitor: 'primary', display: 'desktop' } } : {}) });
+    const page = await f.publishPage();
+    assert.equal(page.page.__APP_XR_INPUTS__, undefined, platform); assert.equal(page.page.__APP_HAND_POLICY__, 'off');
+    assert.equal(page.page.__APP_CONTROLLER_MAPPING__, undefined); assert.deepEqual(page.files.filter(file => file.startsWith('xr-controllers')), []);
+    assert.match(page.html, /__APP_RENDERING__[^<]*"quality":"low"/);
+  }
+});
+
+test('mapping edits under the same ID publish both new binding bytes and a new revision; an accepted publication keeps the old ones', async t => {
+  const f = await fixture(t); await f.client.platform('sample', 'headset');
+  const before = await f.publishPage();
+  // Waits behind a rebuild of another app while the mapping changes.
+  let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; }), held = f.server.panel.jobs.start('web-build', 'other', 'held', () => gate);
+  const panel = f.server.panel as any, ensure = panel.ensureBrowserBuild.bind(panel); panel.ensureBrowserBuild = async (...args: unknown[]) => { await gate; return ensure(...args); };
+  const waiting = await f.request({}); assert.equal(waiting.status, 202, JSON.stringify(waiting.body));
   const store = await readControllerMappings(REPO, f.workspace);
   const changed = await mutateControllerMappings(REPO, f.workspace, 'custom', undefined, { owner: 'sample', revision: store.revision, bindings: { left: { squeeze: 'grab' }, right: { trigger: 'fire' } } });
-  assert.equal(changed.id, mappingId);
-  const after = await f.publishPage({ run });
+  assert.equal(changed.id, mappingId); await f.client.choose('sample', values({ hands: false, controllers: false, handRay: false, controllerModels: 'off' }));
+  open(); await panel.jobs.wait(held); const job = await panel.jobs.wait(panel.jobs.get(waiting.body.id)); assert.equal(job.state, 'done', job.error);
+  const kept = f.captures.at(-1)!;
+  assert.deepEqual(kept.page.__APP_CONTROLLER_MAPPING__, before.page.__APP_CONTROLLER_MAPPING__); assert.deepEqual(kept.page.__APP_XR_INPUTS__, before.page.__APP_XR_INPUTS__);
+  assert.deepEqual(kept.page.__APP_CONTROLLER_SCHEMA__, before.page.__APP_CONTROLLER_SCHEMA__);
+  const after = await f.publishPage();
   assert.deepEqual(after.page.__APP_CONTROLLER_MAPPING__.bindings, { left: { squeeze: 'grab' }, right: { trigger: 'fire' } });
-  assert.equal(after.page.__APP_CONTROLLER_SCHEMA__.id, before.page.__APP_CONTROLLER_SCHEMA__.id);
-  assert.notEqual(after.page.__APP_CONTROLLER_SCHEMA__.revision, before.page.__APP_CONTROLLER_SCHEMA__.revision);
-  assert.deepEqual(before.page.__APP_CONTROLLER_MAPPING__.bindings, { left: { trigger: 'fire' }, right: { squeeze: 'grab' } }, 'prior published input stays frozen');
-  const legacy = await f.publishPage({});
-  assert.equal(legacy.page.__APP_XR_INPUTS__, undefined);
-  assert.equal(legacy.page.__APP_CONTROLLER_MAPPING__, undefined, 'legacy Desktop publish stays Desktop');
+  assert.equal(after.page.__APP_CONTROLLER_SCHEMA__.id, mappingId); assert.notEqual(after.page.__APP_CONTROLLER_SCHEMA__.revision, before.page.__APP_CONTROLLER_SCHEMA__.revision);
+  assert.equal(after.page.__APP_XR_INPUTS__.controllers, false);
 });

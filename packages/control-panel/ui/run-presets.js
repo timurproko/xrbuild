@@ -1,11 +1,5 @@
 import { mountPresetMenu } from './preset-menu.js';
-import { CUSTOM_RUN, reorderedPresetIds, runRecordKind, runRecordValues, sameRunRecords } from './run-preset-model.js';
-
-export { CUSTOM_RUN } from './run-preset-model.js';
-// Compatibility exports for record-shaped callers. The checked registry owns all classification and codec decisions.
-export const sameRunValues = (a, b, registry) => sameRunRecords(registry, a, b);
-export const runPresetKind = (values, registry) => runRecordKind(registry, values);
-export const runValues = (record, registry) => runRecordValues(registry, record);
+import { CUSTOM_RUN, reorderedPresetIds } from './run-preset-model.js';
 
 /**
  * The presets icon of one app: the presets of its Run platform, and the one its values equal. Choosing one copies its values

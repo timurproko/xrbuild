@@ -9,7 +9,6 @@ import { createPlatformAdapters } from './platform-adapters.js';
 import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runSummary, runSummaryDisplays, runView } from './run-page-model.js';
 import { runEntryFor, settingsTabSelection } from './run-model.js';
-import { presetRecord } from './run-preset-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -24,7 +23,7 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { mountRunPresets } from './run-presets.js';
-import { createRunSettings, runFieldValues, runGroupValues } from './run-settings-state.js';
+import { createRunSettings, discardRetiredRunChoices, runFieldValues, runGroupValues } from './run-settings-state.js';
 import { RUN_SLOTS, applicableValues, deliveryChoice, projectPortableValues, runPlatformOn, runPlatformSeed } from './portable-run-adapter.js';
 import { runPlatformChoice, surfacePlatformChoice } from './platform-state.js';
 import { emptySaveState, enqueueEdits, overlayManifest } from './settings-save-state.js';
@@ -165,6 +164,7 @@ const settingsWriter = new SettingsWriter({
  * action presents (run-settings-state.js). Read for the selected app, and again whenever the panel says they changed.
  */
 const shownRunSettings = new Map();
+discardRetiredRunChoices();
 const runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: (id) => {
   const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null]);
   if (shownRunSettings.get(id) === key) return;
@@ -2506,12 +2506,6 @@ function reportPublicationFailure(job) {
   toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
 }
 
-/** A Headset app publishes its Headset Run values, whatever platform Publish shows. */
-async function publicationRunRequest(p) {
-  const { platform } = await runSettings.ensure(p.id);
-  return platform === 'headset' ? { run: currentRunValues(presentProject(p.served ?? p, 'build')) } : {};
-}
-
 async function startPublicationJob(p, operation, body) {
   closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
@@ -2525,9 +2519,10 @@ async function startPublicationJob(p, operation, body) {
       await platformFlow.settled(p.id);
       p = await freshProject(p);
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
-      body = { ...body, ...await publicationRunRequest(p) };
     }
-    const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
+    const send = (extra = {}) => api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : { ...body, ...extra });
+    // Publish and Update use the Run settings shown; the other operations change what is live as it is.
+    const job = await (operation === 'publish' || operation === 'update' ? withRunReceipt(p.id, (receipt) => send({ receipt })) : send());
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
     if (shown && shown !== view && shown.jobId === job.id) shown.releaseId ??= view.releaseId;
@@ -2746,8 +2741,7 @@ async function startSourceExport(p) {
   await pending?.running;
   if (pending?.error) throw pending.error;
   // Export packages what RUN shows, as Build does.
-  const current = allProjects().find((project) => project.id === p.id) ?? p;
-  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { run: currentRunValues(current) });
+  const job = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/export-source`, { receipt }));
   showProgressDialog('source', job);
 }
 
@@ -3455,11 +3449,6 @@ function sharedRun(p) {
 // Run presets: each platform's named values, kept by the panel. Applying one copies its values to the app; only Save preset
 // writes one. Run, Build and Publish use the values the app shows.
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
-/** The Run values a package is made with, until its request carries the receipt. */
-function currentRunValues(p) {
-  const view = projectRunView(p);
-  return view ? presetRecord(view.entry, view.snapshot.effective) : null;
-}
 /** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
 function syncRunPresets(el, p, shown) {
   if (!shown || !sharedRun(p)) { runPresetMenu?.close(); return; }
@@ -4068,8 +4057,8 @@ function renderDetail(force = false) {
       for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
-      // Build packages what RUN shows.
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', run: currentRunValues(current) });
+      // Build packages what RUN shows; a confirmation repeats the request over the same settings.
+      const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }));
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -4536,6 +4525,8 @@ async function saveSettings(p, form, changedName, rangeInput) {
     return;
   }
   const editingPublication = changedName?.startsWith('publication.');
+  // Taken before the page shows the edit: what is written is what changed since then.
+  const written = savedManifest({ ...p, manifest: previousManifest }, m);
   const switchingPublisher = changedName === 'publication.publisher' && m.publication?.publisher !== previousManifest.publication?.publisher;
   const destination = switchingPublisher ? p.publicationDestinations?.[m.publication.publisher] : null;
   const publicationSave = editingPublication ? {
@@ -4559,7 +4550,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
   const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
   const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
     state.dirty = false;
     clearPublicationSave();
@@ -4591,7 +4582,7 @@ async function saveSettings(p, form, changedName, rangeInput) {
       if (yes) {
         try {
           if (editingPublication) await rebasePublicationSettings(p, m.publication, ['publication-route']);
-          else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
+          else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
           state.dirty = false;
         } finally {
           clearPublicationSave();
@@ -4732,8 +4723,6 @@ async function loadDebug() {
   renderRun();
   renderDetail();
 }
-/** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
-const resolvedDebug = (p) => activity.debug.resolved(p);
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when
 // rebinding the current action and when it crosses above the sticky bar.

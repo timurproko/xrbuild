@@ -20,7 +20,8 @@ import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-r
 import { withBrowser, sleep } from './browser-fixture.ts';
 import type { Manifest } from '../src/projects.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { runSettingsClient } from './run-settings.client.ts';
+import { runSettingsClient, withReceipt } from './run-settings.client.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'embedded-workflows' });
@@ -42,6 +43,7 @@ async function fixture(t: TestContext) {
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {
+    if (!Buffer.isBuffer(body)) body = await withReceipt(server.url, method, route, body as object);
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) });
     const text = await response.text(); let json: any; try { json = JSON.parse(text); } catch { /* static content */ }
     return { status: response.status, json, text };
@@ -549,14 +551,17 @@ test('embedded publication and web packaging refresh installed sources and use n
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async input => { published = input.app; publishedHtml = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return { url: 'https://example.test/sample/' }; },
     unpublish: async () => ({}) } }], problems: [] };
-  f.server.panel.packagers = { found: [{ dir: f.workspace, packager: { name: 'fixture', target: 'webxr', standalone: true, identityFields: [], validate: () => [],
+  f.server.panel.packagers = { found: [{ dir: f.workspace, plugin: { key: 'bundled:platform-headset' } as never, run: HEADSET_DECLARATION, packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [],
     setupStatus: async () => ({ state: setupCalls ? 'ready' : 'setup-required' }), setup: async () => { setupCalls++; },
     build: async input => { packaged = input.app; packagedHtml = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return { file: 'fixture.zip', sizeBytes: 100 }; } } }], problems: [] };
+  const run = runSettingsClient(f.server.url), shipped = JSON.parse(await fs.readFile(path.join(f.source, 'xrb-project.json'), 'utf8'));
+  await f.write(path.join(f.source, 'xrb-project.json'), { ...shipped, target: 'webxr', platform: 'headset' });
   assert.equal((await f.request('GET', '/api/projects/bundled%3Asample/package/setup-status')).json.state, 'setup-required');
   await assert.rejects(fs.access(path.join(f.projects, '.xrb')), 'prerequisite status discovery stays read-only');
   const setup = await f.request('POST', '/api/projects/bundled%3Asample/package-setup', { acceptTerms: true });
   assert.equal(setup.status, 202, setup.text);
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(setup.json.id)!)).state, 'done'); assert.equal(setupCalls, 1);
+  await run.platform('bundled:sample', 'browser');
   let p = (await f.catalog()).projects.find((p: any) => p.id === 'bundled:sample');
   const saved = await f.save({ ...p.manifest, publication: { id: randomUUID(), enabled: true, publisher: 'fixture', slug: 'sample' } }, p.manifestMtimeMs);
   assert.equal(saved.status, 200, saved.text);
@@ -571,6 +576,7 @@ test('embedded publication and web packaging refresh installed sources and use n
   assert.match(publishedHtml, /current publication source/); assert.match(publishedHtml, /__APP_HAND_POLICY__="off"/);
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>current package source</body></html>');
   const before = (await buildInventory(f.core)).fingerprint;
+  await run.platform('bundled:sample', 'headset');
   response = await f.request('POST', '/api/projects/bundled%3Asample/package', {});
   assert.equal(response.status, 202, response.text);
   done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(response.json.id)!); assert.equal(done.state, 'done', done.error ?? '');
@@ -693,8 +699,9 @@ test('real browser shows normal embedded workflows after an installed update wit
     // The hero uses the shared 28 px design-system icon button since consistent page layouts (#74).
     assert.equal(geometry.icon, 28); assert.ok(geometry.height < 500, JSON.stringify(geometry));
     await evaluate(`document.querySelector('#settings [data-choice="host:"]').click()`);
-    for (let i = 0; i < 100 && (await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.target === 'webxr'; i++) await sleep(50);
-    assert.notEqual((await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.target, 'webxr', 'normal platform controls persist effective settings');
+    const platform = async () => (await f.request('GET', '/api/projects/bundled%3Asample/portable-run')).json.platform;
+    for (let i = 0; i < 100 && await platform() !== 'desktop'; i++) await sleep(50);
+    assert.equal(await platform(), 'desktop', 'pressing a platform on Run saves it for the app');
     // The API write can finish before the browser's platform-save continuation.
     // Reload persisted settings before testing the separate publisher-selection action.
     await navigate(f.server.url, `!!document.querySelector('.proj[data-id="bundled:sample"]')`);

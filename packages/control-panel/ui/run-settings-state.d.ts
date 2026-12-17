@@ -9,4 +9,5 @@ export interface PageRunSettings {
   monitor(id: string, handle: string): Promise<any>; overlay(id: string, enabled: boolean): Promise<any>; platform(id: string, platform: string): Promise<any>;
   library(id: string, edit: object, revision?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string }>;
 }
+export function discardRetiredRunChoices(storage?: Pick<Storage, 'length' | 'key' | 'removeItem'>): void;
 export function createRunSettings(io: RunSettingsIO): PageRunSettings;

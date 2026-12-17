@@ -2,6 +2,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { REPO } from '../src/env.ts';
+import { composeDebugLayouts } from '../src/debug-layouts.ts';
+import type { DebugTools } from '../src/debug-tools.ts';
 
 /**
  * Stores the built-in Debug layouts under their old names, as a workspace from before ids were issued has them: `performance`,
@@ -10,6 +12,18 @@ import { REPO } from '../src/env.ts';
 export async function storeDebugLayouts(workspace: string, more: object[] = []): Promise<void> {
   const { defaultPresets } = await import(new URL(`file:///${path.join(REPO, 'embedded/plugins/debug/browser/presets.mjs').replaceAll('\\', '/')}`).href), document = defaultPresets(), file = path.join(workspace, 'config/plugins/debug/presets.json');
   await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify({ ...document, version: 1, presets: [...document.presets, ...more] }));
+}
+/** The body of a Publish, Build or Export request with the app's current receipt; any other request's body as it is. */
+export async function withReceipt(origin: string, method: string, route: string, body?: object): Promise<object | undefined> {
+  const app = method === 'POST' ? /^\/api\/projects\/[^/]+(?=\/(?:publish|package|export-source)$)/.exec(route)?.[0] : undefined;
+  if (!app) return body;
+  const response = await fetch(new URL(`${app}/portable-run`, origin));
+  return { receipt: response.ok ? (await response.json() as any).receipt : { platform: 'desktop', revision: '0'.repeat(64) }, ...body };
+}
+/** Stored Debug layouts as a package takes them: admitted once, with the files they need offline. */
+export async function debugPackage(tools: DebugTools, layoutIds: string[]) {
+  const state = (await tools.operationState())!, preset = composeDebugLayouts(state.layouts.filter(layout => layoutIds.includes(layout.id)), state.overlay);
+  return preset ? tools.portableConfig(state, preset) : undefined;
 }
 export interface RunReply { status: number; json: any }
 /** In a page: the app's saved Run settings have been read, so a press shows and saves at once. */

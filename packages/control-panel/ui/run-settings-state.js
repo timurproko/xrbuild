@@ -3,6 +3,15 @@
 // saved. The panel owns the platform, the values and the receipt; nothing here is kept in the browser.
 import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.js';
 
+/** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
+const RETIRED_CHOICES = ['panel.runPreset.', 'panel.debugPreset.', 'panel.debugLastPreset.'];
+export function discardRetiredRunChoices(storage = globalThis.localStorage) {
+  try {
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    for (const key of keys) if (RETIRED_CHOICES.some(prefix => key?.startsWith(prefix))) storage.removeItem(key);
+  } catch { /* Storage may be blocked; nothing reads them. */ }
+}
+
 const INPUTS = { headset: ['hand', 'controller'], host: ['mouse', 'keyboard', 'hand'] };
 const withGroup = (values, group, patch) => {
   const merged = Object.fromEntries(Object.entries({ ...values[group], ...patch }).filter(([, value]) => value !== undefined && value !== null));

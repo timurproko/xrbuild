@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { headsetRunValues } from '../ui/headset-inputs.js';
+import { runSettingsClient } from './run-settings.client.ts';
 
 test('open Input ticks immediately update fields, tabs and tags; failures restore the same effective state', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await componentSettingsFixture(t),p=await f.get();
@@ -30,14 +30,12 @@ test('open Input ticks immediately update fields, tabs and tags; failures restor
     await toggle();await until(`window.__done===4`);await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});await until(`window.__done===5`);await until(`JSON.parse(document.querySelector('[name="headsetInputs"]').value).includes('controller')`);
     assert.equal(await evaluate(`!!document.querySelector('.dropdown-list')`),false);
     // Two actual saved presets exercise the Build source, not a hard-coded Headset renderer check.
-    let store=(await f.request('GET','/api/run/presets')).json;
-    const yes=(await f.request('POST','/api/run/presets',{name:'Controllers enabled',values:headsetRunValues({headset:{controllers:true}}),revision:store.revision})).json;
-    store=(await f.request('GET','/api/run/presets')).json;
-    const no=(await f.request('POST','/api/run/presets',{name:'Hands only',values:headsetRunValues({headset:{controllers:false}}),revision:store.revision})).json;
+    const client=runSettingsClient(f.server.url),preset=async(name:string,inputs:string[])=>({id:await client.addPreset('launcher','headset',name,{general:{inputs}})});
+    const yes=await preset('Controllers enabled',['hand','controller']),no=await preset('Hands only',['hand']);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);await until(`document.querySelector('[name="runPreset"]')?.closest('.dropdown').dataset.options.includes('${no.id}')`);
     for(const [id,controllers] of [[no.id,false],[yes.id,true]] as const){
       const tabs=await evaluate(`(()=>{const input=document.querySelector('[name="runPreset"]');input.value='${id}';input.dispatchEvent(new Event('change',{bubbles:true}));return [...document.querySelectorAll('.settings-section-tabs [data-tab]')].map(e=>e.dataset.tab);})()`);
-      assert.deepEqual(tabs,controllers?['run','left','right','ui kit']:['run','ui kit']);await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(p=>(p.manifest.headset?.controllers!==false)===${controllers})`);
+      assert.deepEqual(tabs,controllers?['run','left','right','ui kit']:['run','ui kit']);await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>v.values.general.inputs.includes('controller')===${controllers})`);
     }
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     for(const choice of ['host:','webxr:']) {

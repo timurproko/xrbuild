@@ -15,6 +15,8 @@ import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { buildTargetOf, discoverAll, ManifestConflictError, saveManifest, validateManifest } from '../src/projects.ts';
 import { describeProject } from '../src/server.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+import { withReceipt } from './run-settings.client.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const FAKE_PACKAGER = `
 import fs from 'node:fs/promises';
@@ -103,9 +105,19 @@ async function fixture(t: TestContext, withPackager: boolean, withPluginBuild = 
   // The host would report the plugin's name and DLL (`--list-plugins`); the fixture has no real host.
   panel.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
   panel.awaitPublicationStatus = true;
+  // The fixture's Headset packager stands for the bundled one, the only owner of the Headset settings.
+  const loadPackagers = panel.loadPackagers.bind(panel);
+  panel.loadPackagers = async () => { await loadPackagers(); for (const found of panel.packagers.found) if (found.packager.name === 'headset') Object.assign(found, { run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } }); };
   await panel.loadPackagers();
   await panel.loadPublishers();
   const projects = Object.fromEntries((await discoverAll(repo)).map((p) => [p.id, p]));
+  // A Build takes its settings from the saved app, so what a test sets on the project in memory is saved first.
+  const packageBuild = panel.packageBuild.bind(panel);
+  panel.packageBuild = async (project, body) => {
+    const file = path.join(project.dir, 'xrb-project.json'), manifest = JSON.stringify(project.manifest);
+    if (await fs.access(file).then(() => true, () => false) && JSON.stringify(JSON.parse(await fs.readFile(file, 'utf8'))) !== manifest) await fs.writeFile(file, manifest);
+    return packageBuild(project, body);
+  };
   return { repo, core, panel, projects };
 }
 
@@ -298,9 +310,9 @@ test('a package opens fullscreen when its platform fixes it, else as chosen for 
     assert.equal(done.state, 'done', done.error ?? '');
     return configs.at(-1).plugins.desktop;
   };
-  assert.deepEqual(await build({}, false), { monitor: 1, fullscreen: false }, 'windowed by default, keeping the display settings');
-  assert.deepEqual(await build({ fullscreen: 'true' }, false), { monitor: 1, fullscreen: true }, 'Fullscreen chosen for the platform');
-  assert.deepEqual(await build({}, true), { monitor: 1, fullscreen: true }, 'a platform that fixes fullscreen');
+  assert.deepEqual(await build({}, false), { fullscreen: false }, 'windowed by default, without a screen of this machine');
+  assert.deepEqual(await build({ fullscreen: 'true' }, false), { fullscreen: true }, 'Fullscreen chosen for the platform');
+  assert.deepEqual(await build({}, true), { fullscreen: true }, 'a platform that fixes fullscreen');
   assert.equal(panel.packagingOf(project.manifest).fullscreen, true, 'the panel says the platform fixes it');
 });
 
@@ -383,11 +395,16 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   await fs.writeFile(path.join(cardsDir, 'client.mjs'), 'export const client=true;');
   await fs.writeFile(path.join(cardsDir, 'topic-sources.mjs'), 'export const source=true;');
   await fs.writeFile(path.join(chartsDir, 'index.js'), 'export const chart=true;');
-  t.mock.method(panel.debugTools, 'packageSnapshot', async (choice?: string) => {
-    assert.equal(choice, 'cameras');
+  const layout = { id: 'cameras', name: 'Cameras', cards: ['core.cameras'] };
+  t.mock.method(panel.debugTools, 'operationState', async () => ({ owner: 'bundled:debug', libraryRevision: '0'.repeat(64), shortcutRevision: '0'.repeat(64), shortcut: 'Ctrl+KeyD', layouts: [layout], overlay: {} }));
+  t.mock.method(panel.debugTools, 'portableConfig', async (_state: unknown, preset: any) => {
+    assert.deepEqual(preset.cards, ['core.cameras']);
     return { config: { shortcut: 'Ctrl+KeyD', module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js', preset: { id: 'cameras', name: 'Cameras', cards: ['core.cameras'] } }, cardsDir, chartsDir };
   });
-  const job = await panel.packageBuild(projects.demo, { debugPreset: 'cameras' });
+  const { workingRevision: revision } = await panel.runSettings.view(projects.demo);
+  await panel.runSettings.edit(projects.demo, { action: 'write', platform: 'desktop', revision, values: { debug: { layoutIds: ['cameras'] } } });
+  await panel.runSettings.saveOverlay(projects.demo, { enabled: true, revision: (await panel.runSettings.view(projects.demo)).localRevision });
+  const job = await panel.packageBuild(projects.demo, {});
   const done = await panel.jobs.wait(panel.jobs.get(job.id)!);
   assert.equal(done.state, 'done', done.error ?? done.lines.join('\n'));
   const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
@@ -432,8 +449,8 @@ test('disabling a platform hides packaging without changing its project selectio
   await panel.loadPackagers();
   assert.equal((await describeProject(repo, projects.demo, panel)).packaging.available, false);
   assert.equal((await describeProject(repo, projects.glasses, panel)).packaging.available, false);
-  await assert.rejects(panel.packageBuild(projects.demo, {}), /packaging unavailable/);
-  await assert.rejects(panel.packageBuild(projects.glasses, {}), /packaging unavailable/);
+  await assert.rejects(panel.packageBuild(projects.demo, {}), /fake \(not available\)/);
+  await assert.rejects(panel.packageBuild(projects.glasses, {}), /Headset \(not available\)/);
   assert.equal(projects.demo.manifest!.platform, 'fake');
   assert.equal(projects.glasses.manifest!.platform, 'headset');
   await savePluginPrefs(repo, { disabled: [], settings: {}, panelSettings: {} });
@@ -649,7 +666,7 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   await panel.loadPackagers(); await panel.loadPublishers();
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
   const origin = `http://127.0.0.1:${port}`, exe = path.join(core, 'native/host/build/Release/app-host.exe');
-  const build = async () => { const r = await fetch(`${origin}/api/projects/demo/package`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' }); return { status: r.status, json: await r.json() as any }; };
+  const build = async () => { const r = await fetch(`${origin}/api/projects/demo/package`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(await withReceipt(origin, 'POST', '/api/projects/demo/package')) }); return { status: r.status, json: await r.json() as any }; };
   const ended = async (id: number) => { for (let i = 0; i < 500; i++) { const j = panel.jobs.get(id); if (j && ['done', 'failed', 'cancelled'].includes(j.state)) return j; await new Promise(r => setTimeout(r, 10)); } throw new Error('job did not end'); };
   const shipped = async (version: string) => JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', version, 'D1.pkg'), 'utf8')).payload['runtime/app-host.exe'];
   // A Rebuild that is replacing the host: the old one is gone until it ends, and it holds Rebuild's preparation lock.
