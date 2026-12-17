@@ -5,6 +5,53 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
 
+test('fullscreen close releases a trusted held key at its original focused canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+  const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'close-key-probe.js');
+  const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
+    plugins: [{ name: 'close-key-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `
+      import { mountDebugCloseButton } from './debug-close-button.ts';
+      export default function probe() {
+        const canvas = document.createElement('canvas'), seen = [];
+        const held = { code: new Set(), keyCode: new Set(), which: new Set() };
+        canvas.id = 'app-canvas'; canvas.tabIndex = 0; document.body.append(canvas); canvas.focus();
+        mountDebugCloseButton({ fullscreen: true, requestClose() { seen.push('unexpected close'); } }, { option: true });
+        for (const [label, target] of [['canvas',canvas],['document',document],['window',window]]) {
+          for (const type of ['keydown','keyup']) target.addEventListener(type, event => {
+            seen.push([label, type, event.isTrusted, event.key, event.code, event.location, event.keyCode, event.which,
+              event.ctrlKey, event.shiftKey, event.altKey, event.metaKey]);
+            if (target === canvas) for (const field of Object.keys(held)) held[field][type === 'keydown' ? 'add' : 'delete'](event[field]);
+          });
+        }
+        return { seen, held: () => Object.fromEntries(Object.entries(held).map(([field, keys]) => [field, [...keys]])) };
+      }` : null }],
+    build: { write: false, target: 'es2022', lib: { entry, name: 'closeKeyProbe', formats: ['iife'] }, minify: false },
+  });
+  await withBrowser(async ({ evaluate, send }) => {
+    await evaluate(`(() => { ${bundle.output[0].code}\nwindow.keyProbe=closeKeyProbe(); })()`);
+    const key = (type: 'rawKeyDown' | 'keyUp', code = 'ArrowRight', autoRepeat = false) => send('Input.dispatchKeyEvent', {
+      type, key: code, code, windowsVirtualKeyCode: code === 'Escape' ? 27 : 39, modifiers: code === 'Escape' ? 0 : 10, autoRepeat,
+    });
+    await key('rawKeyDown');
+    const identity = ['ArrowRight', 'ArrowRight', 0, 39, 39, true, true, false, false];
+    const downs = ['canvas', 'document', 'window'].map(target => [target, 'keydown', true, ...identity]);
+    const releases = ['canvas', 'document', 'window'].map(target => [target, 'keyup', false, ...identity]);
+    assert.deepEqual(await evaluate('keyProbe.seen'), downs, 'the focused canvas receives a trusted down edge');
+    assert.deepEqual(await evaluate('keyProbe.held()'), { code: ['ArrowRight'], keyCode: [39], which: [39] });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: 20 });
+    const point = await evaluate(`(() => { const r=document.querySelector('[aria-label="Close app"]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    assert.equal(await evaluate('document.activeElement.textContent'), 'Cancel');
+    assert.deepEqual(await evaluate('keyProbe.held()'), { code: [], keyCode: [], which: [] }, 'takeover clears modern and legacy held-key maps');
+    assert.deepEqual(await evaluate('keyProbe.seen'), [...downs, ...releases], 'one matching release bubbles through the original canvas');
+    await key('rawKeyDown', 'ArrowRight', true);
+    await key('keyUp');
+    await key('rawKeyDown', 'Escape');
+    await key('keyUp', 'Escape');
+    assert.equal(await evaluate('document.activeElement.id'), 'app-canvas');
+    assert.deepEqual(await evaluate('keyProbe.seen'), [...downs, ...releases], 'the app gets no duplicate release or modal repeats');
+  });
+});
+
 // Bundle the public runtime like a standalone app, not from the panel's import map.
 test('WebGL paints both eyes and mono with each AA mode and compiles transmissive glass', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
   const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'render-probe.js');

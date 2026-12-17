@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { freePort } from '../src/host-runner.ts';
+import { createServer } from '../src/server.ts';
+import { sleep, withBrowser } from './browser-fixture.ts';
+
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 };
+const checking = `document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`;
+const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-xrb-error-dialog][open]')`;
+const projectsVisible = (name: string) => `(() => {
+  const dashboard = document.querySelector('#dashboard');
+  return !!dashboard && !dashboard.hidden && !dashboard.inert && getComputedStyle(dashboard).visibility === 'visible'
+    && [...dashboard.querySelectorAll('.proj')].some(card => card.textContent.includes(${JSON.stringify(name)}));
+})()`;
+
+async function until(evaluate: (js: string) => Promise<unknown>, js: string) {
+  for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(50); }
+  assert.fail(js);
+}
+
+async function fixture(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'checking-plugins' });
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(repo);
+  await fs.mkdir(project, { recursive: true });
+  const rename = (name: string) => fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name, kind: 'app', entry: 'dist' }));
+  await rename('Sample project');
+  const panel = createServer({ repo, workspace, port: await freePort() });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  return { ...panel, rename };
+}
+
+const watchModal = `new MutationObserver(() => {
+  if (document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong') window.__discoveryErrorModal = true;
+}).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });`;
+
+// Neither an SSE event nor a job ending is needed for the automatic refresh.
+test('Apps loads during a slow plugin scan and refreshes in place when it settles, while Build is still running', options, async t => {
+  const app = await fixture(t);
+  const finish = Promise.withResolvers<void>(), finishBuild = Promise.withResolvers<void>();
+  app.panel.discoveryTimeoutMs = 100;
+  app.panel.discoverPluginServices = async (_repo, _workspace, stage) => {
+    stage?.('runtime lookup');
+    await finish.promise;
+    return { revision: 'fixture', code: new Map(), roots: [], problem: null };
+  };
+  const build = app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise);
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: watchModal });
+      await navigate(app.url, `(${checking}) && ${projectsVisible('Sample project')}`);
+      assert.equal(await evaluate(noErrorModal), true);
+      assert.equal(build.state, 'running');
+      await evaluate(`window.__sameDocument = true; document.querySelector('[data-console-item="jobs"]').click()`);
+      await until(evaluate, `!document.querySelector('#xrb-console').hidden && document.querySelector('#jobs').textContent.includes('build and package')`);
+      await app.rename('Refreshed project');
+      assert.equal(await evaluate(projectsVisible('Sample project')), true);
+      finish.resolve();
+      await until(evaluate, `!(${checking}) && ${projectsVisible('Refreshed project')}`);
+      assert.equal(await evaluate(`window.__sameDocument && ${noErrorModal}`), true);
+      assert.equal(build.state, 'running');
+    });
+  } finally { finish.resolve(); finishBuild.resolve(); await app.panel.jobs.wait(build); }
+});
+
+test('legacy discovery-only 503 responses keep the current page rendered and retry reads with backoff', options, async t => {
+  const app = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(app.url, projectsVisible('Sample project'));
+    await evaluate(`${watchModal}
+      window.__sameDocument = true; window.__discoveryRetries = []; window.__legacyBusy = true;
+      const realFetch = window.fetch;
+      window.fetch = (input, init) => {
+        const route = new URL(input, location.href).pathname;
+        if (window.__legacyBusy && ['/api/projects', '/api/packages'].includes(route) && init?.method === 'GET') {
+          if (route === '/api/projects') window.__discoveryRetries.push(performance.now());
+          return Promise.resolve(Response.json({ error: 'Plugin discovery is still running. Retry shortly or restart the panel.' }, { status: 503 }));
+        }
+        return realFetch(input, init);
+      };`);
+    for (let i = 0; i < 100 && !app.hub.size; i++) await sleep(20);
+    assert.ok(app.hub.size, 'the Apps event stream is connected');
+    app.hub.send('projects-changed', {});
+    await until(evaluate, `window.__discoveryRetries.length >= 3`);
+    assert.equal(await evaluate(`(${checking}) && ${projectsVisible('Sample project')} && ${noErrorModal}`), true);
+    const [first, second, third] = await evaluate('window.__discoveryRetries.slice(0, 3)');
+    assert.ok(second - first >= 400 && third - second >= 850, 'retry delays grow');
+    await app.rename('Retried project');
+    await evaluate('window.__legacyBusy = false');
+    await until(evaluate, `!(${checking}) && ${projectsVisible('Retried project')}`);
+    assert.equal(await evaluate(`window.__sameDocument && ${noErrorModal}`), true);
+  });
+});

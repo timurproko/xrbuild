@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markKitUi } from '../app-ui-scope.ts';
 import { COLORS, roundedBox, roundedDisc, disc, iconStrokeFor } from './theme.ts';
 import { ACCENT, createAccentTheme } from './accent-theme.ts';
 import { createGlassTheme } from './glass-theme.ts';
@@ -139,7 +140,10 @@ const materialRoles = new WeakMap<THREE.Material, VisualRole>();
 
 export function styleMesh<T extends THREE.Mesh>(mesh: T, role: VisualRole, input: GeometryInput, overrides: THREE.MaterialParameters = {}, animated: VisualAnimation = {}): T {
   // A panel can give the stereo cursor a surface without being an input target.
-  if (role === 'board' || role === 'dialogPane') mesh.userData.cursorSurface = true;
+  if (role === 'board' || role === 'dialogPane') {
+    mesh.userData.cursorSurface = true;
+    markKitUi(mesh, 'panel');
+  } else if (role === 'label') markKitUi(mesh, 'text');
   let spec = input;
   const shared = mesh.material as THREE.Material, previousRole = materialRoles.get(shared);
   // A stable handle may be shared within a role, never between independent recipes.

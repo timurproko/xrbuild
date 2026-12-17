@@ -15,6 +15,9 @@ export const COLORS = {
   done: '#5bd18b',
 } as const;
 
+/** UI Kit pill button layout (metres), shared with screen-plane dialog actions. */
+export const KIT_PILL = Object.freeze({ width: .07, height: .028, labelSize: .0085, labelWeight: 600 });
+
 /** The round Button's icon box (metres): 90 % of the cap's original 22 mm icon. */
 export const ROUND_ICON_SIZE = 0.0198;
 /** An icon stroke (24-unit Lucide box) as wide as a mark `width` metres wide, e.g. a theme's dial pointer. */

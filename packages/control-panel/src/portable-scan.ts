@@ -13,9 +13,9 @@ import { SCAN_WINDOW, scanOverlap, scanWindow, windowLeaks, type ScanReply, type
  * Raise when a verdict of the files below could differ: a runtime verified by another number is scanned again in full.
  * The roots and the reviewed supplier hashes are part of the verification key itself.
  */
-export const PORTABLE_VERIFIER = 1;
+export const PORTABLE_VERIFIER = 2;
 export const PORTABLE_VERIFIER_FILES: readonly string[] = ['packages/control-panel/src/portable-scan.ts', 'packages/control-panel/src/portable-scan-worker.ts',
-  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts'];
+  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/radiance-pixels.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts'];
 
 /** The package-native selection: the files whose bytes are searched. */
 export const isPortableNativeMember = (relative: string) => /\.(exe|dll)$/i.test(relative);

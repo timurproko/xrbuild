@@ -7,7 +7,7 @@
 import { KP, type Hand } from './hands.ts';
 import type { DisplayInfo } from './host.ts';
 import type { Vec3 } from './protocol.ts';
-import { markPointerProvenance } from './pointer-provenance.ts';
+import { isNativePointerTarget, markPointerProvenance } from './pointer-provenance.ts';
 
 /** Fingertip -> normalized position on the panel (u right, v down, 0..1), seen from `eye`. */
 export function projectToPanel(eye: Vec3, tip: Vec3, display: DisplayInfo): { u: number; v: number } | null {
@@ -169,14 +169,16 @@ export class PointerEmulation {
   }
 
   private targetAt(x: number, y: number): PointerTarget {
-    let hit = this.opts.hitTest
-      ? this.opts.hitTest(x, y)
-      : (globalThis.document?.elementFromPoint(x, y) as unknown as PointerTarget | null);
+    const doc = globalThis.document;
+    let hit = this.opts.hitTest ? this.opts.hitTest(x, y) : (doc?.elementFromPoint(x, y) as PointerTarget | null);
+    if (isNativePointerTarget(hit)) {
+      hit = this.opts.hitTest ? null : (doc?.elementsFromPoint?.(x, y).find(element => !isNativePointerTarget(element)) as PointerTarget | undefined) ?? null;
+    }
     // Open shadow roots isolate overlay styles, but their controls must remain reachable by hand pointers.
     if (!this.opts.hitTest) for (let depth=0;depth<16;depth++) {
       const shadow=(hit as unknown as Element | null)?.shadowRoot;
       const child=shadow?.elementFromPoint(x,y);
-      if(!child||child===hit as unknown as Element)break;
+      if(!child||child===hit as unknown as Element||isNativePointerTarget(child))break;
       hit=child as unknown as PointerTarget;
     }
     return hit ?? this.opts.element;

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { restartReason } from '../ui/status-bar.js';
+import { restartReason, visibleMaintenance } from '../ui/status-bar.js';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
-test('panel freshness colours the status bar Restart only while outdated, with the reason', async () => {
+test('panel freshness selects Restart alone while outdated, then lets the next needed action appear', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   const navigation = await fs.readFile(path.join(ui, 'navigation.js'), 'utf8');
@@ -28,7 +28,11 @@ test('panel freshness colours the status bar Restart only while outdated, with t
   render();
   assert.equal(shown.restart.needed, true);
   assert.equal(shown.restart.reason, 'Panel code changed');
+  const visible = (rebuild: boolean) => visibleMaintenance({ restart: shown.restart.needed, rebuild, update: true });
+  assert.deepEqual(visible(true), ['restart']);
   state.panel = { outdated: false, newestSource: null };
   render();
-  assert.equal(shown.restart.needed, false);
+  assert.deepEqual(shown.restart, { needed: false, reason: '' });
+  assert.deepEqual(visible(true), ['rebuild'], 'fresh panel code leaves only Rebuild');
+  assert.deepEqual(visible(false), ['update'], 'without Rebuild, Update is the next chip');
 });

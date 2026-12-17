@@ -2,6 +2,7 @@
 // edit of an app is written at a time, each over the revision the one before it returned; a refused edit goes back to what is
 // saved. The panel owns the platform, the values and the receipt; nothing here is kept in the browser.
 import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.js';
+import { isPluginDiscoveryPending } from './panel-availability.js';
 
 /** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
 const RETIRED_CHOICES = ['panel.runPreset.', 'panel.debugPreset.', 'panel.debugLastPreset.'];
@@ -45,18 +46,50 @@ function matched(view) {
  */
 export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
-  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null, stale: false, problem: null }); return apps.get(id); };
-  const read = (id, app) => request('GET', `${route(id)}/portable-run`).then(view => { app.view = view; app.problem = null; return view; }, error => { app.problem = error; throw error; });
+  const of = id => {
+    if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
+      recovering: null, reloadVersion: 0, refreshForReceipt: false, stale: false, problem: null });
+    return apps.get(id);
+  };
+  const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
+    if (current()) { app.view = view; app.problem = null; }
+    return view;
+  }, error => { if (current()) app.problem = error; throw error; });
   /** Read again after the writes under way, so an older answer never replaces a newer one. */
-  function reload(id) {
+  function reload(id, { forReceipt = false } = {}) {
     const app = of(id);
     app.stale = true;
+    app.reloadVersion++;
+    app.refreshForReceipt ||= forReceipt;
     return app.reading ??= (async () => {
       try {
-        while (app.stale) { await app.queue; app.stale = false; await read(id, app); if (app.stale) changed(id); }
+        while (app.stale) {
+          const queue = app.queue;
+          await queue;
+          if (queue !== app.queue) continue;
+          app.stale = false;
+          await read(id, app, () => queue === app.queue);
+          if (queue !== app.queue) app.stale = true;
+          if (app.stale) changed(id);
+        }
         return app.view;
-      } finally { app.reading = null; changed(id); }
+      } finally { app.reading = null; app.refreshForReceipt = false; changed(id); }
     })();
+  }
+  function recoverAfterDiscovery(id, app) {
+    const version = app.reloadVersion;
+    const superseded = () => app.reading || version !== app.reloadVersion;
+    app.recovering ??= (async () => {
+      let queue;
+      do {
+        queue = app.queue;
+        await queue;
+        // A normal reload supersedes this recovery even once it has finished.
+        if (superseded()) return;
+        if (queue === app.queue) await read(id, app, () => queue === app.queue && !superseded());
+      } while (queue !== app.queue);
+      changed(id);
+    })().catch(() => { changed(id); }).finally(() => { app.recovering = null; });
   }
   const ensure = async id => of(id).view ?? reload(id);
   /** The view once a read under way has answered: what a menu shows after another client changed it. */
@@ -77,8 +110,11 @@ export function createRunSettings({ request, route, changed }) {
         if (view?.receipt) app.view = view; else await read(id, app);
         return app.view;
       } catch (error) {
-        // Stale or refused: what is saved now shows again, and the next edit starts from it.
-        await read(id, app).catch(() => {});
+        // Discovery refused this write before touching settings. Restore the last saved view immediately and
+        // refresh after the queue releases: the read may wait for discovery, but later edits must not wait on it.
+        if (isPluginDiscoveryPending(error)) recoverAfterDiscovery(id, app);
+        // A revision conflict needs the winning values before the next write.
+        else await read(id, app).catch(() => {});
         throw error;
       } finally {
         if (edit) app.edits.splice(app.edits.indexOf(edit), 1);
@@ -95,7 +131,7 @@ export function createRunSettings({ request, route, changed }) {
   return {
     ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
-    reloadAll: () => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id))),
+    reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id, options))),
     problem: id => apps.get(id)?.problem ?? null,
     saving: id => !!apps.get(id)?.writing,
     /** A write of the app's values is queued or under way (not its overlay switch or the preset library). */
@@ -147,11 +183,20 @@ export function createRunSettings({ request, route, changed }) {
       await write(id, async view => { saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null; });
       return saved;
     },
-    /** Once nothing is being saved: the receipt of exactly what is shown. An action that needs it fails with the reason. */
+    /** Wait for local saves, not a passive refresh: the server checks the last acknowledged receipt on admission. */
     async receipt(id) {
       const app = of(id);
-      await ensure(id);
-      while (app.writing || app.reading) { await app.queue; await app.reading; }
+      if (!app.view) await ensure(id);
+      while (app.writing) await app.queue;
+      if (app.refreshForReceipt) {
+        // A change notification (including Debug library edits) needs the current receipt. Let a quick refresh
+        // finish, but don't wait indefinitely when its GET is stalled; the action still uses normal server admission.
+        let timer;
+        try {
+          await Promise.race([app.reading.catch(() => {}), new Promise(resolve => { timer = setTimeout(resolve, 1000); })]);
+        } finally { clearTimeout(timer); }
+        while (app.writing) await app.queue;
+      }
       return app.view.receipt;
     },
   };

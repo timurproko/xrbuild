@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { rebuildPresentation } from '../ui/rebuild-dialog.js';
+import { rebuildPresentation, updateFailureNotice } from '../ui/rebuild-dialog.js';
 import { updateRebuildChip } from '../ui/design-system.js';
 import { withBrowser } from './browser-fixture.ts';
 
@@ -16,8 +16,22 @@ test('component refresh uses the existing Rebuild concept and truthful header st
   assert.equal(restart.title, 'Restart needed'); assert.equal(restart.succeeded, false);
 });
 
+test('a divergence after fetch shows reconciliation, not remote access advice', () => {
+  const failed = (error: string) => updateFailureNotice({ result: { repositories: [{ role: 'core', state: 'failed', step: 'fetch', error }] } });
+  const divergence = failed('Fetch: Core: Local and remote branches have diverged; reconcile main with origin/main manually before retrying Update.');
+  assert.match(divergence.message, /diverged.*Reconcile/);
+  assert.doesNotMatch(divergence.message, /remote access/);
+  assert.match(divergence.details, /reconcile main with origin\/main/);
+  assert.match(failed('Fetch: Core: authentication failed').message, /Check remote access/);
+});
+
+const recoveryFiles = async () => new Map(await Promise.all([
+  'rebuild-dialog.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js',
+  'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css',
+].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
+
 test('shared progress offers Retry or Restart in place, preserving failed output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const files = new Map(await Promise.all(['rebuild-dialog.js', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css'].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
+  const files = await recoveryFiles();
   const server = createServer((req, res) => {
     const name = req.url!.slice(1);
     res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
@@ -31,7 +45,8 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       await browser.evaluate(`(async()=>{
         const {rebuildProgressDialog}=await import('/rebuild-dialog.js');
         window.progress=rebuildProgressDialog();
-        progress.setRecovery({retry:()=>document.body.dataset.retried='yes',restart:()=>document.body.dataset.restarted='yes'});
+        window.restartPresses=0;
+        progress.setRecovery({retry:()=>document.body.dataset.retried='yes',restart:()=>{window.restartPresses++;document.body.dataset.restarted='yes';}});
         progress.show({id:1,kind:'run',state:'failed',error:'Download failed; retry Run.',lines:['Rebuild: prepare application components…','download failed']});
       })()`);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), false);
@@ -56,26 +71,25 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       assert.equal(await browser.evaluate('document.body.dataset.restarted'), 'yes');
       await browser.evaluate(`(() => {
         document.querySelector('[data-xrb-rebuild-autoclose]').checked=true;
+        delete document.body.dataset.restarted;
         progress.show({id:2,kind:'update',state:'failed',result:{title:'Core updated; workspace needs attention',restartRequired:true,
-          repositories:[{role:'core',state:'updated'},{role:'workspace',state:'failed'}],
+          repositories:[{role:'core',state:'updated'},{role:'workspace',state:'failed',step:'pull',blockingFiles:['plugins/tracker/src/main.cpp']}],
           repositoryLines:['Core: 1234567 → abcdef0.','Workspace: 7654321 → 7654321; source conflict in plugins/tracker/src/main.cpp.'],
           nextAction:'Reconcile the source file and retry Update; workspace plugins deferred; Restart to load updated code.'},
           lines:Array.from({length:60},(_,i)=>'Full revision / step '+i)});
       })()`);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-title]').textContent"), 'Core updated; workspace needs attention');
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-message]').textContent.split('\\n').length"), 3);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-output]').hidden"), true);
-      assert.equal(await browser.evaluate("document.querySelectorAll('[data-xrb-rebuild-restart]').length"), 1);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), false);
-      assert.equal(await browser.evaluate('progress.element.open'), true, 'Autoclose must leave partial-success Restart available');
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), false, 'summary-only results have no Copy action');
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true}]);
+      assert.equal(await browser.evaluate("document.querySelector('[data-error-title]').textContent"), 'Update needs attention');
+      assert.match(await browser.evaluate("document.querySelector('[data-error-details]').textContent"), /Core:[\s\S]*Workspace:[\s\S]*plugins\/tracker\/src\/main.cpp[\s\S]*Restart to load updated code/);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-xrb-error-dialog][open]') && !progress.element.open"), true);
+      assert.equal(await browser.evaluate('document.body.dataset.restarted'), undefined, 'a failed Update never restarts even with autoclose on');
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-error-dialog] .xrb-dialog-actions button:not([hidden])')].map(button=>button.textContent)"), ['Close', 'Retry', 'Restart']);
       if (process.env.XRB_UPDATE_PROOF) {
         const picture = await browser.send('Page.captureScreenshot', { format: 'png' });
         await fs.writeFile(process.env.XRB_UPDATE_PROOF, Buffer.from(picture.data, 'base64'));
       }
-      await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').click()");
-      assert.equal(await browser.evaluate('progress.element.open'), false);
+      await browser.evaluate("document.querySelector('[data-error-restart]').click(); document.querySelector('[data-error-restart]').click()");
+      assert.equal(await browser.evaluate('window.restartPresses'), 2, 'one Restart for the Run and one explicit Restart for Update');
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-xrb-error-dialog][open]')"), false);
       await browser.evaluate(`progress.show({id:3,kind:'update',state:'done',result:{restartRequired:true,repositories:[],repositoryLines:['Core: updated.']},lines:['full log']})`);
       assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true}]);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), false);
@@ -92,7 +106,7 @@ test('shared progress offers Retry or Restart in place, preserving failed output
 // A job that finished successfully has nothing to retry, also when it needs a restart (a Rebuild's 'Restart needed'):
 // Retry shows only for a failed or cancelled job, in every job dialog.
 test('job dialogs offer Retry only after a failure or cancel, never after a success', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const files = new Map(await Promise.all(['rebuild-dialog.js', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css'].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
+  const files = await recoveryFiles();
   const server = createServer((req, res) => {
     const name = req.url!.slice(1);
     res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');

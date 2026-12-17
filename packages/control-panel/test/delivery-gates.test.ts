@@ -5,6 +5,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
 import { digest } from '../src/package-content.ts';
 import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
+import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { peImports } from '../src/pe-imports.ts';
 import { peFixture } from './pe.fixture.ts';
 
@@ -81,6 +82,75 @@ test('binary string context distinguishes protocol/random prefixes from real aut
   }
   await f.write('app/path.js', 'const source="file:///C:/Users/author/source.js";');
   assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === 'app/path.js' && /author path/.test(f.reason)));
+});
+
+const hdrAsset = 'app/assets/environment.hdr';
+const pixelNoise = [String.raw`pixels^\\Z\_pixelbytes` + '`rest', 'pixels`aa`' + String.raw`\\ImageNoise_\YZX`];
+function hdrScanline({ width = 64, pixels = pixelNoise, metadata = '', tail = Buffer.alloc(0), bad = false, resolution = `-Y 1 +X ${width}`, eol = '\n', flat = false } = {}) {
+  // One Radiance RGBE scanline, with a literal RLE packet per channel.
+  const row = Buffer.alloc(4 + 4 * (width + 1), 0x80);
+  row.set([2, 2, 0, width]);
+  for (let channel = 0; channel < 4; channel++) {
+    const offset = 4 + channel * (width + 1);
+    row[offset] = bad && channel === 3 ? 0 : width;
+    if (pixels[channel]) row.write(pixels[channel], offset + 1, width, 'latin1');
+  }
+  const header = ['#?RADIANCE', 'FORMAT=32-bit_rle_rgbe', ...(metadata ? [metadata.trimEnd()] : []), '', resolution, ''].join(eol);
+  return Buffer.concat([Buffer.from(header), flat ? Buffer.concat([Buffer.from(pixels.join('\0'), 'latin1'), Buffer.alloc(width * 4 - pixels.join('\0').length)]) : row, tail]);
+}
+
+test('UNC-shaped substrings in binary pixels do not block delivery', async t => {
+  const f = await fixture(t);
+  await f.write(hdrAsset, hdrScanline());
+  for (const profile of ['package', 'source'] as const) await verifyDelivery(f.root, f.declared, undefined, profile);
+  const scan = await scanDeliveryFile(path.join(f.root, hdrAsset), hdrAsset, true, undefined, true);
+  assert.equal(scan.author, false);
+  // The new verdict must not silently change v1 supplier review digests.
+  assert.deepEqual(scan.paths.map(finding => finding.value), [String.raw`\\Z\_pixelbytes`, String.raw`\\ImageNoise_\YZX`]);
+});
+
+test('printable RGBE packet counts and drive-shaped pixel fragments do not become author paths', async t => {
+  const f = await fixture(t);
+  const settings = { width: 34, pixels: [String.raw`\\Z\_pixelbytes^noise`, String.raw`pixels^Q:\abcde\qwerty^noise`] };
+  const gates = async () => {
+    for (const profile of ['package', 'source'] as const) await verifyDelivery(f.root, f.declared, undefined, profile);
+  };
+  for (const [first, second] of [['X', 'Y'], ['Y', 'X']]) for (const x of ['+', '-']) for (const y of ['+', '-']) {
+    await f.write(hdrAsset, hdrScanline({ ...settings, resolution: `${x}${first}\t1  ${y}${second}\t34`, eol: '\r\n' }));
+    await gates();
+  }
+  await f.write(hdrAsset, hdrScanline({ ...settings, resolution: '-Y 1  +X 34' }));
+  await gates();
+  const truncated = hdrScanline(settings).subarray(0, -1);
+  await f.write(hdrAsset, truncated);
+  await assert.rejects(gates(), /absolute author path/, 'truncated modern rasters get conservative scanning');
+  await f.write(hdrAsset, hdrScanline({ ...settings, flat: true }));
+  await assert.rejects(gates(), /absolute author path/, 'unrecognized flat rasters get conservative scanning');
+  await f.write(hdrAsset, hdrScanline({ ...settings, bad: true }));
+  await assert.rejects(gates(), /absolute author path/, 'an invalid later channel restores the ordinary scan');
+  await f.write(hdrAsset, hdrScanline({ ...settings, pixels: ['XR Build', ...settings.pixels] }));
+  await assert.rejects(gates(), /build-tool marker/, 'the raster is still scanned for non-path gates');
+});
+
+test('author paths in HDR metadata and appended data still block delivery', async t => {
+  const f = await fixture(t);
+  for (const [text, encoding] of [
+    ['C:/Users/author/scene.blend', 'latin1'],
+    ['/home/author/scene.blend', 'latin1'],
+    [String.raw`\\server\author-share`, 'latin1'],
+    [String.raw`source="\\server\author-share"`, 'latin1'],
+    ['source`' + String.raw`\\server\author-share` + '`', 'latin1'],
+    [String.raw`record^\\server\share\scene.blend`, 'latin1'],
+    [String.raw`SOURCE=export|\\server\author-private-share|complete`, 'latin1'],
+    [String.raw`SOURCE=export^\\server\author-private-share^complete`, 'latin1'],
+    ['SOURCE=/home/alice', 'latin1'],
+    [String.raw`\\server\share\scene.blend`, 'utf16le'],
+  ] as const) {
+    await f.write(hdrAsset, encoding === 'latin1' ? hdrScanline({ metadata: text.startsWith('SOURCE=') ? text : `SOURCE=${text}` }) : hdrScanline({ tail: Buffer.from(text + '\0', encoding) }));
+    for (const profile of ['package', 'source'] as const) {
+      assert.deepEqual(await deliveryFindings(f.root, f.declared, profile), [{ path: hdrAsset, reason: 'absolute author path' }], text);
+    }
+  }
 });
 
 test('large odd-offset UTF-16 resource strings are scanned without unaligned decoding', async t => {

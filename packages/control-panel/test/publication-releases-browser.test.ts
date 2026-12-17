@@ -234,7 +234,7 @@ ${url}`, 'every publish asks in the same sentence');
       store.releases.push({ releaseId: 'rel-9', version: '0.9.0', digest: 'b'.repeat(64), createdMs: Date.now() + 10 });
       await evaluate(`document.querySelector('#ask-ok').click()`);
       try { await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Release list updated'`); }
-      catch (error) { throw new Error(`stale flow: ${await evaluate(`document.querySelector('#ask').open + ' | ' + document.querySelector('#ask-title').textContent + ' | ' + document.querySelector('#ask-message').textContent + ' | ' + document.querySelector('#ask-details').textContent`)}\n${(error as Error).message.slice(0, 300)}`); }
+      catch (error) { throw new Error(`stale flow: ${await evaluate(`document.querySelector('#ask').open + ' | ' + document.querySelector('#ask-title').textContent + ' | ' + document.querySelector('#ask-message').textContent + ' | ' + (document.querySelector('[data-error-details]')?.textContent ?? '')`)}\n${(error as Error).message.slice(0, 300)}`); }
       await evaluate(`document.querySelector('#ask-close').click()`);
       for (let i = 0; i < 40 && (await liveList()).length !== 3; i++) await sleep(100);
       assert.equal((await liveList()).length, 3, 'history refreshed after the conflict');

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { authorRootBackstop } from './author-root-backstop.ts';
+import { radiancePixels } from './radiance-pixels.ts';
 
 /** The build tool's name as it must never appear in anything a package ships. */
 export const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
@@ -14,16 +15,24 @@ function decodedPaths(text: string) {
     .replace(/file:\/\/\/(?=[a-z]:[\\/])/gi, value => ' '.repeat(value.length))
     .replace(/file:\/\/(?=\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi, value => ' '.repeat(value.length));
 }
-function pathCandidates(text: string, binary: boolean): { index: number; value: string }[] {
+type PathCandidate = { index: number; value: string; stringEvidence: boolean };
+function pathCandidates(text: string, binary: boolean): PathCandidate[] {
   const strings = binary ? text.matchAll(/[\x20-\x7e]{8,}/g) : [{ 0: text, index: 0 }];
-  const found: { index: number; value: string }[] = [];
+  const found: PathCandidate[] = [];
   for (const string of strings) {
     const decoded = decodedPaths(string[0]);
     for (const match of decoded.matchAll(/(?<![a-z0-9_:/\\])(?:[a-z]:[\\/]|\\\\[a-z0-9][a-z0-9_.-]{0,254}\\|\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi)) {
       const body = decoded.slice(match.index + match[0].length, match.index + match[0].length + 1024).match(/^[a-z0-9_\\/ .~@+$-]{1,1024}/i)?.[0]?.trimEnd();
       const candidate = match[0] + (body ?? '');
       if (binary && match[0].startsWith('/') && !body?.includes('/')) continue;
-      if (body && (!binary || candidate.length >= 12) && !/[. ]$/.test(candidate)) found.push({ index: (string.index ?? 0) + match.index, value: candidate });
+      if (!body || (binary && candidate.length < 12) || /[. ]$/.test(candidate)) continue;
+      // A bare UNC host/share can occur by chance inside printable pixel bytes. In binaries, require
+      // a string/token boundary or an actual path below the share. Keep v1 review occurrences intact.
+      const before = decoded[match.index - 1];
+      const stringEvidence = !binary || !match[0].startsWith('\\\\') || match.index === 0 ||
+        /[ "'=:([{<,;|]/.test(before) || (before === '`' && decoded[match.index + candidate.length] === '`') ||
+        /^[^\\/]+[\\/][^\\/]/.test(body);
+      found.push({ index: (string.index ?? 0) + match.index, value: candidate, stringEvidence });
     }
   }
   return found;
@@ -45,23 +54,34 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
+  let pixels: Awaited<ReturnType<typeof radiancePixels>> = null;
+  const texts = (bytes: Buffer) => [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: bytes.subarray(1).toString('utf16le'), width: 2, start: 1 }];
   const inspect = (bytes: Buffer, base: number, end: number) => {
     protectedAuthorBytes ||= backstop?.test(bytes) ?? false;
     protectedAuthor ||= protectedAuthorBytes;
-    const texts = [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: Buffer.from(bytes.subarray(1)).toString('utf16le'), width: 2, start: 1 }];
-    for (const { text, width, start } of texts) {
+    // Only the ordinary author verdict uses raster structure. Branding, protected bytes, credentials and exact v1
+    // findings still inspect the whole file. Bound each metadata scan so pixel framing cannot affect its verdict.
+    if (pixels && !author && pixels.end < base + bytes.length) {
+      const start = Math.max(pixels.end, base);
+      author = texts(bytes.subarray(start - base)).some(({ text, width, start: alignment }) =>
+        pathCandidates(text, true).some(candidate => {
+          const offset = start + alignment + candidate.index * width;
+          return offset >= processed && offset < end && candidate.stringEvidence;
+        }));
+    }
+    for (const { text, width, start } of texts(bytes)) {
       marker ||= MARKER.test(text);
       if (detailed) {
         sensitive ||= SENSITIVE_CONTENT.test(text);
         protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
       }
-      if (!detailed && author) continue;
+      if (!detailed && (author || pixels)) continue;
       for (const candidate of pathCandidates(text, binary)) {
-        author = true;
-        if (!detailed) break;
         const offset = base + start + candidate.index * width;
-        // Keep enough preceding context and delay the tail to avoid truncated or duplicated candidates.
+        // Commit each verdict only where the scan can see the full local string context.
         if (offset < processed || offset >= end) continue;
+        if (!pixels) author ||= candidate.stringEvidence;
+        if (!detailed) { if (author) break; continue; }
         const finding: UpstreamPathFinding = { offset, encoding: width === 1 ? 'latin1' : 'utf16le', value: candidate.value };
         paths.set(JSON.stringify([offset, finding.encoding, finding.value]), finding);
         if (paths.size > 65536) throw new Error('Too many upstream path findings');
@@ -69,6 +89,10 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     }
   };
   try {
+    if (/\.hdr$/i.test(relative)) {
+      pixels = await radiancePixels(handle, range?.offset ?? 0, range?.size ?? (await handle.stat()).size, signal);
+      if (pixels) author = containsDeliveryPath(pixels.header);
+    }
     const stream = range ? (range.size ? handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024, start: range.offset, end: range.offset + range.size - 1 }) : []) : handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 });
     for await (const chunk of stream) {
       signal?.throwIfAborted();
@@ -78,7 +102,7 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
       inspect(bytes, base, end); processed = end;
       tail = Buffer.from(bytes.subarray(-carry));
     }
-    if (detailed) inspect(tail, total - tail.length, Infinity);
+    if (detailed || !author) inspect(tail, total - tail.length, Infinity);
     signal?.throwIfAborted();
   } finally { await handle.close(); }
   return { marker, author, sensitive, protectedAuthor, protectedAuthorBytes, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };

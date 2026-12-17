@@ -3,6 +3,7 @@
 import {iconSvg} from '/design-system.js';
 import {rebuildProgressDialog} from '/rebuild-dialog.js';
 import {preparationCard} from '/preparation-progress.js';
+import {showErrorDialog} from '/error-dialog.js';
 
 const SIMULATED = '[DESIGN SYSTEM — SIMULATED OUTPUT]';
 const MESSAGES = {
@@ -26,6 +27,11 @@ try {
     for (const button of dialog.querySelectorAll('[data-close-dialog]')) button.addEventListener('click', () => dialog.close());
     dialog.querySelector('.xrb-dialog-close').innerHTML = iconSvg('close');
     dialog.showModal();
+  } else if (state === 'error') {
+    const notice = { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.',
+      details: `${SIMULATED}\nCore: local changes would be overwritten\n  "src/panel.ts"\n  "ui/app.js"\nWorkspace: already up to date\nPending: Rebuild host` };
+    const retry = () => showErrorDialog({ ...notice, retry });
+    retry();
   } else if (state === 'loading') {
     // The standard loading progress, as the development command shows while it prepares a workspace.
     const card = preparationCard(document);

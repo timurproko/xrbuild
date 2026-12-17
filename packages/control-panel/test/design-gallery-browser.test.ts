@@ -357,13 +357,18 @@ test('Design system offers dependency cases on the normal page background with s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    // The maintenance items show (and run) only while needed, one step at a time: Update, else Rebuild, else Restart.
-    // This checkout may itself need an update or a rebuild (it does on CI), which would hide the lower steps.
-    await evaluate(`document.xrbStatusBar.set('update',{needed:false});document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
+    // All three steps are needed; the shared shell offers only Restart, not duplicated in More.
+    await evaluate(`document.xrbStatusBar.set('update',{needed:true});document.xrbStatusBar.set('rebuild',{needed:true});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-menu="more"]').click()`);
+    const visibleMaintenance = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
+    assert.deepEqual(await evaluate(visibleMaintenance), ['Restart']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(item=>item.textContent)`), ['Rebuild all']);
+    await evaluate(`document.body.click();document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
     await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
-    // Rebuild can be clicked while it is needed.
-    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    // Once panel code is current, Rebuild alone is the next action even though Update is still needed.
+    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('restart',{needed:false})`);
+    assert.deepEqual(await evaluate(visibleMaintenance), ['Rebuild']);
+    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');
@@ -383,13 +388,17 @@ test('Dialogs case shows each shared dialog template on its own, without any req
     const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument;return ${expression};})()`);
     await navigate(`${f.url}design?case=dialogs&state=confirmation`,frameReady);
     f.apiRequests.length=0;
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['confirmation','question','message','loading','progress','success','failure']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['confirmation','question','message','error','loading','progress','success','failure']);
     assert.equal(await evaluate(`[...document.querySelectorAll('#design-main [data-component-section]')].some(section=>section.id==='dialogs')`),false,'Main no longer carries the dialogs');
     const open=async(state:string)=>{await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);await until(evaluate,`new URL(document.querySelector('#preview').contentWindow.location.href).searchParams.get('state')==='${state}' && ${frameReady}`);};
     for(const [state,title,field] of [['confirmation','Confirmation',true],['question','Question',false],['message','Message',true]] as const){
       await open(state);
       assert.deepEqual(await frame(`[doc.querySelector('#example-dialog').open,doc.querySelector('#example-dialog-title').textContent,doc.querySelector('#example-dialog-field').hidden]`),[true,title,field],state);
     }
+    await open('error');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`), ['Update needs attention']);
+    assert.match(await frame(`doc.querySelector('[data-error-details]').textContent`), /Core:[\s\S]*Workspace:[\s\S]*Pending:/);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-xrb-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
     await open('loading');
     assert.deepEqual(await frame(`[doc.querySelector('.xrb-loading-card h3').textContent,doc.querySelector('.xrb-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){

@@ -2,24 +2,31 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { openLog } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 
-test('stalled discovery gates dependent requests but not bounded health and run-state reads', { timeout: 15_000 }, async t => {
+test('slow discovery during a build serves read-only views but keeps fresh-service actions gated', { timeout: 15_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'discovery-deadline' });
   const logfile = path.join(root, 'control-panel.log');
   openLog(false, logfile);
-  const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
-  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
-  let scans = 0;
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(repo);
+  await fs.mkdir(project, { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  const app = createServer({ repo, workspace, port: await freePort() });
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(), finishBuild = Promise.withResolvers<void>();
+  let scans = 0, validated = 0;
+  app.panel.packagers = { problems: [], found: [{ dir: 'fixture', packager: {
+    name: 'station', standalone: true, identityFields: [], validate() { validated++; return []; },
+    async build() { assert.fail('a stale view or refused action must not call the packager'); },
+  } }] };
   app.panel.discoveryTimeoutMs = 2500;
   app.panel.discoverPluginServices = async (_repo, _workspace, stage) => {
     scans++;
-    stage?.('source scan');
+    stage?.('runtime lookup');
     entered.resolve();
     await finish.promise;
     return { revision: 'fixture', code: new Map(), roots: [], problem: null };
@@ -28,28 +35,74 @@ test('stalled discovery gates dependent requests but not bounded health and run-
   app.server.listen(app.port, '127.0.0.1');
   onTeardown(t, () => app.close());
   await listening;
-  const request = (route: string, ms = 5000) => fetch(new URL(route, app.url), { signal: AbortSignal.timeout(ms) });
+  const request = (route: string, ms = 5000, options?: RequestInit) => fetch(new URL(route, app.url), { signal: AbortSignal.timeout(ms), ...options });
+  const build = app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise);
   try {
-    const gated = Promise.all([request('/api/panel'), request('/api/panel-extensions')]);
-    // Attach a rejection handler before awaiting the health probes so test failures still drain both requests.
-    void gated.catch(() => {});
-    await Promise.race([entered.promise, gated.then(() => assert.fail('discovery never entered'))]);
+    let extensionAnswered = false;
+    const extensions = request('/api/panel-extensions').then(response => { extensionAnswered = true; return response; });
+    void extensions.catch(() => {});
+    await Promise.race([entered.promise, extensions.then(() => assert.fail('discovery never entered'))]);
     const [health, runState, preparation] = await Promise.all(['/api/ping', '/api/run/state', '/api/preparing'].map(route => request(route, 1500)));
     assert.equal(health.status, 200);
     assert.equal((await health.json()).instanceId, app.panel.instanceId);
     assert.equal(runState.status, 200);
     assert.deepEqual(await runState.json(), app.panel.runner.state());
     assert.equal(preparation.status, 404);
-    for (const response of await gated) {
-      assert.equal(response.status, 503);
-      assert.match((await response.json()).error, /Plugin discovery is still running/);
+    assert.equal(build.state, 'running');
+    for (const route of ['/', '/settings/', '/api/panel', '/api/packages', '/api/projects', '/api/plugins/manage']) {
+      const response = await request(route, 1500);
+      assert.equal(response.status, 200, route);
+      if (route === '/api/projects' || route === '/api/plugins/manage') assert.equal(response.headers.get('x-xrb-plugin-discovery'), 'checking');
+      if (route === '/api/projects') assert.equal((await response.json()).projects[0].packaging.packager, 'station');
+      else await response.text();
     }
-    assert.equal((await request('/api/panel-extensions', 1500)).status, 503, 'new callers fail fast while the same scan is stuck');
+    assert.equal(validated, 0, 'a provisional view uses existing metadata without calling the packager validator');
+    assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: true });
+    const action = () => request('/api/projects/sample/package', 5000, { method: 'POST', headers: { origin: new URL(app.url).origin } });
+    for (const response of [await action(), await action()]) {
+      assert.equal(response.status, 503, 'a mutation refusing stale services');
+      const body = await response.json();
+      assert.equal(body.details.code, 'plugin-discovery-pending');
+      assert.match(body.error, /Checking plugins.*retry the action/i);
+      assert.doesNotMatch(body.error, /restart/i);
+    }
+    assert.equal(extensionAnswered, false, 'a read requiring fresh discovery still waits after the action deadline');
+    assert.equal((await request('/api/projects', 1500)).status, 200, 'new readers also succeed after the deadline');
     assert.equal(scans, 1);
     const log = await fs.readFile(logfile, 'utf8');
-    assert.match(log, /Warning: discovery still running in source scan after \d+ ms \(catalog=\d+ ms, source scan=\d+ ms\)/);
-    assert.match(log, /Warning: discovery deadline exceeded in source scan/);
+    assert.match(log, /Warning: discovery still running in runtime lookup after \d+ ms \(catalog=\d+ ms, runtime lookup=\d+ ms\)/);
+    assert.match(log, /Warning: discovery deadline exceeded in runtime lookup/);
+    finish.resolve();
+    assert.equal((await extensions).status, 200, 'the waiting read completes on the same scan');
+    assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: false });
+    assert.equal((await request('/api/projects?afterDiscovery=1')).headers.get('x-xrb-plugin-discovery'), null);
+    assert.ok(validated > 0, 'the settled view uses the checked plugin services normally');
+    assert.equal(scans, 1, 'repainting a settled view does not trigger a scan');
+  } finally {
+    finish.resolve(); finishBuild.resolve();
+    await app.panel.jobs.wait(build);
+  }
+});
+
+test('closing the panel disconnects a read waiting on plugin discovery', { timeout: 10_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'discovery-close' });
+  const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  app.panel.discoverPluginServices = async () => {
+    entered.resolve();
+    await finish.promise;
+    return { revision: 'fixture', code: new Map(), roots: [], problem: null };
+  };
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close());
+  await listening;
+  try {
+    const request = fetch(new URL('/api/panel-extensions', app.url), { signal: AbortSignal.timeout(2000) });
+    const disconnected = assert.rejects(request, { name: 'TypeError' });
+    void disconnected.catch(() => {});
+    await Promise.race([entered.promise, request]);
+    await app.close();
+    await disconnected;
   } finally { finish.resolve(); }
-  await setImmediate();
-  assert.equal((await request('/api/panel-extensions')).status, 200, 'the gate reopens after discovery settles');
 });

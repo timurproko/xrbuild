@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {readToolLinks,validateToolLinks,TOOLS_FILE} from '../src/navigation.ts';
 import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel,replaceActiveDocument} from '../ui/navigation.js';
+import { MORE_ITEMS, STATUS_ITEMS } from '../ui/status-bar.js';
 const fixture={id:'tracker',label:'Hand Tracking',url:'http://127.0.0.1:5220/'};
 test('tool links are bounded local navigation metadata, not commands or credentials',()=>{
   assert.deepEqual(validateToolLinks({tools:[{...fixture,command:'ignored'}]}),[fixture]);
@@ -98,5 +99,7 @@ test('Rebuild all is a one-shot maintenance link like Rebuild, and only the pane
   assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=rebuild-all').maintenance,'rebuild-all');
   assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=rebuild-everything').maintenance,null);
   assert.equal(new URL(panelDestination('http://127.0.0.1:5182','rebuild-all')).searchParams.get('maintenance'),'rebuild-all');
-  assert.ok(!navigationItems('http://127.0.0.1:5182',[],'projects').some(item=>item.id==='rebuild-all'),'Rebuild all is not in the menu: the status bar\'s More menu offers it');
+  assert.ok(!navigationItems('http://127.0.0.1:5182',[],'projects').some(item=>item.id==='rebuild-all'),'Rebuild all is not in the header menu');
+  assert.deepEqual(STATUS_ITEMS.map(item=>item.id), ['restart','rebuild','update'], 'shared chip order');
+  assert.deepEqual(MORE_ITEMS.map(item=>item.id), ['rebuildAll'], 'More offers only Rebuild all');
 });

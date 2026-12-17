@@ -246,6 +246,12 @@ function drawerMarkup() {
  */
 export function mountConsole(doc = document, { bar = null, origin = location.origin, jobs = new Map(), events = true } = {}) {
   if (doc.xrbConsole) return doc.xrbConsole;
+  // Only panel pages that mount the drawer need this layout; keep it out of packaged setup's audited cascade.
+  if (!doc.head.querySelector('link[data-xrb-console-layout]')) {
+    const layout = doc.createElement('link');
+    layout.rel = 'stylesheet'; layout.href = new URL('./console-layout.css', import.meta.url).href;
+    layout.setAttribute('data-xrb-console-layout', ''); doc.head.append(layout);
+  }
   const win = doc.defaultView;
   const tabs = [...CONSOLE_TABS], labels = { ...TAB_LABELS }, contributions = new Map();
   const $ = (sel) => drawer.querySelector(sel);
@@ -329,12 +335,21 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     if (focus) $(`#activity-${name}-tab`).focus();
     syncItems();
   }
+  function setWorkspaceScroll(opening) {
+    if (doc.body.classList.contains('xrb-console-open') === opening) return;
+    const workspace = doc.body.querySelector(':scope > .xrb-workspace-layout:not([hidden])');
+    const page = doc.scrollingElement;
+    const top = (opening ? page : workspace)?.scrollTop ?? 0;
+    doc.body.classList.toggle('xrb-console-open', opening);
+    // The drawer switches the scrollport, not the reader's place in the workspace.
+    if (workspace && page) (opening ? workspace : page).scrollTop = top;
+  }
   function show(name = tab, { sources = undefined, levels = undefined } = {}) {
     const opening = !open;
     if (opening) {
       open = true; drawer.hidden = false; write(CONSOLE_KEYS.open, '1');
-      doc.body.classList.add('xrb-console-open');
       applyHeight(height);
+      setWorkspaceScroll(true);
       if (sources === undefined && sourcePreset) { filters.sources = new Set(sourcePreset); sourcesTemporary = true; }
     }
     if (sources !== undefined) { filters.sources = new Set(sources); sourcesTemporary = false; write(CONSOLE_KEYS.sources, JSON.stringify([...filters.sources])); }
@@ -346,7 +361,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     if (!open) return;
     if (tab === 'jobs') jobsScroll = $('#activity-jobs').scrollTop;
     open = false; drawer.hidden = true; write(CONSOLE_KEYS.open, '0');
-    doc.body.classList.remove('xrb-console-open');
+    setWorkspaceScroll(false);
     // A temporary (page preset) source selection ends with this opening.
     if (sourcesTemporary) { filters.sources = readSet(CONSOLE_KEYS.sources); sourcesTemporary = false; }
     if (drawer.contains(doc.activeElement)) items.get(tab)?.focus();
@@ -734,7 +749,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   api.dispose = () => {
     disposed = true;
     detach(); own?.close(); own = null; drawer.remove();
-    doc.body.classList.remove('xrb-console-open');
+    setWorkspaceScroll(false);
     for (const button of items.values()) button.remove();
     bar?.querySelector(':scope > .xrb-status-spacer')?.remove();
     delete doc.xrbConsole;

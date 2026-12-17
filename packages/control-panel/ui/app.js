@@ -18,7 +18,8 @@ import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
 import { sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
-import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
+import {followLog, installJobLogCopy, installLogFollowing, readJobLog} from './job-log.js';
+import {showErrorDialog} from './error-dialog.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
@@ -32,7 +33,7 @@ import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
 import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
-import { isPanelNetworkError, PanelNetworkError } from './panel-availability.js';
+import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
 import {setHeaderRunStatus as setRunStatus} from './run-status.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
@@ -129,6 +130,39 @@ class ApiError extends Error {
 const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
+const pluginDiscoveryNote = document.createElement('span');
+pluginDiscoveryNote.className = 'muted';
+pluginDiscoveryNote.dataset.pluginDiscovery = '';
+pluginDiscoveryNote.setAttribute('role', 'status');
+statusBar.bar.insertBefore(pluginDiscoveryNote, statusBar.bar.querySelector('.xrb-status-spacer'));
+let pluginReadsWaiting = 0, pollingDiscovery = false, releaseForLegacyDiscovery;
+const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
+const provisionalViews = new Set();
+const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const nextPluginDelay = ms => Math.min(ms * 2, 5000);
+const paintPluginDiscovery = () => {
+  pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
+};
+
+// A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
+function watchPluginDiscovery(path) {
+  if (path) provisionalViews.add(path.split('?')[0]);
+  if (pollingDiscovery) return;
+  pollingDiscovery = true; paintPluginDiscovery();
+  void (async () => {
+    for (let delay = 500; ; delay = nextPluginDelay(delay)) {
+      await pluginDelay(delay);
+      const status = await fetch('/api/plugins/discovery', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
+        .then(res => res.ok ? res.json() : null).catch(() => null);
+      if (status?.checking !== false) continue;
+      const views = new Set(provisionalViews); provisionalViews.clear();
+      pollingDiscovery = false; paintPluginDiscovery();
+      if (views.has('/api/projects')) void loadProjects(true).catch(report);
+      if (views.has('/api/plugins/manage')) void loadManagedPlugins(true).catch(report);
+      return;
+    }
+  })();
+}
 
 const settingsWriter = new SettingsWriter({
   read: (id) => api('GET', projectUrl(id)),
@@ -197,7 +231,7 @@ async function withRunReceipt(id, send) {
   await platformFlow.settled(id);
   try { return await send(await runSettings.receipt(id)); }
   catch (error) {
-    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') await runSettings.reload(id).catch(() => {});
+    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void runSettings.reload(id).catch(() => {});
     throw error;
   }
 }
@@ -232,14 +266,29 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
     opts.headers['content-type'] = 'application/json';
   }
+  let retryingDiscovery = false;
   try {
-    const res = await fetch(path, opts);
-    const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
-    if (!res.ok) throw new ApiError(res.status, data);
-    return data;
+    for (let delay = 500; ; delay = nextPluginDelay(delay)) {
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
+      if (res.ok) {
+        if (res.headers.get('x-xrb-plugin-discovery') === 'checking') watchPluginDiscovery(path);
+        return data;
+      }
+      const error = new ApiError(res.status, data);
+      if (method !== 'GET' || !isPluginDiscoveryPending(error)) throw error;
+      // Older server processes can still return 503 until Restart. Never discard an existing view or replay a write.
+      if (!retryingDiscovery) {
+        retryingDiscovery = true; pluginReadsWaiting++; paintPluginDiscovery();
+        releaseForLegacyDiscovery();
+      }
+      await pluginDelay(delay);
+    }
   } catch (error) {
     if (isPanelNetworkError(error)) throw new PanelNetworkError(method, path, error);
     throw error;
+  } finally {
+    if (retryingDiscovery) { pluginReadsWaiting--; paintPluginDiscovery(); }
   }
 }
 
@@ -267,6 +316,11 @@ async function confirmable(path, body = {}) {
 
 function report(e) {
   if (isRestartingResponse(e)) return;
+  if (isPluginDiscoveryPending(e)) {
+    if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
+    toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });
+    return;
+  }
   // Both the explicit Restart dialog and Update's non-modal notice use the same restart lifecycle.
   if (isPanelNetworkError(e)) {
     if (document.xrbPanelRestarting || document.xrbSessionClosed) return;
@@ -295,14 +349,14 @@ function report(e) {
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';
   const data = typeof rawDetails === 'string' ? rawDetails : rawDetails ? JSON.stringify(rawDetails, null, 2) : '';
   const details = [rawMessage, data].filter((value, index, values) => value && values.indexOf(value) === index).join('\n\n');
-  ask({ title: 'Something went wrong', message: 'XR Build could not complete this action. Review or copy the details below.', details, closeOnly: true });
+  showErrorDialog({ title: 'Something went wrong', message: 'XR Build could not complete this action. Review or copy the details below.', details });
 }
 
 /**
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+function ask({ title, message = '', address = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -318,14 +372,6 @@ function ask({ title, message = '', address = '', details = '', input = null, li
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
   if (link) { termsLink.href = link; termsLink.textContent = 'Read the terms'; }
-  const detailsElement = $('#ask-details');
-  const detailsBlock = $('#ask-details-block');
-  const copyButton = $('#ask-copy');
-  detailsElement.textContent = details;
-  detailsBlock.hidden = !details;
-  detailsBlock.querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
-  // The shared copy confirmation: a "Copied" pill before the icon, as in every copy block.
-  copyButton.onclick = details ? () => copyWithStatus(copyButton, async () => details) : null;
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');
@@ -362,7 +408,6 @@ function ask({ title, message = '', address = '', details = '', input = null, li
       dlg.removeEventListener('cancel', onCancel);
       okBtn.onclick = null;
       inputElement.oninput = null;
-      copyButton.onclick = null;
       closeButton.onclick = null;
       $('#ask-cancel').onclick = null;
       if (dlg.open) dlg.close();
@@ -565,8 +610,8 @@ let projectsLoadSequence = 0;
  * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
  */
 let latestProjectsLoad = null;
-async function loadProjects() {
-  let load = loadProjectsOnce();
+async function loadProjects(afterDiscovery = false) {
+  let load = loadProjectsOnce(afterDiscovery);
   latestProjectsLoad = load;
   await load;
   while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
@@ -577,24 +622,24 @@ const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
  * The projects, read once. Before the first answer a panel that does not answer yet (starting, restarting) is waited
  * for quietly, keeping the page in its loading state; any other failure, or a panel still silent after the wait, throws.
  */
-async function firstProjectsAnswer() {
+async function firstProjectsAnswer(afterDiscovery) {
   const started = Date.now();
   for (;;) {
-    try { return await api('GET', '/api/projects'); }
+    try { return await api('GET', afterDiscovery ? '/api/projects?afterDiscovery=1' : '/api/projects'); }
     catch (error) {
       if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 }
-async function loadProjectsOnce() {
+async function loadProjectsOnce(afterDiscovery) {
   const sequence = ++projectsLoadSequence, slotEpoch = platformFlow.orderEpoch();
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
   // Read schemas and their renderer alongside projects, before the first settings render. Later loads use the cache.
   // A schema failure stays local to the controller section, never preventing the project list from opening.
-  try { [r] = await Promise.all([firstProjectsAnswer(), loadControllerMappings(api).catch(() => {})]); }
+  try { [r] = await Promise.all([firstProjectsAnswer(afterDiscovery), loadControllerMappings(api).catch(() => {})]); }
   catch (error) {
     // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
     if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }
@@ -637,9 +682,13 @@ async function loadProjectsOnce() {
       localStorage.setItem('panel.selected', next.id);
     } else localStorage.removeItem('panel.selected');
   }
-  // The selected app's Run settings arrive with it, so its first render already shows them.
+  // Normally the first render already has Run settings. A provisional inventory must not hide the workspace
+  // while the portable Run view waits for fresh capabilities. Its existing change callback redraws on arrival.
   const shown = selected();
-  if (shown?.manifest?.kind === 'app') await runSettings.reload(shown.id).catch(() => {});
+  if (shown?.manifest?.kind === 'app') {
+    const runView = runSettings.reload(shown.id).catch(() => {});
+    if (!provisionalViews.has('/api/projects')) await runView;
+  }
   if (sequence !== projectsLoadSequence) return;
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
@@ -5211,8 +5260,8 @@ async function openPackagerSettings(packager) {
   if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
   await showPage('plugins');
 }
-async function loadManagedPlugins() {
-  const inventory = await api('GET', '/api/plugins/manage');
+async function loadManagedPlugins(afterDiscovery = false) {
+  const inventory = await api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage');
   // A new inventory may follow a sign-in or a saved destination: plugin-supplied options are asked again.
   configChoiceCache.clear();
   state.managedPlugins = inventory.plugins;
@@ -6142,7 +6191,11 @@ function connect() {
   on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
   // The app's Run settings, or a library every app's settings refer to, changed here or in another page.
-  on('run-settings-changed', ({ projectId }) => { if (!projectId) void runSettings.reloadAll(); else if (runSettings.view(projectId)) void runSettings.reload(projectId).catch(() => {}); });
+  on('run-settings-changed', ({ projectId }) => {
+    const options = { forReceipt: true };
+    if (!projectId) void runSettings.reloadAll(options);
+    else if (runSettings.view(projectId)) void runSettings.reload(projectId, options).catch(() => {});
+  });
   on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
   on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
@@ -6185,9 +6238,16 @@ void projectDataReady.then(async () => {
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
 }).catch(report);
-await pageReady;
-if (initialPage === 'projects') await Promise.all([projectDataReady.catch(report),debugDataReady]);
+const initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
+await Promise.race([initialContentReady, legacyDiscovery]);
 void pageLoading.finish().then(() => document.body.classList.remove('workspace-pending'));
+// A legacy discovery refusal must not keep even the shell and console hidden while the initial reads retry.
+void legacyDiscovery.then(() => {
+  if (!document.body.hasAttribute('data-page-shell-pending')) return;
+  pageLoading.dispose();
+  document.body.classList.remove('workspace-pending');
+  $('#dashboard').removeAttribute('data-loading');
+});
 document.body.removeAttribute('data-xrb-scrollbar');
 connect();
 // A View job link needs the retained job map, not merely the page frame. Keep

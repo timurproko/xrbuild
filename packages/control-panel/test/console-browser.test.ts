@@ -20,8 +20,8 @@ async function fixture(t: TestContext, realRepo = false) {
   onTeardown(t, () => panel.close());
   return panel;
 }
-const ready = `document.querySelectorAll('.xrb-status-bar [data-console-item]').length===3 && !!document.xrbConsole`;
-const items = `[...document.querySelectorAll('.xrb-status-bar > button')].map(b=>b.dataset.statusItem??b.dataset.consoleItem)`;
+const ready = `['jobs','log','debug'].every(id=>document.querySelector('.xrb-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
+const items = `[...document.querySelectorAll('.xrb-status-bar > button')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
 test('the console opens from the status bar on every page, resizes, closes with Esc and remembers its tab, height and order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const panel = await fixture(t);
@@ -30,7 +30,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['restart', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
+      assert.deepEqual(await evaluate(items), ['more', 'restart', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
       assert.ok(await evaluate(`(()=>{const r=document.querySelector('[data-console-item="debug"]').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return b.right-r.right<60&&r.left>b.left+b.width/2})()`), `${page}: console items sit at the right end`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, `${page}: closed until asked`);
@@ -96,10 +96,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs']);
-    await until(`${items}.join()==='restart,rebuild,update,log,debug,jobs'`);
+    await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='restart,rebuild,update,log,debug,jobs'`);
+      await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs'], `${page}: one saved order`);
     }
 
@@ -286,40 +286,55 @@ test('each console tab scrolls as one full-width container down to its last item
   });
 });
 
-test('the console is an overlay: opening it adds page scroll only to bring content hidden under it into view', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+test('the open console shrinks the workspace scrollport without adding an outer page scrollbar', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityHeight','320')` });
-    for (const [width, height] of [[1600, 1000], [1280, 700]]) {
+    const until = async (js: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(js); };
+    const noOuterScroll = `document.scrollingElement.scrollHeight<=innerHeight+1 && document.scrollingElement.scrollTop===0 &&
+      ![...document.querySelectorAll('.xrb-scrollbar-y:not([hidden])')].some(b=>b.getAttribute('aria-controls')===document.scrollingElement.id)`;
+    const workspace = `document.querySelector('body > .xrb-workspace-layout:not([hidden])')`;
+    for (const [width, height] of [[1440, 900], [850, 740]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {
         await navigate(new URL(route, panel.url).href, ready, { loading: true });
-        await evaluate(`document.xrbConsole.hide()`); await sleep(150);
-        const closed = await evaluate(`document.documentElement.scrollHeight`);
-        await evaluate(`document.xrbConsole.show('debug')`); await sleep(150);
-        // Open, the page scrolls only as far as needed to bring its last content above the drawer.
-        const open = await evaluate(`(async()=>{const se=document.scrollingElement;se.scrollTop=1e6;await new Promise(requestAnimationFrame);const d=document.querySelector('#xrb-console').getBoundingClientRect(),m=document.querySelector('main'),end=m.getBoundingClientRect().bottom-parseFloat(getComputedStyle(m).paddingBottom);return {height:se.scrollHeight,room:Math.round(d.height),hidden:Math.round(end-d.top)}})()`);
-        assert.ok(open.height <= Math.max(height, closed + open.room + 30), `${route} at ${width}x${height}: opening adds no more scroll than the drawer covers`);
-        if (route !== '/hands/') assert.ok(open.hidden <= 1, `${route} at ${width}x${height}: scrolled to the end, the content ends above the drawer`);
-        else assert.equal(open.height, closed, 'Hands keeps its window-sized viewer under the drawer');
+        await evaluate(`document.xrbConsole.show('debug')`);
+        for (const [key, drawerHeight] of [['End', 160], ['Home', Math.round(height * .7)]] as const) {
+          await evaluate(`document.querySelector('.xrb-console-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
+          await sleep(100);
+          assert.ok(await evaluate(`(()=>{const m=${workspace}.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();
+            return Math.abs(m.bottom-d.top)<=1 && Math.round(d.height)===${drawerHeight} && (${noOuterScroll})})()`),
+            `${route} at ${width}x${height}: ${drawerHeight}px drawer leaves only the workspace scrollport above it`);
+        }
+        await evaluate(`document.xrbConsole.hide()`);
+        assert.equal(await evaluate(`getComputedStyle(document.body).paddingBottom`), '30px', 'closing restores only the status-bar reserve');
       }
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await navigate(panel.url, ready);
-    await evaluate(`document.xrbConsole.show('debug')`); await sleep(150);
-    assert.ok(await evaluate(`document.documentElement.scrollHeight<=innerHeight`), 'Apps with short content: no page scrollbar with the console open');
-    // Long page content: the page's scrollbar ends above the console, which spans the whole window width over it.
-    await evaluate(`{const filler=document.createElement('div');filler.style.height='3000px';document.querySelector('#workspace-content').append(filler);}`);
-    const pageBar = `document.querySelector('.xrb-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]')`;
-    for (let i = 0; i < 100 && !(await evaluate(`!!${pageBar}`)); i++) await sleep(40);
-    assert.ok(await evaluate(`(()=>{const bar=${pageBar}.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();return bar.bottom<=d.top+1&&d.left===0&&Math.abs(d.right-innerWidth)<1})()`), 'the page scrollbar stops above the console, which covers the full width');
-    await evaluate(`{const list=document.querySelector('.xrb-workspace-sidebar .nav-list, .xrb-workspace-sidebar');const f=document.createElement('div');f.style.height='3000px';f.className='probe-filler';list.append(f);}`); await sleep(300);
-    assert.ok(await evaluate(`(()=>{const d=document.querySelector('#xrb-console').getBoundingClientRect();const bars=[...document.querySelectorAll('.xrb-scrollbar')].filter(b=>{const t=document.getElementById(b.getAttribute('aria-controls'));return t&&!t.closest('.xrb-console')&&getComputedStyle(b).display!=='none'&&!b.hidden});return bars.length>1&&bars.every(b=>b.getBoundingClientRect().bottom<=d.top+1)})()`), 'every page scrollbar, including the sidebar one, stays behind the open console');
-    await evaluate(`document.querySelector('.probe-filler').remove()`);
-    assert.ok(await evaluate(`(async()=>{document.scrollingElement.scrollTop=1e6;await new Promise(requestAnimationFrame);const f=document.querySelector('#workspace-content').lastElementChild.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();return f.bottom<=d.top+1})()`), 'long content scrolls up fully above the open console');
-    await evaluate(`document.xrbConsole.hide()`); await sleep(150);
-    for (let i = 0; i < 100 && !(await evaluate(`!!${pageBar}`)); i++) await sleep(40);
-    assert.ok(await evaluate(`(()=>{const bar=${pageBar}.getBoundingClientRect(),s=document.querySelector('.xrb-status-bar').getBoundingClientRect();const end=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return bar.bottom<=s.top-end+1&&bar.bottom>s.top-end-10})()`), 'closed, it ends the page bottom padding above the status bar, mirroring its top');
+    await navigate(panel.url, `${ready} && !document.body.hasAttribute('data-xrb-scrollbar')`);
+    await evaluate(`{const filler=document.createElement('div'),style=document.createElement('style');
+      filler.id='fixture-content';filler.style.cssText='height:80px;grid-column:1/-1';
+      style.textContent='#dashboard > :not(#fixture-content){display:none!important}';document.head.append(style);${workspace}.append(filler);
+      document.xrbConsole.show('log');document.querySelector('.xrb-console-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));}`);
+    await until(`${noOuterScroll} && ${workspace}.scrollHeight<=${workspace}.clientHeight+1`);
+    await evaluate(`document.xrbConsole.hide()`);
+    await until(noOuterScroll);
+    await evaluate(`document.xrbConsole.show('log');document.querySelector('#fixture-content').style.height='3000px'`);
+    for (let i = 0; i < 100 && !panel.hub.size; i++) await sleep(20);
+    for (let i = 0; i < 120; i++) panel.hub.send('run-log', `${(i / 10).toFixed(3)} [host] Fixture line ${i}`);
+    await until(`!!document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"]') && !!document.querySelector('.xrb-scrollbar-y[aria-controls="activity-log"]')`);
+    const tracks = await evaluate(`(()=>{const page=${workspace}, log=document.querySelector('#activity-log'),d=document.querySelector('#xrb-console').getBoundingClientRect();
+      const track=e=>document.querySelector('.xrb-scrollbar-y[aria-controls="'+e.id+'"]')?.getBoundingClientRect();
+      const p=track(page),l=track(log);page.scrollTop=1e6;log.scrollTop=1e6;
+      return {workspace:!!p&&p.bottom<=d.top+1&&page.scrollTop>0,log:!!l&&l.top>=d.top&&l.bottom<=d.bottom&&log.scrollTop>0,
+        last:document.querySelector('#fixture-content').getBoundingClientRect().bottom<=d.top+1,outer:${noOuterScroll}}})()`);
+    assert.deepEqual(tracks, {workspace:true,log:true,last:true,outer:true}, 'workspace end and logs scroll independently in their own areas');
+    const position = await evaluate(`(${workspace}.scrollTop=160,${workspace}.scrollTop)`);
+    await evaluate(`document.xrbConsole.hide()`);
+    await sleep(150);
+    assert.equal(await evaluate(`document.scrollingElement.scrollTop`), position, 'closing returns to the same position in the ordinary page scroll');
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"],.xrb-scrollbar-y[aria-controls="activity-log"]')`), false, 'no workspace or drawer track remains duplicated when closed');
+    await evaluate(`document.xrbConsole.show('log')`);
+    assert.equal(await evaluate(`${workspace}.scrollTop`), position, 'opening transfers the same position into the workspace');
   });
 });
 
@@ -330,20 +345,18 @@ test('the console and status bar line up with the page content gutters on Apps',
     for (const width of [1500, 2200, 1000]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
       await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .xrb-tab')`);
-      // Restart shows only while needed (and not while Rebuild is): make it shown to measure its line.
-      await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
       const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
         const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
         return {sidebar:box('#projects').left,card:box('.component-settings-card').right,tab:box('#xrb-console [role="tab"]').left,chevron:box('.xrb-console-close').right,
-          restart:box('[data-status-item="restart"]').left,debug:[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect().right,
+          more:box('[data-status-menu="more"]').left,consoleEnd:[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect().right,
           line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
       const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);
       near(x.tab, x.sidebar, 'the first console tab starts at the sidebar card left edge');
       near(x.line.left, x.sidebar, 'console lists start at the sidebar card left edge');
-      near(x.restart, x.sidebar, 'Restart starts at the sidebar card left edge');
+      near(x.more, x.sidebar, 'More starts at the sidebar card left edge');
       near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');
       near(x.line.right, x.card, 'console lists end at the content card right edge');
-      near(x.debug, x.card, 'the last console item ends at the content card right edge');
+      near(x.consoleEnd, x.card, 'the last console item ends at the content card right edge');
       assert.equal(await evaluate(`(()=>{const look=e=>{const s=getComputedStyle(e,'::after'),c=getComputedStyle(e.closest('button'));return [e.className,s.width,s.height,s.borderRightWidth,s.borderBottomWidth,s.transform,s.borderRightColor,c.width,c.height].join()};return look(document.querySelector('.xrb-console-close .card-chevron'))===look(document.querySelector('.component-settings-card:not([data-collapsed]) .card-chevron'))})()`), true, 'the Hide chevron is the Settings card chevron');
     }
   });

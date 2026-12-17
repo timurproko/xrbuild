@@ -120,6 +120,7 @@ export class Interactor {
   private readonly now: () => number;
   /** While set, only targets inside this object take input (an open dialog): nothing behind it reacts. */
   private modal: THREE.Object3D | null = null;
+  private inputBlocked = false;
   private recordedBarrier = false;
   private neutralEvidence: ((hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }) | undefined;
   private rearm = new Map<number, { sequence: number | null; pinch: boolean; grab: boolean; armed: Set<AnyTarget> }>();
@@ -146,7 +147,19 @@ export class Interactor {
     for (const [id, c] of [...this.captures]) if (!this.inModal(c.target)) this.end(id, c, 'disabled');
   }
 
+  /** The app's current UI scope; suspending its draws need not close or replace the modal. */
+  get modalRoot(): THREE.Object3D | null { return this.modal; }
+
+  /** The host confirmation has its own input route, without replacing an app's modal scope. */
+  setInputBlocked(blocked: boolean): void {
+    this.inputBlocked = blocked;
+    if (!blocked) return;
+    for (const [id, c] of [...this.captures]) this.end(id, c, 'disabled');
+    for (const p of this.rays.values()) { p.ray = null; p.down = false; p.target = null; p.hit = null; }
+  }
+
   private inModal(t: AnyTarget): boolean {
+    if (this.inputBlocked) return false;
     if (!this.modal) return true;
     for (let o: THREE.Object3D | null = t.object; o; o = o.parent) if (o === this.modal) return true;
     return false;
@@ -337,6 +350,16 @@ export class Interactor {
     else this.directPaused.delete(handId);
   }
 
+  /** A fingertip already this close to a specific poke target must retreat before a newly opened control can arm. */
+  inPokeApproachZone(object: THREE.Object3D, world: THREE.Vector3): boolean {
+    for (const target of this.targets) {
+      if (target.kind !== 'poke' || target.object !== object || !target.enabled) continue;
+      const p = this.toLocal(this.frameOf(target), world), tune = this.tuningOf(target);
+      if (p.z - target.top < Math.max(.002, tune.holdLift) && this.insideWithMargin(target, p.x, p.y, tune.pokeMargin)) return true;
+    }
+    return false;
+  }
+
   /**
    * Metres from a hand's index fingertip or pinch point to the nearest enabled target it could take by touch (inside
    * an open modal only): a poke target's surface, a pinch or grab target's engage sphere, a volume's sphere. 0 inside
@@ -396,6 +419,9 @@ export class Interactor {
   pointerUp(): void {
     this.rayUp(MOUSE_ID);
   }
+
+  /** The eligible target under a ray, without moving or pressing it. */
+  targetUnder(ray: THREE.Ray): AnyTarget | null { return this.pick(ray)?.target ?? null; }
 
   /** Pointer cancelled (replay discontinuity, capture loss): ends a hold as `lost`, never a release activation. */
   pointerCancel(): void {
@@ -808,9 +834,11 @@ export class Interactor {
         local = r.intersectSphere(new THREE.Sphere(t.position, t.radius), new THREE.Vector3());
       }
       if (!local) continue;
-      const along = local.clone().sub(r.origin).dot(r.direction);  // metres along the ray: nearest wins
+      const world = this.toWorld(t, f, local);
+      // Compare in one frame. A shallow pill and the sheet behind it have different local z scales.
+      const along = world.clone().sub(ray.origin).dot(ray.direction);
       const rank = t.kind === 'pinch' || t.kind === 'grab' ? 1 : 0;
-      if (!best || rank < best.rank || (rank === best.rank && along < best.t)) best = { target: t, local, world: this.toWorld(t, f, local), t: along, rank };
+      if (!best || rank < best.rank || (rank === best.rank && along < best.t)) best = { target: t, local, world, t: along, rank };
     }
     return best;
   }

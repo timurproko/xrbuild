@@ -1,0 +1,2 @@
+/* Panel and gallery only. The packaged prerequisite host does not show this dialog. */
+dialog.xrb-error-dialog { width: min(540px, calc(100vw - 32px)); box-sizing: border-box; }
