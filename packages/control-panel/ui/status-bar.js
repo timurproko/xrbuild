@@ -158,10 +158,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** Shows only the highest needed action. */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    const shared = doc.xrbConsole, jobs = [...(shared?.jobs.values() ?? [])];
-    let last;
-    for (const job of jobs) if ((job.kind === 'update' || job.kind === 'host-rebuild' || job.kind === 'web-build' && job.title?.startsWith('rebuild:'))
-      && (!last || job.id > last.id)) last = job;
+    const shared = doc.xrbConsole, last = shared?.latestMaintenance;
     const updateBlocked = !!shared?.appRunning || !!doc.xrbPanelRestarting || items.get('update').button.getAttribute('aria-disabled') === 'true';
     // A closed session offers no maintenance: the stopped server could not run it.
     // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild; the refresh when its job

@@ -1,6 +1,9 @@
 // Job output rules shared by the panel server and its pages: which lines a long job keeps, the pipeline stage it is in,
 // and the progress its own lines report. The server and the page apply the same rules to the same lines.
 
+/** Only explicit maintenance attempts affect the status bar's recovery priority. */
+export const isMaintenanceAttempt = ({ kind, title }) => kind === 'update' || kind === 'host-rebuild' || kind === 'web-build' && title?.startsWith('rebuild:');
+
 /** The most lines one job keeps. */
 export const MAX_JOB_LINES = 2000;
 /** Lines a job never trims before ordinary output, up to a quarter of its lines: the plan, warnings, measurements, ends. */

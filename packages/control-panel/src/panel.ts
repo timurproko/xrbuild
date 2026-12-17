@@ -4008,10 +4008,10 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET jobs':
-        sendJson(res, 200, { jobs: this.jobs.list() });
+        sendJson(res, 200, { jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });
         return true;
       case 'POST jobs/clear':
-        sendJson(res, 200, { removed: this.jobs.clearFinished(), jobs: this.jobs.list() });
+        sendJson(res, 200, { removed: this.jobs.clearFinished(), jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });
         return true;
       case 'GET packages':
         sendJson(res, 200, { packages: await this.packages.list() });

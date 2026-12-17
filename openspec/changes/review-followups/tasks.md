@@ -2,8 +2,8 @@
 
 ## 1. Jobs Clear preserves the Update recovery chip
 
-- [ ] 1.1 Separate the latest maintenance attempt from job history and verify with job/status tests that Clear drops terminal jobs without changing the recovery decision or active blockers.
-- [ ] 1.2 In `status-bar-rebuild-browser.test.ts`, cover a failed Rebuild with Update available, clearing Jobs, refreshing the page, and a newer maintenance outcome that supersedes the failure.
+- [x] 1.1 Separate the latest maintenance attempt from job history and verify with job/status tests that Clear drops terminal jobs without changing the recovery decision or active blockers.
+- [x] 1.2 In `status-bar-rebuild-browser.test.ts`, cover a failed Rebuild with Update available, a delayed running snapshot for that same job after its terminal event, clearing Jobs, refreshing the page, and a newer maintenance outcome that supersedes the failure.
 
 ## 2. Queued errors surface after Retry progress closes
 
