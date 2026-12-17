@@ -73,3 +73,18 @@ test('headset inputs keep the hidden ray and model choices, and one field never 
   assert.deepEqual(runGroupValues({ render: { antialias: 'off', renderScale: 2 } } as any, 'render', { antialias: null }), { render: { renderScale: 2 } });
   assert.deepEqual(runGroupValues({ render: { antialias: 'off' } } as any, 'render', { antialias: null }), {});
 });
+test('Run settings a replaced folder left are reset with the confirmation, then read again', async () => {
+  const replaced = Object.assign(new Error('belong to another app'), { status: 409, data: { details: { reason: 'app-replaced' } } });
+  let refuse = true;
+  const sent: any[] = [];
+  const settings = createRunSettings({ route: (id: string) => `/api/projects/${id}`, changed: () => {},
+    request: async (method: string, route: string, body?: any) => {
+      if (method === 'GET') { if (refuse) throw replaced; return { platform: 'desktop', values: {}, workingRevision: 'w1', receipt: { revision: 'r1' } }; }
+      sent.push([method, route, body]); refuse = false; return { reset: ['x'], kept: [] };
+    } });
+  await assert.rejects(settings.ensure('a'));
+  assert.equal(settings.problem('a'), replaced); assert.equal(settings.view('a'), null);
+  const view = await settings.resetReplaced('a');
+  assert.deepEqual(sent, [['POST', '/api/projects/a/portable-run/reset', { confirm: 'replaced-app' }]]);
+  assert.equal(view.workingRevision, 'w1'); assert.equal(settings.problem('a'), null);
+});

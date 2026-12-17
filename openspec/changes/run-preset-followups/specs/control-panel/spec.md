@@ -28,7 +28,7 @@ When an app's Run documents belong to another folder that used the same name, th
 
 #### Scenario: Reset a replaced folder
 - **WHEN** the person confirms Reset Run settings for that app while it is stopped
-- **THEN** its working copy becomes empty and owned by the new folder, its Run platform and Debug overlay read as a new app's, and the library is unchanged
+- **THEN** the former folder's documents are removed, so its values, Run platform and Debug overlay read as a new app's, and the library is unchanged
 
 #### Scenario: Nothing to reset
 - **WHEN** Reset is requested for an app whose documents all belong to it or are missing

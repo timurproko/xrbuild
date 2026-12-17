@@ -7,12 +7,12 @@ import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
 import { deliveryChoice, manifestOn } from '../ui/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
-import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary } from './portable-run-store.ts';
+import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
-import { readActiveRunSlot, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
+import { readActiveRunSlot, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
 import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
 
 /** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
@@ -131,6 +131,18 @@ export class RunSettings {
     this.changed(p);
     return this.view(p);
   }
+  /**
+   * After the app's folder was replaced by another of the same name: removes only the Run documents that folder left, never this
+   * folder's own. Needs the explicit confirmation and a stopped app.
+   */
+  async resetReplaced(p: Project, body: unknown): Promise<PortableRunReset> {
+    const { confirm } = fields(body, ['confirm']);
+    if (confirm !== 'replaced-app') throw new HttpError(400, 'Confirm the reset of Run settings left by a replaced app folder');
+    if (this.running(p.id)) throw new HttpError(409, 'The app is running; reset its Run settings while it is stopped');
+    const reset = await resetReplacedPortableRunApp(this.workspace, (await this.app(p.key ?? p.id)).scope, RUN_LOCAL_COMPANIONS);
+    this.changed(p);
+    return reset;
+  }
   async editLibrary(body: unknown): Promise<PortableRunLibrary & { createdId?: string }> {
     const { platform, revision, edit } = fields(body, ['platform', 'revision', 'edit']);
     const saved = await mutatePortableRunLibrary(this.core, this.workspace, platformOf(platform), text(revision, 'Run preset library revision'), object(edit) as unknown as LibraryEdit);
@@ -150,6 +162,7 @@ export class RunSettings {
     if (route === 'GET portable-run') return this.view(p);
     if (route === 'PUT portable-run') return this.edit(p, await body());
     if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
+    if (route === 'POST portable-run/reset') return this.resetReplaced(p, await body());
     return undefined;
   }
 }

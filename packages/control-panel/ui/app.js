@@ -3459,6 +3459,23 @@ function sharedRun(p) {
   return !!entry && (entry.runPlatform.startsWith('core:') || !!runPlatformOn(platformChoiceOf(p.manifest), 'build'));
 }
 
+/**
+ * Run settings a former folder of this app's name left (the panel refuses them as `app-replaced`): the reason, which names the
+ * document, and Reset Run settings, which removes only those documents. Locked while the app runs.
+ */
+function replacedRunSettingsHtml(p) {
+  const problem = runSettings.problem(p.id);
+  if (problem?.data?.details?.reason !== 'app-replaced') return '';
+  const running = projectRunning(p);
+  return `<div class="run-settings-replaced xrb-stack" role="alert"><p class="field-error">${esc(problem.message)}</p><div><button type="button" class="small" data-run-settings-reset ${running ? 'disabled data-tooltip="Stop the app to reset its Run settings"' : ''}>Reset Run settings</button></div></div>`;
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-run-settings-reset]'), p = selected();
+  if (!button || button.disabled || !p) return;
+  button.disabled = true;
+  runSettings.resetReplaced(p.id).catch(report).finally(() => { button.disabled = false; renderDetail(true); });
+});
+
 // Run presets: each platform's named values, kept by the panel. Applying one copies its values to the app; only Save preset
 // writes one. Run, Build and Publish use the values the app shows.
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
@@ -3921,7 +3938,7 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const collapsed = settingsCollapsed();
-  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${lower}</form></section>` : '';
+  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${replacedRunSettingsHtml(p)}${lower}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>

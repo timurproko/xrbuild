@@ -16,10 +16,11 @@ Follow-ups recorded in the Automation notes of #233, #235 and #234 and in their 
   `applyEdit`, never `edit.action` again.
 - **Replaced app folder.** The refusals "These portable Run settings belong to another app that used this name" and the companion
   variant gain the document's workspace-relative path (`config/projects/<hash>/<file>`) and `{ reason: 'app-replaced' }`. A new
-  store function `resetReplacedPortableRunApp(workspace, app)` replaces, each under its own lock and current revision, exactly the
-  documents of this app's address whose owner fingerprint is another folder's: the working copy becomes an empty one owned by this
-  folder, and the companions (`active-run-slot.json`, `run-local.json`) are retired. Documents this folder owns, unreadable ones and
-  the library are never touched; nothing to reset answers 409. Route: `POST /api/projects/<id>/portable-run/reset` with
+  store function `resetReplacedPortableRunApp(workspace, app, companions)` removes, each under its own lock and only while it is still
+  the revision that was read, exactly the documents of this app's address whose owner fingerprint is another folder's: the working
+  copy and the companions (`active-run-slot.json`, `run-local.json`). An absent document reads as a new app's (empty values, the
+  seeded Run platform, overlay Off), and the next write is owned by this folder. Documents this folder owns, unreadable ones and the
+  library are never touched; nothing to reset answers 409. `retirePortableFile` gains an optional expected revision for this. Route: `POST /api/projects/<id>/portable-run/reset` with
   `{ confirm: 'replaced-app' }`, refused while the app runs. Settings shows the refusal with a **Reset Run settings** button that
   calls it and reads again. *Alternative:* message only, manual file deletion — refused, the panel would have no way out of its own
   refusal.
@@ -64,7 +65,7 @@ reading the local revision again each time; a different failure is reported as t
 
 ## Risks
 
-- The reset retires companion documents of another folder; the Run platform falls back to the app's seed and the overlay to Off, which
+- The reset removes the documents of another folder; the Run platform falls back to the app's seed and the overlay to Off, which
   is what a new app has.
 - Overlay Off before a 0→n write is a write that can land while the selection write fails; the result is Off with no layouts, already
   the required state.

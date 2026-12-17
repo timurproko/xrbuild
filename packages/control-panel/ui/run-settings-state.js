@@ -117,6 +117,16 @@ export function createRunSettings({ request, route, changed }) {
       const preset = view.presets?.find(item => item.id === presetId);
       return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
     }, working),
+    /**
+     * The app's Run documents were left by a former folder of its name (409 `app-replaced`): removes only those, then reads
+     * again. The confirmation is the person's press of Reset Run settings.
+     */
+    async resetReplaced(id) {
+      const app = of(id);
+      await request('POST', `${route(id)}/portable-run/reset`, { confirm: 'replaced-app' });
+      app.problem = null;
+      return reload(id);
+    },
     /** The working revision of what was last served (no edit under way counted). */
     workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,
     /** `pendingMonitor` is the picked screen until the panel names its slot. */

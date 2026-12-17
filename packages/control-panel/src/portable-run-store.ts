@@ -217,6 +217,9 @@ function workingFile(workspace: string, scope: AppScope): PortableFile {
   const hash = sha256(['portable-run-working/v1', scope.core, scope.projects, scope.key]).slice(0, 24);
   return { core: scope.core, workspace, relative: `config/projects/${hash}/portable-run-working.json`, label: 'The app\'s portable Run settings', limit: WORKING_BYTES, scope: [scope.fingerprint] };
 }
+/** A document a former folder of this name left: named, so it can be reviewed, and resettable from Settings. */
+const replaced = (file: PortableFile, subject: string) => new HttpError(409,
+  `${subject} to another app that used this name; review ${file.relative} in the workspace, or use Reset Run settings`, { reason: 'app-replaced', document: file.relative });
 const assertCurrent = async (scope: AppScope) => {
   if (await appFingerprint(scope.root, scope.source) !== scope.fingerprint) throw new HttpError(409, 'The app folder was replaced; reload the projects');
 };
@@ -230,7 +233,7 @@ function entriesOf(file: PortableFile, scope: AppScope, bytes: Buffer | null): P
       return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: presetId(entry.previousPresetId) } : {}) }];
     })) as PortableRunEntries };
   }, ['appFingerprint', 'entries']);
-  if (owner !== scope.fingerprint) throw new HttpError(409, 'These portable Run settings belong to another app that used this name');
+  if (owner !== scope.fingerprint) throw replaced(file, 'These portable Run settings belong');
   return entries;
 }
 /** Commits one change of one platform's entry; `sources` are locked first and rechecked with the destination. */
@@ -305,7 +308,7 @@ export function portableRunCompanion<T extends object>(workspace: string, app: P
   const valueOf = (bytes: Buffer | null): T | null => {
     if (!bytes) return null;
     const { owner, value } = decode(file, bytes, raw => ({ owner: raw.appFingerprint, value: parse(raw) }), ['appFingerprint', ...keys]);
-    if (owner !== scope.fingerprint) throw new HttpError(409, `${label} belongs to another app that used this name`);
+    if (owner !== scope.fingerprint) throw replaced(file, `${label} belongs`);
     return value;
   };
   return {
@@ -325,4 +328,36 @@ export function portableRunCompanion<T extends object>(workspace: string, app: P
       return { value: saved!, revision: committed.revision };
     },
   };
+}
+
+// ---- Reset after a replaced folder ----
+/** A companion document of the app's address, by file name, with the fields it stores beside its owner. */
+export interface PortableRunCompanionFile { name: string; label: string; keys: string[] }
+export interface PortableRunReset { reset: string[]; kept: Array<{ document: string; reason: string }> }
+/**
+ * Removes, each at the revision it was read with, exactly the app's Run documents that a former folder of this name owns: the
+ * working copy and the named companions. Documents this folder owns, unreadable ones and the preset library are never touched;
+ * an absent document reads as a new app's. Refused when there is nothing to reset.
+ */
+export async function resetReplacedPortableRunApp(workspace: string, app: PortableRunAppScope, companions: readonly PortableRunCompanionFile[]): Promise<PortableRunReset> {
+  const scope = scopeOf(app), working = workingFile(workspace, scope);
+  await assertCurrent(scope);
+  const documents = [{ file: working, keys: ['appFingerprint', 'entries'] },
+    ...companions.map(({ name, label, keys }) => ({ file: { ...working, relative: working.relative.replace(/[^/]+$/, name), label, limit: 4096 }, keys: ['appFingerprint', ...keys] }))];
+  const result: PortableRunReset = { reset: [], kept: [] };
+  for (const { file, keys } of documents) {
+    const keep = (error: unknown) => { result.kept.push({ document: file.relative, reason: error instanceof Error ? error.message : String(error) }); };
+    let snapshot: Awaited<ReturnType<typeof readPortableFile>>, owner: unknown;
+    try {
+      snapshot = await readPortableFile(file);
+      if (!snapshot.bytes) continue;
+      owner = decode(file, snapshot.bytes, raw => raw.appFingerprint, keys);
+    } catch (error) { keep(error); continue; }
+    if (owner === scope.fingerprint) continue;
+    const retired = await retirePortableFile(file, snapshot.revision);
+    if (retired.result === 'retired') result.reset.push(file.relative);
+    else if (retired.result === 'kept') keep(retired.reason);
+  }
+  if (!result.reset.length) throw new HttpError(409, result.kept.length ? `Nothing was reset: ${result.kept[0].reason}` : 'These Run settings belong to this app; there is nothing to reset', result);
+  return result;
 }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { runPlatformSeed } from '../ui/portable-run-adapter.js';
 import { HttpError } from './http.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
-import { portableRunCompanion, type PortableRunAppScope } from './portable-run-store.ts';
+import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';
 import type { RunPlatform } from './portable-run-values.ts';
 import type { Manifest } from './projects.ts';
 
@@ -19,7 +19,11 @@ export function runSlotSeed(manifest: Pick<Manifest, 'target' | 'platform'> | nu
   return { input, platform: runPlatformSeed(input) };
 }
 
-const slotFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, 'active-run-slot.json', 'The app\'s Run platform', ['activeRunPlatform'], raw => {
+const SLOT: PortableRunCompanionFile = { name: 'active-run-slot.json', label: 'The app\'s Run platform', keys: ['activeRunPlatform'] };
+const LOCAL: PortableRunCompanionFile = { name: 'run-local.json', label: 'The app\'s local Run settings', keys: ['debugOverlayEnabled'] };
+/** Every document this module keeps beside an app's working copy, for a reset after its folder was replaced. */
+export const RUN_LOCAL_COMPANIONS: readonly PortableRunCompanionFile[] = [SLOT, LOCAL];
+const slotFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, SLOT.name, SLOT.label, SLOT.keys, raw => {
   if (!isRunPlatform(raw.activeRunPlatform)) throw new Error('Run platform is invalid');
   return { activeRunPlatform: raw.activeRunPlatform };
 });
@@ -44,7 +48,7 @@ export async function saveActiveRunSlot(workspace: string, app: PortableRunAppSc
 }
 
 export interface RunLocalSettings { debugOverlayEnabled: boolean; revision: string }
-const localFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, 'run-local.json', 'The app\'s local Run settings', ['debugOverlayEnabled'], raw => {
+const localFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, LOCAL.name, LOCAL.label, LOCAL.keys, raw => {
   if (typeof raw.debugOverlayEnabled !== 'boolean') throw new Error('Debug overlay switch is invalid');
   return { debugOverlayEnabled: raw.debugOverlayEnabled };
 });

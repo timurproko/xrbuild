@@ -70,3 +70,22 @@ test('the Debug overlay switch is saved only while the app is stopped', async t 
   try { await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: on.localRevision }); } finally { Object.defineProperties(runner, { busy: { ...busy, configurable: true }, projectId: { ...id, configurable: true } }); }
   assert.equal((await f.ok('GET', 'portable-run')).debugOverlayEnabled, true);
 });
+test('Reset after a replaced folder needs its confirmation and a stopped app, and never touches this folder\'s own documents', async t => {
+  const f = await fixture(t), view = await f.ok('GET', 'portable-run');
+  await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
+  await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: (await f.ok('GET', 'portable-run')).localRevision });
+  const folder = path.join(f.workspace, 'config/projects'), snapshot = async () => {
+    const names = (await fs.readdir(folder, { recursive: true })).filter(name => name.endsWith('.json')).sort();
+    return Promise.all(names.map(async name => [name, await fs.readFile(path.join(folder, name), 'utf8')]));
+  };
+  const before = await snapshot(); assert.ok(before.length >= 2); f.sent.length = 0;
+  for (const body of [{}, { confirm: true }, { confirm: 'yes' }, { confirm: 'replaced-app', force: true }]) await f.refused(400, 'POST', 'portable-run/reset', body);
+  const runner = f.panel.runner, busy = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'busy')!, id = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'projectId')!;
+  Object.defineProperties(runner, { busy: { configurable: true, get: () => true }, projectId: { configurable: true, get: () => 'launcher' } });
+  try { assert.match((await f.refused(409, 'POST', 'portable-run/reset', { confirm: 'replaced-app' })).error, /running/); }
+  finally { Object.defineProperties(runner, { busy: { ...busy, configurable: true }, projectId: { ...id, configurable: true } }); }
+  // Every document belongs to this folder: there is nothing to reset, and nothing changes.
+  assert.match((await f.refused(409, 'POST', 'portable-run/reset', { confirm: 'replaced-app' })).error, /nothing to reset/);
+  assert.deepEqual(await snapshot(), before); assert.deepEqual(f.sent, []);
+  const after = await f.ok('GET', 'portable-run'); assert.equal(after.values.general.fullscreen, true); assert.equal(after.debugOverlayEnabled, true);
+});
