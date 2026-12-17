@@ -61,17 +61,13 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     protectedAuthor ||= protectedAuthorBytes;
     // Only the ordinary author verdict uses raster structure. Branding, protected bytes, credentials and exact v1
     // findings still inspect the whole file. Bound each metadata scan so pixel framing cannot affect its verdict.
-    if (pixels && !author) {
-      const metadata = (from: number, to: number) => {
-        const start = Math.max(from, base), limit = Math.min(to, base + bytes.length);
-        if (start >= limit) return false;
-        return texts(bytes.subarray(start - base, limit - base)).some(({ text, width, start: alignment }) =>
-          pathCandidates(text, binary).some(candidate => {
-            const offset = start + alignment + candidate.index * width;
-            return offset >= processed && offset < end && candidate.stringEvidence;
-          }));
-      };
-      author = metadata(0, pixels.start) || metadata(pixels.end, Infinity);
+    if (pixels && !author && pixels.end < base + bytes.length) {
+      const start = Math.max(pixels.end, base);
+      author = texts(bytes.subarray(start - base)).some(({ text, width, start: alignment }) =>
+        pathCandidates(text, true).some(candidate => {
+          const offset = start + alignment + candidate.index * width;
+          return offset >= processed && offset < end && candidate.stringEvidence;
+        }));
     }
     for (const { text, width, start } of texts(bytes)) {
       marker ||= MARKER.test(text);
@@ -93,7 +89,10 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     }
   };
   try {
-    if (/\.hdr$/i.test(relative)) pixels = await radiancePixels(handle, range?.offset ?? 0, range?.size ?? (await handle.stat()).size, signal);
+    if (/\.hdr$/i.test(relative)) {
+      pixels = await radiancePixels(handle, range?.offset ?? 0, range?.size ?? (await handle.stat()).size, signal);
+      if (pixels) author = containsDeliveryPath(pixels.header);
+    }
     const stream = range ? (range.size ? handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024, start: range.offset, end: range.offset + range.size - 1 }) : []) : handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 });
     for await (const chunk of stream) {
       signal?.throwIfAborted();

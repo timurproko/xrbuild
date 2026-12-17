@@ -40,6 +40,34 @@ test('a stale edit goes back to what another page saved, and later edits start f
   assert.deepEqual((await w.accept()).values, { general: { inputs: ['mouse'], fullscreen: false } });
 });
 
+test('slow discovery rolls back a refused save immediately and refreshes out of band', async () => {
+  const staleRecovery = Promise.withResolvers<any>();
+  const view = (values: any, revision: string) => ({ platform: 'desktop', values, workingRevision: revision, receipt: { platform: 'desktop', revision } });
+  let saved = view({ general: { fullscreen: false } }, 'r1'), reads = 0, writes = 0;
+  const refusal = Object.assign(new Error('Plugin discovery is still running.'), { status: 503, data: { details: { code: 'plugin-discovery-pending' } } });
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method, _route, body) {
+    if (method === 'GET') return ++reads === 2 ? staleRecovery.promise : saved;
+    if (++writes === 1) throw refusal;
+    return saved = view(body.values, 'r2');
+  } });
+  await settings.ensure('sample');
+  const previous = saved;
+  let refused;
+  const attempt = settings.edit('sample', fullscreen(true)).catch(error => { refused = error; });
+  assert.equal(settings.view('sample').values.general.fullscreen, true, 'the edit is optimistic');
+  try {
+    await flush();
+    assert.equal(reads, 2, 'the recovery read is still waiting for discovery');
+    assert.equal(refused, refusal);
+    assert.equal(settings.saving('sample'), false);
+    assert.equal(settings.view('sample').values.general.fullscreen, false);
+    await settings.edit('sample', fullscreen(true));
+    assert.equal(writes, 2, 'the next edit did not wait for the recovery read');
+  } finally { staleRecovery.resolve(previous); await attempt; }
+  await settings.settled('sample');
+  assert.equal(settings.view('sample').receipt.revision, 'r2', 'a late read cannot overwrite the next save');
+});
+
 test('an edit of one platform is never written to the platform chosen before it was saved', async () => {
   const w = world({ general: { fullscreen: true } }); await w.settings.ensure('a');
   void w.settings.platform('a', 'browser');

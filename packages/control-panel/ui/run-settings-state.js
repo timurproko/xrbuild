@@ -2,6 +2,7 @@
 // edit of an app is written at a time, each over the revision the one before it returned; a refused edit goes back to what is
 // saved. The panel owns the platform, the values and the receipt; nothing here is kept in the browser.
 import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.js';
+import { isPluginDiscoveryPending } from './panel-availability.js';
 
 /** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
 const RETIRED_CHOICES = ['panel.runPreset.', 'panel.debugPreset.', 'panel.debugLastPreset.'];
@@ -46,14 +47,25 @@ function matched(view) {
 export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
   const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, stale: false, problem: null }); return apps.get(id); };
-  const read = (id, app) => request('GET', `${route(id)}/portable-run`).then(view => { app.view = view; app.problem = null; return view; }, error => { app.problem = error; throw error; });
+  const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
+    if (current()) { app.view = view; app.problem = null; }
+    return view;
+  }, error => { if (current()) app.problem = error; throw error; });
   /** Read again after the writes under way, so an older answer never replaces a newer one. */
   function reload(id) {
     const app = of(id);
     app.stale = true;
     return app.reading ??= (async () => {
       try {
-        while (app.stale) { await app.queue; app.stale = false; await read(id, app); if (app.stale) changed(id); }
+        while (app.stale) {
+          const queue = app.queue;
+          await queue;
+          if (queue !== app.queue) continue;
+          app.stale = false;
+          await read(id, app, () => queue === app.queue);
+          if (queue !== app.queue) app.stale = true;
+          if (app.stale) changed(id);
+        }
         return app.view;
       } finally { app.reading = null; changed(id); }
     })();
@@ -73,8 +85,11 @@ export function createRunSettings({ request, route, changed }) {
         if (view?.receipt) app.view = view; else await read(id, app);
         return app.view;
       } catch (error) {
-        // Stale or refused: what is saved now shows again, and the next edit starts from it.
-        await read(id, app).catch(() => {});
+        // Discovery refused this write before touching settings. Restore the last saved view immediately and
+        // refresh after the queue releases: the read may wait for discovery, but later edits must not wait on it.
+        if (isPluginDiscoveryPending(error)) void reload(id).catch(() => {});
+        // A revision conflict needs the winning values before the next write.
+        else await read(id, app).catch(() => {});
         throw error;
       } finally {
         if (edit) app.edits.splice(app.edits.indexOf(edit), 1);

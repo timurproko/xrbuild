@@ -4,12 +4,14 @@ const HEADER_LIMIT = 64 * 1024;
 const READ_SIZE = 1024 * 1024;
 
 /** Recognize only a complete modern RGBE raster. Any unsupported or malformed row falls back to the ordinary scan. */
-export async function radiancePixels(file: FileHandle, offset: number, size: number, signal?: AbortSignal): Promise<{ start: number; end: number } | null> {
+export async function radiancePixels(file: FileHandle, offset: number, size: number, signal?: AbortSignal): Promise<{ end: number; header: string } | null> {
   const head = Buffer.alloc(Math.min(size, HEADER_LIMIT));
   const { bytesRead } = await file.read(head, 0, head.length, offset);
   const text = head.toString('latin1', 0, bytesRead);
-  const header = /^(?:#\?RADIANCE|#\?RGBE)\r?\n(?:[\x20-\x7e\t]+\r?\n)+\r?\n[+-]([XY]) ([1-9]\d*) [+-]([XY]) ([1-9]\d*)\r?\n/.exec(text);
-  if (!header || header[1] === header[3] || header[0].match(/^FORMAT=.*$/gm)?.join('') !== 'FORMAT=32-bit_rle_rgbe') return null;
+  const header = /^(?:#\?RADIANCE|#\?RGBE)\r?\n(?:[\x20-\x7e\t]+\r?\n)+\r?\n[ \t]*[+-]([XY])[ \t]+([1-9]\d*)[ \t]+[+-]([XY])[ \t]+([1-9]\d*)[ \t]*\r?\n/.exec(text);
+  if (!header || header[1] === header[3]) return null;
+  const formats = header[0].match(/^[ \t]*FORMAT[ \t]*=.*$/gm);
+  if (formats?.length !== 1 || !/^FORMAT[ \t]*=[ \t]*32-bit_rle_rgbe$/.test(formats[0].trim())) return null;
   const rows = Number(header[2]), width = Number(header[4]), start = header[0].length;
   if (width < 8 || width > 32767 || rows > (size - start) / (4 + 8 * Math.ceil(width / 127))) return null;
 
@@ -39,5 +41,5 @@ export async function radiancePixels(file: FileHandle, offset: number, size: num
       }
     }
   }
-  return { start, end: at };
+  return { end: at, header: header[0] };
 }
