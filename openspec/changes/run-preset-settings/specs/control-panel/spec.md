@@ -54,6 +54,10 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 - **THEN** the control shows that authorized run's value, the match still uses saved portable intent, and Stop restores the saved value even if an old response arrives late
 - **AND** actions changing or saving portable settings in the library are locked for the running app, without disabling Stop
 
+#### Scenario: Identical presets
+- **WHEN** more than one preset in the current platform list matches the working values
+- **THEN** the previous choice wins only if it matches; otherwise stable list order decides, without writing any preset
+
 ### Requirement: Collapsed Settings shows sections as tabs
 
 Collapsed Settings SHALL show one section at a time. Default order SHALL be GENERAL, MOUSE, HANDS, DEBUG, RENDER, then APP after a divider. Only the first five are reorderable. Expanded Settings SHALL stack the same visible sections in the same order. Only the chevron SHALL toggle collapse.
@@ -154,6 +158,10 @@ On supported platforms, Debug Settings SHALL show Overlay enablement from revisi
 - **WHEN** the last layout is removed from the working selection or deleted in standalone Debug, then the panel reloads and the person selects a new layout
 - **THEN** the accepted app-local enablement is Off and the next admitted operation keeps it Off until an explicit toggle On
 - **AND** there is no rewrite of a previously admitted run or delivery snapshot
+
+#### Scenario: Overlay off while idle
+- **WHEN** the person explicitly saves Off while the app is idle with a nonempty layout selection
+- **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
 
 ### Requirement: The Perspective switch says what on means
 

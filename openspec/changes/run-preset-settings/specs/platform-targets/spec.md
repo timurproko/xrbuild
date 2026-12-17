@@ -58,6 +58,14 @@ The panel SHALL retain the existing selection slot behavior between Run and Buil
 - **WHEN** a platform save is refused
 - **THEN** cards and Settings return to the accepted platform and do not leave a menu bound to the refused choice
 
+#### Scenario: Browser settings with a Station target
+- **WHEN** the active Run slot is Browser and the paired Build target is Station, including after reload
+- **THEN** Build and Export admit Browser intent and validate their delivery projection independently, and lower Settings still shows Browser's values and presets
+
+#### Scenario: Headset slot on Publish
+- **WHEN** Headset is the saved active Run platform and the person switches to Publish or publishes from a second client
+- **THEN** lower Settings shows Headset's values and the admitted settings are Headset's, without a temporary Browser choice replacing them
+
 ### Requirement: Shared platform Run declaration
 
 The panel SHALL use the checked declaration for current-platform General controls, defaults, binding semantics, applicability and option labels. Portable preset storage and matching SHALL use checked portable intent rather than arbitrary manifest paths, summary values or session overrides.
