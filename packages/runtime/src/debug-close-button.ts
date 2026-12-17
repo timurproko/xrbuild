@@ -90,15 +90,18 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   let restoreFocus: HTMLElement | null = null;
   let guard: { until: number; handHeld(hands: SceneHand[]): boolean; neutralFrame: boolean } | null = null;
   const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>();
-  const appKeys = new Map<string, { target: EventTarget; key: string; code: string; location: number }>();
+  const appKeys = new Map<string, { target: EventTarget; init: KeyboardEventInit; keyCode: number; which: number }>();
   const releasedAtTakeover = new WeakSet<Event>();
   const releaseAppKeys = () => {
     const held = [...appKeys];
     appKeys.clear();
     for (const [id] of held) claimedKeys.add(id);
-    for (const [, { target, key, code, location }] of held) {
+    for (const [, { target, init, keyCode, which }] of held) {
       const dispatch = (destination: EventTarget) => {
-        const release = new KeyboardEvent('keyup', { key, code, location, bubbles: true, composed: true, cancelable: true });
+        const release = new KeyboardEvent('keyup', { ...init, bubbles: true, composed: true, cancelable: true });
+        // The constructor does not initialize the legacy numeric identity used by some app key maps.
+        Object.defineProperty(release, 'keyCode', { value: keyCode });
+        Object.defineProperty(release, 'which', { value: which });
         releasedAtTakeover.add(release);
         destination.dispatchEvent(release);
       };
@@ -335,8 +338,10 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     if (claimedKeys.has(id)) { absorb(event); return; }
     if (!blocking()) {
       if (event.isTrusted && event.type === 'keydown' && !appKeys.has(id)) {
+        // From outside a closed shadow root, the original target visible in the path is its host.
         const target = event.composedPath()[0] ?? event.target;
-        if (target) appKeys.set(id, { target, key: event.key, code: event.code, location: event.location });
+        const { key, code, location, ctrlKey, shiftKey, altKey, metaKey, keyCode, which } = event;
+        if (target) appKeys.set(id, { target, init: { key, code, location, ctrlKey, shiftKey, altKey, metaKey }, keyCode, which });
       }
       return;
     }
