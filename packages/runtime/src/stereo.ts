@@ -121,6 +121,13 @@ export interface EyePair {
   right: Vec3;
 }
 
+/** A raw SBS window addresses each eye half; a woven display's pointer already spans the physical panel. */
+export function pointerEyePosition(u: number, stereo: boolean, spansPanel: boolean): { u: number; eye: 'left' | 'right' | null } {
+  if (!stereo || spansPanel) return { u, eye: null };
+  const eye = u >= 0.5 ? 'right' : 'left';
+  return { u: Math.min(1, eye === 'right' ? (u - 0.5) * 2 : u * 2), eye };
+}
+
 export function nominalEyes(): EyePair {
   const [x, y, z] = NOMINAL_EYE;
   return { left: [x - IPD_M / 2, y, z], right: [x + IPD_M / 2, y, z] };
@@ -200,20 +207,21 @@ export class StereoRenderer {
   }
 
   /** One eye into the current viewport: through the anti-aliasing passes when the app chose some. */
-  private draw(scene: THREE.Scene, camera: THREE.Camera): void {
+  private draw(scene: THREE.Scene, camera: THREE.Camera, foreground?: (camera: THREE.Camera) => void): void {
     if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
     else this.renderer.render(scene, camera);
+    foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
   }
 
   /** Renders both eyes, or the configured orthographic camera directly in mono. */
-  render(scene: THREE.Scene, head: AppCamera, eyes: EyePair): void {
+  render(scene: THREE.Scene, head: AppCamera, eyes: EyePair, foreground?: (camera: THREE.Camera) => void): void {
     this.syncHeadCamera(head);
     const r = this.renderer;
     if (!this._stereo && (head as THREE.OrthographicCamera).isOrthographicCamera) {
       r.setScissorTest(false);
       r.setViewport(0, 0, this.eyeW, this.eyeH);
       this.onBeforePass?.();
-      this.draw(scene, head);
+      this.draw(scene, head, foreground);
       this.onPass?.();
       return;
     }
@@ -223,7 +231,7 @@ export class StereoRenderer {
       r.setScissorTest(false);
       r.setViewport(0, 0, this.eyeW, this.eyeH);
       this.onBeforePass?.();
-      this.draw(scene, this.leftCamera);
+      this.draw(scene, this.leftCamera, foreground);
       this.onPass?.();
       return;
     }
@@ -233,12 +241,12 @@ export class StereoRenderer {
     r.setViewport(0, 0, this.eyeW, this.eyeH);
     r.setScissor(0, 0, this.eyeW, this.eyeH);
     this.onBeforePass?.();
-    this.draw(scene, this.leftCamera);
+    this.draw(scene, this.leftCamera, foreground);
     this.onPass?.();
     r.setViewport(this.eyeW, 0, this.eyeW, this.eyeH);
     r.setScissor(this.eyeW, 0, this.eyeW, this.eyeH);
     this.onBeforePass?.();
-    this.draw(scene, this.rightCamera);
+    this.draw(scene, this.rightCamera, foreground);
     this.onPass?.();
     r.setScissorTest(false);
     r.setViewport(0, 0, this.eyeW * 2, this.eyeH);

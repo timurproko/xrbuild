@@ -40,6 +40,101 @@ test('a stale edit goes back to what another page saved, and later edits start f
   assert.deepEqual((await w.accept()).values, { general: { inputs: ['mouse'], fullscreen: false } });
 });
 
+test('slow discovery rolls back a refused save immediately and refreshes out of band', { timeout: 3000 }, async () => {
+  const staleRecovery = Promise.withResolvers<any>();
+  const view = (values: any, revision: string) => ({ platform: 'desktop', values, workingRevision: revision, receipt: { platform: 'desktop', revision } });
+  let saved = view({ general: { fullscreen: false } }, 'r1'), reads = 0, writes = 0;
+  const refusal = Object.assign(new Error('Plugin discovery is still running.'), { status: 503, data: { details: { code: 'plugin-discovery-pending' } } });
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method, _route, body) {
+    if (method === 'GET') return ++reads === 2 ? staleRecovery.promise : saved;
+    if (++writes === 1) throw refusal;
+    return saved = view(body.values, 'r2');
+  } });
+  await settings.ensure('sample');
+  const previous = saved;
+  let refused;
+  const attempt = settings.edit('sample', fullscreen(true)).catch(error => { refused = error; });
+  assert.equal(settings.view('sample').values.general.fullscreen, true, 'the edit is optimistic');
+  try {
+    await flush();
+    assert.equal(reads, 2, 'the recovery read is still waiting for discovery');
+    assert.equal(refused, refusal);
+    assert.equal(settings.saving('sample'), false);
+    assert.equal(settings.view('sample').values.general.fullscreen, false);
+    const sends: string[] = [];
+    const build = settings.receipt('sample').then(receipt => { sends.push(receipt.revision); });
+    await flush();
+    assert.deepEqual(sends, ['r1'], 'Build reaches its send boundary with the saved receipt while recovery remains stalled');
+    await build;
+    await settings.edit('sample', fullscreen(true));
+    assert.equal(writes, 2, 'the next edit did not wait for the recovery read');
+  } finally { staleRecovery.resolve(previous); await attempt; }
+  await flush();
+  assert.ok(reads >= 3, 'the obsolete recovery answer was replaced with a fresh read');
+  assert.equal(settings.view('sample').receipt.revision, 'r2', 'a late read cannot overwrite the next save');
+});
+
+test('a passive reload cannot hold Build admission or be overwritten by an older recovery response', async () => {
+  const recovery = Promise.withResolvers<any>(), refresh = Promise.withResolvers<any>();
+  const view = (fullscreen: boolean, revision: string) => ({ platform: 'desktop', values: { general: { fullscreen } },
+    workingRevision: revision, receipt: { platform: 'desktop', revision } });
+  const old = view(false, 'r1'), saved = view(true, 'r2'), reads = [old, recovery.promise, refresh.promise];
+  const refusal = Object.assign(new Error('Plugin discovery is still running.'), { status: 503, data: { details: { code: 'plugin-discovery-pending' } } });
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method) {
+    if (method === 'GET') return reads.shift();
+    throw refusal;
+  } });
+  await settings.ensure('sample');
+  await assert.rejects(settings.edit('sample', fullscreen(true)), err => err === refusal);
+  await flush();
+  assert.equal(reads.length, 1, 'recovery GET started');
+  const reload = settings.reload('sample');
+  const sends: string[] = [];
+  const build = settings.receipt('sample').then(receipt => { sends.push(receipt.revision); });
+  try {
+    await flush();
+    assert.equal(reads.length, 0, 'normal GET is also in flight');
+    assert.deepEqual(sends, ['r1'], 'Build submits the acknowledged receipt without waiting for either GET');
+    refresh.resolve(saved);
+    await reload;
+    assert.equal(settings.view('sample').receipt.revision, 'r2');
+  } finally { refresh.resolve(saved); recovery.resolve(old); await Promise.all([build, reload]); }
+  await flush();
+  assert.equal(settings.view('sample').values.general.fullscreen, true, 'the old recovery response cannot undo the newer reload');
+  assert.equal((await settings.receipt('sample')).revision, 'r2');
+  assert.deepEqual(sends, ['r1'], 'completing discovery never replays Build');
+});
+
+test('a change notification refreshes the next receipt without letting a stalled read hold admission', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const healthy = Promise.withResolvers<any>(), stalled = Promise.withResolvers<any>();
+  const view = (revision: string) => ({ platform: 'desktop', values: {}, receipt: { platform: 'desktop', revision } });
+  const reads = [view('r1'), healthy.promise, stalled.promise];
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request() { return reads.shift(); } });
+  await settings.ensure('sample');
+  const fresh = settings.reloadAll({ forReceipt: true });
+  const sent: string[] = [];
+  const send = () => settings.receipt('sample').then(receipt => sent.push(receipt.revision));
+  const first = send();
+  await flush();
+  assert.deepEqual(sent, [], 'an announced change gets a chance to refresh the receipt');
+  healthy.resolve(view('r2'));
+  await Promise.all([fresh, first]);
+  assert.deepEqual(sent, ['r2']);
+
+  const slow = settings.reloadAll({ forReceipt: true });
+  const second = send();
+  try {
+    await flush();
+    assert.deepEqual(sent, ['r2']);
+    t.mock.timers.tick(1000);
+    await second;
+    assert.deepEqual(sent, ['r2', 'r2'], 'the server checks the last acknowledged receipt if the read is still pending');
+  } finally { stalled.resolve(view('r3')); await slow; }
+  assert.equal((await settings.receipt('sample')).revision, 'r3');
+  assert.deepEqual(sent, ['r2', 'r2'], 'a completed read does not replay the action');
+});
+
 test('an edit of one platform is never written to the platform chosen before it was saved', async () => {
   const w = world({ general: { fullscreen: true } }); await w.settings.ensure('a');
   void w.settings.platform('a', 'browser');

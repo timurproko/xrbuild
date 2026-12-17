@@ -1,6 +1,7 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
 import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-system.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
+import {showErrorDialog} from './error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
 import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
@@ -101,6 +102,39 @@ function updatePresentation(job, error, running, failed, phase) {
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
       : result?.summary || (job?.error ? failureSummary(job.error, `${step.title} failed: see the output below.`) : failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
   };
+}
+
+/** A failed Update's visible summary and complete diagnostic block. Never reconstruct paths from the short title/log tail. */
+export function updateFailureNotice(job, error = '') {
+  const result = job?.result, repos = result?.repositories ?? [];
+  const label = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+  const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)) ?? [];
+  const conflict = repos.find(repo => repo.blockingFiles?.length), refused = repos.find(repo => repo.state === 'failed');
+  const where = refused ? label(refused).toLowerCase().replace('/', ' and ') : '';
+  const summary = {
+    fetch: `Could not fetch the ${where}. Check remote access, then retry.`,
+    lfs: `Could not download files for the ${where}. Check remote access, then retry.`,
+    pull: `Could not update the ${where} safely. Check its branch and local changes, then retry.`,
+    check: `Could not check the ${where}. Review its Git status, then retry.`,
+  };
+  const diverged = refused?.step === 'fetch' && /\bbranches have diverged\b/i.test(refused.error ?? '');
+  const message = conflict ? `Local changes in the ${label(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
+    : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
+    : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
+    : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'
+    : 'Update could not complete. Review the details, then retry.';
+  const lines = repos.flatMap(repo => {
+    const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
+    const problem = repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
+    return [`${label(repo)}: ${revision}${problem ? `; ${problem}` : ''}`,
+      ...(repo.blockingFiles ?? []).map(file => `  ${JSON.stringify(file)}`),
+      ...(repo.retained?.length ? ['  Kept local defaults:', ...repo.retained.map(file => `  ${JSON.stringify(file)}`)] : [])];
+  });
+  for (const step of pending) lines.push(`Pending: ${step.label} (${step.state})${step.reason ? ` — ${step.reason}` : ''}`);
+  if (result?.restartRequired) lines.push('Restart to load updated code.');
+  if (error) lines.push(error);
+  if (!lines.length) lines.push(...(job?.lines?.length ? job.lines : [job?.error || 'No further output was reported.']));
+  return { title: 'Update needs attention', message, details: lines.join('\n') };
 }
 
 /** The server's cancel contract (JOB_CANCEL_POLICY) publishes whether Cancel applies now and why not. */
@@ -273,11 +307,18 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     setRecovery(callbacks) { recovery = callbacks; },
     /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
     addRecovery(callbacks) { recovery = { ...recovery, ...callbacks }; },
-    render(job, error = '') {
+    render(job, error = '', showFailure = false) {
       const sameJob = !!job?.id && currentJob?.id === job.id;
       if (currentJob?.id !== job?.id) { cancelPending = false; cancelError = ''; }
       currentJob = job ?? null;
       const presentation = rebuildPresentation(job, error);
+      if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
+        const wasOpen = dialog.open;
+        this.close({ restart: false });
+        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry,
+          restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
+        return { ...presentation, sharedError: true };
+      }
       status.dataset.state = presentation.state;
       // Cancel only disables its button; leave the last active header intact while cleanup finishes.
       const keepHeader = sameJob && presentation.running && (cancelPending || !!job?.cancelling);
@@ -314,9 +355,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       return presentation;
     },
     show(job = null, error = '') {
-      const presentation = this.render(job, error);
+      const presentation = this.render(job, error, true);
       // A log drawn before its dialog opened has no height yet: it starts at its latest line once shown.
-      if (!presentation.cancelled && !dialog.open) { dialog.showModal(); followLog(output).toEnd(); }
+      if (!presentation.sharedError && !presentation.cancelled && !dialog.open) { dialog.showModal(); followLog(output).toEnd(); }
     },
     /** `restart: false` closes without the close-time restart (the caller restarts the panel itself). */
     close({ restart = true } = {}) { if (!restart && dialog.open) skipCloseRestart = true; if (dialog.open) dialog.close(); },

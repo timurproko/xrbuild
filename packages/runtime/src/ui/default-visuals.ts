@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Label } from './label.ts';
 import { Icon } from './icon.ts';
 import type { ButtonOptions } from './button.ts';
-import { COLORS, material, roundedBox, roundedDisc, disc, ROUND_ICON_SIZE } from './theme.ts';
+import { COLORS, material, roundedBox, roundedDisc, disc, KIT_PILL, ROUND_ICON_SIZE } from './theme.ts';
 import { styleMesh, type VisualRole } from './visual-theme.ts';
 
 export const boxVisual = (role: VisualRole, w: number, h: number, d: number, r: number, m: THREE.MeshStandardMaterial, bevel?: number) =>
@@ -21,7 +21,7 @@ export function buttonVisual(options: ButtonOptions, w: number, h: number, depth
   const capMesh = pill ? boxVisual('buttonPill', w, h, depth, h / 2, capMaterial) : roundVisual('buttonRound', w / 2, depth, capMaterial);
   const glyph = !pill && options.icon
     ? new Icon(options.icon, { size: ROUND_ICON_SIZE, stroke: options.iconStroke }, true)
-    : new Label(options.text, { size: pill ? 0.0085 : 0.019, tone: 'onCap', weight: pill ? 600 : 900 }, true);
+    : new Label(options.text, { size: pill ? KIT_PILL.labelSize : 0.019, tone: 'onCap', weight: pill ? KIT_PILL.labelWeight : 900 }, true);
   glyph.position.z = depth + 0.0003; cap.add(capMesh, glyph); cap.position.z = rest;
   return { base, cap, capMaterial, glyph };
 }

@@ -7,7 +7,7 @@ import { Control, placeCursor, sourceOf, touchCursor, type InputSource } from '.
 import type { IconNode } from './icon.ts';
 import { buttonVisual } from './default-visuals.ts';
 import { play } from './sound.ts';
-import { approach } from './theme.ts';
+import { approach, KIT_PILL } from './theme.ts';
 import { capInkEndpoints } from './cap-ink.ts';
 import type { ThemeOptions } from './visual-theme.ts';
 
@@ -42,10 +42,14 @@ export class Button extends Control {
   private readonly top = REST + CAP_DEPTH;
   private shown = 0;
   private hover = 0;
+  private focused = false;
+
+  /** A keyboard-focused button shares the normal pointer-hover finish without synthesizing input. */
+  setFocused(focused: boolean): void { this.focused = focused; }
 
   constructor(options: ButtonOptions) {
     const pill = options.shape === 'pill';
-    const w = pill ? 0.07 : 0.05, h = pill ? 0.028 : 0.05;
+    const w = pill ? KIT_PILL.width : 0.05, h = pill ? KIT_PILL.height : 0.05;
     super(options.title, -h / 2 - 0.016);
     const visual = buttonVisual(options, w, h, CAP_DEPTH, REST);
     this.cap = visual.cap;
@@ -75,7 +79,7 @@ export class Button extends Control {
     this.inkTravel = this.enabled && s.held ? this.shown : Math.min(this.shown, approach(this.inkTravel, 0, dt));
     this.cap.position.z = REST;
     this.cap.scale.z = (CAP_DEPTH - this.shown) / CAP_DEPTH;
-    const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver || s.rayOver ? 0.6 : 0) : 0;
+    const hoverTarget = this.enabled ? Math.max(s.proximity, s.mouseOver || s.rayOver ? 0.6 : this.focused ? 0.24 : 0) : 0;
     this.hover = approach(this.hover, hoverTarget, dt);
     this.refreshTheme();
     placeCursor(this.cursor, this.poke, this.top - this.shown, this.enabled);

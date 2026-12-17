@@ -50,13 +50,14 @@ import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
-import { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
-import { closeButtonAvailable, closeButtonWanted } from './close-button.ts';
+import { loadReturnOverlay } from './return-overlay.ts';
+import { mountDebugCloseButton } from './debug-close-button.ts';
+import { suspendAppUi, suspendDomUi, type AppUiLayer } from './app-ui-scope.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
-import { nominalEyes, panelCropPlanes, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
+import { nominalEyes, panelCropPlanes, pointerEyePosition, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
@@ -152,11 +153,12 @@ export interface RuntimeOptions {
   /** WebXR headset session (no host): session kind, Enter button, virtual panel size and placement */
   xr?: XrOptions;
   /**
-   * Show a close X in the top-right corner that closes the app (a fullscreen desktop run or station build: the host
-   * process ends, so a station agent starts it again). Default off; the app's Debug > Close button and a built page's
-   * setting win. Not shown in a browser, which cannot close its own tab.
+   * In the fullscreen host, reveal a small close X when the mouse moves. Pressing it asks for confirmation. Default off;
+   * the app's Debug > Close button and a built page's setting win. Not shown in a browser or over a launcher return control.
    */
   closeButton?: boolean;
+  /** App display name for the close confirmation. By default the runtime uses the page title. */
+  appName?: string;
 }
 
 /**
@@ -252,8 +254,12 @@ export class Runtime {
   private rendererTopic: RendererTopic | null = null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
-  /** The optional close X (Debug > Close button, the app's setting or RuntimeOptions.closeButton). */
-  private closeControl: ReturnControl | null = null;
+  private debugCloseButton: ReturnType<typeof mountDebugCloseButton> = null;
+  private closeModalOpen = false;
+  private closeInputBlocked = false;
+  private closeModalHandRearm = false;
+  private readonly appUiLayers = new Set<THREE.Object3D>();
+  private readonly domUiLayers = new Map<HTMLElement, (() => void) | null>();
   private debugOverlay: DebugOverlay | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
@@ -541,14 +547,34 @@ export class Runtime {
       if (this.disposed) control?.dispose();
       else this.returnControl = control;
     });
-    // The optional close X takes the same corner unless a launcher return X is there; it shows only where closing works.
-    if (!this.icon && !returnTargetFromLaunch() && closeButtonWanted(options.closeButton) && closeButtonAvailable(this.host)) {
-      const host = this.host!;
-      void import('./return-control.ts').then(({ ReturnControl }) => {
-        const control = new ReturnControl(null, this.interaction, { onActivate: () => host.requestClose?.() });
-        if (this.disposed) control.dispose(); else this.closeControl = control;
-      }).catch(error => console.warn('[close] Close button unavailable', error));
-    }
+    this.debugCloseButton = mountDebugCloseButton(this.host, {
+      option: options.closeButton, icon: !!this.icon, appName: options.appName,
+      cursor: () => ({ style: this.effectiveCursorStyle, scale: this.cursorScale }),
+      onModalChange: open => {
+        this.closeModalOpen = open;
+        for (const [layer, restore] of this.domUiLayers) {
+          if (open && !restore) this.domUiLayers.set(layer, suspendDomUi(layer));
+          else if (!open && restore) { restore(); this.domUiLayers.set(layer, null); }
+        }
+      },
+      onInputLock: (locked, event) => {
+        this.closeInputBlocked = locked;
+        this.interaction.setInputBlocked(locked);
+        if (locked) {
+          this.pointer?.reset();
+          this.closeModalHandRearm = true;
+          if (event && this.lastMouseRay) this.mouseButtonChanges(0, this.lastMouseRay, event, renderer.domElement.getBoundingClientRect());
+          else this.mouseButtons.update(0);
+        }
+      },
+      stereo: { canvas: renderer.domElement, eyeSize: () => this.view.stereo ? this.view.viewSize() : null, spansPanel: this.pointerSpansPanel,
+        ray: event => {
+          const rect = renderer.domElement.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          return this.mouseRay((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, event);
+        },
+      },
+    });
   }
 
   private configureHandProfile(): void {
@@ -962,29 +988,23 @@ export class Runtime {
     }
   }
 
+  private mouseRay(u: number, v: number, event?: PointerEvent): THREE.Ray {
+    // Orthographic mono draws directly through the app camera. Perspective and stereo map through the physical glass.
+    if (!this.stereo && isOrthographicCamera(this.appCamera)) return pointerRayFromCamera(this.appCamera, u, v);
+    // Hand pointers and a mouse on a woven display span the whole panel; raw SBS mouse input is eye-local instead.
+    const position = pointerEyePosition(u, this.stereo, (!!event && !!pointerProvenance(event)) || this.pointerSpansPanel);
+    const d = this.display;
+    const glass = this.view.panel.pointToWorld([(position.u - 0.5) * d.widthM, (0.5 - v) * d.heightM, 0], new THREE.Vector3());
+    const l = this.currentEyes.left, r = this.currentEyes.right;
+    const e: Vec3 = position.eye ? this.currentEyes[position.eye] : [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
+    const eye = this.view.panel.pointToWorld(e, new THREE.Vector3());
+    return new THREE.Ray(eye, glass.sub(eye).normalize());
+  }
+
   bindMouse(): () => void {
     if (!this.mouseEnabled && !this.pointer) return () => {};
     if (this.unbindMouse) return this.unbindMouse;
-    // Perspective/stereo views map the pointer to the physical glass and viewer. Orthographic mono
-    // views draw through the app camera directly, so their pick ray must come from that camera too.
-    // ManagedCamera changes projection in place, so use its standard camera flag rather than instanceof.
-    const unbind = this.interaction.bindMouse(this.renderer.domElement, (u, v, event) => {
-      if (!this.stereo && isOrthographicCamera(this.appCamera)) return pointerRayFromCamera(this.appCamera, u, v);
-      // Emulated hands map the WHOLE panel across the canvas, not one eye-half.
-      // Only provenance (not pointerType, which is 'mouse' for both) distinguishes them.
-      // So does a real mouse when the window shows the whole panel (the display weaves the side-by-side page):
-      // the physical pointer is on the panel, seen from between the eyes.
-      const hand = !!event && !!pointerProvenance(event);
-      const eyeHalf = this.stereo && !hand && !this.pointerSpansPanel;
-      const d = this.display;
-      const rightEye = eyeHalf && u >= 0.5;
-      const panelU = eyeHalf ? Math.min(1, rightEye ? (u - 0.5) * 2 : u * 2) : u;
-      const glass = this.view.panel.pointToWorld([(panelU - 0.5) * d.widthM, (0.5 - v) * d.heightM, 0], new THREE.Vector3());
-      const l = this.currentEyes.left, r = this.currentEyes.right;
-      const e: Vec3 = eyeHalf ? (rightEye ? r : l) : [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
-      const eye = this.view.panel.pointToWorld(e, new THREE.Vector3());
-      return new THREE.Ray(eye, glass.sub(eye).normalize());
-    }, {
+    const unbind = this.interaction.bindMouse(this.renderer.domElement, (u, v, event) => this.mouseRay(u, v, event), {
       systemCursor: () => this.effectiveCursorStyle === 'system',
       accept: (event) => this.mouseEnabled || !!pointerProvenance(event),
       interact: this.mouseEnabled,
@@ -1018,6 +1038,16 @@ export class Runtime {
     return release;
   }
 
+  /** Register a custom scene/portal UI group or a DOM overlay. Kit UI roots are registered automatically. */
+  registerUiLayer(root: AppUiLayer): () => void {
+    if ('isObject3D' in root) {
+      this.appUiLayers.add(root);
+      return () => { this.appUiLayers.delete(root); };
+    }
+    if (!this.domUiLayers.has(root)) this.domUiLayers.set(root, this.closeModalOpen ? suspendDomUi(root) : null);
+    return () => { this.domUiLayers.get(root)?.(); this.domUiLayers.delete(root); };
+  }
+
   /** Converts a panel-frame point (metres) to world coordinates for the current frame. */
   toScene(p: Vec3, out = new THREE.Vector3()): THREE.Vector3 {
     return this.view.panel.pointToWorld(p, out);
@@ -1048,13 +1078,14 @@ export class Runtime {
     const liveTargetMs = xr ? now : now + this.displayLatencyMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
     const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
-    this.currentHands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
+    const hands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
+    const debugInputBlocked = this.closeInputBlocked;
+    this.currentHands = debugInputBlocked ? [] : hands;
     const handSampleMs = replayHands ? replayHands.source.inputTime : liveTargetMs;
     this.reportCorrection();
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
-    this.closeControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
     this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     if (componentFrame) {
       this.view.syncHeadCamera(camera);
@@ -1069,7 +1100,8 @@ export class Runtime {
     this.controllerFrameList = xr ? this.controllerFrames() : [];
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
-    const handRayList = xr ? this.handRays.update(this.xrHandRayStates.map((h) => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })), this.sceneHands) : [];
+    const xrRays = xr ? this.xrHandRayStates.map(h => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })) : undefined;
+    const handRayList = xrRays ? this.handRays.update(xrRays, this.sceneHands) : [];
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     const capture = replayHands ? replayHands.source.visibleCapture : this.liveHandCapture;
@@ -1081,26 +1113,45 @@ export class Runtime {
     // Models follow the grip and hide while a hand is tracked.
     this.controllerModelsObject?.update(xr ? this.xrControllerStates : [], this.view.panel.toWorld, this.currentHands.length > 0);
     this.returnControl?.update(now);
-    this.closeControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
+    const viewSize = this.view.viewSize();
+    const visiblePanel = { x: this.stereo ? 1 : Math.min(1, (globalThis.innerWidth ?? viewSize.width) / viewSize.width),
+      y: this.stereo ? 1 : Math.min(1, (globalThis.innerHeight ?? viewSize.height) / viewSize.height) };
+    this.debugCloseButton?.update(scene, this.view.panel, now, camera, this.currentEyes,
+      debugInputBlocked ? hands.map(h => toSceneHand(h, this.view.panel)) : [], visiblePanel, xrRays);
+    const foreground = this.debugCloseButton?.foreground;
     if (!this.mouseEnabled) this.cursorObject.visible = false;
-    if (this.mouseEnabled && this.cursorObject.parent) {
+    else if (this.cursorObject.parent) {
       const l = this.currentEyes.left, r = this.currentEyes.right;
       const eye = !this.stereo && isOrthographicCamera(camera)
         ? camera.getWorldPosition(new THREE.Vector3())
         : this.view.panel.pointToWorld([(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], new THREE.Vector3());
       // Over a React component's meshes (not an interaction target) the cursor takes their surface's depth too.
-      this.cursorObject.update(this.interaction, this.view.panel, eye, now, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60, ray => this.componentPointer.surfaceUnder(ray));
+      this.cursorObject.update(foreground?.interaction ?? this.interaction, this.view.panel, eye, now,
+        this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60, foreground ? undefined : ray => this.componentPointer.surfaceUnder(ray), !foreground);
     }
-    this.handsObject.update(this.currentHands, this.view.panel);
+    this.handsObject.update(hands, this.view.panel);
     const l = this.currentEyes.left, r = this.currentEyes.right;
-    this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display, handEvidence);
+    if (!debugInputBlocked) {
+      // A pinch held through dismissal is not a new app click. Resume hand emulation after it is released.
+      if (this.closeModalHandRearm && this.currentHands.every(hand => !hand.pinching)) this.closeModalHandRearm = false;
+      if (!this.closeModalHandRearm) this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display, handEvidence);
+    }
     // Optional mesh dispatch/upload is after every interaction and pointer update, never an input gate.
     if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible), this.view.panel);
     const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
-    if (xr) this.drawXr(scene, camera);
-    else this.view.render(scene, camera, this.currentEyes);
+    const inputs = foreground ? [this.handsObject, this.cursorObject].filter(o => o.visible && o.parent) : [];
+    const restoreUi = this.closeModalOpen ? suspendAppUi([...this.appUiLayers, ...inputs], this.interaction.modalRoot, foreground?.scene) : null;
+    const drawForeground = foreground ? (eye: THREE.Camera) => {
+      for (const o of inputs) o.visible = true;
+      try { foreground.render(this.renderer, eye, scene, inputs); }
+      finally { for (const o of inputs) o.visible = false; }
+    } : undefined;
+    try {
+      if (xr) this.drawXr(scene, camera);
+      else this.view.render(scene, camera, this.currentEyes, drawForeground);
+    } finally { restoreUi?.(); }
     this.renderMs = performance.now() - t0;
     if (drawQpc !== undefined) trace?.drawn(drawQpc);
     this.frameTopic?.frame(now, this.renderMs);
@@ -1436,7 +1487,10 @@ export class Runtime {
     this.controllersObject.dispose();
     this.controllerModelsObject?.dispose();
     this.returnControl?.dispose();
-    this.closeControl?.dispose();
+    this.debugCloseButton?.dispose(); this.debugCloseButton = null;
+    this.appUiLayers.clear();
+    for (const restore of this.domUiLayers.values()) restore?.();
+    this.domUiLayers.clear();
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();

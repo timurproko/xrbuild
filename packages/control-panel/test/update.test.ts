@@ -79,6 +79,24 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
   });
 }
 
+test('Update preserves every conflicting source path separately from its short refusal', async t => {
+  const f = await setup(t), files = Array.from({ length: 9 }, (_, i) => `source-${i + 1}.txt`);
+  for (const file of files) await fs.writeFile(path.join(f.core.publisher, file), 'original\n');
+  git(f.core.publisher, 'add', '.'); git(f.core.publisher, 'commit', '-qm', 'add sources'); git(f.core.publisher, 'push', '-q');
+  git(f.core.checkout, 'pull', '--ff-only', '-q');
+  const before = f.core.head();
+  for (const file of files) {
+    await fs.writeFile(path.join(f.core.checkout, file), 'local\n');
+    await fs.writeFile(path.join(f.core.publisher, file), 'incoming\n');
+  }
+  git(f.core.publisher, 'commit', '-qam', 'upstream sources'); git(f.core.publisher, 'push', '-q');
+  const result = await failure(runUpdate(f.workspace.checkout, f.ctx, f.deps));
+  assert.deepEqual(result.repositories[0].blockingFiles?.slice().sort(), files.slice().sort());
+  assert.doesNotMatch(result.summary, /source-9\.txt/);
+  assert.equal(f.core.head(), before);
+  for (const file of files) assert.equal(await fs.readFile(path.join(f.core.checkout, file), 'utf8'), 'local\n');
+});
+
 test('core advances with an ahead-only workspace and its plugin follow-up still runs', async t => {
   const f = await setup(t), dir = f.workspace.checkout;
   await fs.writeFile(path.join(dir, 'shared.txt'), 'local commit\n');

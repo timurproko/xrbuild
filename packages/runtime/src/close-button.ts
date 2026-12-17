@@ -2,7 +2,7 @@ import type { HostInfo } from './host.ts';
 import { launchParameters } from './launch-parameters.ts';
 
 /**
- * The optional close X (top-right of the app view, the launcher return control's look). A panel run passes the app's
+ * The optional fullscreen host close X. A panel run passes the app's
  * Debug choice as `app-close-button` (1 or 0); a built page carries the app's setting (`__APP_SHELL__`); otherwise the
  * app's own RuntimeOptions.closeButton. Off by default.
  */
