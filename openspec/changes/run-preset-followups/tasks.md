@@ -18,9 +18,9 @@ Targeted tests only, from the task checkout root in Git Bash with an owned `.art
 
 ## 3. Debug library refresh and Publish order
 
-- [ ] 3.1 In `src/server.ts`, send `run-settings-changed` after a successful non-GET `/api/debug/presets*` request.
-- [ ] 3.2 In `src/panel.ts`, refuse an unconfigured publisher in `publish()` before `admitDelivery`.
-- [ ] 3.3 Cover the event and a Run after a Debug edit in `test/live-debug-overlay.test.ts` (or the existing Debug API test), and the Publish order in the Publish route test that holds the stale receipt case.
+- [x] 3.1 In `src/server.ts`, send `run-settings-changed` after a successful non-GET `/api/debug/presets*` request.
+- [x] 3.2 In `src/panel.ts`, refuse an unconfigured publisher in `publish()` before `admitDelivery`.
+- [x] 3.3 Cover the event and a Run after a Debug edit in `test/run-operation-api.test.ts`, and the Publish order (no admission for an unconfigured destination) in `test/publisher-configuration.test.ts`.
 
 ## 4. Debug overlay Off ordering
 

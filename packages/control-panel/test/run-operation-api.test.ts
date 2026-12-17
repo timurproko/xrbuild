@@ -161,3 +161,18 @@ test('emptying the Debug layouts turns the saved overlay Off before it answers; 
   assert.equal((await f.client.view('desk')).debugOverlayEnabled, true);
   await f.client.choose('desk', { debug: { layoutIds: [] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
 });
+test('a Debug library change tells open pages to read Run settings again, so the next Run has a current receipt', async t => {
+  const f = await fixture(t, { debug: true }), sent: unknown[] = [], hub = f.panel.hub, send = hub.send.bind(hub);
+  hub.send = (event: string, data: unknown) => { if (event === 'run-settings-changed') sent.push(data); return send(event, data); };
+  const shown = await f.client.view('desk'), library = (await f.client.request('GET', '/api/debug/presets')).json;
+  assert.deepEqual(sent, [], 'reading the library says nothing');
+  const created = await f.client.request('POST', '/api/debug/presets/create', { revision: library.revision, action: 'add', name: 'Lab' });
+  assert.equal(created.status, 200, JSON.stringify(created.json)); assert.deepEqual(sent, [{}], 'every open page reads its Run settings again');
+  // The receipt shown before the change is outdated; the one read on that event starts the Run.
+  const stale = await f.client.request('POST', '/api/projects/desk/run', { mode: 'built', receipt: shown.receipt }); assert.equal(stale.status, 409);
+  const reread = await f.client.view('desk'); assert.notEqual(reread.receipt.revision, shown.receipt.revision);
+  const run = await f.client.request('POST', '/api/projects/desk/run', { mode: 'built', receipt: reread.receipt }); assert.ok([200, 202].includes(run.status), JSON.stringify(run.json));
+  // A refused change (an outdated library revision) changes nothing and says nothing.
+  sent.length = 0;
+  assert.equal((await f.client.request('POST', '/api/debug/presets/create', { revision: library.revision, action: 'add', name: 'Late' })).status, 409); assert.deepEqual(sent, []);
+});
