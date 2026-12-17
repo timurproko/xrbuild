@@ -21,6 +21,7 @@ export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
 export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
+export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';

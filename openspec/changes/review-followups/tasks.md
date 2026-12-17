@@ -16,7 +16,7 @@
 
 ## 4. Fullscreen close cancels app-owned input
 
-- [ ] 4.1 Export the registration and unregistration hook, document it in the runtime README, and exercise a trusted held key on a focused closed-shadow canvas in `webgl-rendering-browser.test.ts`. Cover callback cleanup, exception isolation, blocked repeats and release, and retain the visible-target regression.
+- [x] 4.1 Export the registration and unregistration hook, document it in the runtime README, and exercise a trusted held key on a focused closed-shadow canvas in `webgl-rendering-browser.test.ts`. Cover callback cleanup, exception isolation, blocked repeats and release, and retain the visible-target regression.
 
 ## 5. Settings displays every kept path and reason from Reset
 

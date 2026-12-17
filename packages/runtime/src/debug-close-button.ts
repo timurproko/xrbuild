@@ -13,6 +13,26 @@ import type { Object3D, Ray, Scene } from 'three';
 const IDLE_MS = 2000;
 const IDLE_COLOR = 'rgba(255,255,255,0.55)';
 const positive = (value: number | undefined) => value && value > 0 && Number.isFinite(value) ? value : undefined;
+const inputCancellations = new WeakMap<Document, Set<() => void>>();
+
+/** Clear app-owned transient input when fullscreen close takes over. Returns an unregister function. */
+export function registerInputCancellation(cancel: () => void, doc = globalThis.document): () => void {
+  if (!doc) return () => {};
+  let callbacks = inputCancellations.get(doc);
+  if (!callbacks) inputCancellations.set(doc, callbacks = new Set());
+  const entry = () => cancel();
+  callbacks.add(entry);
+  return () => { callbacks.delete(entry); };
+}
+
+function cancelAppInput(doc: Document): void {
+  const callbacks = inputCancellations.get(doc);
+  if (!callbacks) return;
+  for (const cancel of [...callbacks]) {
+    if (!callbacks.has(cancel)) continue;
+    try { cancel(); } catch (error) { console.warn('[runtime] input cancellation callback failed:', error); }
+  }
+}
 
 interface DebugCloseButtonOptions {
   option?: boolean;
@@ -220,6 +240,7 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     doc.body.append(modal.root);
     modal.sync('default', focus);
     releaseAppKeys();
+    cancelAppInput(doc);
     modal.buttons.cancel.focus({ preventScroll: true });
     onModalChange?.(true);
     onInputLock?.(true, event);

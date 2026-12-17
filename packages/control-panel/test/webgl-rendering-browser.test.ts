@@ -5,16 +5,28 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
 
-test('fullscreen close releases a trusted held key at its original focused canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
+
+async function closeKeyProbeBundle() {
   const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'close-key-probe.js');
   const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
     plugins: [{ name: 'close-key-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `
       import { mountDebugCloseButton } from './debug-close-button.ts';
-      export default function probe() {
-        const canvas = document.createElement('canvas'), seen = [];
+      import { registerInputCancellation } from './index.ts';
+      export default function probe(closed = false) {
+        const canvas = document.createElement('canvas'), seen = [], cancellations = [];
         const held = { code: new Set(), keyCode: new Set(), which: new Set() };
-        canvas.id = 'app-canvas'; canvas.tabIndex = 0; document.body.append(canvas); canvas.focus();
-        mountDebugCloseButton({ fullscreen: true, requestClose() { seen.push('unexpected close'); } }, { option: true });
+        canvas.id = 'app-canvas'; canvas.tabIndex = 0;
+        const host = closed ? document.body.appendChild(document.createElement('div')) : null;
+        (host ? host.attachShadow({ mode: 'closed' }) : document.body).append(canvas);
+        const failing = closed ? registerInputCancellation(() => { cancellations.push('failed'); throw new Error('test callback'); }) : null;
+        const clear = closed ? registerInputCancellation(() => {
+          cancellations.push('cleared');
+          for (const keys of Object.values(held)) keys.clear();
+        }) : null;
+        const mount = () => mountDebugCloseButton({ fullscreen: true, requestClose() { seen.push('unexpected close'); } }, { option: true });
+        let controller = mount();
+        canvas.focus();
         for (const [label, target] of [['canvas',canvas],['document',document],['window',window]]) {
           for (const type of ['keydown','keyup']) target.addEventListener(type, event => {
             seen.push([label, type, event.isTrusted, event.key, event.code, event.location, event.keyCode, event.which,
@@ -22,24 +34,38 @@ test('fullscreen close releases a trusted held key at its original focused canva
             if (target === canvas) for (const field of Object.keys(held)) held[field][type === 'keydown' ? 'add' : 'delete'](event[field]);
           });
         }
-        return { seen, held: () => Object.fromEntries(Object.entries(held).map(([field, keys]) => [field, [...keys]])) };
+        return { seen, cancellations, held: () => Object.fromEntries(Object.entries(held).map(([field, keys]) => [field, [...keys]])),
+          unregister() { failing?.(); clear?.(); },
+          remount() { controller.dispose(); controller = mount(); canvas.focus(); }
+        };
       }` : null }],
     build: { write: false, target: 'es2022', lib: { entry, name: 'closeKeyProbe', formats: ['iife'] }, minify: false },
   });
-  await withBrowser(async ({ evaluate, send }) => {
-    await evaluate(`(() => { ${bundle.output[0].code}\nwindow.keyProbe=closeKeyProbe(); })()`);
-    const key = (type: 'rawKeyDown' | 'keyUp', code = 'ArrowRight', autoRepeat = false) => send('Input.dispatchKeyEvent', {
-      type, key: code, code, windowsVirtualKeyCode: code === 'Escape' ? 27 : 39, modifiers: code === 'Escape' ? 0 : 10, autoRepeat,
-    });
+  return bundle.output[0].code;
+}
+
+const arrowKey = (send: Browser['send']) => (type: 'rawKeyDown' | 'keyUp', code = 'ArrowRight', autoRepeat = false) => send('Input.dispatchKeyEvent', {
+  type, key: code, code, windowsVirtualKeyCode: code === 'Escape' ? 27 : 39, modifiers: code === 'Escape' ? 0 : 10, autoRepeat,
+});
+async function openCloseModal({ send, evaluate }: Browser) {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: 20 });
+  const point = await evaluate(`(() => { const r=document.querySelector('[aria-label="Close app"]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+}
+
+test('fullscreen close releases a trusted held key at its original focused canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+  const bundle = await closeKeyProbeBundle();
+  await withBrowser(async browser => {
+    const { evaluate, send } = browser;
+    await evaluate(`(() => { ${bundle}\nwindow.keyProbe=closeKeyProbe(); })()`);
+    const key = arrowKey(send);
     await key('rawKeyDown');
     const identity = ['ArrowRight', 'ArrowRight', 0, 39, 39, true, true, false, false];
     const downs = ['canvas', 'document', 'window'].map(target => [target, 'keydown', true, ...identity]);
     const releases = ['canvas', 'document', 'window'].map(target => [target, 'keyup', false, ...identity]);
     assert.deepEqual(await evaluate('keyProbe.seen'), downs, 'the focused canvas receives a trusted down edge');
     assert.deepEqual(await evaluate('keyProbe.held()'), { code: ['ArrowRight'], keyCode: [39], which: [39] });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: 20 });
-    const point = await evaluate(`(() => { const r=document.querySelector('[aria-label="Close app"]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    await openCloseModal(browser);
     assert.equal(await evaluate('document.activeElement.textContent'), 'Cancel');
     assert.deepEqual(await evaluate('keyProbe.held()'), { code: [], keyCode: [], which: [] }, 'takeover clears modern and legacy held-key maps');
     assert.deepEqual(await evaluate('keyProbe.seen'), [...downs, ...releases], 'one matching release bubbles through the original canvas');
@@ -49,6 +75,33 @@ test('fullscreen close releases a trusted held key at its original focused canva
     await key('keyUp', 'Escape');
     assert.equal(await evaluate('document.activeElement.id'), 'app-canvas');
     assert.deepEqual(await evaluate('keyProbe.seen'), [...downs, ...releases], 'the app gets no duplicate release or modal repeats');
+  });
+});
+
+test('fullscreen close calls app input cancellation for a focused closed-shadow canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+  const bundle = await closeKeyProbeBundle();
+  await withBrowser(async browser => {
+    const { evaluate, send } = browser;
+    const key = arrowKey(send);
+    await evaluate(`(() => { ${bundle}\nwindow.keyProbe=closeKeyProbe(true); })()`);
+    await key('rawKeyDown');
+    const held = { code: ['ArrowRight'], keyCode: [39], which: [39] };
+    assert.deepEqual(await evaluate('keyProbe.held()'), held, 'the focused, encapsulated canvas holds the trusted key');
+    await openCloseModal(browser);
+    assert.equal(await evaluate('document.activeElement.textContent'), 'Cancel', 'a failing callback does not interrupt modal focus');
+    assert.deepEqual(await evaluate('keyProbe.cancellations'), ['failed', 'cleared'], 'each hook runs once despite a failing earlier hook');
+    assert.deepEqual(await evaluate('keyProbe.held()'), { code: [], keyCode: [], which: [] });
+    await key('rawKeyDown', 'ArrowRight', true);
+    await key('keyUp');
+    await key('rawKeyDown', 'Escape');
+    await key('keyUp', 'Escape');
+    assert.deepEqual(await evaluate(`keyProbe.seen.filter(event=>event[0]==='canvas').map(event=>event[1])`), ['keydown'], 'no synthetic or modal-owned physical release or repeat reaches the inner canvas');
+    assert.deepEqual(await evaluate('keyProbe.cancellations'), ['failed', 'cleared'], 'dismissal does not invoke hooks');
+    await evaluate('keyProbe.unregister(); keyProbe.remount()');
+    await key('rawKeyDown');
+    await openCloseModal(browser);
+    assert.deepEqual(await evaluate('keyProbe.cancellations'), ['failed', 'cleared'], 'removed hooks do not run on the next takeover');
+    assert.deepEqual(await evaluate('keyProbe.held()'), held, 'without the hook the closed shadow boundary still hides the target');
   });
 });
 
