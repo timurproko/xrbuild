@@ -6,9 +6,9 @@ Targeted tests only, from the task checkout root in Git Bash with an owned `.art
 
 ## 1. Store names and checked action
 
-- [ ] 1.1 In `src/portable-run-store.ts`, require one visible character in new and renamed names (add/rename input only; stored names still load) and return `action` from `checkEdit`, used by `mutatePortableRunLibrary`.
-- [ ] 1.2 Apply the same visible-character rule in the Save/rename dialog of `ui/preset-menu.js` for the Run menu.
-- [ ] 1.3 Cover zero-width, joiner and BOM-only names, a stored legacy name, and an edit object mutated during a pending call in `test/portable-run-store.test.ts`; check `test/preset-save-browser.test.ts`.
+- [x] 1.1 In `src/portable-run-store.ts`, require one visible character in new and renamed names (add/rename input only; stored names still load) and return `action` from `checkEdit`, used by `mutatePortableRunLibrary`.
+- [x] 1.2 Apply the same visible-character rule in the Save/rename dialog of `ui/preset-menu.js` for the Run menu.
+- [x] 1.3 Cover zero-width, joiner and BOM-only names, a stored legacy name, and an edit object mutated during a pending call in `test/portable-run-store.test.ts`; check `test/preset-save-browser.test.ts`.
 
 ## 2. Replaced app folder reset
 

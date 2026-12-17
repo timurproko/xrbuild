@@ -15,7 +15,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * dialog on the list it opened with, even when a newer read arrives before it runs. `mutate` then gets that list, whose
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => escapeHtml(typeof label === 'function' ? label() : label);
@@ -55,7 +55,12 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       if (editing.mode === 'rename' && target) target.replaceWith(row); else menu.insertBefore(row, menu.querySelector('hr') ?? null);
       const edit = editing;
       editor = mountNameEditor(row, { value: edit.value, label: 'Preset name', maxLength: maxName, font: edit.font, reference: menu.querySelector('[data-preset-id]') ?? menu, height: Math.max(24, (edit.height || 36) - 8),
-        onCommit: name => { if (editing !== edit) return; editing = null; if (name) void perform(edit.mode, { id: edit.id, name }); else render(); },
+        onCommit: name => {
+          if (editing !== edit) return;
+          editing = null;
+          const problem = name ? nameProblem(name) : null;
+          if (problem) { onError(new Error(problem)); render(); } else if (name) void perform(edit.mode, { id: edit.id, name }); else render();
+        },
         onCancel: () => { editing = null; render(); menu.querySelector('[data-preset-store]')?.focus(); } });
       editor.input.dataset.presetInput = ''; editor.apply.dataset.presetApply = ''; editor.cancel.dataset.presetCancel = '';
     }
@@ -193,6 +198,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       if (save.disabled) return;
       const id = target.value, label = name.value.trim();
       if (!id && !label) { error.textContent = 'Enter a name.'; error.hidden = false; name.focus(); return; }
+      const problem = id ? null : nameProblem(label);
+      if (problem) { error.textContent = problem; error.hidden = false; name.focus(); return; }
       if (!id && (bound ? opened : state).presets.some(p => p.name === label)) { error.textContent = 'A preset with this name already exists.'; error.hidden = false; name.focus(); return; }
       finish(); void perform('save', { ...(id ? { id } : { name: label.slice(0, maxName) }), context: opened });
     });

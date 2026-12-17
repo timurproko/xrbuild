@@ -2,6 +2,8 @@ import { mountPresetMenu } from './preset-menu.js';
 import { CUSTOM_RUN, reorderedPresetIds } from './run-preset-model.js';
 
 const PLATFORM_NAMES = { desktop: 'Desktop', browser: 'Browser', headset: 'Headset' };
+/** The panel's rule for a new Run preset name: whitespace, format characters and marks alone show nothing. */
+export const runPresetNameProblem = name => /[^\s\p{Z}\p{Cf}\p{M}]/u.test(name) ? null : 'Enter a name with at least one visible character.';
 
 /**
  * The presets icon of one app: the presets of its Run platform, and the one its values equal. Choosing one copies its values
@@ -39,7 +41,7 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     return view();
   }
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'run', noun: 'Run', onError, bound: true, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
+    classPrefix: 'run', noun: 'Run', onError, bound: true, nameProblem: runPresetNameProblem, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
     load: async () => { await settings.settled(projectId); return view(); },
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },

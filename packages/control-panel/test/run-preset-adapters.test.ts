@@ -11,7 +11,7 @@ const menu = 'data:text/javascript,' + encodeURIComponent(`export function mount
   slot.options = options; return { refresh() { slot.refreshed = (slot.refreshed ?? 0) + 1; }, close() { slot.closed = true; }, dispose() { slot.disposed = true; } };
 }`);
 const source = (await readFile(file, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, specifier) => `from '${specifier === './preset-menu.js' ? menu : new URL(specifier, file).href}'`);
-const { mountRunPresets } = await import('data:text/javascript,' + encodeURIComponent(source));
+const { mountRunPresets, runPresetNameProblem } = await import('data:text/javascript,' + encodeURIComponent(source));
 const clone = (value: any) => structuredClone(value);
 const stale = () => Object.assign(new Error('changed elsewhere'), { status: 409 });
 
@@ -135,4 +135,11 @@ test('the menu redraws, closes and goes away with its page', () => {
   const f = fixture('desktop');
   f.mounted.refresh(); f.mounted.close(); f.mounted.dispose();
   assert.deepEqual([f.slot.refreshed, f.slot.closed, f.slot.disposed], [1, true, true]);
+});
+
+test('the menu refuses a name without a visible character before anything is sent', () => {
+  const { slot } = fixture('browser');
+  assert.equal(slot.options.nameProblem, runPresetNameProblem);
+  for (const name of ['\u200b', '\u200d\u200c', '\u00a0', '\u0301']) assert.match(runPresetNameProblem(name), /visible character/, JSON.stringify(name));
+  for (const name of ['A', '\u200bWall', 'Ü']) assert.equal(runPresetNameProblem(name), null, name);
 });

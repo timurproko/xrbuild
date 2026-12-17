@@ -42,9 +42,15 @@ function revisionOf(value: unknown, field: string): string {
 function presetId(value: unknown): string {
   return typeof value === 'string' && PRESET_ID.test(value) ? value : invalid('Run preset id is invalid');
 }
-function nameOf(value: unknown): string {
+/** A stored name: 1 to 40 printable characters, as names were checked when they were saved. */
+function storedNameOf(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
   return name && name.length <= 40 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name) ? name : invalid('Preset name must contain 1 to 40 printable characters');
+}
+/** A new or changed name also needs one visible character: whitespace, format characters and marks alone show nothing. */
+function nameOf(value: unknown): string {
+  const name = storedNameOf(value);
+  return /[^\s\p{Z}\p{Cf}\p{M}]/u.test(name) ? name : invalid('Preset name must contain at least one visible character');
 }
 /** Stored bytes as a document, or a conflict that says which file to review and nothing about its contents. */
 function decode<T>(file: PortableFile, bytes: Buffer, parse: (raw: Record<string, unknown>) => T, keys: string[]): T {
@@ -78,7 +84,7 @@ function parseLists(raw: Record<string, unknown>): PortableRunLists {
   const list = <P extends RunPlatform>(platform: P): PortableRunPreset<P>[] => {
     const names = new Set<string>();
     return plainList(source[platform], 'List', MAX_PRESETS).map(value => {
-      const preset = plainRecord(value, 'Preset', ['id', 'name', 'values']), id = presetId(preset.id), name = nameOf(preset.name);
+      const preset = plainRecord(value, 'Preset', ['id', 'name', 'values']), id = presetId(preset.id), name = storedNameOf(preset.name);
       if (ids.has(id) || names.has(name) || name !== preset.name) return invalid('Preset is duplicated or misnamed');
       ids.add(id); names.add(name);
       return { id, name, values: parsePortableRunValues(platform, preset.values) };
@@ -94,13 +100,14 @@ export async function readPortableRunLibrary(core: string, workspace: string): P
   return { version: 1, revision, lists: listsOf(file, bytes) };
 }
 
-type CheckedEdit = { name?: string; values?: PortableRunValues; id?: string; order?: string[] };
+type CheckedEdit = { action: LibraryEdit['action']; name?: string; values?: PortableRunValues; id?: string; order?: string[] };
 function checkEdit(platform: RunPlatform, edit: LibraryEdit): CheckedEdit {
   const keys = { add: ['name', 'values'], overwrite: ['id', 'values'], rename: ['id', 'name'], delete: ['id'], reorder: ['order'] };
   const { action } = plainRecord(edit, 'Run preset edit');
   if (typeof action !== 'string' || !Object.hasOwn(keys, action)) return invalid('Run preset action is invalid');
   const expected = keys[action as LibraryEdit['action']], source = plainRecord(edit, 'Run preset edit', ['action', ...expected]);
   return {
+    action: action as LibraryEdit['action'],
     ...(expected.includes('id') ? { id: presetId(source.id) } : {}),
     ...(expected.includes('name') ? { name: nameOf(source.name) } : {}),
     ...(expected.includes('values') ? { values: parsePortableRunValues(platform, source.values) } : {}),
@@ -108,7 +115,8 @@ function checkEdit(platform: RunPlatform, edit: LibraryEdit): CheckedEdit {
   };
 }
 /** Applies one checked edit to one platform's list in place; returns the id of an added preset. */
-function applyEdit(platform: RunPlatform, list: PortableRunPreset[], action: LibraryEdit['action'], edit: CheckedEdit, registry: PortablePluginRegistry): string | undefined {
+function applyEdit(platform: RunPlatform, list: PortableRunPreset[], edit: CheckedEdit, registry: PortablePluginRegistry): string | undefined {
+  const { action } = edit;
   if (action === 'reorder') {
     const order = edit.order!, byId = new Map(list.map(preset => [preset.id, preset]));
     if (order.length !== list.length || new Set(order).size !== order.length || !order.every(id => byId.has(id))) throw new HttpError(400, 'Order must contain every preset of this platform exactly once');
@@ -140,7 +148,8 @@ export async function mutatePortableRunLibrary<P extends RunPlatform>(core: stri
   let createdId: string | undefined, saved: PortableRunLists;
   const committed = await replacePortableFile([{ file, revision }], ([current]) => {
     const lists = listsOf(file, current);
-    createdId = applyEdit(platform, lists[platform] as PortableRunPreset[], edit.action, checked, registry);
+    // The checked action, never the caller's object: it may change while this call waits for the lock.
+    createdId = applyEdit(platform, lists[platform] as PortableRunPreset[], checked, registry);
     const bytes = encode({ lists });
     saved = listsOf(file, bytes); // checked, and detached from the caller, before anything is written
     return bytes;

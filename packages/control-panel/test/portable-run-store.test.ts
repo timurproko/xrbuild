@@ -82,6 +82,31 @@ test('snapshots are detached and bad edits change nothing', async t => {
   await assert.rejects(f.edit('browser', undefined, { action: 'delete', id: preset }), status(400, /revision/));
   assert.deepEqual(await fs.readFile(f.file), bytes);
 });
+test('a new or renamed name needs a visible character; a stored invisible one still loads and can be changed', async t => {
+  const f = await fixture(t), saved = await f.add('browser', 'A', {}), preset = saved.createdId!;
+  const bytes = await fs.readFile(f.file);
+  for (const name of ['\u200b', '\u200d\u200b', '\ufeff\u200b', '\u00a0\u200c', '\u0301'])
+    for (const change of [{ action: 'add', name, values: {} }, { action: 'rename', id: preset, name }])
+      await assert.rejects(f.edit('browser', saved.revision, change), status(400, /visible/), JSON.stringify(change));
+  assert.deepEqual(await fs.readFile(f.file), bytes);
+  assert.equal((await f.edit('browser', saved.revision, { action: 'rename', id: preset, name: '\u200bB' })).lists.browser[0].name, '\u200bB');
+  // A name saved before the rule: the library still reads, and the preset can be renamed or deleted.
+  const document = JSON.parse(await fs.readFile(f.file, 'utf8'));
+  document.lists.browser[0].name = '\u200b';
+  await fs.writeFile(f.file, JSON.stringify(document));
+  const legacy = await f.read();
+  assert.equal(legacy.lists.browser[0].name, '\u200b');
+  const renamed = await f.edit('browser', legacy.revision, { action: 'rename', id: preset, name: 'Named' });
+  assert.equal(renamed.lists.browser[0].name, 'Named');
+});
+test('a library edit performs the action it checked, even if the caller changes its edit object meanwhile', async t => {
+  const f = await fixture(t), saved = await f.add('browser', 'A', {}), preset = saved.createdId!;
+  const edit: any = { action: 'rename', id: preset, name: 'B' };
+  const pending = f.edit('browser', saved.revision, edit);
+  edit.action = 'delete';
+  const state = await pending;
+  assert.deepEqual(state.lists.browser.map(item => [item.id, item.name]), [[preset, 'B']]);
+});
 test('a list and the document stay bounded', async t => {
   const f = await fixture(t), presets = Array.from({ length: 64 }, (_, i) => ({ id: id(i), name: `P${i}`, values: {} as object }));
   const document = (browser: unknown[]) => JSON.stringify({ version: 1, generation: id(0).slice(2), lists: { browser, desktop: [], headset: [] } });
