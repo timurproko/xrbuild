@@ -522,6 +522,52 @@ test('Reset keeps a working copy with a valid foreign fingerprint but invalid en
   await assert.rejects(resetReplacedPortableRunApp(f.workspace, await f.scope(), RUN_LOCAL_COMPANIONS), status(409, /Nothing was reset: .*cannot be read/));
   assert.equal(await fs.readFile(file, 'utf8'), bytes);
 });
+for (const rewrite of [true, false]) {
+  test(`Reset after an unlink sharing error: ${rewrite ? 'keeps a document overwritten in place' : 'removes an unchanged foreign document'}`, async t => {
+    const f = await apps(t), dir = await f.app('First/demo'), old = await f.scope();
+    await f.write(old, 'browser', BROWSER);
+    await saveRunLocalSettings(f.workspace, old, true, (await readRunLocalSettings(f.workspace, old)).revision);
+    const local = (await f.documents()).find(name => path.basename(name) === 'run-local.json')!;
+    const relative = path.relative(f.workspace, local).split(path.sep).join('/');
+    const stored = JSON.parse(await fs.readFile(local, 'utf8'));
+    const unreadable = JSON.stringify({ ...stored, appFingerprint: undefined, debugOverlayEnabled: 'yes' });
+    const before = await fs.stat(local, { bigint: true });
+    await fs.rename(dir, path.join(f.root, 'former-demo')); await f.app('First/demo');
+    const next = await f.scope();
+
+    let attempts = 0, waits = 0;
+    const result = await withPortableFileIo({
+      unlink: async file => {
+        if (file === local && ++attempts === 1) throw sharing();
+        await fs.unlink(file);
+      },
+      delay: async () => {
+        waits++;
+        await fs.stat(`${local}.lock`);
+        if (rewrite) {
+          await fs.writeFile(local, unreadable);
+          const after = await fs.stat(local, { bigint: true });
+          assert.equal(after.ino, before.ino); assert.equal(after.dev, before.dev);
+        }
+      },
+    }, () => resetReplacedPortableRunApp(f.workspace, next, RUN_LOCAL_COMPANIONS));
+    assert.equal(waits, 1);
+    assert.deepEqual(await f.leftovers(local), []);
+    if (rewrite) {
+      assert.deepEqual(result.reset.map(name => path.basename(name)), ['portable-run-working.json']);
+      assert.equal(attempts, 1);
+      assert.equal(result.kept.length, 1);
+      assert.equal(result.kept[0].document, relative);
+      assert.match(result.kept[0].reason, /changed/);
+      assert.equal(await fs.readFile(local, 'utf8'), unreadable);
+    } else {
+      assert.deepEqual(result.reset.map(name => path.basename(name)), ['portable-run-working.json', 'run-local.json']);
+      assert.equal(attempts, 2);
+      assert.deepEqual(result.kept, []);
+      await assert.rejects(fs.stat(local), { code: 'ENOENT' });
+    }
+  });
+}
 test('a rejected duplicate with a linked manifest blocks the admitted name without becoming an app', async t => {
   const f = await apps(t); await f.app('First/demo');
   const saved = await f.write(await f.scope(), 'browser', BROWSER), target = path.join(f.root, 'target'), duplicate = path.join(f.projects, 'projects/Next/demo');
