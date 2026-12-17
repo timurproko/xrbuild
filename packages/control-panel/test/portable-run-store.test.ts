@@ -510,6 +510,18 @@ test('a recreated app folder is told which document to review, and Reset removes
   await assert.rejects(resetReplacedPortableRunApp(f.workspace, next, RUN_LOCAL_COMPANIONS), status(409, /Nothing was reset: .*cannot be read/));
   assert.equal(await fs.readFile(local, 'utf8'), 'not json');
 });
+test('Reset keeps a working copy with a valid foreign fingerprint but invalid entries', async t => {
+  const f = await apps(t), dir = await f.app('First/demo');
+  await f.write(await f.scope(), 'browser', BROWSER);
+  const [file] = await f.documents(), stored = JSON.parse(await fs.readFile(file, 'utf8'));
+  stored.entries.browser.values = { general: { fullscreen: 'yes' } };
+  const bytes = JSON.stringify(stored);
+  await fs.writeFile(file, bytes);
+  await fs.rename(dir, path.join(f.root, 'former-demo')); await f.app('First/demo');
+
+  await assert.rejects(resetReplacedPortableRunApp(f.workspace, await f.scope(), RUN_LOCAL_COMPANIONS), status(409, /Nothing was reset: .*cannot be read/));
+  assert.equal(await fs.readFile(file, 'utf8'), bytes);
+});
 test('a rejected duplicate with a linked manifest blocks the admitted name without becoming an app', async t => {
   const f = await apps(t); await f.app('First/demo');
   const saved = await f.write(await f.scope(), 'browser', BROWSER), target = path.join(f.root, 'target'), duplicate = path.join(f.projects, 'projects/Next/demo');

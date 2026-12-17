@@ -19,18 +19,26 @@ export function runSlotSeed(manifest: Pick<Manifest, 'target' | 'platform'> | nu
   return { input, platform: runPlatformSeed(input) };
 }
 
-const SLOT: PortableRunCompanionFile = { name: 'active-run-slot.json', label: 'The app\'s Run platform', keys: ['activeRunPlatform'] };
-const LOCAL: PortableRunCompanionFile = { name: 'run-local.json', label: 'The app\'s local Run settings', keys: ['debugOverlayEnabled'] };
+const SLOT = {
+  name: 'active-run-slot.json', label: 'The app\'s Run platform', keys: ['activeRunPlatform'],
+  parse(raw) {
+    if (!isRunPlatform(raw.activeRunPlatform)) throw new Error('Run platform is invalid');
+    return { activeRunPlatform: raw.activeRunPlatform };
+  },
+} satisfies PortableRunCompanionFile;
+const LOCAL = {
+  name: 'run-local.json', label: 'The app\'s local Run settings', keys: ['debugOverlayEnabled'],
+  parse(raw) {
+    if (typeof raw.debugOverlayEnabled !== 'boolean') throw new Error('Debug overlay switch is invalid');
+    return { debugOverlayEnabled: raw.debugOverlayEnabled };
+  },
+} satisfies PortableRunCompanionFile;
 /** Every document this module keeps beside an app's working copy, for a reset after its folder was replaced. */
 export const RUN_LOCAL_COMPANIONS: readonly PortableRunCompanionFile[] = [SLOT, LOCAL];
-const slotFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, SLOT.name, SLOT.label, SLOT.keys, raw => {
-  if (!isRunPlatform(raw.activeRunPlatform)) throw new Error('Run platform is invalid');
-  return { activeRunPlatform: raw.activeRunPlatform };
-});
 /** Until a slot is saved, its revision also covers the seed: a changed default makes the earlier view stale. */
 const unsaved = (revision: string, seed: RunSlotSeed) => createHash('sha256').update(JSON.stringify(['run-slot-seed/v1', revision, seed.input, seed.platform])).digest('hex');
 async function currentSlot(workspace: string, app: PortableRunAppScope, seed: RunSlotSeed) {
-  const file = slotFile(workspace, app), { value, revision } = await file.read();
+  const file = portableRunCompanion(workspace, app, SLOT), { value, revision } = await file.read();
   return { file, stored: revision, slot: value ? { platform: value.activeRunPlatform, revision } : { platform: seed.platform, revision: unsaved(revision, seed) } };
 }
 /** The app's Run platform. Reading saves nothing. */
@@ -48,18 +56,14 @@ export async function saveActiveRunSlot(workspace: string, app: PortableRunAppSc
 }
 
 export interface RunLocalSettings { debugOverlayEnabled: boolean; revision: string }
-const localFile = (workspace: string, app: PortableRunAppScope) => portableRunCompanion(workspace, app, LOCAL.name, LOCAL.label, LOCAL.keys, raw => {
-  if (typeof raw.debugOverlayEnabled !== 'boolean') throw new Error('Debug overlay switch is invalid');
-  return { debugOverlayEnabled: raw.debugOverlayEnabled };
-});
 /** The Debug overlay switch, off until it is saved on. It selects no layout and is not inferred from one. */
 export async function readRunLocalSettings(workspace: string, app: PortableRunAppScope): Promise<RunLocalSettings> {
-  const { value, revision } = await localFile(workspace, app).read();
+  const { value, revision } = await portableRunCompanion(workspace, app, LOCAL).read();
   return { debugOverlayEnabled: value?.debugOverlayEnabled ?? false, revision };
 }
 export async function saveRunLocalSettings(workspace: string, app: PortableRunAppScope, debugOverlayEnabled: unknown, expectedRevision: unknown): Promise<RunLocalSettings> {
   if (typeof debugOverlayEnabled !== 'boolean') throw new HttpError(400, 'The Debug overlay switch must be on or off');
   if (typeof expectedRevision !== 'string') throw new HttpError(400, 'Local Run settings revision required');
-  const saved = await localFile(workspace, app).replace(expectedRevision, { debugOverlayEnabled });
+  const saved = await portableRunCompanion(workspace, app, LOCAL).replace(expectedRevision, { debugOverlayEnabled });
   return { debugOverlayEnabled: saved.value.debugOverlayEnabled, revision: saved.revision };
 }
