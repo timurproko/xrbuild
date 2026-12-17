@@ -1282,6 +1282,11 @@ Every panel page SHALL show at most one needed action at bottom-left: Restart, t
 - **WHEN** the latest maintenance attempt was a failed Rebuild, Restart is not needed, and an available Update can run
 - **THEN** Update is the only chip so it can pull the fix and rebuild; when Update is blocked, Rebuild keeps priority
 
+#### Scenario: Jobs history is cleared during recovery
+- **WHEN** the person clears finished Jobs after a failed Rebuild and Update is still the available recovery
+- **THEN** the cleared jobs disappear from history but the only maintenance chip is still Update, including after a page reload in the same panel session
+- **AND** an older jobs snapshot cannot restore a cleared job or change the visible chip, while a later maintenance attempt supersedes the earlier one for priority
+
 #### Scenario: Rebuild finishes
 - **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
 - **THEN** the panel restarts by itself without forcing, and afterwards Rebuild is no longer shown
@@ -3980,7 +3985,8 @@ The X SHALL open a centred confirmation rather than close directly. The confirma
 
 #### Scenario: A key is held through modal takeover or dismissal
 - **WHEN** the modal takes over while the app holds a key, or a key first claimed by the modal or its dismiss guard remains held
-- **THEN** the original app key target receives a matching release at takeover, while modal-owned repeats and physical releases cannot reach the app
+- **THEN** a key held by the app receives a matching release at the original target visible to capture (a host for a hidden closed-shadow target)
+- **AND** modal-owned repeats and physical releases cannot reach the app
 
 #### Scenario: Composed app UI is suspended
 - **WHEN** the confirmation opens over UI with detached hint art, captions, or graphs present
@@ -4002,3 +4008,29 @@ The panel SHALL use a shared error dialog for generic errors and failed Updates,
 #### Scenario: A generic failure arrives during Update recovery
 - **WHEN** an Update error is open and a generic error arrives
 - **THEN** Update diagnostics and actions remain available until dismissed, and the generic error is presented afterwards
+
+#### Scenario: Retry progress is dismissed while a response is still pending
+- **GIVEN** a generic error is queued behind a failed Update
+- **WHEN** the person clicks Retry and dismisses its progress dialog while the start response or job-status read is still pending
+- **THEN** the queued error opens without waiting, and a late response neither reopens progress nor cancels or duplicates the Update
+
+#### Scenario: An Update begins after desktop setup
+- **WHEN** installing a desktop prerequisite closes its own progress and the person confirms Update in the ready checklist
+- **THEN** fresh Update progress opens, and a failure offers the shared error notice with Retry unless the person dismisses progress
+
+### Requirement: Run settings receipt refresh survives an older failed read
+
+A receipt refresh notification received during an older passive read SHALL remain pending if that read fails. The next fresh read SHALL use the normal revision checks and the action's existing bounded wait; the panel SHALL NOT replay an action.
+
+#### Scenario: An older passive read fails after a receipt notification
+- **GIVEN** a page has acknowledged Run settings and is passively reading them again
+- **WHEN** a receipt refresh is announced and the older read fails
+- **THEN** the panel starts a fresh read and a workflow action uses the refreshed receipt if that read finishes within its existing wait
+
+### Requirement: Settings shows the Reset kept report
+
+After Reset Run settings succeeds, Settings SHALL show each kept path with its reason from the Reset response. A failed read of the refreshed settings SHALL NOT replace or truncate that report.
+
+#### Scenario: Reset removes a foreign slot but leaves two unreadable documents
+- **WHEN** a confirmed Reset removes a foreign active slot and the response reports two unreadable documents kept
+- **THEN** Settings names both paths and their respective reasons, even if the following read reports just one unreadable document
