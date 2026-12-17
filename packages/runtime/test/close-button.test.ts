@@ -268,16 +268,22 @@ function pressKey(target: EventTarget, key: string, trusted = true) {
   return handled;
 }
 
-test('keyboard ownership follows matching releases through the modal and guard', t => {
+test('keyboard ownership cancels app keys at takeover and swallows their physical release', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  const keyboard = Object.getOwnPropertyDescriptor(globalThis, 'KeyboardEvent');
+  Object.defineProperty(globalThis, 'KeyboardEvent', { configurable: true, value: class extends Event {
+    constructor(type: string, init: KeyboardEventInit) { super(type, init); Object.assign(this, { key: init.key, code: init.code, location: init.location }); }
+  } });
+  t.after(() => { if (keyboard) Object.defineProperty(globalThis, 'KeyboardEvent', keyboard); else Reflect.deleteProperty(globalThis, 'KeyboardEvent'); });
   const f = fixture(), close = f.mount(), seen: string[] = [];
   for (const type of ['keydown', 'keyup']) f.document.addEventListener(type, event => { seen.push(`${type}:${(event as KeyboardEvent).key}`); });
   const key = (type: 'keydown' | 'keyup', code: string, repeat = false, trusted = true) => dispatchKey(f.document, type, code, trusted, repeat);
   try {
     key('keydown', 'ArrowRight');
     f.move(); f.button.dispatchEvent(pointerEvent('click'));
+    assert.deepEqual(seen, ['keydown:ArrowRight', 'keyup:ArrowRight'], 'takeover releases the key before the user lets go');
     key('keydown', 'ArrowRight', true); key('keyup', 'ArrowRight');
-    assert.deepEqual(seen, ['keydown:ArrowRight', 'keyup:ArrowRight']);
+    assert.deepEqual(seen, ['keydown:ArrowRight', 'keyup:ArrowRight'], 'neither repeat nor real release reaches the app twice');
     pressKey(f.document, 'Escape');
     assert.equal(f.modal(), undefined);
     key('keydown', 'Space'); // Owned by the post-dismissal guard, not by the app.

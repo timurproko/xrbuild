@@ -89,7 +89,24 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
   let modalPress: { id: number; choice: CloseChoice | null; released: boolean } | null = null;
   let restoreFocus: HTMLElement | null = null;
   let guard: { until: number; handHeld(hands: SceneHand[]): boolean; neutralFrame: boolean } | null = null;
-  const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>(), appKeys = new Set<string>();
+  const downPointers = new Set<number>(), clickDebt = new Set<number>(), claimedKeys = new Set<string>();
+  const appKeys = new Map<string, { target: EventTarget; key: string; code: string; location: number }>();
+  const releasedAtTakeover = new WeakSet<Event>();
+  const releaseAppKeys = () => {
+    const held = [...appKeys];
+    appKeys.clear();
+    for (const [id] of held) claimedKeys.add(id);
+    for (const [, { target, key, code, location }] of held) {
+      const dispatch = (destination: EventTarget) => {
+        const release = new KeyboardEvent('keyup', { key, code, location, bubbles: true, composed: true, cancelable: true });
+        releasedAtTakeover.add(release);
+        destination.dispatchEvent(release);
+      };
+      const detached = (target as Node).isConnected === false;
+      dispatch(target); // Also bubbles to document/window, unlike a physical release directed at Cancel.
+      if (detached) dispatch(doc);
+    }
+  };
   const blocking = () => !!(modal || guard || closing);
   const ownPress = (event: PointerEvent) => {
     if (!event.isTrusted) return;
@@ -199,6 +216,7 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     setVisible(true);
     doc.body.append(modal.root);
     modal.sync('default', focus);
+    releaseAppKeys();
     modal.buttons.cancel.focus({ preventScroll: true });
     onModalChange?.(true);
     onInputLock?.(true, event);
@@ -305,22 +323,25 @@ export function mountDebugCloseButton(host: HostInfo | null, { option, icon, hre
     downPointers.clear(); claimedKeys.clear(); appKeys.clear(); pressed = null; modalPress = null; sceneModal?.interaction.pointerCancel();
   };
   const key = (event: KeyboardEvent) => {
-    // A physical key belongs to whoever saw its down edge until its own release. In particular, keep
-    // pre-modal releases visible to the app, and don't let repeats from a claimed key escape after Cancel.
+    if (releasedAtTakeover.has(event)) return;
+    // Takeover releases app-held keys at their old targets and owns their repeats and physical release.
     const id = event.code || event.key;
     if (event.type === 'keyup') {
       if (claimedKeys.has(id)) { if (event.isTrusted) claimedKeys.delete(id); absorb(event); return; }
-      if (event.isTrusted && appKeys.delete(id)) return;
+      if (event.isTrusted) appKeys.delete(id);
       if (blocking()) absorb(event);
       return;
     }
     if (claimedKeys.has(id)) { absorb(event); return; }
     if (!blocking()) {
-      if (event.isTrusted && event.type === 'keydown') appKeys.add(id);
+      if (event.isTrusted && event.type === 'keydown' && !appKeys.has(id)) {
+        const target = event.composedPath()[0] ?? event.target;
+        if (target) appKeys.set(id, { target, key: event.key, code: event.code, location: event.location });
+      }
       return;
     }
     absorb(event);
-    if (!event.isTrusted || event.type !== 'keydown' || appKeys.has(id)) return;
+    if (!event.isTrusted || event.type !== 'keydown') return;
     claimedKeys.add(id);
     if (!modal || leaving || event.repeat) return;
     if (event.key === 'Escape' || (focus === 'cancel' && (event.key === 'Enter' || event.key === ' '))) dismiss();
