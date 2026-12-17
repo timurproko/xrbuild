@@ -46,7 +46,7 @@ function matched(view) {
  */
 export function createRunSettings({ request, route, changed }) {
   const apps = new Map();
-  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, stale: false, problem: null }); return apps.get(id); };
+  const of = id => { if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, queue: Promise.resolve(), reading: null, recovering: null, stale: false, problem: null }); return apps.get(id); };
   const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
     if (current()) { app.view = view; app.problem = null; }
     return view;
@@ -70,6 +70,18 @@ export function createRunSettings({ request, route, changed }) {
       } finally { app.reading = null; changed(id); }
     })();
   }
+  function recoverAfterDiscovery(id, app) {
+    app.recovering ??= (async () => {
+      let queue;
+      do {
+        queue = app.queue;
+        await queue;
+        if (app.reading) return; // A normal reload already owns this read.
+        if (queue === app.queue) await read(id, app, () => queue === app.queue && !app.reading);
+      } while (queue !== app.queue);
+      changed(id);
+    })().catch(() => { changed(id); }).finally(() => { app.recovering = null; });
+  }
   const ensure = async id => of(id).view ?? reload(id);
   /** The view once a read under way has answered: what a menu shows after another client changed it. */
   const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
@@ -87,7 +99,7 @@ export function createRunSettings({ request, route, changed }) {
       } catch (error) {
         // Discovery refused this write before touching settings. Restore the last saved view immediately and
         // refresh after the queue releases: the read may wait for discovery, but later edits must not wait on it.
-        if (isPluginDiscoveryPending(error)) void reload(id).catch(() => {});
+        if (isPluginDiscoveryPending(error)) recoverAfterDiscovery(id, app);
         // A revision conflict needs the winning values before the next write.
         else await read(id, app).catch(() => {});
         throw error;

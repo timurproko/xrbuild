@@ -40,7 +40,7 @@ test('a stale edit goes back to what another page saved, and later edits start f
   assert.deepEqual((await w.accept()).values, { general: { inputs: ['mouse'], fullscreen: false } });
 });
 
-test('slow discovery rolls back a refused save immediately and refreshes out of band', async () => {
+test('slow discovery rolls back a refused save immediately and refreshes out of band', { timeout: 3000 }, async () => {
   const staleRecovery = Promise.withResolvers<any>();
   const view = (values: any, revision: string) => ({ platform: 'desktop', values, workingRevision: revision, receipt: { platform: 'desktop', revision } });
   let saved = view({ general: { fullscreen: false } }, 'r1'), reads = 0, writes = 0;
@@ -61,10 +61,12 @@ test('slow discovery rolls back a refused save immediately and refreshes out of 
     assert.equal(refused, refusal);
     assert.equal(settings.saving('sample'), false);
     assert.equal(settings.view('sample').values.general.fullscreen, false);
+    assert.equal((await settings.receipt('sample')).revision, 'r1', 'receipt-based actions can reach the server freshness gate');
     await settings.edit('sample', fullscreen(true));
     assert.equal(writes, 2, 'the next edit did not wait for the recovery read');
   } finally { staleRecovery.resolve(previous); await attempt; }
-  await settings.settled('sample');
+  await flush();
+  assert.ok(reads >= 3, 'the obsolete recovery answer was replaced with a fresh read');
   assert.equal(settings.view('sample').receipt.revision, 'r2', 'a late read cannot overwrite the next save');
 });
 
