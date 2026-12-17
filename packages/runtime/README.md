@@ -18,6 +18,8 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers, handRay, controllerModels }`: hands and controllers on unless the app's `headset` setting turns one off, `handRay` off unless the setting is `true`, and `controllerModels` (`realistic`, `simple` or `off`; `simple` when the page has no declaration). `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below). `xrInputs.handRay` is on only with hands on and a declared `true` (see Hand ray below).
 
+**Debug → Close button** adds a mouse-only fullscreen native-host × at the top right. Its glyph, stroke, hit area and insets scale with the fullscreen output height, from 1× to 3× (2× at 2160p, regardless of DPR). Its 1080p target is 48×48 device pixels with 20 device-pixel painted insets. Stereo splits only the width; Render quality does not resize it. The launcher's separate return control is unchanged.
+
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
 ## Rendering

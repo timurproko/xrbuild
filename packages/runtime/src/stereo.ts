@@ -121,6 +121,13 @@ export interface EyePair {
   right: Vec3;
 }
 
+/** Raw SBS addresses two eye halves; a woven display's pointer already spans the physical panel. */
+export function pointerEyePosition(u: number, stereo: boolean, spansPanel: boolean): { u: number; eye: 'left' | 'right' | null } {
+  if (!stereo || spansPanel) return { u, eye: null };
+  const eye = u >= 0.5 ? 'right' : 'left';
+  return { u: Math.min(1, eye === 'right' ? (u - 0.5) * 2 : u * 2), eye };
+}
+
 export function nominalEyes(): EyePair {
   const [x, y, z] = NOMINAL_EYE;
   return { left: [x - IPD_M / 2, y, z], right: [x + IPD_M / 2, y, z] };

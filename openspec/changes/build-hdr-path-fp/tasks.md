@@ -19,7 +19,7 @@
 
 ## 5. Fullscreen Debug X
 
-- [ ] 5.1 Port the guarded mouse-only close target, mono cursor and stereo screen-plane rendering, including 1080p and 2160p sizing at both device pixel ratios. Cover both eye layouts with targeted runtime tests and document the physical sizing rule.
+- [x] 5.1 Port the guarded mouse-only close target, mono cursor and stereo screen-plane rendering, including 1080p and 2160p sizing at both device pixel ratios. Cover both eye layouts with targeted runtime tests and document the physical sizing rule.
 
 ## 6. 3D confirmation and UI suspension
 

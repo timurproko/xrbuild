@@ -34,6 +34,10 @@ export const POINTER_TIP = POINTER_POINTS[0];
 export const POINTER_PIXEL_HEIGHT = ARROW_PIXEL_HEIGHT;
 /** The black edge (about one pointer pixel, half of it outside) and the pointer's usual soft drop shadow, down and right. */
 const POINTER_EDGE = 16, POINTER_SHADOW_BLUR = 10, POINTER_SHADOW_OPACITY = 0.45, POINTER_SHADOW_OFFSET: readonly [number, number] = [4, 6];
+/** Ring outer radius in panel metres, hover scale, and radius as a fraction of its drawing square. */
+export const RING_RADIUS_METRES = 0.006;
+export const RING_HOVER_SCALE = 0.75;
+export const RING_DRAW_RADIUS_RATIO = 0.42;
 /** The ring's inner radius and the hover dot's radius, as fractions of the ring's outer radius. */
 export const RING_INNER_RATIO = 0.72;
 export const RING_DOT_RATIO = 0.22;
@@ -104,7 +108,7 @@ export function drawPointer(ctx: CanvasRenderingContext2D): void {
  * of RING_INNER_RATIO and a dot of RING_DOT_RATIO of the outer radius, white at RING_OPACITY.
  */
 export function drawRing(ctx: CanvasRenderingContext2D, size: number, dot: boolean, color = '#ffffff'): void {
-  const c = size / 2, outer = size * 0.42;
+  const c = size / 2, outer = size * RING_DRAW_RADIUS_RATIO;
   ctx.clearRect(0, 0, size, size);
   ctx.save();
   ctx.globalAlpha = RING_OPACITY;

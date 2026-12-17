@@ -50,13 +50,13 @@ import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
 import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest } from './icon.ts';
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
-import { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
-import { closeButtonAvailable, closeButtonWanted } from './close-button.ts';
+import { loadReturnOverlay } from './return-overlay.ts';
+import { mountDebugCloseButton } from './debug-close-button.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
-import { nominalEyes, panelCropPlanes, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
+import { nominalEyes, panelCropPlanes, pointerEyePosition, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
@@ -253,7 +253,7 @@ export class Runtime {
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
   /** The optional close X (Debug > Close button, the app's setting or RuntimeOptions.closeButton). */
-  private closeControl: ReturnControl | null = null;
+  private debugCloseButton: ReturnType<typeof mountDebugCloseButton> = null;
   private debugOverlay: DebugOverlay | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
@@ -541,14 +541,11 @@ export class Runtime {
       if (this.disposed) control?.dispose();
       else this.returnControl = control;
     });
-    // The optional close X takes the same corner unless a launcher return X is there; it shows only where closing works.
-    if (!this.icon && !returnTargetFromLaunch() && closeButtonWanted(options.closeButton) && closeButtonAvailable(this.host)) {
-      const host = this.host!;
-      void import('./return-control.ts').then(({ ReturnControl }) => {
-        const control = new ReturnControl(null, this.interaction, { onActivate: () => host.requestClose?.() });
-        if (this.disposed) control.dispose(); else this.closeControl = control;
-      }).catch(error => console.warn('[close] Close button unavailable', error));
-    }
+    this.debugCloseButton = mountDebugCloseButton(this.host, {
+      option: options.closeButton, icon: !!this.icon,
+      cursor: () => ({ style: this.effectiveCursorStyle, scale: this.cursorScale }),
+      stereo: { canvas: renderer.domElement, eyeSize: () => this.view.stereo ? this.view.viewSize() : null, spansPanel: this.pointerSpansPanel },
+    });
   }
 
   private configureHandProfile(): void {
@@ -975,13 +972,11 @@ export class Runtime {
       // So does a real mouse when the window shows the whole panel (the display weaves the side-by-side page):
       // the physical pointer is on the panel, seen from between the eyes.
       const hand = !!event && !!pointerProvenance(event);
-      const eyeHalf = this.stereo && !hand && !this.pointerSpansPanel;
+      const position = pointerEyePosition(u, this.stereo, hand || this.pointerSpansPanel);
       const d = this.display;
-      const rightEye = eyeHalf && u >= 0.5;
-      const panelU = eyeHalf ? Math.min(1, rightEye ? (u - 0.5) * 2 : u * 2) : u;
-      const glass = this.view.panel.pointToWorld([(panelU - 0.5) * d.widthM, (0.5 - v) * d.heightM, 0], new THREE.Vector3());
+      const glass = this.view.panel.pointToWorld([(position.u - 0.5) * d.widthM, (0.5 - v) * d.heightM, 0], new THREE.Vector3());
       const l = this.currentEyes.left, r = this.currentEyes.right;
-      const e: Vec3 = eyeHalf ? (rightEye ? r : l) : [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
+      const e: Vec3 = position.eye ? this.currentEyes[position.eye] : [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2];
       const eye = this.view.panel.pointToWorld(e, new THREE.Vector3());
       return new THREE.Ray(eye, glass.sub(eye).normalize());
     }, {
@@ -1054,7 +1049,6 @@ export class Runtime {
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
-    this.closeControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
     this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     if (componentFrame) {
       this.view.syncHeadCamera(camera);
@@ -1081,7 +1075,7 @@ export class Runtime {
     // Models follow the grip and hide while a hand is tracked.
     this.controllerModelsObject?.update(xr ? this.xrControllerStates : [], this.view.panel.toWorld, this.currentHands.length > 0);
     this.returnControl?.update(now);
-    this.closeControl?.update(now);
+    this.debugCloseButton?.update(scene, this.view.panel, now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
     if (this.mouseEnabled && this.cursorObject.parent) {
@@ -1436,7 +1430,7 @@ export class Runtime {
     this.controllersObject.dispose();
     this.controllerModelsObject?.dispose();
     this.returnControl?.dispose();
-    this.closeControl?.dispose();
+    this.debugCloseButton?.dispose(); this.debugCloseButton = null;
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();
