@@ -65,13 +65,14 @@ test('Run carries its Debug layouts through launch preparation into host config 
   await client.overlay('example', true); assert.equal((await start(['more'])).status, 200, 'fewer layouts fit'); assert.equal(config.debug.preset.cards.length, 33);
   assert.equal((await start(['bare'])).status, 200); assert.deepEqual([request.debugLayoutIds, config.debug.preset.cards, config.debug.available], [['bare'], [], undefined], 'an empty layout is on and empty, not Off');
   assert.equal((await start([])).status, 200); assert.equal(config.debug.available, false);
+  assert.equal((await client.view('example')).debugOverlayEnabled, false, 'an emptied set turns the overlay Off');
   // A deleted layout is skipped; with nothing left there is no overlay, and the reference stays as it was saved.
-  const library = (await client.request('GET', '/api/debug/presets')).json; await client.choose('example', { debug: { layoutIds: ['bare', 'left'] } });
+  const library = (await client.request('GET', '/api/debug/presets')).json; await client.choose('example', { debug: { layoutIds: ['bare', 'left'] } }); await client.overlay('example', true);
   assert.equal((await client.request('PUT', '/api/debug/presets', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => p.id !== 'bare') } })).status, 200);
   assert.equal((await run()).status, 200); assert.deepEqual(request.debugLayoutIds, ['left']); assert.deepEqual(await saved(), ['bare', 'left']);
   await start(['bare']); assert.equal(config.debug.available, false);
   // Without the plugin the overlay cannot be shown: the run says so until it is turned off.
-  await client.choose('example', { debug: { layoutIds: ['left'] } }); await write(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  await client.choose('example', { debug: { layoutIds: ['left'] } }); await client.overlay('example', true); await write(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
   const missing = await run(); assert.equal(missing.status, 409); assert.match(missing.json.error, /Debug plugin is missing or disabled/);
   await client.overlay('example', false); request = config = undefined; assert.equal((await run()).status, 200); assert.equal(config.debug, undefined); assert.deepEqual(await saved(), ['left']);
 });

@@ -17,7 +17,7 @@ test('console labels and ordering match the visible actions', () => {
   assert.doesNotMatch(html, /activity-tab|id="log-card"/, 'the Apps page has no Activity card of its own');
   assert.match(consoleSource, /e\.key === 'Home' \? 0 : e\.key === 'End' \? n - 1/);
   // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start/Stop or why it cannot run.
-  assert.match(app, /btn\.title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : 'Start';/);
+  assert.match(app, /btn\.title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : blocker \?\? 'Start';/);
 });
 
 test('folder glyph is optically raised without moving its SVG container', () => {
