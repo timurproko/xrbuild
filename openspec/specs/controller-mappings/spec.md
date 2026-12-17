@@ -98,31 +98,28 @@ At start the runtime SHALL apply a baked mapping before the first headset frame 
 
 ### Requirement: Controller presets use the Settings header menu
 
-For an app with controller mapping settings, the panel SHALL place one icon-only controller presets control in the Settings card header immediately before its collapse chevron. That menu SHALL be the only schema selector. The content SHALL contain no Schema dropdown, Duplicate button or built-in read-only instructional text. Preset context menus SHALL offer Rename, Duplicate and Delete; the shipped defaults are ordinary editable presets that the presets menu can restore.
+App SHALL place the one controller schema selector in its controller subgroup, not beside the Run preset icon. It SHALL be clearly named for controller schemas and preserve existing schema management and locks. Controller actions and mappings SHALL NOT become Run preset data.
 
 #### Scenario: Choose a schema from the header
-- **WHEN** the person opens controller settings and chooses Trigger only from the header presets icon
-- **THEN** the app's saved schema becomes Trigger only and both controller drawings reflect its bindings
-- **AND** no separate schema selector or Duplicate button appears in the content
+- **WHEN** the person chooses Trigger only from the Controller schemas control inside App
+- **THEN** the app's saved schema becomes Trigger only and both drawings reflect its bindings
+- **AND** the Run preset match, the package target and the publication destination are unchanged
 
 #### Scenario: Duplicate through the context menu
-- **WHEN** the person opens the Default schema's context menu in the header presets menu and chooses Duplicate
-- **THEN** an editable copy is created and available for selection from that menu
-- **AND** that context menu offers Rename, Duplicate and Delete
-- **AND** the content does not show read-only instructional text
+- **WHEN** the person opens the Default schema's context menu in App and chooses Duplicate
+- **THEN** an editable copy is available from the same controller-specific menu with existing Rename, Duplicate and Delete behavior
 
 #### Scenario: Collapsed settings retain access to presets
-- **WHEN** the Settings card is collapsed and the person opens its controller presets icon
-- **THEN** the preset menu is available without expanding the settings content
-- **AND** operating the presets control does not toggle the collapse state
+- **WHEN** Settings is compact and App is selected
+- **THEN** the schema selector remains accessible within App without expanding Settings and opening it does not toggle the card
 
 #### Scenario: Running app locks schema changes
-- **WHEN** the selected app is running and has controller mapping settings
-- **THEN** the header controller presets control and binding edits are disabled
+- **WHEN** the selected app is running and exposes controller mappings
+- **THEN** schema selection and binding edits are disabled
 
 #### Scenario: Host app has no controller presets control
-- **WHEN** the selected app has no controller mapping settings
-- **THEN** the Settings card does not show a controller presets icon
+- **WHEN** controller mapping settings do not apply to the current Run platform or input
+- **THEN** the controller schema selector and mapping controls are absent, while App remains present
 
 ### Requirement: Controller presets open from cached section data
 
@@ -135,17 +132,15 @@ The controller presets menu SHALL use the schemas already loaded for its setting
 
 ### Requirement: Each controller is a Settings section
 
-The panel SHALL render Left controller and Right controller as sibling Settings sections with the same title styling as the app's other sections. Expanded Settings SHALL stack them; compact Settings SHALL present them as separate header tabs alongside the app's other section tabs. The extra dark controller heading bands and the combined Controllers section title SHALL be absent. Both sections SHALL share the controller preset selection.
+App SHALL group the applicable Left and Right drawings, headings and callouts inside its controller subgroup, sharing one schema choice. There SHALL NOT be separate Left, Right or Controllers Settings tabs or extra dark heading bands.
 
 #### Scenario: Expanded controller sections
-- **WHEN** Settings is expanded for a headset app
-- **THEN** Left controller and Right controller are stacked sections with one drawing and its callouts each
-- **AND** neither drawing repeats its title in a dark band
+- **WHEN** Settings is expanded on a Headset app with Controllers selected
+- **THEN** App shows applicable controller sections with one drawing and its callouts per side, without repeating a title in a dark band
 
 #### Scenario: Compact controller tabs
-- **WHEN** the person collapses Settings and selects Right controller
-- **THEN** its tab shows the right drawing and callouts while the left section is hidden
-- **AND** the header preset icon remains available for both controller sections
+- **WHEN** Settings is compact and the person selects App
+- **THEN** both applicable drawings and the shared schema control are accessible there without a separate Right or Left tab
 
 ### Requirement: Controller data is ready before Settings first renders
 

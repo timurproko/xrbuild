@@ -32,23 +32,23 @@ A component-library app SHALL be able to declare typed, serializable parameter m
 
 ### Requirement: Consuming project settings show one conditional library tab
 
-The per-app panel SHALL show one Settings tab as the last workflow tab only when the app consumes a library with exposed parameters, including a library app that consumes its own parameters. Parameters SHALL be grouped by library under a plain card title and reuse Develop's row, label, select and wording conventions. This feature SHALL add no other visible UI, hints, messages, banners, buttons or confirmations.
+The pinned App section SHALL group parameters by each library that the current project consumes and that exposes parameters, including a library app consuming itself. There SHALL NOT be a separate library or UI Kit tab. Controls SHALL retain their existing conditions, values and edit restrictions.
 
 #### Scenario: Launcher settings
-- **WHEN** Launcher is selected and Settings is opened
-- **THEN** one UI Kit group shows its Theme selector using the existing settings presentation
+- **WHEN** Launcher is selected and App is opened
+- **THEN** its UI Kit group shows the existing Theme control and its applicable companion controls
 
 #### Scenario: Library app shows its own settings
 - **WHEN** UI Kit is selected
-- **THEN** it has a Settings tab whose Theme chooses the theme UI Kit shows when it runs, live while it runs
+- **THEN** App exposes the project's declared Theme, including its existing supported live behavior
 
 #### Scenario: App with no exposed library parameters
-- **WHEN** an app consumes no libraries or only libraries without exposed parameters
-- **THEN** no Settings tab appears and its existing panel UI remains unchanged
+- **WHEN** the current app exposes no library parameters
+- **THEN** App is still present but no library groups or duplicate tabs are rendered
 
 #### Scenario: Existing surfaces remain unchanged
-- **WHEN** the user opens Develop, Publish or Build before and after this feature
-- **THEN** existing content and actions remain unchanged except for the conditional additional tab
+- **WHEN** the user opens App on Run, Publish or Build
+- **THEN** the same consuming project's applicable library controls are available without changing the workflow action or adding controls to an app that does not expose them
 
 ### Requirement: Library selections belong to the consuming project
 

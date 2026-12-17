@@ -22,26 +22,21 @@ An app SHALL be able to declare an ordered list of settings in its manifest. Eac
 
 ### Requirement: One conditional App settings section
 
-The selected app's Settings card SHALL show exactly one **App** tab in compact view and the same section in expanded view only when the app has a valid non-empty declaration. It SHALL generate standard controls in declaration order, independent of Render, component-library settings and platform, and retain the existing lock for read-only apps.
+Settings SHALL have one pinned App section in compact and expanded views, even without an app declaration. Only a valid non-empty declaration SHALL generate app-defined controls, in declaration order. App-owned bindings and exposed component controls SHALL be grouped within App and remain outside the Run preset. Read-only and live edit rules SHALL remain in effect.
 
 #### Scenario: Switch between apps
-
-- **WHEN** the person switches from one app that declares settings to another that declares different settings
-- **THEN** the App tab shows only the newly selected app's controls and values
-- **AND** switching to an app with no declaration or an empty declaration removes App and leaves a visible section selected
+- **WHEN** the person switches to an app with different, empty or absent settings declarations
+- **THEN** App stays available and shows only that app's applicable controls, with no inherited controls or empty feature subgroups
 
 #### Scenario: A component library named App
-
-- **WHEN** an app declares its own settings and consumes a component library with the display name App
-- **THEN** compact Settings shows distinct labels and can select, restore and reorder each section independently
+- **WHEN** the app declares controls and exposes parameters from a library named App
+- **THEN** distinguishable groups share one App section and the controls retain separate saved values
 
 #### Scenario: Headset app
-
-- **WHEN** the selected headset app declares settings
-- **THEN** the App section is available on its Settings card even though Render is not
+- **WHEN** Headset is the current Run platform and the app declares settings
+- **THEN** the settings remain accessible in App independently of absent Render or other inapplicable tabs
 
 #### Scenario: Read-only bundled app
-
 - **WHEN** a read-only bundled app declares settings
 - **THEN** the values are visible but locked, and saved and live writes are refused
 

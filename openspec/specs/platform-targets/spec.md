@@ -60,44 +60,43 @@ A hosted Hand target SHALL provide a reviewed format adapter that reconstructs i
 
 ### Requirement: Headset input settings
 
-The Headset platform's working values SHALL hold Hands and Controllers selections, both on by default, using the existing Headset controls. Headset staged pages and publications SHALL stamp the admitted selections. Host targets SHALL NOT stamp them. The installed launcher SHALL use the published page, not its staged copy.
+When Headset is the current Run platform, General SHALL offer Hands and Controllers in Input, both on by default. Published Headset pages SHALL carry the admitted values; a package opening a published address SHALL use that page's values. Host targets SHALL NOT stamp this declaration.
 
 #### Scenario: Default headset build
-- **WHEN** a Headset app without an explicit input override is built
-- **THEN** its input control shows both selected and its staged page declares both inputs on
+- **WHEN** a Headset app has no explicit input selection
+- **THEN** General shows Hands and Controllers selected and a publication using those defaults declares both on
 
 #### Scenario: Controllers turned off
-- **WHEN** the person unchecks Controllers for an app on the Headset platform
-- **THEN** the working values save that choice, the next Headset staged page declares controllers off, and a new Publish is required to change the live page
+- **WHEN** Controllers is removed from Input in General
+- **THEN** the working settings reflect Controllers off and the next applicable publication declares Controllers off
 
 #### Scenario: Host package
 - **WHEN** an app with the host target is packaged
-- **THEN** its page carries no headset input declaration
+- **THEN** its page carries no Headset input declaration
 
 ### Requirement: Headset hand ray setting
 
-Headset Hand ray SHALL be off by default, use the existing Headset control and apply only while Hands is selected. Headset stage and Publish SHALL stamp the applicable admitted values, but changing an installed launcher's page requires Publish. Host targets SHALL NOT stamp them.
+General SHALL show Hand ray on Headset only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
 
 #### Scenario: Default headset build
-- **WHEN** a Headset app with no Hand ray override is built
-- **THEN** Hand ray reads unchecked and its staged page declares it off
+- **WHEN** no Hand ray is explicitly selected and Hands is on
+- **THEN** General shows Hand ray Off and an applicable publication declares it off
 
 #### Scenario: Hand ray turned on
-- **WHEN** the person checks Hand ray with Hands selected
-- **THEN** the app's Headset working values store `handRay: true` and the next Headset stage declares it on
+- **WHEN** a person turns Hand ray on in General
+- **THEN** working settings store the choice and the next applicable publication declares it on
 
 #### Scenario: Hands off
-- **WHEN** Hand ray was on and the person turns Hands off
-- **THEN** Hand ray is unavailable and the projected headset runtime does not point with hands
-- **AND** input toggles preserve saved Hand ray and Controller models choices and restore their effect only when Hands or Controllers respectively are re-enabled
+- **WHEN** the person turns Hands off after enabling Hand ray
+- **THEN** the Hand ray row disappears and the applicable runtime does not point with hands
 
 #### Scenario: Invalid value
-- **WHEN** a Headset Hand ray input is not a boolean
-- **THEN** it is rejected by the relevant manifest or working-copy validator and is not built
+- **WHEN** the app's `headset.handRay` or an admitted Hand ray setting is not a boolean
+- **THEN** the affected validation rejects it instead of delivering an invalid value
 
 #### Scenario: Host package
 - **WHEN** an app with the host target is packaged
-- **THEN** its page carries no hand ray declaration
+- **THEN** its page carries no Hand ray declaration
 
 ### Requirement: Automatic local headset signing identity
 
@@ -235,152 +234,134 @@ The upper Project tools trigger SHALL use the existing three-dots icon without c
 - **THEN** folder access remains available in a single-item menu and failures use the normal error message
 - **AND** no project or package Opening pill appears
 
-### Requirement: Run settings agree across fields, modal, presets and tags
-
-A platform's existing Run fields, modal and tags SHALL use the shared saved/effective model. Preset save and comparison SHALL use normalized portable intent rather than forcing those values to equal runtime observations. Development-only fields SHALL stay out of presets and matching.
-
-#### Scenario: Compare fields, modal, presets and tags
-- **WHEN** a supported platform's fields are edited and the modal is opened
-- **THEN** the fields and modal reflect the same settings, tags reflect offered effective selections and the preset stores only applicable portable intent
-- **AND** switching platforms does not leak another platform's raw values
-
 ### Requirement: Run presets and parameter layout stay consistent
 
-Browser SHALL have a first RUN section and standard preset controls like other supported platforms. Dropdowns SHALL keep standard half-row widths, with switches on a following left-packed line in Run and the modal. Fullscreen and 2D SHALL be labelled switches, retaining forced-state explanations; only Dev server SHALL remain on the Platform row.
+General SHALL show applicable declared runtime fields on Run, Publish and Build. The Run card SHALL contain only Platform and Dev server settings. General SHALL use standard half-row dropdowns and a following left-packed switch line. Applicable Fullscreen and Perspective controls SHALL retain forced-state explanations.
 
 #### Scenario: Conditional headset fields
-- **WHEN** Input changes among None, Hands, Controllers and both
-- **THEN** Input keeps the same half-row width, Controller models appears only for Controllers with Off first, and Hand ray appears below Input only for Hands
-- **AND** the modal has the same fields immediately and no completed save leaves Input busy
+- **WHEN** Headset Input changes among None, Hands, Controllers and both
+- **THEN** Input keeps the same half-row width, Controller models appears only for Controllers with Off first, and Hand ray appears only for Hands
+- **AND** hidden rows have no placeholder and a completed save does not leave Input busy
 
 #### Scenario: Development option and preset comparison
 - **WHEN** the person changes only Dev server
-- **THEN** it is absent from modal, preset payload and summary and does not make the preset Custom
+- **THEN** it stays on the Run card and absent from the preset payload and match calculation
 
-### Requirement: Boolean tags represent enabled visible values only
-
-A visible boolean run parameter SHALL emit its label only when true; false or hidden parameters SHALL emit no tag. Enumeration tags SHALL use actual selected value labels, not inverse boolean labels.
-
-#### Scenario: Toggle Hand ray
-- **WHEN** Hands is selected and Hand ray changes from off to on
-- **THEN** the summary adds Hand ray without on/off wording
-- **AND** turning it off or hiding it removes the tag
+#### Scenario: Desktop and Browser general fields
+- **WHEN** Desktop or Browser is selected
+- **THEN** General shows the applicable Display or monitor, Input, Fullscreen and Perspective fields; an inapplicable field is absent rather than shown as not applicable
+- **AND** Perspective On represents non-flat projection, without changing the saved value merely by drawing the switch
 
 ### Requirement: Surface tools reflect existing runtime support
 
-Headset Run SHALL be disabled with an unsupported-run explanation and refused before preparation or job admission. Headset Build SHALL expose RUN and conditional LEFT/RIGHT settings with one clean header icon and no loose run controls. Debug SHALL use declared existing overlay support; Publish SHALL omit the entire lower settings card.
+Headset Run SHALL remain unsupported and refused before preparation or job admission. The lower Settings card SHALL appear on Run, Publish and Build and show only tools applicable to the current Run platform. Delivery-only fields SHALL remain in their workflow cards.
 
 #### Scenario: Select a workflow surface
-- **WHEN** the person selects Headset Run, Headset Build, native Debug-capable settings or Publish
-- **THEN** the UI respectively refuses headset launch, offers saved build run settings, exposes only supported Debug tools, or omits lower settings
-- **AND** Browser/Desktop launch availability and existing Embedded controls remain intact
+- **WHEN** the person opens Headset Run, Headset Build, native Debug-capable Settings or Publish
+- **THEN** the panel respectively explains that direct Headset Run is unavailable, keeps launcher-only settings on Build, exposes supported Debug tools, or shows lower Settings alongside publication fields
+- **AND** Browser/Desktop launch and target-specific Embedded behavior are not changed by moving the controls
 
 ### Requirement: Feature-owned tabs follow effective selections
 
-Settings tabs SHALL exist only while their owning input or feature is selected in effective run settings, using the same mechanism on all platforms. Hiding an active tab SHALL select and remember RUN. Failed saves SHALL restore tab visibility with the field value.
+Settings SHALL hide feature sections and rows that are inapplicable to the current Run platform and its inputs. App SHALL remain visible. If an active feature tab disappears, the panel SHALL select a visible fallback. A failed edit SHALL restore the accepted field values and their feature visibility.
 
 #### Scenario: Edit headset Input while a mapping tab is active
-- **WHEN** Controllers is unticked on Run while LEFT or RIGHT is active
-- **THEN** both mapping tabs disappear immediately and RUN becomes selected without waiting for the save
-- **AND** reload does not restore a hidden active tab and selecting Controllers restores the tabs after RUN
+- **WHEN** Controllers is unticked and App is active
+- **THEN** both mappings disappear from App, App stays selected and General still shows Input
+- **AND** enabling Controllers restores the mapping groups inside App, not as separate tabs
 
 #### Scenario: Change the Headset Build preset
-- **WHEN** the person switches between run presets with and without Controllers, including Custom with None
-- **THEN** LEFT and RIGHT track the effective preset Input immediately
-- **AND** a failed change restores their visibility together with Input
+- **WHEN** the person applies a current-platform preset with different Controller intent while on Build
+- **THEN** the applicable mapping groups in App follow that intent
+- **AND** a refused change restores the prior input and groups without changing the Build target
 
 #### Scenario: Other platforms use the same feature rule
-- **WHEN** Mouse or Hands is not selected in a platform's effective inputs
-- **THEN** its MOUSE or HANDS settings tab is absent through the same mechanism
+- **WHEN** Mouse or Hands is not applicable to the effective input or platform
+- **THEN** its settings tab is absent with no not-applicable state, and a formerly selected hidden tab is not restored on reload without being selected again
 
 ### Requirement: Run and Build share the selected platform slot
 
-The server SHALL keep one app-scoped revisioned active Run platform independent of surface presentation and the Build target. Existing Run/Build pairing SHALL map Desktop to Desktop, Headset to Headset and Browser to Station. Only an explicit platform selection SHALL update the slot; surface changes, applying presets and delivery SHALL NOT rewrite it.
+The panel SHALL retain the existing selection slot behavior between Run and Build, including Desktop, Headset and the Browser/Station slot. Lower Settings SHALL read the active Run platform, not the package target or a Build-only fallback. Preset operations SHALL NOT select a slot.
 
 #### Scenario: Switch surface after choosing a platform
-- **WHEN** the person selects Headset on Run, or Station on Build, and switches surface
-- **THEN** the paired surface immediately uses Headset or Browser respectively, with its applicable fields, tabs, chips and presets
-- **AND** reload and a second client see the same server-owned slot
+- **WHEN** the person selects Headset on Run or Station on Build, then switches surface
+- **THEN** the workflow card shows its corresponding target while lower Settings uses the current Run platform from its first frame and after reload
 
 #### Scenario: A surface does not offer the slot's platform
-- **WHEN** another surface cannot show the saved platform's controls
-- **THEN** its presentation does not replace the authoritative slot; returning restores the same slot and settings
+- **WHEN** the selected slot is not offered on a surface
+- **THEN** that card's fallback does not change the stored slot or the Run preset list
 
 #### Scenario: Saving the platform fails
-- **WHEN** two clients try to change a slot from the same revision or a platform save is refused
-- **THEN** at most one save commits, and failed views roll back to the latest acknowledged slot without starting a stale operation
+- **WHEN** a platform save is refused
+- **THEN** cards and Settings return to the accepted platform and do not leave a menu bound to the refused choice
 
 #### Scenario: Browser settings with a Station target
 - **WHEN** the active Run slot is Browser and the paired Build target is Station, including after reload
-- **THEN** Build and Export admit Browser intent and validate their delivery projection independently, rather than choosing Desktop from the target
+- **THEN** Build and Export admit Browser intent and validate their delivery projection independently, and lower Settings still shows Browser's values and presets
 
 #### Scenario: Headset slot on Publish
-- **WHEN** Headset is the saved active Run platform and an action switches to Publish or publishes from a second client
-- **THEN** the admitted settings are Headset's and appear on the staged and served page without a temporary Browser choice replacing them
+- **WHEN** Headset is the saved active Run platform and the person switches to Publish or publishes from a second client
+- **THEN** lower Settings shows Headset's values and the admitted settings are Headset's, without a temporary Browser choice replacing them
 
 ### Requirement: Shared platform Run declaration
 
-Platforms SHALL use an ordered owner-checked Run declaration for controls, defaults, conditions, options, capabilities, summaries and checked projections. Portable storage and comparison SHALL use the portable payload schema. Safe plugin additions SHALL require the owning portable opt-in and an admitted consumer projection, not permission to copy arbitrary plugin fields.
+The panel SHALL use the checked declaration for current-platform General controls, defaults, binding semantics, applicability and option labels. Portable preset storage and matching SHALL use checked portable intent rather than arbitrary manifest paths, summary values or session overrides.
 
 #### Scenario: Desktop and Browser use the public shape
-- **WHEN** either built-in Run declaration is read from the registry
-- **THEN** it passes the same declaration validation as a declaring plugin and retains applicable fields, options, locks and defaults
+- **WHEN** either built-in Run declaration is read
+- **THEN** its admitted fields, option order, defaults and locks are evaluated by the same mechanism as a declaring plugin
 
 #### Scenario: Server presets follow the declaration
-- **WHEN** a preset is validated or used by Build or Export
-- **THEN** the portable schema checks storage and the applicable owner-checked declaration controls projection, without copying unchecked plugin data
+- **WHEN** a portable value is projected by an operation
+- **THEN** the projection uses its checked owner and does not apply arbitrary manifest bindings or unknown schemas
 
 #### Scenario: Page fields and feature sections share declared behavior
-- **WHEN** Run fields, Run dialog fields or feature sections render
-- **THEN** the checked declaration determines their applicable controls and capability facts do not rewrite the saved values
+- **WHEN** General or feature settings are rendered
+- **THEN** labels, applicability, defaults and locks use the current checked declaration and there is no duplicate dialog or summary
 
 #### Scenario: Optimistic platform saves
-- **WHEN** platform presses, surface switches, Run pins or slot-order changes overlap with acknowledgements, failures or refreshes
-- **THEN** the page follows its latest owned optimistic state and rolls back only that failed intent
-- **AND** an older completion cannot settle a newer request or another project
+- **WHEN** platform saves, surface changes, run pins or slot drops overlap with acknowledgements or refreshes
+- **THEN** only the latest owned intent is settled or rolled back and another project's selection is never changed
 
 #### Scenario: Preset menu lifecycle follows the declaration
-- **WHEN** the person selects, saves, overwrites, duplicates, renames, deletes, reorders or resets through the existing controls
-- **THEN** its current platform determines the list and defaults, independent revisioned documents control persistence and deletion keeps working values
-- **AND** other platforms retain their order and the menu displays a matching preset or Custom from the working values
+- **WHEN** a preset is applied, explicitly saved, managed or reset
+- **THEN** only the current platform's checked portable working values or explicitly chosen library record are edited; other lists and delivery choices stay independent
 
 #### Scenario: Page values and preset application use the checked owner
-- **WHEN** Run, its dialog, Build or Export reads current settings, applies a preset or resets working values
-- **THEN** the current app/platform and checked declaration determine the applicable projection; another owner's data cannot apply unchecked fields and Dev server stays outside the preset
+- **WHEN** a preset is applied or applicable defaults are restored
+- **THEN** the checked current platform supplies the admitted values and diagnostics, without changing Dev server or hiding a retained unavailable selection
 
 #### Scenario: Preference identity and fallback remain compatible
-- **WHEN** the page reads a surviving nonpreset preference, such as Dev server
-- **THEN** its own compatibility rule remains independent of portable preset state
-- **AND** no legacy selected-preset key is consulted and explicit false in portable intent is not replaced by a default
+- **WHEN** an explicit false or absent portable setting is read alongside a nonportable preference
+- **THEN** explicit false is retained, absent values are resolved without a read-time write, and Dev server stays outside the preset
 
 #### Scenario: Page summary consumes declared observations
-- **WHEN** Desktop, Browser or Headset values are summarized
-- **THEN** the declaration determines chip text, order, labels and visibility; hidden or empty choices and Dev server emit no chip
+- **WHEN** the person needs to see the current Run settings
+- **THEN** only the actual applicable fields and the menu's selection state are shown, never summary chips
 
 #### Scenario: Summary and field availability remain consumer-specific
-- **WHEN** a saved display or Hand capability is unavailable or still loading
-- **THEN** the field keeps the selected intent and shows the unavailable label when confirmed; summary observations do not change matching or supply a launch fallback
+- **WHEN** a selected value is unavailable or Fullscreen is forced
+- **THEN** the field shows the applicable availability or forced-state information without changing portable preset matching
 
 #### Scenario: Auto cursor preview does not depend on preset record shape
-- **WHEN** a declared host platform uses owner-qualified settings and the cursor style is Auto
-- **THEN** the preview follows the checked backend display and 2D state, showing the system pointer except for a 3D external display's arrow
+- **WHEN** the mouse cursor is Auto
+- **THEN** preview style is based on the resolved display and projection, not on checking for legacy preset keys
 
 #### Scenario: Wrong-owner refusal precedes preference effects
-- **WHEN** a preset for another platform is applied
-- **THEN** application refuses before writing preferences, manifests or working values and does not trigger a successful apply or reload
+- **WHEN** a preset for another platform or an unadmitted owner is offered for application
+- **THEN** it cannot write working values, application manifests or local preferences
 
 ### Requirement: Headless deterministic Run behavior
 
-Run declarations SHALL be evaluable from explicit data into field models, effective values, preset save/load/apply/compare/reset results, chips and visible settings tabs, with no DOM, browser, server or hidden IO. Identical immutable inputs SHALL give identical results. A preset SHALL be read and applied in its checked owner's namespace without the caller naming the owner.
+Checked declarations and explicit observations SHALL produce deterministic fields, choices, applicability and projection without hidden IO. Portable matching SHALL use checked saved values without consuming live observations or the old summary model.
 
 #### Scenario: Plain Node model conformance
-- **WHEN** a caller supplies a declaration, saved records, option/runtime facts and an operation to the headless model
+- **WHEN** a caller supplies checked input, portable values and explicit capability facts
 - **THEN** it receives deterministic data without DOM shims, sleeps, hardware, network or filesystem setup
-- **AND** the timed fast set starts no server and reads no files
 
 #### Scenario: A plugin preset round trip
-- **WHEN** a plugin platform's values are saved as a preset, loaded and applied, and a snapshot is then taken
-- **THEN** the values are written and read under that plugin's own logical key and the restored preset is selected
+- **WHEN** admitted portable plugin values on a supported Run platform are saved, loaded and applied
+- **THEN** they retain their checked owner/version identity and match after restore without relying on legacy record fields
 
 ### Requirement: Deterministic queued Run and platform transitions
 
@@ -520,55 +501,28 @@ Headset Build SHALL show one existing-style help line stating that changing its 
 
 ### Requirement: Platform parameters extend Run by declaration alone
 
-Adding an admitted declaration switch or dropdown SHALL extend applicable Run fields, modal and chips with its declared conditions, labels and order. To participate in the new portable library and working-copy matching, a plugin value SHALL also have a checked portable opt-in and approved projection. A declaration alone SHALL NOT make arbitrary plugin settings portable.
+Checked Run declarations SHALL drive generic General rendering, not grant persistence. Portable edits and presets SHALL remain within Browser, Desktop and Headset; contributed fields require a separate exact owner/version opt-in and checked projection. The panel SHALL NOT infer a portable schema or revive legacy manifest writes from a declaration alone.
 
 #### Scenario: New conditional controls
-- **WHEN** a discovered public packager declares a new switch and a dropdown whose visibility depends on that switch
-- **THEN** Run and its adjustment dialog use the declared labels, options, defaults, order and visibility
-- **AND** a visible true switch emits its label, a false switch without a declared off label or a hidden switch emits nothing, and a visible dropdown emits its selected value label
+- **WHEN** the panel serves a public Run declaration containing a switch and a dropdown whose visibility depends on it
+- **THEN** General uses its checked labels, choices, defaults and visibility without a platform-specific renderer
+- **AND** if the platform or contribution lacks checked portable edit authority, the rendered controls do not write portable records or legacy manifest fields
 
 #### Scenario: Shared Save preset dialog stays unchanged
-- **WHEN** the person saves the applicable checked Run values as a new preset
-- **THEN** the existing Save preset dialog keeps its title, Save to and Name fields, and disabled Save until a nonblank name is entered
-- **AND** parameter fields stay on Run and in the adjustment dialog, not inside Save preset
+- **WHEN** the person saves declared Run values as a new preset
+- **THEN** the dialog keeps its title, Save to and Name fields, and disabled Save until a nonblank name is entered
+- **AND** parameter controls remain in Settings, not inside Save preset
 
 #### Scenario: Real preset persistence and restore
-- **WHEN** two declared parameters with non-default values are saved and the panel is reloaded
-- **THEN** the app keeps the checked values in its exact owner's namespace and Build uses them
-- **AND** a platform a plugin declares has no Run presets, so no portable preset stores or applies them, and Reset uses declared defaults without affecting another platform's settings
+- **WHEN** the person edits and saves a separately opted-in, exact-version contribution on a supported Run platform, reloads, edits either parameter and applies the saved preset
+- **THEN** the preset survives workspace storage and reload, a nonmatching edit shows Custom, and Apply restores both values in the checked owner's namespace
+- **AND** only an approved projection can consume the restored values; the standalone declaration was not sufficient to authorize the edit or projection
+- **AND** reset uses applicable defaults without changing another platform's settings
 
 #### Scenario: Missing display cache entry has no inherited label
 - **WHEN** a saved display has a prototype-property name, no installed provider and no own cached name
-- **THEN** the display label uses a safe saved identifier, never an inherited property
-- **AND** an own cached provider name can supply its visible label
-
-### Requirement: Run summary chips name only selected values
-
-The Run preset summary SHALL show chips only for values the person selected. An empty Input SHALL show no chip, while its selector still reads None. A switch MAY declare an off label shown while it is off; the Desktop and Browser 2D switch SHALL read 2D or 3D. A display provider's chip SHALL name its screen without its default mode.
-
-#### Scenario: No input selected
-- **WHEN** an app's Run Input is None on Desktop, Browser or Headset
-- **THEN** the summary shows no input chip
-- **AND** the Input selector and the saved inputs are unchanged
-
-#### Scenario: Inputs selected
-- **WHEN** Mouse and Keyboard are the selected inputs
-- **THEN** the summary shows one Mouse, Keyboard chip in declaration order
-
-#### Scenario: The active view mode
-- **WHEN** the 2D switch is on or off on Desktop or Browser
-- **THEN** the summary shows 2D or 3D respectively
-- **AND** the switch, its saved preference and what Run starts behave as before
-
-#### Scenario: A 3D display provider shown in 2D
-- **WHEN** a display provider whose default mode is 3D is selected and the 2D switch is on
-- **THEN** the display chip names the provider's screen without its mode and the mode chip reads 2D
-- **AND** the Display selector still names the provider with its mode
-
-#### Scenario: Earlier declarations stay valid
-- **WHEN** a platform declaration still carries `emptyLabel` on a multi-select
-- **THEN** it passes validation and the label is never shown
-- **AND** an off label on a control other than a switch is refused
+- **THEN** dropdown text uses the saved raw ID with the availability suffix, not an inherited property
+- **AND** an own known label is used when available
 
 ### Requirement: Operations admit the current Run platform's intent
 
