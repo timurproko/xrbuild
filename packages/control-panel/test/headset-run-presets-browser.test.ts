@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { runSettingsClient } from './run-settings.client.ts';
+import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
-test('Headset Run configures shared presets, Build starts with RUN and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Headset Run configures shared presets, Build starts with General and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const saved = async () => (await client.view('launcher')).values;
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
@@ -57,9 +57,9 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.__manifestWrites=0;window.fetch=async(...args)=>{const write=args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run');if(write)window.__manifestWrites++;let response;try{response=await originalFetch(...args);}finally{if(write)window.__manifestWrites--;}if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    await until(`!!document.querySelector('#settings [name="headsetInputs"]')`);
+    await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .platform-options button')].map(e=>e.textContent.trim()).sort()`), ['Browser', 'Desktop', 'Headset']);
-    assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="display"]')`), false);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['controller']);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]')`), false, 'Hand ray is hidden while Hands is off');
     assert.equal((await saved()).general.handRay, true, 'the hidden ray value is preserved');
@@ -77,7 +77,7 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     assert.deepEqual(list.labels, ['Hands','Controllers']); assert.equal(list.details, 0); assert.ok(list.width < 1, 'Input menu matches its field width');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
-    await assertMultiAnchored('#settings [name="headsetInputs"]');
+    await assertMultiAnchored('#component-settings [name="headsetInputs"]');
     for (const mode of ['off', 'simple']) {
       await evaluate(`(()=>{const input=document.querySelector('[name="headsetControllerModels"]');input.value='${mode}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.controllerModels==='${mode}')`);
@@ -98,44 +98,44 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
-    await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='run'`);
+    await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['run', 'Run'], ['left', 'Left'], ['right', 'Right'], ['library:bundled:ui-kit', 'UI Kit']]);
+      [['general', 'General'], ['app', 'App']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
-    assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build has no loose headset controls');
-    await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="run"]').click();})()`);
-    const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.hasAttribute('data-run-adjust')?'run':e.hasAttribute('data-presets-button')?'controllers':'other');})()`);
-    assert.deepEqual(await headerActions(), ['run'], 'RUN shows one clean adjustment gear, not overlapping controller presets');
-    for (const hand of ['left', 'right']) {
-      await evaluate(`document.querySelector('.component-settings-card [data-tab="${hand}"]').click()`);
-      await until(`document.querySelector('.settings-owner-heading [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
-      assert.deepEqual(await headerActions(), ['controllers'], `${hand} shows only its controller preset icon`);
-    }
-    await evaluate(`document.querySelector('.component-settings-card [data-tab="run"]').click()`);
-    assert.equal(await evaluate(`document.querySelector('[name="runPreset"]').value`), 'custom');
-    assert.match(await evaluate(`document.querySelector('.run-chips').textContent`), /Controllers.*Simple ray/);
-    assert.equal(await evaluate(`document.querySelector('.run-chips').textContent.includes('Hand ray')`), false, 'no inactive ray summary');
+    assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'General shows them on Build too');
+    await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="general"]').click();})()`);
+    const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':e.closest('[data-controller-presets]')?'controllers':'other');})()`);
+    assert.deepEqual(await headerActions(), ['run'], 'the header holds only the one Run presets icon');
+    await evaluate(`document.querySelector('.component-settings-card [data-tab="app"]').click()`);
+    await until(`document.querySelector('[data-controller-group] [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
+    assert.deepEqual(await headerActions(), ['run'], 'App\'s controller schema menu stays on its Controllers heading');
+    await evaluate(`document.querySelector('.component-settings-card [data-tab="general"]').click()`);
+    assert.equal(await evaluate(checkedRunPreset()), 'custom');
+    assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     const values = { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } };
     const preset = await client.addPreset('launcher', 'headset', 'Headset proof', values);
-    await until(`document.querySelector('[name="runPreset"]')?.closest('.dropdown').dataset.options.includes('${preset}')`);
-    await evaluate(`(()=>{const input=document.querySelector('[name="runPreset"]');input.value='${preset}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await until(`document.querySelector('[name="runPreset"]').value==='${preset}' && document.querySelector('.run-chips').textContent.includes('Hands, Controllers')`);
+    const menu = `document.querySelector('.component-settings-card .run-presets')`;
+    await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
+    await until(`!!${menu}.querySelector('[data-preset-id="${preset}"]')`);
+    await evaluate(`${menu}.querySelector('[data-preset-id="${preset}"]').click()`);
+    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom') && JSON.parse(document.querySelector('[name="headsetInputs"]').value).length===2`);
     for (let i = 0; i < 100 && (await saved()).general.controllerModels !== 'off'; i++) await sleep(50);
     assert.deepEqual(await saved(), values, 'the preset\'s values are the app\'s now');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`!!document.querySelector('[name="headsetInputs"]')`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
-    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
+    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
     const position = await rayPosition(); assert.equal(position.slot, 2); assert.ok(position.y > 0, 'switches follow the fixed dropdown row'); assert.equal(position.x, 0);
-    assert.equal(await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect().width < 120`), true, 'switch keeps its natural width');
-    const narrow = await evaluate(`(()=>{const grid=document.querySelector('#settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
+    assert.equal(await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect().width < 120`), true, 'switch keeps its natural width');
+    const narrow = await evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
     assert.deepEqual(narrow, { wrap: true, inside: true }, 'the shared field row wraps only when narrow without overflowing');
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .xrb-switch')`), true, 'the Debug Overlay switch component is reused');
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
     for (const checked of [false, true]) {
-      await evaluate(`document.querySelector('#settings [data-headset-input="handRay"]').click()`);
+      await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').click()`);
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>(p.values.general?.handRay===true)===${checked})`);
     }
     const setInputs = async (inputs: string[]) => {
@@ -145,45 +145,37 @@ test('Headset Run configures shared presets, Build starts with RUN and headset t
     for (const inputs of [['hand'], ['controller'], [], ['hand','controller']]) {
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
-      assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
+      assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
       if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.ok(ray.y > 0, 'switches remain below dropdowns'); assert.equal(ray.x, 0, 'switches stay left-aligned'); }
-      assert.equal(await evaluate(`document.querySelector('#settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
-      assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"]')`), inputs.includes('controller'), 'mapping tabs follow Controllers');
-      const chips = await evaluate(`[...document.querySelectorAll('.run-chips > .state')].map(e=>e.textContent.trim()).filter(s=>s&&s!=='…')`);
-      assert.deepEqual(chips, [...(inputs.length?[inputs.map(s=>s==='hand'?'Hands':'Controllers').join(', ')]:[]), ...(inputs.includes('hand')?['Hand ray']:[]), ...(inputs.includes('controller')?['Off']:[])]);
+      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
+      assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="app"] [data-controller-group]')`), inputs.includes('controller'), 'App\'s Controllers part follows Controllers');
+      assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"], .settings-section-tabs [data-tab="right"]')`), false, 'no controller tabs');
       assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');
       if (inputs.length === 1 && inputs[0] === 'hand') {
-        await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
-        assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]')`), false);
-        assert.equal(await evaluate(`document.querySelector('.run-adjust-dialog [data-headset-input="handRay"]').getAttribute('role')`), 'switch');
-        await assertMultiAnchored('.run-adjust-dialog [name="headsetDialogInputs"]');
-        assert.equal(await evaluate(`(()=>{const grid=document.querySelector('.run-adjust-grid'),input=grid.querySelector('[name="headsetDialogInputs"]').closest('.dropdown').getBoundingClientRect(),ray=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label').getBoundingClientRect();return ray.top>input.bottom&&Math.abs(ray.left-input.left)<1;})()`), true, 'modal uses the same following left-packed switches line');
-        // The anchoring check above toggles every Input option: let its queued saves finish so the held write is this change's.
+        assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetControllerModels"]')`), false);
+        // The anchoring check toggles every Input option: let its queued saves finish so the held write is this change's.
+        await assertMultiAnchored('#component-settings [name="headsetInputs"]');
         for (let quiet = 0, i = 0; quiet < 8 && i < 200; i++) { quiet = await evaluate(`window.__manifestWrites===0`) ? quiet + 1 : 0; await sleep(50); }
         await until(`window.__manifestWrites===0`);
-        await evaluate(`window.__modalFetch=window.fetch;window.__holdModalWrite=true;window.fetch=async(...args)=>{if(window.__holdModalWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run'))await new Promise(resolve=>window.__releaseModalWrite=resolve);return window.__modalFetch(...args);};`);
+        await evaluate(`window.__heldFetch=window.fetch;window.__holdWrite=true;window.fetch=async(...args)=>{if(window.__holdWrite&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run'))await new Promise(resolve=>window.__releaseWrite=resolve);return window.__heldFetch(...args);};`);
         try {
-          assert.equal(await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('.run-adjust-dialog [name="headsetDialogControllerModels"]');})()`), true, 'Controller models appears synchronously, before the write finishes');
-          await until(`typeof window.__releaseModalWrite==='function'`);
+          assert.equal(await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value='["hand","controller"]';input.dispatchEvent(new Event('change',{bubbles:true}));return !!document.querySelector('#component-settings [name="headsetControllerModels"]');})()`), true, 'Controller models appears synchronously, before the write finishes');
+          await until(`typeof window.__releaseWrite==='function'`);
           assert.deepEqual((await saved()).general.inputs, ['hand'], 'the server write is still deliberately held');
-          await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite()`);
+          await evaluate(`window.__holdWrite=false;window.__releaseWrite()`);
           await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.inputs.includes('controller'))`);
-          await evaluate(`(()=>{const input=document.querySelector('.run-adjust-dialog [name="headsetDialogInputs"]');input.value='["hand"]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value='["hand"]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
           await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>!p.values.general.inputs.includes('controller'))`);
-        } finally { await evaluate(`window.__holdModalWrite=false;window.__releaseModalWrite?.();window.fetch=window.__modalFetch`); }
-        await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+        } finally { await evaluate(`window.__holdWrite=false;window.__releaseWrite?.();window.fetch=window.__heldFetch`); }
       }
     }
     await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
-    assert.equal(await evaluate(`!!document.querySelector('#settings [name="display"]')`), true);
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="display"]')`), true);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.platform==='desktop')`);
-    await assertMultiAnchored('#settings [name="inputs"]');
+    await assertMultiAnchored('#component-settings [name="inputs"]');
     assert.equal(await evaluate(`!!document.querySelector('#act-dev')`), true, 'Dev server remains on Run when the app declares it');
-    await evaluate(`document.querySelector('.component-settings-card [data-run-adjust]').click()`);
-    await assertMultiAnchored('.run-adjust-dialog [name="inputs"]');
-    assert.equal(await evaluate(`!!document.querySelector('.run-adjust-dialog [data-run-option="dev"],.run-adjust-dialog #act-dev')`), false, 'Dev server never belongs to the preset modal');
-    await evaluate(`document.querySelector('.run-adjust-dialog .xrb-dialog-close').click()`);
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings #act-dev')`), false, 'Dev server stays on the top row, never in Settings');
     await evaluate(`document.querySelector('[data-choice="webxr:"]').click()`);
     await until(`document.querySelector('[data-choice="webxr:"][aria-pressed="true"]') && !document.querySelector('#run-dock button').disabled`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.platform==='browser')`);

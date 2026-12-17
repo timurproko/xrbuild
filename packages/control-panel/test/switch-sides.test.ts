@@ -4,8 +4,8 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
-import { runChipObservations, runFields } from '../ui/run-model.js';
-import { runParameterTags } from '../ui/run-parameter-summary.js';
+import { runFields } from '../ui/run-model.js';
+import { runFieldValues } from '../ui/run-settings-state.js';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const system = read('../ui/design-system.js'), app = read('../ui/app.js'), css = read('../ui/design-system.css');
@@ -41,7 +41,7 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
-test('Desktop and Browser show Perspective as a plain switch, on in 3D, storing flat and chipping 2D or 3D as before', () => {
+test('Desktop and Browser show Perspective as a plain switch, on in 3D, storing a positive Perspective', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const declaration = BUILTIN_RUN_DECLARATIONS[platform];
     const flat = declaration.parameters.find((p: { id: string }) => p.id === 'flat');
@@ -49,12 +49,10 @@ test('Desktop and Browser show Perspective as a plain switch, on in 3D, storing 
       { label: 'Perspective', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
     const field = runFields(declaration, { values: { display: 'desktop:0', inputs: [], fullscreen: false, flat: true, dev: false } }).find(f => f.id === 'flat')!;
     assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Perspective', true, undefined, true], platform);
-    for (const [flatValue, chip] of [[true, '2D'], [false, '3D']] as const) {
-      const tags = runParameterTags(runChipObservations(declaration, { display: 'desktop:0', inputs: [], fullscreen: false, flat: flatValue, dev: false }));
-      assert.ok(tags.includes(chip) && !tags.includes('Perspective'), `${platform} ${flatValue}: ${tags}`);
-    }
+    // The switch shows `flat` inverted; the saved Run value is Perspective itself, positive, and no chip names it.
+    for (const flatValue of [true, false]) assert.deepEqual(runFieldValues({ platform, values: {} }, 'flat', flatValue), { general: { perspective: !flatValue } }, `${platform} ${flatValue}`);
   }
-  // onLabel / offLabel only name the stored value for chips (2D when flat). An inverted switch is checked while its value is off and writes the opposite of its checked state.
+  // An inverted switch is checked while its value is off and writes the opposite of its checked state.
   assert.match(app, /const on = f\.inverted \? !f\.value : !!f\.value;/);
   assert.match(app, /checked: input\.hasAttribute\('data-run-inverted'\) \? !input\.checked : input\.checked/);
   assert.match(app, /f\.sides \? switchWithSides\(input, \{ off: f\.offLabel, on: f\.onLabel, reversed: f\.sides === 'on-left' \}\)/);

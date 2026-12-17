@@ -59,6 +59,8 @@ export function createRunSettings({ request, route, changed }) {
     })();
   }
   const ensure = async id => of(id).view ?? reload(id);
+  /** The view once a read under way has answered: what a menu shows after another client changed it. */
+  const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
   /** One write after those before it. `show` is how the page shows it meanwhile. */
   function write(id, perform, show) {
     const app = of(id), edit = show ? { show } : null;
@@ -86,7 +88,7 @@ export function createRunSettings({ request, route, changed }) {
   }
   const act = (id, action, body, show) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: view.workingRevision, ...body(view) }), show);
   return {
-    ensure, reload,
+    ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
     reloadAll: () => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id))),
     problem: id => apps.get(id)?.problem ?? null,

@@ -35,8 +35,8 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     return view();
   }
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'run', noun: 'Run', onError, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
-    load: async () => { await settings.ensure(projectId); return view(); },
+    classPrefix: 'run', noun: 'Run', onError, bound: true, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
+    load: async () => { await settings.settled(projectId); return view(); },
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },
   });

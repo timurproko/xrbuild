@@ -3449,7 +3449,7 @@ let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 function syncRunPresets(el, p) {
   const slot = el.querySelector(':scope > .component-settings-card [data-run-presets]');
   if (!slot || !sharedRun(p)) { runPresetMenu?.close(); return; }
-  runPresetSlot ??= Object.assign(document.createElement('span'), { className: 'run-presets-menu' });
+  runPresetSlot ??= Object.assign(document.createElement('span'), { className: 'run-presets run-presets-menu' });
   if (runPresetFor !== p.id) {
     runPresetMenu?.dispose(); runPresetFor = p.id;
     runPresetMenu = mountRunPresets(runPresetSlot, runPresetOptions(p.id));

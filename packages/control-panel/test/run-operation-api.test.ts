@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
+import { checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
+import { mutatePortableRunLibrary } from '../src/portable-run-store.ts';
 import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
 
@@ -103,4 +105,30 @@ test('a native Run on a chosen screen succeeds only once its host proves the scr
   let ended = await f.done(queued.json.id); assert.equal(ended.state, 'failed'); assert.match(ended.error, /Screen 2 \(not available\)/);
   answer = 'ok: true'; held = f.hold(); queued = await f.client.act('desk', 'run', { mode: 'built' }); held.gate.open(); ended = await f.done(queued.json.id); assert.equal(ended.state, 'done', ended.error); assert.equal(f.panel.runner.state().phase, 'running');
   const { pid } = f.panel.runner.state(); process.kill(pid); await new Promise<void>(resolve => { const look = () => f.panel.runner.state().phase === 'idle' ? resolve() : void setTimeout(look, 20); look(); });
+});
+
+test('Apply over the real transport copies a preset\'s opaque plugin block, projected nowhere, and leaves the list as it was', async t => {
+  const f = await fixture(t), block = { owner: 'workspace:absent-tracker', schema: 'smoothing', schemaVersion: '1.0.0', values: { enabled: true } };
+  // Saved while its owner was installed; the panel has no such plugin now, and an ordinary Save of it is refused.
+  const refusedSave = await f.client.request('PUT', '/api/portable-presets', { platform: 'desktop', revision: (await f.client.view('desk')).libraryRevision, edit: { action: 'add', name: 'Refused', values: { plugins: [block] } } });
+  assert.equal(refusedSave.status, 400); assert.match(refusedSave.json.error, /owner-unavailable/);
+  const owner = portablePluginRegistry([checkPortablePluginDeclaration('workspace:absent-tracker', { version: 1, schema: 'smoothing', schemaVersion: '1.0.0', platforms: ['desktop'], fields: { enabled: { type: 'boolean' } } })]);
+  const saved = await mutatePortableRunLibrary(f.core, f.workspace, 'desktop', (await f.client.view('desk')).libraryRevision, { action: 'add', name: 'With block', values: { general: { fullscreen: true }, plugins: [block] } }, owner);
+  const id = saved.createdId!;
+  const shown = await f.client.view('desk');
+  // Only the preset, the platform and the revisions travel: no values.
+  const copied = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'apply', platform: shown.platform, revision: shown.workingRevision, presetId: id, libraryRevision: shown.libraryRevision });
+  assert.equal(copied.status, 200, JSON.stringify(copied.json));
+  const view = await f.client.view('desk');
+  assert.deepEqual(view.values, { general: { fullscreen: true }, plugins: [block] }, 'the block of an owner that is not installed is kept as it was');
+  assert.deepEqual(view.choice, { kind: 'preset', id, name: 'With block' });
+  assert.equal(view.libraryRevision, shown.libraryRevision, 'copying never changes the preset list');
+  // A copy at a list that changed since is refused and changes nothing.
+  const stale = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'apply', platform: view.platform, revision: view.workingRevision, presetId: id, libraryRevision: 'f'.repeat(64) });
+  assert.equal(stale.status, 409); assert.deepEqual((await f.client.view('desk')).values, view.values);
+  // The Run admits the values; nothing of the block reaches the runtime config or the request.
+  assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200);
+  const [{ request, config }] = f.started;
+  assert.doesNotMatch(JSON.stringify({ request, config }), /absent-tracker|smoothing/, 'no projection without an installed owner');
+  assert.equal(config.plugins.desktop.fullscreen, true, 'the rest of the preset arrives');
 });
