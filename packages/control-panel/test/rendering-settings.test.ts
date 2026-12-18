@@ -29,7 +29,7 @@ test('the panel choices and complete recipes agree with the runtime', () => {
     assert.equal(RENDER_RECIPES[key].ambientOcclusion, RENDER_PROFILES[key].ambientOcclusion);
   }
   assert.doesNotMatch(app, /App default|usually Off|usually 100%|Preset \(\$/);
-  assert.match(app, /if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return '';/);
+  assert.match(app, /function renderModel\(p\) \{\s*const m = p\.manifest;\s*if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return null;/);
 });
 
 test('runs and deliveries project the preset into existing runtime inputs', () => {

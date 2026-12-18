@@ -77,3 +77,39 @@ editable.
 `ui/dom-controls.js` contains dependency-free dropdown, grouped-position, number-stepper and drag-range primitives. The panel design system reuses its number controls and grouped picker, and hosted overlays load the same source in an isolated shadow root. Packaging copies it as `app-debug/dom-controls.mjs`; it has no panel, plugin or external stylesheet dependency. Its explicit pointer handling supports native mouse dragging and emulated hand pointers.
 
 Preset rows are draggable, support Alt+Up/Down, and use the first row as the implicit default. Reordering preserves selection and revision protection. Explicit-save settings cards show a right-aligned **Not saved** label only while their values differ from saved values.
+
+## React components
+
+The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
+are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
+the server's `/vendor/` route through the import map in `ui/index.html`. Import another module with its extension
+(`./blocks.tsx`, `../design-system.js`). The first page to draw with React is the app's lower Settings card (`ui/react/`).
+
+How React and the existing scripts share a page:
+
+- A React root is an element marked `data-react-root`. The design-system enhancers (icons, selects, number steppers, tabs, tooltips,
+  help text) skip everything inside it, so a block draws the finished markup itself. An element marked `data-react-island` inside a
+  root is plain DOM code's: the enhancers apply there (the controller map, the Run presets menu).
+- `ui/app.js` keeps the panel's state. Where it redraws a view it builds a plain model and publishes it to the view's store
+  (`ui/react/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
+  inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them.
+- Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
+
+### Add a component
+
+1. Put the component in `ui/react/blocks.tsx` if it is a building block, or beside the view that owns it.
+2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
+   (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
+   `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
+   `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
+3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`) with its states.
+
+### Add a Settings section
+
+1. Add its data to `SettingsModel` (`ui/react/types.ts`) and build it in `buildSettingsModel` in `ui/app.js` from the panel's state.
+2. Write `ui/react/sections/<key>.tsx` and call `registerSection({ key, title, when(features, model), Component })` in it. Add
+   `Heading` for a custom heading and `className` for extra classes on the section. The tab's attention dot needs nothing
+   more: it shows while the section has an error badge or a Prerequisite one. App is no section: it is the card after Settings.
+3. Import the file from `ui/react/sections/index.ts`; registration order is the default tab order. The saved drag order,
+   the remembered tab, collapse and the panel's id (`settings-section-<key>`) follow from the entry.
+4. Show it in the gallery case `react-settings` (`ui/design-system/react-settings.tsx`).

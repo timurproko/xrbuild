@@ -17,6 +17,7 @@ import { automaticDevLaunch } from '@xr-build/dev-panel';
 import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
+import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
@@ -588,6 +589,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js')
         : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname));
     }
+    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!)) return;
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
       const body = await sdkModuleSource(core, sdkModule);
@@ -641,6 +643,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       if (await managedTools.handle(req, res, url.pathname)) return;
       if (method !== 'GET') throw new HttpError(405, 'method not allowed');
+      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname);
       return serveStatic(res, uiDir, url.pathname);
     }
 

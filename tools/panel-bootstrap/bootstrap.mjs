@@ -202,6 +202,7 @@ export async function createCoordinator(options = {}) {
     ['/tab-reorder.js', [path.join(system,'tab-reorder.js'),'text/javascript; charset=utf-8']],
     ['/horizontal-drop.js', [path.join(system,'horizontal-drop.js'),'text/javascript; charset=utf-8']],
     ['/dom-controls.js', [path.join(system,'dom-controls.js'),'text/javascript; charset=utf-8']],
+    ['/react-root.js', [path.join(system,'react-root.js'),'text/javascript; charset=utf-8']],
     ['/scrollbars.js', [path.join(system,'scrollbars.js'),'text/javascript; charset=utf-8']],
     ['/workspace-layout.js', [path.join(system,'workspace-layout.js'),'text/javascript; charset=utf-8']],
     ['/theme.js', [path.join(system,'theme.js'),'text/javascript; charset=utf-8']],

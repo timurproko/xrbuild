@@ -51,6 +51,14 @@ const cases = {
       ]],
     ],
   },
+  'react-blocks': {
+    title: 'React blocks', preview: '/design-system/react-blocks.html', defaultState: 'fields',
+    groups: [['Blocks', [['fields', 'Fields and selects'], ['controls', 'Switches, numbers and ranges'], ['navigation', 'Tabs and collapse heading']]]],
+  },
+  'react-settings': {
+    title: 'Settings card (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
+    groups: [['Settings card', [['full', 'All sections'], ['compact', 'Compact tabs'], ['attention', 'Tab needing attention'], ['minimal', 'Fewest sections']]]],
+  },
 };
 const query = new URLSearchParams(location.search), picker = document.querySelector('#case');
 const origin = panelOrigin(query.get('xrbuildPanel')) ?? location.origin;

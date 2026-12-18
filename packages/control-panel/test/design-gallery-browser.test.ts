@@ -324,7 +324,7 @@ test('Design system offers dependency cases on the normal page background with s
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Install dependencies']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Install dependencies','React blocks','Settings card (React)']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -532,6 +532,40 @@ test('approved Design caption, gaps, log font and external help match their exis
   const ordinary=await fixture(t,false);
   ordinary.panel.panel.openSetupHelp=async()=>{throw new Error('ordinary launch must not open development help');};
   assert.equal((await fetch(`${ordinary.url}api/hands/postprocessing/setup-help`,{method:'POST',headers:{'content-type':'application/json',origin:ordinary.url.slice(0,-1)},body:JSON.stringify({owner:'design:prerequisite-setup'})})).status,404);
+});
+
+test('React cases draw the Settings card sections and the building blocks with working controls', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+  // Intent (the task's gallery requirement): /design shows the React blocks and the Settings sections.
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument,win=document.querySelector('#preview').contentWindow;return ${expression};})()`);
+    const open=async(kind:string,state:string)=>{
+      await navigate(`${f.url}design?case=${kind}&state=${state}`,frameReady);
+      await until(evaluate,`document.querySelector('#preview').contentDocument?.documentElement.dataset.fixtureReady==='true'`);
+    };
+    await open('react-settings','full');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['General','Mouse','Hands','Debug','Render']);
+    assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),5,'expanded: every section shows');
+    assert.equal(await frame(`!!doc.querySelector('.component-settings-card + .app-settings-card')`),true,'App is the card after Settings');
+    assert.equal(await frame(`doc.querySelector('[data-settings-section="hands"] .dropdown-btn').textContent.trim()`),'Studio');
+    await open('react-settings','compact');
+    assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),1,'compact: the selected section alone');
+    await frame(`doc.querySelector('#settings-tab-debug').click()`);
+    assert.equal(await frame(`doc.querySelector('[data-settings-section="debug"]').hidden`),false);
+    assert.equal(await frame(`doc.querySelector('[data-settings-section="general"]').hidden`),true);
+    await open('react-settings','attention');
+    assert.equal(await frame(`doc.querySelector('#settings-tab-hands').dataset.dot`),'warning','a Hands preset needing a prerequisite marks its tab');
+    await open('react-settings','minimal');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['General']);
+    await open('react-blocks','fields');
+    assert.equal(await frame(`doc.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`),'Two','the dropdown button is drawn from its value');
+    await frame(`doc.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['One','Two','Three']);
+    await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Three').click()`);
+    assert.equal(await frame(`doc.querySelector('[name="sample-select"]').value`),'three');
+    await open('react-blocks','controls');
+    assert.equal(await frame(`(()=>{const input=doc.querySelector('[name="sample-number"]');doc.querySelector('[data-number-step="up"]').click();return input.value;})()`),'5','the number steppers step the field');
+  });
 });
 
 test('Controller map case draws both controllers with one field per slot and no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{

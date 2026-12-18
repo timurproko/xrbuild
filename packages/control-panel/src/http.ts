@@ -148,7 +148,7 @@ const EDITOR_TEMPORARY = /___jb_(?:tmp|old|bak)___$|~$|\.sw[a-p]x?$|^#.*#$/i;
 export function pageAsset(rel: string): boolean {
   const parts = rel.split('/'), name = parts.at(-1) ?? '';
   if (parts.some(part => part.startsWith('.')) || EDITOR_TEMPORARY.test(name) || name.endsWith('.d.ts')) return false;
-  return /\.(?:css|html|m?js)$/i.test(name) || LOADED_DATA.has(rel);
+  return /\.(?:css|html|m?js|tsx?)$/i.test(name) || LOADED_DATA.has(rel);
 }
 
 /**

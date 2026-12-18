@@ -163,6 +163,11 @@ import { digest, plainPath } from './package-content.ts';
 // shift. design-system.css shares four checked-item rules with .xrb-choice-menu
 // (1121 -> 1125). style.css adjusts slider, divider, Dev server, sort button and tab layout (79 -> 81:
 // existing selectors and spacing, icon and underline tokens). No setup text, template or native input changes.
+// setup.mjs bundles design-system.js, which now skips enhancing React-owned subtrees (react-root.js) and shows a chosen
+// value's own label when the option list lacks it. The setup view has neither, so no behavior or visible text changed;
+// the marker count and positions are identical (62).
+// style.css adds one `.settings-host` rule (display: contents) for the element React draws the Settings cards into;
+// its marker count stays 79 and the positions shift.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['d6cdff86cefa09ceff74134e53008f02ee46df4158ea42518560db3ddb1692d1', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
   'design-system.css': ['f89316c81e3015637c65645bebe3b6e41d841701e996307b44969c3ed3c8fa5d', 1125, '7c9b36070527af8c20df929f9d1dfec1580a54630b928fd68c1aac666c2a4c5d'],

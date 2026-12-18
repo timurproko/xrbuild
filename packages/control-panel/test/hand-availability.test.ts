@@ -67,6 +67,7 @@ test('the app Hands preset carries no long unavailability sentence under it; its
   const fs = await import('node:fs/promises'), path = await import('node:path');
   const app = await fs.readFile(path.resolve(import.meta.dirname, '../ui/app.js'), 'utf8');
   assert.doesNotMatch(app, /runs here without hand input/);
-  assert.doesNotMatch(app, /field\('Preset', 'handPreset'[^\n]*hint:/);
-  assert.match(app, /field\('Preset', 'handPreset'[^\n]*after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId, rp\.id\)\}/);
+  const section = await fs.readFile(path.resolve(import.meta.dirname, '../ui/react/sections/hands.tsx'), 'utf8');
+  assert.doesNotMatch(section, /<SelectField label="Preset"[^\n]*hint=/);
+  assert.match(section, /<SelectField label="Preset"[^\n]*after=\{presetId \? <StatusChips/);
 });

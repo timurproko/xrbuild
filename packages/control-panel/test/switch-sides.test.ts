@@ -57,7 +57,7 @@ test('Desktop and Browser label Camera Projection and store a positive Perspecti
   // An inverted switch is checked while its value is off and writes the opposite of its checked state.
   assert.match(app, /const on = f\.inverted \? !f\.value : !!f\.value;/);
   assert.match(app, /checked: input\.hasAttribute\('data-run-inverted'\) \? !input\.checked : input\.checked/);
-  assert.match(app, /f\.sides \? switchWithSides\(input, \{ off: f\.offLabel, on: f\.onLabel, reversed: f\.sides === 'on-left' \}\)/);
+  assert.match(app, /f\.sides \? \{ off: f\.offLabel, on: f\.onLabel, reversed: f\.sides === 'on-left' \} : null/);
   assert.doesNotMatch(app + system, /switchWithState/, 'the state label variant is gone');
 });
 
