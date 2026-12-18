@@ -114,4 +114,17 @@ nlohmann::json pluginConfig(const nlohmann::json& file, const std::string& name,
   return cfg;
 }
 
+bool frameGovernorEnabled(const nlohmann::json& file, const HostArgs& args) {
+  if (args.frameGovernorGiven) return args.frameGovernor;
+  auto off = [](const nlohmann::json& object) {
+    const auto it = object.find("frameGovernor");
+    return it != object.end() && it->is_boolean() && !it->get<bool>();
+  };
+  if (off(file)) return false;
+  const auto plugins = file.find("plugins");
+  if (plugins == file.end() || !plugins->is_object()) return true;
+  const auto desktop = plugins->find("desktop");
+  return desktop == plugins->end() || !desktop->is_object() || !off(*desktop);
+}
+
 }  // namespace hostcfg

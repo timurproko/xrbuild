@@ -47,18 +47,20 @@ test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with 
     ['fullscreen', 'switches', true, false, 'Run borderless on the selected display.', { labelId: 'settings-run-fullscreen-label', id: 'act-fullscreen', attributes: {} }],
     ['flat', 'switches', false, false, BASELINE_FIELDS.desktop.switches[1].tip, { labelId: 'settings-run-flat-label', id: 'act-flat', attributes: {} }],
     ['dev', 'platform-row', true, false, 'Run from source with live reload instead of the last build.', { id: 'act-dev', attributes: {} }],
+    ['frameGovernor', 'switches', true, false, 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.', { labelId: 'settings-run-frame-governor-label', id: 'act-frameGovernor', attributes: {} }],
   ]);
   assert.deepEqual(shape(runFieldViews(v, { sources, dialog: true })).map(([id, , , , , dom]) => [id, dom]), [
     ['display', { name: 'display', attributes: {} }], ['inputs', { name: 'inputs', attributes: {} }],
     ['fullscreen', { labelId: 'dialog-settings-run-fullscreen-label', attributes: { 'data-run-option': 'fullscreen' } }],
     ['flat', { labelId: 'dialog-settings-run-flat-label', attributes: { 'data-run-option': 'flat' } }],
+    ['frameGovernor', { labelId: 'dialog-settings-run-frame-governor-label', attributes: { 'data-run-option': 'frameGovernor' } }],
   ]);
 });
 
 test('Desktop locks: Display and Input while it runs, the switches while any app runs; Camera Projection follows the running view', () => {
   const field = (facts: object, live: object = {}) => Object.fromEntries(runFieldViews(view(DESKTOP, { facts: { devAvailable: true, ...facts } }), { live }).map(f => [f.id, [f.value, f.disabled]]));
-  assert.deepEqual(field({ busy: true }), { display: ['desktop:0', false], inputs: [['mouse', 'keyboard'], false], fullscreen: [false, true], flat: [false, true], dev: [false, true] });
-  assert.deepEqual(field({ running: true, busy: true }, { flat: true, dev: true }), { display: ['desktop:0', true], inputs: [['mouse', 'keyboard'], true], fullscreen: [false, true], flat: [true, true], dev: [true, true] });
+  assert.deepEqual(field({ busy: true }), { display: ['desktop:0', false], inputs: [['mouse', 'keyboard'], false], fullscreen: [false, true], flat: [false, true], dev: [false, true], frameGovernor: [true, true] });
+  assert.deepEqual(field({ running: true, busy: true }, { flat: true, dev: true }), { display: ['desktop:0', true], inputs: [['mouse', 'keyboard'], true], fullscreen: [false, true], flat: [true, true], dev: [true, true], frameGovernor: [true, true] });
   assert.deepEqual(field({ running: true, busy: true, viewSwitchable: true }, { flat: false }).flat, [false, false]);
   const reason = runFieldViews(view(DESKTOP, { facts: { running: true } })).find(f => f.id === 'display')!.reason;
   assert.equal(reason, 'Stop the app to change this');

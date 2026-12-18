@@ -14,6 +14,8 @@ export type PointerInput = 'mouse' | 'keyboard' | 'hand';
 export type HeadsetInput = 'hand' | 'controller';
 /** `perspective: true` is the perspective view: the inverse of the older `flat`. */
 export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[]; fullscreen?: boolean; perspective?: boolean }
+/** The desktop host's own switch: whether the page frame rate may drop while camera tracking falls behind. */
+export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean }
 /** Hand ray and Controller models stay saved whatever the inputs are. */
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
@@ -23,7 +25,7 @@ export interface PortableDebug { layoutIds: string[] }
 export interface PortableRender extends RenderingChoice { preset?: QualityPreset }
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
-  desktop: { general?: GeneralHost & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
+  desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
   headset: { general?: GeneralHeadset; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];
@@ -69,7 +71,7 @@ const render = group({ antialias: rendering('antialias'), ambientOcclusion: rend
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
 const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
-  desktop: { general: group({ display: matches(DISPLAY), ...host }), mouse, hands, debug, render, plugins },
+  desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
   headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), plugins },
 };

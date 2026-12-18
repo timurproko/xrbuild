@@ -6,7 +6,7 @@ Camera tracking and the page share one GPU. When the page renders at 60 fps with
 
 - The native host steps the page's windowless frame rate 60, 45, 30, 20 while a camera tracker is slow and GPU-bound, and back up one level at a time when it has headroom. The presenter keeps presenting every vsync.
 - Each change is logged and the Debug Session card shows the page rate limit and the governor's last change.
-- `--frame-governor=off` or `"frameGovernor": false` in the config file turns it off; the host then behaves as before.
+- `--frame-governor=off` or `"frameGovernor": false` in the config file (the desktop Run setting **Frame-rate governor** writes it to `plugins.desktop`) turns it off; the host then behaves as before.
 
 ## Capabilities
 

@@ -179,6 +179,8 @@ int main() {
   channel::Server chan;
   rawhands::Observer rawObserver;
   std::unique_ptr<handtimeline::Trace> timeline;
+  // Before the providers: their timing callbacks run until the providers are destroyed, on every exit path.
+  framegov::Governor governor;
   HandRecorder recorder;
   PackagedMesh packagedMesh;
   std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
@@ -298,9 +300,8 @@ int main() {
     }
     if (fileCfg.contains("handProfile") && !handprofile::validProfile(fileCfg["handProfile"])) throw std::runtime_error("invalid portable Hands profile");
     hostcfg::Selection sel = hostcfg::selectRoles(fileCfg, args);
-    // The frame-rate governor: on unless --frame-governor=off or the config file says "frameGovernor": false.
-    const bool governorOn = args.frameGovernorGiven ? args.frameGovernor : !(fileCfg.contains("frameGovernor") && fileCfg["frameGovernor"] == false);
-    framegov::Governor governor;
+    // The frame-rate governor: on unless --frame-governor=off, or the Run setting / config file says "frameGovernor": false.
+    const bool governorOn = hostcfg::frameGovernorEnabled(fileCfg, args);
     LOGI("[host] frame governor %s", governorOn ? "on" : "off");
     if (iconRender) {
       sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
@@ -889,9 +890,9 @@ int main() {
       }
       // Providers emit timing only when asked, so the governor asks for it for every input while it is on.
       if (timeline || governorOn) {
-        source->handTimingActive = [&] { return governorOn || (timeline && timeline->active()); };
-        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) {
-          if (governorOn && event.kind == XRB_HAND_TIMING_INFERENCE && event.end_ms >= event.time_ms) governor.inference(channel::hostTimeMs(), event.end_ms - event.time_ms);
+        source->handTimingActive = [&, governorOn] { return governorOn || (timeline && timeline->active()); };
+        source->handTiming = [&, sourceId, governorOn](const XrbHandTimingV1& event) {
+          if (governorOn && event.kind == XRB_HAND_TIMING_INFERENCE && event.end_ms >= event.time_ms) governor.inference(sourceId, channel::hostTimeMs(), event.end_ms - event.time_ms);
           if (timeline && timeline->active()) handtimeline::providerTiming(timeline->buffer(), sourceId, event);
         };
       }
@@ -944,6 +945,8 @@ int main() {
       float left[3], right[3];
     } nominalEyes{{-0.0315f, 0.0f, 0.6f}, {0.0315f, 0.0f, 0.6f}};
     long long frame = 0;
+    CefBrowser* cappedBrowser = nullptr;
+    int appliedFps = bs.windowless_frame_rate;
     bool firstFrameLogged = false;
     const ULONGLONG startMs = GetTickCount64();
     ULONGLONG nextStatusMs = startMs + 1000;
@@ -1008,12 +1011,17 @@ int main() {
           LOGI("[host] view switch done: %s", stereo ? "3D" : "2D");
         }
       }
-      if (governorOn) {
+      // The governor only moves once the browser exists, so its cap, the log and the Session card are what CEF received.
+      // A browser created later (a reload that replaces it) starts at the configured rate and is brought to the cap.
+      if (governorOn && client->browser()) {
         framegov::Change change;
-        if (governor.tick(channel::hostTimeMs(), &change)) {
-          if (client->browser()) client->browser()->GetHost()->SetWindowlessFrameRate(change.toFps);
-          LOGI("[host] frame governor: page %s", change.text.c_str());
+        const bool moved = governor.tick(channel::hostTimeMs(), &change);
+        if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = bs.windowless_frame_rate;
+        if (governor.fps() != appliedFps) {
+          client->browser()->GetHost()->SetWindowlessFrameRate(governor.fps());
+          appliedFps = governor.fps();
         }
+        if (moved) LOGI("[host] frame governor: page %s", change.text.c_str());
       }
       display.api->poll_eyes(display.self, &eyes);
       {
@@ -1057,7 +1065,7 @@ int main() {
         st.handsHz = handsOn ? handsHz.load() : 0;
         st.handCount = handCount;
         st.clients = chan.clientCount();
-        st.pageFpsCap = governorOn ? governor.fps() : bs.windowless_frame_rate;
+        st.pageFpsCap = governorOn ? appliedFps : bs.windowless_frame_rate;
         st.governor = governorOn ? governor.describe() : "off";
         if (statusDue) {
           nextStatusMs += 1000;

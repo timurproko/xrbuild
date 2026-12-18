@@ -31,8 +31,12 @@ The host SHALL step the page rate back up one level after 3 s of mean inference 
 
 ### Requirement: The frame-rate governor can be turned off
 
-With `--frame-governor=off`, or `"frameGovernor": false` in the config file unless the command line says otherwise, the host SHALL leave the page at 60 fps and SHALL NOT request timing from providers.
+With `--frame-governor=off`, or `"frameGovernor": false` in the config file or in its `plugins.desktop` block (the desktop Run setting **Frame-rate governor**) unless the command line says otherwise, the host SHALL leave the page at its configured rate and SHALL NOT request timing from providers for the governor. Timing the opt-in hand timeline requests for itself is unchanged.
 
 #### Scenario: Governor off
 - **WHEN** the host starts with `--frame-governor=off` and tracking is slow
 - **THEN** the page stays at 60 fps and the Session card shows the governor as off
+
+#### Scenario: Governor off beside the hand timeline
+- **WHEN** the host starts with the governor off and the hand timeline opted in
+- **THEN** the timeline still receives timing and the page rate is not changed

@@ -13,7 +13,7 @@ const shape = (d: any) => d.parameters.map((p: any) => ({ id: p.id, label: p.lab
 test('Desktop and Browser declare the base fields, switches and Dev server in base order', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const base = BASELINE_FIELDS[platform], d = shape(BUILTIN_RUN_DECLARATIONS[platform]);
-    assert.deepEqual(d.map((p: any) => p.id), [...base.fields.map(f => f.id), ...base.switches.map(f => f.id), ...base.platformRow.map(f => f.id)], platform);
+    assert.deepEqual(d.map((p: any) => p.id), [...base.fields.map(f => f.id), ...base.switches.map(f => f.id), ...base.platformRow.map(f => f.id), ...(platform === 'desktop' ? ['frameGovernor'] : [])], platform);
     for (const field of base.fields) {
       const p = d.find((x: any) => x.id === field.id);
       assert.equal(p.label, field.label); assert.equal(p.control, field.control);

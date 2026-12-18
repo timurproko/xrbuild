@@ -99,3 +99,16 @@ test('refusals do not repeat supplied values', () => {
   for (const raw of [{ general: { monitor: 'SECRET-1' } }, { 'SECRET-1': 1 }, { plugins: [{ ...block, values: { note: 'SECRET-1' } }] }])
     assert.throws(() => parsePortableRunValues('desktop', raw), (error: Error) => !error.message.includes('SECRET-1'));
 });
+
+// The desktop host reads plugins.desktop.frameGovernor; Browser and Headset have no such switch.
+test('the Frame-rate governor switch is a desktop value that reaches the host config', async () => {
+  const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
+  assert.deepEqual(parsePortableRunValues('desktop', { general: { frameGovernor: false } }), { general: { frameGovernor: false } });
+  refused('desktop', { general: { frameGovernor: 'off' } });
+  refused('browser', { general: { frameGovernor: false } });
+  refused('headset', { general: { frameGovernor: false } });
+  const off = projectPortableValues('desktop', { plugins: { desktop: { fullscreen: true } } }, { general: { frameGovernor: false } });
+  assert.deepEqual(off.manifest.plugins.desktop, { fullscreen: true, frameGovernor: false });
+  const unset = projectPortableValues('desktop', { plugins: { desktop: { fullscreen: true } } }, { general: {} });
+  assert.equal('frameGovernor' in unset.manifest.plugins.desktop, false, 'an unset switch leaves the app\'s own value');
+});

@@ -7,6 +7,7 @@
 #include <mutex>
 #include <cstring>
 #include <cstdio>
+#include <map>
 #include <string>
 
 #include "app_icon.h"
@@ -77,22 +78,29 @@ static void testArgs() {
 // display 27 Hz / 25-36 ms (site logs); the same 10 ms render gave 31 Hz / 30 ms at 60 fps and 59 Hz at 30 fps (bench).
 struct GovernorRun {
   framegov::Governor governor;
-  double now = 0, next = 0;
+  double now = 0;
+  std::map<uint32_t, double> next;
   std::vector<std::pair<double, framegov::Change>> changes;
-  // plant(cap, now) gives the tracker's {rate, inference ms} under the current page rate; rate 0: no results.
-  template <class Plant> void run(double seconds, Plant plant) {
+  // plant(source, cap, now) gives that input's {rate, inference ms} under the current page rate; rate 0: no results.
+  template <class Plant> void runSources(double seconds, uint32_t sources, Plant plant) {
     const double end = now + seconds * 1000;
     for (; now < end; now += 16) {
-      for (;;) {
-        const auto [hz, ms] = plant(governor.fps(), now);
-        if (hz <= 0) { next = now; break; }
-        if (next > now) break;
-        governor.inference(next, ms);
-        next += 1000.0 / hz;
+      for (uint32_t id = 0; id < sources; ++id) {
+        double& due = next[id];
+        for (;;) {
+          const auto [hz, ms] = plant(id, governor.fps(), now);
+          if (hz <= 0) { due = now; break; }
+          if (due > now) break;
+          governor.inference(id, due, ms);
+          due += 1000.0 / hz;
+        }
       }
       framegov::Change c;
       if (governor.tick(now, &c)) changes.push_back({now, c});
     }
+  }
+  template <class Plant> void run(double seconds, Plant plant) {
+    runSources(seconds, 1, [&](uint32_t, int cap, double t) { return plant(cap, t); });
   }
 };
 static void testFrameGovernor() {
@@ -165,7 +173,7 @@ static void testFrameGovernor() {
   // A tracker that stalls (no results) is not a slow tracker; one that is gone releases the page after 3 s.
   {
     GovernorRun r;
-    r.run(5, [](int, double) { return Plant{27.0, 30.0}; });
+    r.run(4, [](int, double) { return Plant{27.0, 30.0}; });
     EXPECT(r.governor.fps() < 60);
     const size_t n = r.changes.size();
     r.run(2, [](int, double) { return Plant{0.0, 0.0}; });
@@ -173,12 +181,47 @@ static void testFrameGovernor() {
     r.run(2, [](int, double) { return Plant{0.0, 0.0}; });
     EXPECT(r.governor.fps() == 60 && !r.changes.empty() && r.changes.back().second.text.find("tracker idle") != std::string::npos);
   }
+  // A live 8 Hz tracker with 120 ms inferences is slow, not stalled: it steps down. A 1 Hz trickle and a stall do not.
+  {
+    GovernorRun r;
+    r.run(6, [](int, double) { return Plant{8.0, 120.0}; });
+    EXPECT(r.governor.fps() < 60 && !r.changes.empty() && r.changes[0].second.text.find("tracking 8 Hz") != std::string::npos);
+    GovernorRun trickle;
+    trickle.run(20, [](int, double) { return Plant{1.0, 120.0}; });
+    EXPECT(trickle.changes.empty());
+  }
+  // Two inputs: a busy 27 Hz tracker is not hidden by a healthy 30 Hz one, and two healthy inputs change nothing.
+  {
+    GovernorRun r;
+    r.runSources(6, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{27.0, 30.0} : Plant{30.0, 8.0}; });
+    EXPECT(r.governor.fps() < 60 && !r.changes.empty() && r.changes[0].second.text.find(", input 0") != std::string::npos);
+    GovernorRun healthy;
+    healthy.runSources(20, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{59.0, 8.0} : Plant{30.0, 8.0}; });
+    EXPECT(healthy.changes.empty());
+  }
   // No tracker at all: nothing to govern.
   {
     GovernorRun r;
     r.run(10, [](int, double) { return Plant{0.0, 0.0}; });
     EXPECT(r.changes.empty() && r.governor.describe() == "60 fps, no tracker");
   }
+}
+
+static void testFrameGovernorSwitch() {
+  HostArgs args;
+  nlohmann::json none = nlohmann::json::object();
+  EXPECT(hostcfg::frameGovernorEnabled(none, args));
+  EXPECT(!hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", false}}, args));
+  EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", true}}, args));
+  EXPECT(!hostcfg::frameGovernorEnabled(nlohmann::json{{"plugins", {{"desktop", {{"frameGovernor", false}}}}}}, args));
+  EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"plugins", {{"desktop", {{"fullscreen", true}}}}}}, args));
+  EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", "off"}}, args));
+  // The command line wins over the saved setting in both directions.
+  HostArgs off = args, on = args;
+  off.frameGovernor = false, off.frameGovernorGiven = true;
+  on.frameGovernor = true, on.frameGovernorGiven = true;
+  EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", true}}, off) == false);
+  EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", false}}, on) == true);
 }
 
 static void testFaviconPixels() {
@@ -1303,6 +1346,7 @@ int main(int argc, char** argv) {
   }
   if (argc == 2 && std::string(argv[1]) == "frame-governor") {
     testFrameGovernor();
+    testFrameGovernorSwitch();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
@@ -1338,6 +1382,7 @@ int main(int argc, char** argv) {
   testWebSocket();
   testArgs();
   testFrameGovernor();
+  testFrameGovernorSwitch();
   testFaviconPixels();
   testResolveAppPath();
   std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "all host tests passed", g_failures);

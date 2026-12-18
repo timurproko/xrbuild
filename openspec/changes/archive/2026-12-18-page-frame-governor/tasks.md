@@ -6,4 +6,4 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 Run the bench rtx5060 profile with Ascendis (tracking at least 55 Hz in 95% of seconds, no publication gap over 50 ms) once the bench is available.
+- [ ] 2.1 Calibrated RTX 5060 comparison: the bench rtx5060 profile with the governor on and with it off (tracking at least 55 Hz in 95% of seconds, no publication gap over 50 ms). Owned by the benchmark task, which supplies the governor-off control; it needs the portable tracker to publish inference timing.
