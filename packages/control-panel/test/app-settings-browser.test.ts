@@ -94,13 +94,17 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
   const setRun = (run: RunState) => { runner.s = run; hub.send('run', run); };
   t.after(() => setRun(idle));
   let manifestWrites = 0, liveWrites = 0, refuseLive = false;
+  const liveRejection = Promise.withResolvers<void>();
   server.on('request', req => {
     if (req.method === 'PUT' && req.url === '/api/projects/launcher/manifest') manifestWrites++;
     if (req.method === 'PUT' && req.url === '/api/projects/launcher/runtime-settings') liveWrites++;
   });
   const setRunSettings = panel.setRunSettings.bind(panel);
   panel.setRunSettings = async (project, run, body) => {
-    if (refuseLive) throw new HttpError(409, 'Rejected fixture value');
+    if (refuseLive) {
+      await liveRejection.promise;
+      throw new HttpError(409, 'Rejected fixture value');
+    }
     return setRunSettings(project, run, body);
   };
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -195,7 +199,16 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     refuseLive = true;
     await evaluate(`${slider}.focus()`);
     await arrow('ArrowLeft');
-    await until(async () => liveWrites > dragWrites && await see(dragged), 'a refused live edit restores the last accepted value and readout');
+    await until(async () => liveWrites > dragWrites, 'live edit awaiting refusal');
+    await evaluate(`${number}.focus(); ${number}.select()`);
+    await send('Input.insertText', { text: '73' });
+    liveRejection.resolve();
+    await until(() => evaluate(`${slider}.value === '${dragged}' && ${readout}.textContent === '${dragged}%'`), 'a refused live edit restores the last accepted value and readout');
+    assert.deepEqual(await evaluate(`[${number}.value, document.activeElement === ${number}]`), ['73', true], 'live rollback keeps newer typing');
+    await evaluate(`${number}.select()`);
+    await send('Input.insertText', { text: '101' });
+    await evaluate(`${number}.blur()`);
+    assert.equal(await see(dragged), true, 'rejecting the draft restores the accepted live number');
     refuseLive = false;
     setRun(idle);
     await until(() => see(62), 'Stop restores the saved slider and readout');
@@ -203,6 +216,64 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await open('bundled:launcher');
     assert.equal(await evaluate(`${slider}.disabled && ${number}.disabled`), true);
     assert.equal(await see(60), true);
+  });
+});
+
+test('App slider number drafts survive project refresh and late rejection; a valid commit clears the error', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const volume = { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' };
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: [volume] } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const number = `document.querySelector('[data-app-setting-number]')`;
+    const slider = `document.querySelector('[name="appSettings.volume"]')`;
+    const readout = `document.querySelector('[data-app-setting-value]')`;
+    const until = async (js: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(js);
+    };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    await until(`!!${number} && !${number}.disabled`);
+    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
+    await evaluate(`(() => {
+      const actual = window.fetch;
+      window.writes = [];
+      window.fetch = async (url, init) => {
+        if (init?.method === 'PUT' && url === '/api/projects/launcher/manifest') {
+          window.writes.push(JSON.parse(init.body).manifest.appSettingValues.volume);
+          if (window.writes.length === 1) {
+            await new Promise(resolve => { window.rejectStep = resolve; });
+            return Response.json({ error: 'Rejected', fields: [{ field: 'appSettingValues.volume', message: 'Rejected volume' }] }, { status: 400 });
+          }
+        }
+        return actual(url, init);
+      };
+    })()`);
+    const type = async (text: string) => {
+      await evaluate(`${number}.focus(); ${number}.select()`);
+      await send('Input.insertText', { text });
+    };
+    await type('7');
+    await evaluate(`window.originalRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
+    f.server.hub.send('projects-changed', {});
+    await until('!window.originalRow.isConnected');
+    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, window.writes]`), [true, '7', '60', []]);
+    await type('101');
+    await evaluate(`${number}.blur()`);
+    assert.equal(await evaluate(`${number}.value`), '60', 'invalid draft rejected without a write');
+    await evaluate(`${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`);
+    await until('!!window.rejectStep');
+    assert.deepEqual(await evaluate('window.writes'), [61]);
+    await type('73');
+    await evaluate('window.rejectStep()');
+    await until(`${slider}.getAttribute('aria-invalid') === 'true'`);
+    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, ${readout}.textContent]`), [true, '73', '60', '60%']);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until('window.writes.length === 2');
+    assert.deepEqual(await evaluate('window.writes'), [61, 73]);
+    assert.deepEqual(await evaluate(`[${slider}.value, ${readout}.textContent, ${slider}.hasAttribute('aria-invalid'), !!${slider}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
+    for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.volume !== 73; i++) await sleep(30);
+    assert.equal((await f.get()).manifest.appSettingValues?.volume, 73);
   });
 });
 

@@ -180,7 +180,7 @@ const settingsWriter = new SettingsWriter({
     representProject(id);
     const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
     if (selected()?.id === id) {
-      if (appErrors.length) {
+      if (appErrors.length || appNumberDrafts.has(document.activeElement)) {
         restoreAppSettingsFields(previous, selected().manifest);
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
@@ -3708,11 +3708,21 @@ function renderingSettingsField(p, { divider = false } = {}) {
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
+// The unnamed stepper holds a draft until native change. A refresh or a late refusal must not commit or erase it.
+const appNumberDrafts = new WeakMap();
+function clearAppSettingError(input) {
+  if (!state.fieldErrors[input.name]) return;
+  delete state.fieldErrors[input.name];
+  setFieldError(input);
+  // Initial errors from renderField sit outside the compound control.
+  input.closest('.xrb-field-label')?.querySelector(':scope > .field-error')?.remove();
+}
 function refreshAppSettingRange(input) {
   const unit = input.dataset.appSettingRange;
   if (unit === undefined) return;
   const text = `${input.value}${unit}`;
-  input.parentElement.querySelector('[data-app-setting-number]').value = input.value;
+  const number = input.parentElement.querySelector('[data-app-setting-number]');
+  if (!appNumberDrafts.has(number)) number.value = input.value;
   input.parentElement.querySelector('[data-app-setting-value]').textContent = text;
   if (unit) input.setAttribute('aria-valuetext', text);
 }
@@ -3927,7 +3937,7 @@ function vscodeLink(workspaceRelative) {
 function renderDetail(force = false) {
   const p = selected();
   // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
-  if (state.dirty && !force) {
+  if (!force && (state.dirty || appNumberDrafts.has(document.activeElement))) {
     if (!p?.manifest) syncRunDock(p);
     return;
   }
@@ -4240,11 +4250,9 @@ function renderDetail(force = false) {
     };
     form.addEventListener('pointerdown', beginRange);
     form.addEventListener('input', action(async ({ target: input }) => {
-      if (input.matches('[data-app-setting-number]') && !rangeRun.has(input)) rangeRun.set(input, appSettingRun(p));
+      if (input.matches('[data-app-setting-number]') && !appNumberDrafts.has(input)) appNumberDrafts.set(input, appSettingRun(p));
       if (input.name) state.dirty = true;
-      if (input.matches('[data-app-setting-text], [data-app-setting-range]') && state.fieldErrors[input.name]) {
-        delete state.fieldErrors[input.name]; setFieldError(input);
-      }
+      if (input.matches('[data-app-setting-text], [data-app-setting-range]')) clearAppSettingError(input);
       if (!input.matches('[data-app-setting-range]') || input.disabled) return;
       const project = rangeProject();
       if (!project || project.readOnly) return;
@@ -4259,6 +4267,10 @@ function renderDetail(force = false) {
       event.preventDefault();
       event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
     });
+    form.addEventListener('focusout', ({ target }) => {
+      // Returning to the original number before blur does not fire change.
+      if (appNumberDrafts.delete(target)) target.value = target.closest('.app-setting-range-row').querySelector('[data-app-setting-range]').value;
+    });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
       // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
@@ -4266,12 +4278,13 @@ function renderDetail(force = false) {
       // Only the slider owns the form value. Commit typed values and stepper clicks through its save path.
       if (event.target.matches('[data-app-setting-number]')) {
         const number = event.target, slider = number.closest('.app-setting-range-row').querySelector('[data-app-setting-range]');
-        const project = rangeProject(), run = rangeRun.get(number);
-        rangeRun.delete(number);
+        const project = rangeProject(), run = appNumberDrafts.get(number);
+        appNumberDrafts.delete(number);
         if (!project || number.disabled || !number.validity.valid || (run !== undefined && run !== appSettingRun(project))) {
           number.value = slider.value;
           return;
         }
+        clearAppSettingError(slider);
         slider.value = number.value;
         slider.dispatchEvent(new Event('change', { bubbles: true }));
         return;
