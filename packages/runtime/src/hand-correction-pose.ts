@@ -1,6 +1,6 @@
 import { gateHandStep, jointGateCaptureFrame, type JointGateState } from './hand-joint-gate.ts';
 import { captureJoints, poseJoints, poseStep, hasPalmSupport, type PoseState, type V3 } from './hand-correction-kernel.ts';
-import { poseCorrectorSettings } from './hand-correction-settings.ts';
+import { poseCorrectorSettings } from './hand-correction-pose-settings.ts';
 import type { HandCorrectionModule, CorrectionJointProvenance, CorrectionPoseHand, CorrectionCaptureInput, CorrectionSampleOutput } from './hand-correction.ts';
 
 /** A hand that loses its palm is held for this long before it is shown as tracked. */

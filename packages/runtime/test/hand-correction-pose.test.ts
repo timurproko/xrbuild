@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { correctionCaptureInput, correctionProcessOutput, correctionSampleOutput } from '../src/hand-correction.ts';
 import { handCorrectionModules } from '../src/hand-correction-modules.ts';
-import { POSE_CORRECTOR_DEFAULTS, POSE_CORRECTOR_SETTING_DECLARATIONS, poseCorrectorSettings } from '../src/hand-correction-settings.ts';
+import { POSE_CORRECTOR_DEFAULTS, POSE_CORRECTOR_LIMITS, poseCorrectorSettings } from '../src/hand-correction-pose-settings.ts';
+import { POSE_CORRECTOR_SETTING_DECLARATIONS } from '../src/hand-correction-settings.ts';
 import { fixtureTrace } from './hand-refiner-fixtures.ts';
 
 const trace = fixtureTrace('fast-turn', 'right', 60, 'clean', 400);
@@ -22,7 +23,12 @@ test('settings are clamped to their declared range and fall back to the defaults
   const s = poseCorrectorSettings({ palmSteadiness: 99, predictionMs: -4, boneLengthLock: 'x', outlierRejection: false });
   assert.equal(s.palmSteadiness, 5); assert.equal(s.predictionMs, 0); assert.equal(s.boneLengthLock, POSE_CORRECTOR_DEFAULTS.boneLengthLock); assert.equal(s.outlierRejection, false);
   assert.deepEqual(poseCorrectorSettings({}), POSE_CORRECTOR_DEFAULTS);
-  for (const d of POSE_CORRECTOR_SETTING_DECLARATIONS) assert.equal(d.default, POSE_CORRECTOR_DEFAULTS[d.key as keyof typeof POSE_CORRECTOR_DEFAULTS]);
+  assert.equal(POSE_CORRECTOR_SETTING_DECLARATIONS.length, Object.keys(POSE_CORRECTOR_DEFAULTS).length);
+  for (const d of POSE_CORRECTOR_SETTING_DECLARATIONS) {
+    assert.equal(d.default, POSE_CORRECTOR_DEFAULTS[d.key as keyof typeof POSE_CORRECTOR_DEFAULTS]);
+    const limits = POSE_CORRECTOR_LIMITS[d.key as keyof typeof POSE_CORRECTOR_LIMITS];
+    if (limits) assert.deepEqual([d.min, d.max], [...limits]);
+  }
 });
 
 test('configure changes the prediction of the next sample without losing the tracked hand', async () => {

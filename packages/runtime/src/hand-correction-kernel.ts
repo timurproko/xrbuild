@@ -7,7 +7,7 @@
 import { learnBoneLengths, type LengthLearning } from './hand-bone-lengths.ts';
 import { HAND_PARENTS, HAND_SEGMENTS } from './hand-calibration.ts';
 import { rigidFit } from './hand-refiner-math.ts';
-import type { PoseCorrectorSettings } from './hand-correction-settings.ts';
+import type { PoseCorrectorSettings } from './hand-correction-pose-settings.ts';
 
 export type V3 = [number, number, number];
 type Q4 = [number, number, number, number];

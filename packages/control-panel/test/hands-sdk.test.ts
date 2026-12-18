@@ -27,7 +27,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
     assert.ok(seen.has('/sdk/native-channel.js'), 'the shared channel includes its document-bound native transport');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
     assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
-    for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-pose', 'hand-correction-kernel', 'hand-correction-settings', 'hand-joint-gate', 'hand-refiner-math'])
+    for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-pose', 'hand-correction-kernel', 'hand-correction-settings', 'hand-correction-pose-settings', 'hand-joint-gate', 'hand-refiner-math'])
       assert.ok(seen.has(`/sdk/${name}.js`), 'the correction ingress and lazy registration closure coexist with mesh retention');
     const vendor = async (name: string) => {
       const response = await fetch(base + '/vendor/' + name);

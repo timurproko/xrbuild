@@ -17,6 +17,7 @@
     "./hand-correction-pose": "./src/hand-correction-pose.ts",
     "./hand-correction-stage": "./src/hand-correction-stage.ts",
     "./hand-correction-settings": "./src/hand-correction-settings.ts",
+    "./hand-correction-pose-settings": "./src/hand-correction-pose-settings.ts",
     "./react": "./src/react/index.ts",
     "./hand-refiner": "./src/hand-refiner.ts",
     "./hand-bone-stabilizer": "./src/hand-bone-stabilizer.ts",
