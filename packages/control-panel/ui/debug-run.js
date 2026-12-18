@@ -1,5 +1,5 @@
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
-import { followStartedJobInPlace } from './rebuild-dialog.js';
+import { followStartedJobInPlace, reserveJobProgress } from './rebuild-dialog.js';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
 export function mountDebugRun(root, { notify = () => {}, fetch: request = globalThis.fetch } = {}) {
@@ -38,8 +38,9 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   };
   const start = async () => {
     stopRequested = false;
+    const progress = reserveJobProgress();
     const job = await api('POST', '/api/debug/session/start');
-    if (job?.kind === 'run') await followStartedJobInPlace(location.origin, job, { onRetry: start });
+    if (job?.kind === 'run') await followStartedJobInPlace(location.origin, job, { progress, onRetry: start });
   };
   const action = async () => {
     if (button.disabled) return;

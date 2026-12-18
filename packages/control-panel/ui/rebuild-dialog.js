@@ -271,7 +271,10 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const copyBlock = dialog.querySelector('.xrb-copy-block');
   const close = dialog.querySelector('[data-xrb-rebuild-close]');
   let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
-  let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
+  // Keep the last owner even after dismissal: an older response must not reclaim a dialog a newer action used.
+  let issued = 0, owner = 0;
+  const defaultLogReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
+  let logReader = defaultLogReader;
   const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
   const retry = dialog.querySelector('[data-xrb-rebuild-retry]');
@@ -279,11 +282,11 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const cancel = dialog.querySelector('[data-xrb-rebuild-cancel]');
   cancel.addEventListener('click', async () => {
     if (!currentJob?.id || cancel.disabled) return;
-    const id = currentJob.id;
+    const id = currentJob.id, requestedBy = owner;
     cancelPending = true; cancelError = ''; cancel.disabled = true;
     try { await recovery.cancel?.(id); }
     catch (error) {
-      if (currentJob?.id !== id) return;
+      if (owner !== requestedBy || currentJob?.id !== id) return;
       cancelPending = false; cancelError = `Could not cancel: ${error.message || error}. Try Cancel again.`;
       controller.render(currentJob);
     }
@@ -292,7 +295,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   restart.addEventListener('click', () => { restartOnClose = false; dialog.close(); void recovery.restart?.(); });
   // Close, Escape and Autoclose all dismiss a rebuild that needs a restart; each one restarts immediately.
   // The close event arrives later: a close that asked for no restart is remembered until then, even if the dialog reopens.
-  dialog.addEventListener('close', () => { if (skipCloseRestart) { skipCloseRestart = false; return; } if (!restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
+  dialog.addEventListener('close', () => { if (skipCloseRestart) { skipCloseRestart = false; return; } if (dialog.open || !restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
 
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
@@ -303,6 +306,26 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
 
   const controller = {
     element: dialog,
+    reserve() {
+      const token = ++issued, owns = () => owner === token;
+      let callbacks = {}, readLog = defaultLogReader;
+      return {
+        get open() { return owns() && dialog.open; },
+        get hasOtherProgress() { return owner > token || dialog.open && !owns(); },
+        setLogReader(read) { readLog = read; if (owns()) controller.setLogReader(read); },
+        setRecovery(next) { callbacks = next; if (owns()) controller.setRecovery(next); },
+        addRecovery(next) { this.setRecovery({ ...callbacks, ...next }); },
+        show(...args) {
+          if (owner > token) return; // A later action showed progress while this request was pending.
+          owner = token;
+          controller.setLogReader(readLog);
+          controller.setRecovery(callbacks);
+          controller.show(...args);
+        },
+        render(...args) { if (owns()) return controller.render(...args); },
+        close(...args) { if (owns()) controller.close(...args); },
+      };
+    },
     setLogReader(callback) { logReader = callback; },
     setRecovery(callbacks) { recovery = callbacks; },
     /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
@@ -316,7 +339,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
         const wasOpen = dialog.open;
         this.close({ restart: false });
         if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry, retryProgress: dialog,
-          restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
+          retryProgressOwner: () => owner, restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
         return { ...presentation, sharedError: true };
       }
       status.dataset.state = presentation.state;
@@ -367,6 +390,10 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   return controller;
 }
 
+/** Reserve before sending the request; an action owns the shared dialog only once it shows progress. */
+export const reserveJobProgress = () => rebuildProgressDialog().reserve();
+const progressNotice = (title, message, id = 'maintenance-progress-failed') => toast({ id, title, message, tone: 'warn' });
+
 /** Cancel for the progress dialog: the server stops a cancellable job's process tree and ends it as cancelled. */
 const cancelJob = (safe) => async (id) => {
   const response = await fetch(new URL(`/api/jobs/${id}/cancel`, safe), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -393,7 +420,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
   if (globalThis.document?.xrbPanelRestarting) return null;
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
-  const progress = rebuildProgressDialog();
+  const progress = reserveJobProgress();
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   progress.setRecovery({
     retry: () => followJobInPlace(origin, route, placeholder, options, label, setupAction),
@@ -421,9 +448,9 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.
     if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
     const message = error instanceof Error ? error.message : String(error);
-    if (progress.element.open) progress.render(placeholder, message);
-    // A refused start has no job to inspect. Report it without taking focus back after dismissal.
-    else toast({ id: 'maintenance-start-failed', title: `${label} could not start`, message, tone: 'warn' });
+    if (progress.open) progress.render(placeholder, message);
+    // A refused start has no job to inspect. Do not take focus back after dismissal or handoff.
+    else progressNotice(`${label} could not start`, message, 'maintenance-start-failed');
     return null;
   }
 
@@ -436,7 +463,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
 export async function followStartedJobInPlace(origin, started, options = {}) {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
-  const progress = rebuildProgressDialog();
+  const progress = options.progress ?? reserveJobProgress();
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   if (options.onRetry) progress.setRecovery({ retry: options.onRetry, restart: async () => (await import('./navigation.js')).restartPanelInPlace(safe) });
   // Keep Cancel when following a job the panel started itself (the Rebuild chip, a Run's rebuild steps).
@@ -456,7 +483,8 @@ async function followJobStatus(safe, started, options, progress) {
       if (!response.ok) throw new Error(body.error || `${label} status failed (${response.status})`);
       const job = body.jobs?.find((candidate) => candidate.id === started.id);
       if (!job) continue;
-      progress.render(job);
+      if (job.state === 'failed' && !job.cancelled && !progress.open) progressNotice(`${label} needs attention`, job.error || `See Jobs for ${label.toLowerCase()} output.`);
+      else progress.render(job);
       options.onJob?.(job);
       if (['done', 'failed', 'cancelled'].includes(job.state)) {
         options.onComplete?.(job);
@@ -466,23 +494,31 @@ async function followJobStatus(safe, started, options, progress) {
           // The originating panel owns Update activation even if this page reloads or closes.
           progress.close({ restart: false });
         } else if (job.kind === 'host-rebuild' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
+          const wasOpen = progress.open;
           progress.close({ restart: false });
           let told = false;
           const outcome = await (await import('./navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason) => {
             if (told) return; told = true;
             toast({title: 'Restarts when the panel is idle', tone: 'info', message: reason || 'Current work is still running.'});
           }});
-          if (outcome?.refused) progress.show({...job, restartRefused: outcome.refused});
+          if (outcome?.refused) {
+            if (wasOpen && !progress.hasOtherProgress) progress.show({...job, restartRefused: outcome.refused});
+            else progressNotice('Restart needed', outcome.refused);
+          }
         }
         return job;
       }
     } catch (error) {
       if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
-      progress.render(started, error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (progress.open) progress.render(started, message);
+      else progressNotice(`${label} needs attention`, message);
       return null;
     }
   }
-  progress.render(started, `The ${label.toLowerCase()} is taking longer than expected.`);
+  const message = `The ${label.toLowerCase()} is taking longer than expected.`;
+  if (progress.open) progress.render(started, message);
+  else progressNotice(`${label} needs attention`, message);
   return null;
 }
 

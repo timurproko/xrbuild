@@ -66,6 +66,7 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
       const shown = current, action = shown?.[kind];
       if (!dialog.open || !action) return;
       const progress = kind === 'retry' ? shown.retryProgress : null;
+      let retryOwner;
       const release = () => {
         progress?.removeEventListener('close', onProgressClose);
         if (recovering !== release) return;
@@ -73,11 +74,15 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
         next();
       };
       // Closing progress releases the queue, not the job. A close event from before Retry may arrive after it reopened.
-      const onProgressClose = () => { if (!progress.open) release(); };
+      const onProgressClose = () => { if (!progress.open || shown.retryProgressOwner?.() !== retryOwner) release(); };
       recovering = release;
       progress?.addEventListener('close', onProgressClose);
       dialog.close();
-      void Promise.resolve().then(action).catch(error => view.enqueue({ ...shown,
+      void Promise.resolve().then(() => {
+        const work = action();
+        retryOwner = shown.retryProgressOwner?.();
+        return work;
+      }).catch(error => view.enqueue({ ...shown,
         message: `Could not ${kind}. Review the details below.`, details: [shown.details, error?.message || String(error)].filter(Boolean).join('\n\n') }))
         .finally(release);
     });

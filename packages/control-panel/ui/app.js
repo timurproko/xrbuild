@@ -36,7 +36,7 @@ import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status
 import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
 import {setHeaderRunStatus as setRunStatus} from './run-status.js';
-import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
+import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress,reserveJobProgress} from './rebuild-dialog.js';
 import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
@@ -3855,6 +3855,7 @@ function signalPreviewProjection(p, flat) {
 }
 
 async function startManagedRun(p, mode, flat, request) {
+  const progress = reserveJobProgress();
   while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
   if (settingsWriter.entry(p.id)?.error) { renderSettingsStatus(); return; }
   const previousRun = state.run;
@@ -3865,6 +3866,7 @@ async function startManagedRun(p, mode, flat, request) {
     const started = await request();
     if (started?.kind === 'run' || started?.kind === 'preview-run') {
       const done = await followStartedJobInPlace(location.origin, started, {
+        progress,
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) { state.jobs.set(job.id, job); renderJobsSoon(); },
       });
@@ -3878,6 +3880,10 @@ async function startManagedRun(p, mode, flat, request) {
     state.run = previousRun;
     renderRun();
     renderDetail();
+    if (progress.hasOtherProgress && !isRestartingResponse(error) && !isPanelNetworkError(error)) {
+      toast({ id: 'run-start-failed', title: 'Run could not start', message: error?.message ?? String(error), tone: 'warn' });
+      return;
+    }
     throw error;
   }
 }

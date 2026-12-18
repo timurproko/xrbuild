@@ -96,7 +96,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
-  assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress\} from '\.\/rebuild-dialog\.js'/);
+  assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress,reserveJobProgress\} from '\.\/rebuild-dialog\.js'/);
   assert.match(component,/data-xrb-rebuild-retry hidden>Retry/);
   assert.match(component,/data-xrb-rebuild-restart hidden>Restart/);
   assert.doesNotMatch(component,/The job could not start\./);
@@ -120,7 +120,7 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.match(component,/else if \(job\.kind === 'host-rebuild'[^\n]*\{[\s\S]*restartPanelWhenIdle\(safe/);
   assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
   assert.match(component,/close\.hidden = presentation\.running \|\| !restart\.hidden \|\|/,'a shown Restart is the only button');
-  assert.match(component,/if \(outcome\?\.refused\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens the dialog with Restart');
+  assert.match(component,/if \(outcome\?\.refused\) \{\s*if \(wasOpen && !progress\.hasOtherProgress\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens only a dialog it owned before attempting restart');
   assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
   assert.match(navigation,/export async function restartPanelWhenIdle/);
@@ -145,14 +145,14 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(restartsOnClose({kind:'desktop-setup',state:'done',result:{restartRequired:true}}),false,'a Windows restart is never a panel restart');
   assert.equal(restartsOnClose(null),false);
   const source = await fs.readFile(new URL('../ui/rebuild-dialog.js', import.meta.url), 'utf8');
-  assert.match(source, /addEventListener\('close', \(\) => \{ if \(skipCloseRestart\) \{ skipCloseRestart = false; return; \} if \(!restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
+  assert.match(source, /addEventListener\('close', \(\) => \{ if \(skipCloseRestart\) \{ skipCloseRestart = false; return; \} if \(dialog\.open \|\| !restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
   // A successful Rebuild that needs a restart restarts by itself without forcing; autoclose never forces it.
   assert.match(source, /presentation\.succeeded && !restartOnClose && autoclose\.checked/);
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{restart:true}}),true);
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}},{panelOutdated:true}),true,'changed panel code needs a restart too');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
-  assert.match(source, /else if \(job\.kind === 'host-rebuild'[^\n]*\{\s*progress\.close\(\{ restart: false \}\)/);
+  assert.match(source, /else if \(job\.kind === 'host-rebuild'[^\n]*\{\s*const wasOpen = progress\.open;\s*progress\.close\(\{ restart: false \}\)/);
 });
 
 test('progress shows after a dialog title as the current step of the total, never a time or a percentage', async () => {
