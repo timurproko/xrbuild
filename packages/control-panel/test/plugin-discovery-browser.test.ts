@@ -105,6 +105,58 @@ test('the plugin inventory refreshes silently and does not suggest a rebuild for
   } finally { finish.resolve(); }
 });
 
+test('a failed background metadata scan stays silent, gates actions and recovers on retry', options, async t => {
+  const app = await fixture(t);
+  const dir = path.join(app.panel.workspace, 'plugins/example');
+  await fs.mkdir(dir, { recursive: true });
+  const describe = (title: string) => fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title, version: '0.1.0' }));
+  await describe('Sample plugin');
+  const discover = app.panel.discoverPluginServices, finish = Promise.withResolvers<void>();
+  app.panel.discoverPluginServices = async () => { await finish.promise; throw new Error('Temporary metadata read error'); };
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: watchNotices });
+      await navigate(app.url + 'plugins/', `${polled} && document.querySelector('#plugin-nav').innerText.includes('Sample plugin')`);
+      await describe('Updated plugin');
+      finish.resolve();
+      await until(evaluate, `document.querySelector('#plugin-nav').innerText.includes('Updated plugin')`);
+      assert.equal(await evaluate(`${silent} && ${noErrorModal} && !document.querySelector('[data-toast-id="plugin-services"]')`), true);
+      assert.deepEqual(app.panel.pluginServiceStatus(), { pending: true, problem: null });
+      const projects = await (await fetch(app.url + 'api/projects?afterDiscovery=1')).json();
+      assert.equal(projects.projects[0].componentsNeedRebuild, false, 'the project must not raise a separate Rebuild notice');
+      const denied = await fetch(app.url + 'api/projects/sample/package', { method: 'POST', headers: { origin: new URL(app.url).origin } });
+      assert.equal(denied.status, 503);
+      const body = await denied.json();
+      assert.equal(body.details.code, 'plugin-discovery-pending');
+      assert.match(body.error, /not started.*wait.*retry/i);
+      app.panel.discoverPluginServices = discover;
+      await app.panel.synchronizePluginServices(true);
+      assert.deepEqual(app.panel.pluginServiceStatus(), { pending: false, problem: null });
+      assert.equal(app.panel.jobs.active().length, 0);
+    });
+  } finally { finish.resolve(); }
+});
+
+test('an unchanged revision reloads services discarded by a read error once work is idle', async t => {
+  const { panel } = await fixture(t);
+  panel.discoveryMaxAgeMs = 0;
+  await panel.loadInitialServices();
+  const discover = panel.discoverPluginServices;
+  panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
+  await panel.readPluginServices();
+  assert.deepEqual(panel.pluginServiceStatus(), { pending: true, problem: null });
+  panel.discoverPluginServices = discover;
+  const finish = Promise.withResolvers<void>();
+  const build = panel.jobs.start('package', null, 'build and package', () => finish.promise);
+  try {
+    await panel.readPluginServices();
+    assert.deepEqual(panel.pluginServiceStatus(), { pending: true, problem: null });
+    assert.equal(panel.pluginServicesNeedRebuild(), false);
+  } finally { finish.resolve(); await panel.jobs.wait(build); }
+  await panel.readPluginServices();
+  assert.deepEqual(panel.pluginServiceStatus(), { pending: false, problem: null });
+});
+
 test('legacy discovery-only 503 responses keep the current page rendered and retry reads with backoff', options, async t => {
   const app = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {

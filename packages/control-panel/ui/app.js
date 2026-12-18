@@ -6261,9 +6261,9 @@ if(navigationRequest.job){await jobsReady;await openJobInActivity(navigationRequ
  * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
  */
 function syncPluginServicesToast(problem) {
-  // A deferred automatic refresh is not a request to rebuild, including on older servers.
-  const refreshing = /^(?:Plugin discovery changed; wait|Plugin services are refreshing)\b/i.test(problem);
-  if (!problem || refreshing || maintenanceRunning()) {
+  // Older servers also send background discovery diagnostics as service problems.
+  const discovery = /^(?:Plugin discovery|Plugin services are refreshing)\b/i.test(problem);
+  if (!problem || discovery || maintenanceRunning()) {
     if (syncPluginServicesToast.shown) closeToast('plugin-services');
     syncPluginServicesToast.shown = null;
     return;

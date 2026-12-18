@@ -3,6 +3,37 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
+test('retiring a dragged contribution cancels the drop and releases unrelated drags', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(f.server.url, `!!document.querySelector('#activity-jobs-tab')`);
+    for (const beforeObserver of [true, false]) {
+      const result = await evaluate(`(async () => {
+        const errors = [], onError = event => errors.push(event.message);
+        window.addEventListener('error', onError);
+        const owner = document.xrbConsole.registerTab({id:'extra',label:'Extra'});
+        const source = document.querySelector('#activity-extra-tab'), target = document.querySelector('#activity-jobs-tab');
+        const at = { bubbles:true, cancelable:true, dataTransfer:new DataTransfer(), clientX:target.getBoundingClientRect().left };
+        const claimed = (node, type) => !node.dispatchEvent(new DragEvent(type, at));
+        const line = () => !!document.querySelector('.xrb-tab-drop-line');
+        claimed(source, 'dragstart');
+        claimed(target, 'dragover');
+        const indicated = line();
+        owner.dispose();
+        if (!${beforeObserver}) await Promise.resolve();
+        const staleLine = !${beforeObserver} && line();
+        const drop = claimed(target, 'drop');
+        at.dataTransfer = new DataTransfer();
+        claimed(document.body, 'dragstart');
+        const unrelated = ['dragenter', 'dragover', 'drop'].some(type => claimed(target, type));
+        window.removeEventListener('error', onError);
+        return { indicated, staleLine, drop, unrelated, line:line(), errors };
+      })()`);
+      assert.deepEqual(result, { indicated:true, staleLine:false, drop:false, unrelated:false, line:false, errors:[] });
+    }
+  });
+});
+
 test('every tab strip reorders by drag and drop; the order is remembered per page and strip', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {

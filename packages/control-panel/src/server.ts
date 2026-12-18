@@ -309,7 +309,7 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     card: m ? publicationCard(m, iconModelMs !== null) : null,
     canDev: !!m?.scripts?.dev,
     archived: isArchivedId(p.id),
-    componentsNeedRebuild: panel.pluginServiceStatus().pending,
+    componentsNeedRebuild: panel.pluginServicesNeedRebuild(),
     packaging: panel.packagingOf(m, discoveryPending),
     packagingChoices: panel.packagingChoicesOf(m, discoveryPending),
     publication,

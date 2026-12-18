@@ -8,6 +8,34 @@ import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
+test('Hands keeps the open Recordings selection across navigation and late registration', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'extension-navigation' });
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  onTeardown(t, () => server.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const id = 'plugin-bundled-hand-recorder-recordings';
+    const url = server.url + 'hands/?probe=1';
+    await navigate(url, `!!document.querySelector('[data-console-item=${id}]')`);
+    await evaluate(`document.querySelector('[data-console-item=${id}]').click()`);
+    assert.equal(await evaluate('document.xrbConsole.open && document.xrbConsole.tab'), id);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const originalFetch = window.fetch, ready = new Promise(resolve => window.releaseExtensions = resolve);
+      window.fetch = async (...args) => {
+        if (new URL(args[0], location.href).pathname === '/api/panel-extensions') await ready;
+        return originalFetch(...args);
+      };` });
+    await navigate(url + '&plain=1', '!!document.xrbConsole');
+    assert.equal(await evaluate('document.xrbConsole.open && document.xrbConsole.tab'), 'log');
+    assert.equal(await evaluate(`localStorage.getItem('panel.activityTab')`), id, 'neither teardown nor startup saves the fallback');
+    await evaluate('window.releaseExtensions()');
+    for (let i = 0; i < 150 && !await evaluate(`!!document.querySelector('[data-console-item=${id}]')`); i++) await sleep(40);
+    assert.equal(await evaluate('document.xrbConsole.open && document.xrbConsole.tab'), id);
+    assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Recordings');
+  });
+});
+
 test('owned contributions mount after Pause, share console lifecycle and fence replaced targets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'extension-browser' }), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });

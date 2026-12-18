@@ -156,10 +156,10 @@ import { digest, plainPath } from './package-content.ts';
 // identical bytes without identifier minification, same 62 markers and offsets. No visible text changed.
 // Status bar drawer: design-system.css shares tab typography with the static title, groups the status tabs
 // and styles aria-selected. Three extra internal markers (title, repeated tab selector and tablist); no copy changes.
-// Sharing keyboard navigation only shifts minified identifiers in setup.mjs (identical without identifier
-// minification, same 62 markers and offsets).
+// Sharing keyboard navigation and cancelling detached drags only shift minified identifiers in setup.mjs
+// (identical without identifier minification, same 62 markers and offsets).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['c6e2c6c12be36109664f7120a8b23e81eecc9db98f9d3f293a6dd2475a57e5b5', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
+  'setup.mjs': ['d2becb58a089f4752a5a787665e28e156dd0f065b72845a98a5b1af8ccdd6556', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
   'design-system.css': ['27175b15c0a1d3291e290047c478f79403fc50439262405298751e0a2923eb96', 1121, 'eae907cc3a1fe7c2046f4aae9d117056f68bd20289d0e2590be9914fe6c2c6a2'],
   'style.css': ['dccd16b0aca848107f4b3b1758f96ffa4f6d75904114301b06cbd4143910cae9', 79, '9a331df2e29a5fcf0e77a790adad4521b71ab327981b0eb19f4d62c3b7010e3d'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],

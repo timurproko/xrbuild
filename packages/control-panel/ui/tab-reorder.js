@@ -155,14 +155,20 @@ export function installTabReorder(root = document) {
     setTimeout(() => ghost.remove(), 0);
     requestAnimationFrame(() => { if (dragged === tab) tab.classList.add('xrb-tab-dragging'); });
   };
+  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
+  // A retired tab cannot bubble dragend to the root. A drop can also precede the mutation observer.
+  const activeDrag = () => {
+    if (dragged && (!dragged.isConnected || !dragged.parentElement?.matches('[role="tablist"]') || pinned(dragged))) end();
+    return !!dragged;
+  };
   // Entering any element must accept the drag too, or the cursor flashes "not allowed" between dragover events.
   const enter = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
   };
   const over = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const slot = slotAt(event);
@@ -170,7 +176,7 @@ export function installTabReorder(root = document) {
     if (unchanged(slot)) clear(); else showLine(slot.tab, slot.where);
   };
   const drop = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.stopPropagation();  // a tab drop belongs to its strip, never to another drop area under the pointer
     const slot = slotAt(event), { tab } = slot, list = tab.parentElement;
@@ -184,9 +190,11 @@ export function installTabReorder(root = document) {
     }
     end();
   };
-  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
   scan(root === document ? document.documentElement : root);
-  const observer = new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) scan(node); });
+  const observer = new MutationObserver((records) => {
+    activeDrag();
+    for (const record of records) for (const node of record.addedNodes) scan(node);
+  });
   observer.observe(root === document ? document.documentElement : root, { childList: true, subtree: true });
   // Capture phase: other drag areas on the page (sidebar sections, platform tabs) cannot swallow a tab drag.
   root.addEventListener('dragstart', start);
@@ -194,5 +202,5 @@ export function installTabReorder(root = document) {
   root.addEventListener('dragover', over, true);
   root.addEventListener('drop', drop, true);
   root.addEventListener('dragend', end);
-  return () => { observer.disconnect(); root.removeEventListener('dragstart', start); root.removeEventListener('dragenter', enter, true); root.removeEventListener('dragover', over, true); root.removeEventListener('drop', drop, true); root.removeEventListener('dragend', end); };
+  return () => { observer.disconnect(); end(); root.removeEventListener('dragstart', start); root.removeEventListener('dragenter', enter, true); root.removeEventListener('dragover', over, true); root.removeEventListener('drop', drop, true); root.removeEventListener('dragend', end); };
 }

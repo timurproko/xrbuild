@@ -270,8 +270,9 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   doc.body.append(drawer);
 
   // ---- state ------------------------------------------------------------------------------------------------------
-  const saved = read(CONSOLE_KEYS.tab);
-  let tab = tabs.includes(saved) ? saved : 'log', pendingTab = null;
+  // A contributed tab can be absent during startup, refresh or page teardown. Logs is only a display fallback.
+  let preferredTab = read(CONSOLE_KEYS.tab);
+  let tab = tabs.includes(preferredTab) ? preferredTab : 'log';
   let open = false, height = Number(read(CONSOLE_KEYS.height)) || DEFAULT_HEIGHT;
   const filters = { levels: readSet(CONSOLE_KEYS.levels), sources: readSet(CONSOLE_KEYS.sources), jobStates: readSet(CONSOLE_KEYS.jobStates) };
   // A page may preset the source chips for each opening (Hands: its own lines). That selection is temporary: it is
@@ -343,9 +344,13 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function selectTab(name, focus = false) {
     if (!tabs.includes(name)) return;
-    pendingTab = null;
+    preferredTab = name;
+    write(CONSOLE_KEYS.tab, name);
+    displayTab(name, focus);
+  }
+  function displayTab(name, focus = false) {
     if (tab === 'jobs' && open) jobsScroll = $('#activity-jobs').scrollTop;
-    tab = name; write(CONSOLE_KEYS.tab, name);
+    tab = name;
     $('.xrb-console-title').textContent = labels[name];
     for (const id of tabs) {
       $(`#activity-${id}`).hidden = id !== name;
@@ -368,7 +373,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     // The drawer switches the scrollport, not the reader's place in the workspace.
     if (workspace && page) (opening ? workspace : page).scrollTop = top;
   }
-  function show(name = tab, { sources = undefined, levels = undefined } = {}) {
+  function openDrawer({ sources = undefined, levels = undefined } = {}) {
     const opening = !open;
     if (opening) {
       open = true; drawer.hidden = false; write(CONSOLE_KEYS.open, '1');
@@ -378,6 +383,9 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     }
     if (sources !== undefined) { filters.sources = new Set(sources); sourcesTemporary = false; write(CONSOLE_KEYS.sources, JSON.stringify([...filters.sources])); }
     if (levels !== undefined) { filters.levels = new Set(levels); write(CONSOLE_KEYS.levels, JSON.stringify([...filters.levels])); }
+  }
+  function show(name = tab, options = {}) {
+    openDrawer(options);
     selectTab(name);
     renderLogs();
   }
@@ -693,11 +701,8 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   void pageReady.then(() => { if (!disposed) connect(); });
 
   // ---- start ------------------------------------------------------------------------------------------------------
-  selectTab(tab);
-  applyHeight(height);
-  if (read(CONSOLE_KEYS.open) === '1') show(tab);
-  // A late extension may restore its tab only until the person or a job link chooses another.
-  if (saved && !tabs.includes(saved)) pendingTab = saved;
+  if (read(CONSOLE_KEYS.open) === '1') openDrawer(); else applyHeight(height);
+  displayTab(tab);
   const api = {
     element: drawer,
     /** Owned contribution mounts; only core controls drawer state and focus. */
@@ -710,10 +715,10 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       const strip = doc.createElement('div'); strip.className = 'xrb-extension-strip'; $('.xrb-console-body').before(strip);
       contributions.set(id, { strip }); applyTabOrder(tablist);
       panel.hidden = actions.hidden = strip.hidden = true;
-      if (pendingTab === id) selectTab(id); else syncItems();
+      if (preferredTab === id) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, strip, show: () => show(id), dispose() {
         if (!contributions.has(id)) return;
-        if (tab === id) selectTab('log', doc.activeElement === button || drawer.contains(doc.activeElement));
+        if (tab === id) displayTab('log', doc.activeElement === button || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); items.delete(id);
         button.remove(); panel.remove(); actions.remove(); strip.remove(); syncItems();
       } };

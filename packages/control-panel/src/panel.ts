@@ -411,7 +411,8 @@ export class Panel {
   private maintainingCache = false;
   private pluginConsumers = 0;
   private servicesRevision: string | null = null;
-  private servicesPending = false;
+  /** A failed background read also gates consumers, but is not a request to rebuild. */
+  private servicesPending: boolean | 'retry-discovery' = false;
   private servicesProblem: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
@@ -792,7 +793,7 @@ export class Panel {
           if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
           if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild all prepares application components again.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
-          if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
+          if (['notice', 'startup', 'rebuild'].includes(request.action) && this.pluginServicesNeedRebuild()) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
         },
         preparedBy: request => request.action !== 'notice',
@@ -918,8 +919,13 @@ export class Panel {
     try { return await work(); } finally { this.pluginConsumers--; }
   }
 
+  private discoveryRefusal(): HttpError {
+    return new HttpError(503, 'This action was not started. Wait a moment, then retry the action.', { code: 'plugin-discovery-pending' });
+  }
+
   /** A plugin-services refusal; when only a restart helps it carries the same reason the UI turns into a Restart action. */
   private servicesRefusal(fallback = 'Plugin services are unavailable'): HttpError {
+    if (this.servicesPending === 'retry-discovery') return this.discoveryRefusal();
     return this.servicesPending && this.servicesNeedRestart
       ? new HttpError(409, launchBlocker({ servicesPending: true, servicesNeedRestart: true })!.message, { reason: 'restart-required', restart: true })
       : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });
@@ -1009,7 +1015,8 @@ export class Panel {
     return createHash('sha256').update(`${await pluginPrefsRevision(this.workspace)}\0${await this.catalogFingerprint(catalog)}`).digest('hex');
   }
 
-  pluginServiceStatus() { return { pending: this.servicesPending || this.changingPlugins || this.maintainingCache, problem: this.servicesProblem }; }
+  pluginServicesNeedRebuild() { return this.servicesPending === true; }
+  pluginServiceStatus() { return { pending: !!this.servicesPending || this.changingPlugins || this.maintainingCache, problem: this.servicesProblem }; }
 
   private codeChanged(snapshot: DiscoverySnapshot): boolean {
     for (const [file, stamp] of snapshot.code) if (this.executedPluginCode.has(file) && this.executedPluginCode.get(file) !== stamp) return true;
@@ -1043,14 +1050,13 @@ export class Panel {
   /** Mutations must never proceed on a stale scan, even if a read has already rendered from it. */
   async synchronizePluginServices(force = false): Promise<void> {
     const scan = this.checkPluginServices(force);
-    if (!scan) return;
-    const remaining = scan.deadline - performance.now();
-    const refuse = () => {
-      scan.onTimeout();
-      throw new HttpError(503, 'This action was not started. Wait a moment, then retry the action.', { code: 'plugin-discovery-pending' });
-    };
-    if (remaining <= 0) refuse();
-    await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
+    if (scan) {
+      const remaining = scan.deadline - performance.now();
+      const refuse = () => { scan.onTimeout(); throw this.discoveryRefusal(); };
+      if (remaining <= 0) refuse();
+      await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
+    }
+    if (this.servicesPending === 'retry-discovery') throw this.discoveryRefusal();
   }
 
   private checkPluginServices(force: boolean): Panel['servicesSync'] {
@@ -1077,14 +1083,20 @@ export class Panel {
         markStage('revision check');
         if (this.changingPlugins) return;
         this.servicesCheckedMs = Date.now();
-        if (this.servicesRevision === null && !snapshot.problem) {
-          // Embedders/tests may have supplied service objects directly; establish their initial boundary.
-          this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); return;
+        // A failed read discarded the services. Even an unchanged revision must reload them once idle.
+        const retrying = this.servicesPending === 'retry-discovery';
+        if (!retrying && !snapshot.problem) {
+          if (this.servicesRevision === null) {
+            // Embedders/tests may have supplied service objects directly; establish their initial boundary.
+            this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); return;
+          }
+          if (snapshot.revision === this.servicesRevision) return;
         }
-        if (snapshot.revision === this.servicesRevision && !snapshot.problem) return;
-        this.servicesPending = true;
-        this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
         const restartRequired = this.codeChanged(snapshot);
+        if (!retrying || snapshot.problem || restartRequired) {
+          this.servicesPending = true;
+          this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
+        }
         markStage('extension invalidation and tool discovery');
         await this.onPluginSourcesChanged(restartRequired);
         if (snapshot.problem || restartRequired) {
@@ -1098,8 +1110,11 @@ export class Panel {
         await this.withPluginMutation(() => this.refreshPluginServices());
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
       } catch (error) {
-        this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
-        this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+        // A failed read is not evidence that a rebuild is needed. Keep the diagnostic on the server.
+        log(`[plugins] Discovery unavailable: ${(error as Error).message}`);
+        if (this.servicesNeedRestart) return;
+        this.servicesPending = 'retry-discovery'; this.servicesProblem = null;
+        this.packagers = { found: [], problems: [] }; this.publishers = { found: [], problems: [] };
         this.publicationStatuses.clear(); clearProviderCache();
       }
     }).finally(() => {
@@ -3256,7 +3271,7 @@ ${target.identity.slug}`;
   private launchState(p: Project): LaunchState {
     return {
       restartPending: this.restartPending, changingPlugins: this.changingPlugins || this.preparingRebuild, maintainingCache: this.maintainingCache,
-      servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
+      servicesPending: !!this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
       preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview, settingsSaving: this.settingsWrites.has(p.id),
     };
   }
