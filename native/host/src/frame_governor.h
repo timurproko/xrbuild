@@ -87,6 +87,8 @@ class Governor {
       headSince_ = -1;
       return level_ == 0 ? false : change(nowMs, 0, "tracker idle", 0, 0, -1, out);
     }
+    // A dropout leaves nothing to judge; headroom has to be continuous, so a resumed tracker starts a fresh hold.
+    if (!judged) headSince_ = -1;
     if (nowMs < settleUntil_ || !judged) return false;
     if (lastChangeMs_ >= 0 && nowMs - lastChangeMs_ >= cfg_.calmMs) hold_ = cfg_.headroomMs;
     if (slow && level_ < kLevels - 1) {

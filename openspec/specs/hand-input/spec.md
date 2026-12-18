@@ -951,11 +951,19 @@ Hand input SHALL count each hand's pinch and grab starts and ends as they are de
 
 ### Requirement: Page frame rate yields to tracking
 
-While an input provider that reports per-frame inference timing runs, the native host SHALL lower the page's frame rate through the ladder 60, 45, 30, 20 fps when tracking stays under 55 Hz for 1 s with at least 10 results per second and inference filling at least half of each second. It SHALL never go below 20 fps and SHALL ignore tracking for 1.5 s after a change. The presenter SHALL keep presenting every vsync with current eye poses, and each change SHALL be logged.
+While an input provider that reports per-frame inference timing runs, the native host SHALL lower the page's frame rate through the ladder 60, 45, 30, 20 fps when an input's tracking stays under 55 Hz for 1 s with inference filling at least half of each second. It SHALL never go below 20 fps. The presenter SHALL keep presenting every vsync with current eye poses, and each change SHALL be logged.
 
 #### Scenario: Heavy page slows the tracker
 - **WHEN** tracking runs at 27 Hz with 30 ms inference at 60 fps
 - **THEN** the page rate steps to 45, 30 and 20 fps about 2.5 s apart and stays at 20, with a log line for each
+
+#### Scenario: Slow but live
+- **WHEN** a tracker delivers 8 results per second at 120 ms each
+- **THEN** the page rate steps down, while a stalled or 1 Hz tracker does not
+
+#### Scenario: Two inputs
+- **WHEN** one input is busy at 27 Hz and another is healthy at 30 Hz
+- **THEN** the page rate steps down, because each input is judged on its own
 
 #### Scenario: Idle GPU
 - **WHEN** tracking runs at 57-62 Hz with 8 ms inference
@@ -980,7 +988,7 @@ The host SHALL step the page rate back up one level after 3 s of mean inference 
 
 ### Requirement: The frame-rate governor can be turned off
 
-With `--frame-governor=off`, or `"frameGovernor": false` in the config file or in its `plugins.desktop` block (the desktop Run setting **Frame-rate governor**) unless the command line says otherwise, the host SHALL leave the page at its configured rate and SHALL NOT request timing from providers for the governor. Timing the opt-in hand timeline requests for itself is unchanged.
+The host SHALL leave the page at its configured rate and SHALL NOT request timing for the governor when the governor is off. The command line (`--frame-governor`) wins over the saved setting, which is `"frameGovernor": false` in the config file or its `plugins.desktop` block, written by the desktop Run setting **Frame-rate governor**.
 
 #### Scenario: Governor off
 - **WHEN** the host starts with `--frame-governor=off` and tracking is slow
@@ -989,3 +997,7 @@ With `--frame-governor=off`, or `"frameGovernor": false` in the config file or i
 #### Scenario: Governor off beside the hand timeline
 - **WHEN** the host starts with the governor off and the hand timeline opted in
 - **THEN** the timeline still receives timing and the page rate is not changed
+
+#### Scenario: Packaged app
+- **WHEN** the saved setting is off and the app is built or exported with any display
+- **THEN** the packaged host config keeps `frameGovernor: false`

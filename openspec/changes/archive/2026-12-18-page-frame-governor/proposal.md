@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-`native/host` only (main loop, session topic, command line), plus the test input plugin's inference-time options. No plugin ABI change: the governor reads the existing `hand_timing_v1` inference spans.
+`native/host` (main loop, session topic, command line, config key) and the control panel (a desktop Run setting, Frame-rate governor, saved as `plugins.desktop.frameGovernor` and kept in Build and Export as a top-level `frameGovernor: false`), plus the test input plugin's inference-time options. No plugin ABI change: the governor reads the existing `hand_timing_v1` inference spans.

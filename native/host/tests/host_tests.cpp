@@ -199,6 +199,19 @@ static void testFrameGovernor() {
     healthy.runSources(20, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{59.0, 8.0} : Plant{30.0, 8.0}; });
     EXPECT(healthy.changes.empty());
   }
+  // Headroom must be continuous: a 2.5 s dropout (shorter than the 3 s idle release) in the middle of a hold restarts it.
+  {
+    GovernorRun r;
+    r.run(8, [](int, double) { return Plant{27.0, 30.0}; });
+    EXPECT(r.governor.fps() < 60);
+    const size_t n = r.changes.size();
+    r.run(2, [](int, double) { return Plant{59.0, 8.0}; });
+    r.run(2.5, [](int, double) { return Plant{0.0, 0.0}; });
+    r.run(1.2, [](int, double) { return Plant{59.0, 8.0}; });
+    EXPECT(r.changes.size() == n);  // 2 s + 1.2 s of headroom, never 3 s in a row
+    r.run(4, [](int, double) { return Plant{59.0, 8.0}; });
+    EXPECT(r.changes.size() == n + 1);
+  }
   // No tracker at all: nothing to govern.
   {
     GovernorRun r;
