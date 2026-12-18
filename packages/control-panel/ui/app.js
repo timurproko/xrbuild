@@ -180,8 +180,9 @@ const settingsWriter = new SettingsWriter({
     representProject(id);
     const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
     if (selected()?.id === id) {
+      // A generic refusal has no field list. The optimistic and rolled-back manifests identify the affected rows.
+      restoreAppSettingsFields(previous, selected().manifest);
       if (appErrors.length) {
-        restoreAppSettingsFields(previous, selected().manifest);
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
       } else {
@@ -1704,7 +1705,7 @@ async function applyRunOverride(p, kind, changed) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
     toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
-    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback();
+    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback('cursorScale' in changed ? 'cursorScale' : undefined);
   }
 }
 /**
@@ -3474,7 +3475,7 @@ async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
   catch (error) {
     ended();
     if (error.data?.details?.reason === 'monitor-handle') await loadMonitors().catch(() => {});
-    if (selected()?.id === id) renderSettingsRollback();
+    if (selected()?.id === id) renderSettingsRollback(name);
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
     toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
     return false;
@@ -3756,9 +3757,9 @@ function discardNumberEdit(number) {
   restoreNumberSlider(number);
   renderDetailAfterPress();
 }
-function renderSettingsRollback() {
-  // Use the ordinary form refresh, not a forced blur (which would submit newer typing).
-  restoreNumberSlider(document.activeElement);
+function renderSettingsRollback(name) {
+  // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.
+  if (name) restoreNumberSlider($(`#component-settings input[type="number"][name="${CSS.escape(name)}"]`));
   renderDetail();
   for (const dropdown of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(dropdown);
 }
@@ -3773,7 +3774,7 @@ function syncNumberSlider(number, value = number.value) {
 }
 // Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
 function restoreAppSettingsFields(previous, saved) {
-  for (const setting of saved.appSettings ?? []) {
+  for (const setting of saved?.appSettings ?? []) {
     const name = setting.id;
     const optimistic = previous?.appSettingValues?.[name] ?? setting.default;
     const restored = saved.appSettingValues?.[name] ?? setting.default;
@@ -4521,7 +4522,7 @@ async function saveSettings(p, form, changedName) {
     const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
     // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
     if (projectRunning(p)) { await applyRunOverride(p, 'cursor', changedName === 'cursorScale' ? { cursorScale: scale } : { cursor }); return; }
-    await saveRunChoice(p.id, () => runSettings.edit(p.id, (view) => runGroupValues(view.values, 'mouse', choice))); return;
+    await saveRunChoice(p.id, () => runSettings.edit(p.id, (view) => runGroupValues(view.values, 'mouse', choice)), { name: changedName }); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);

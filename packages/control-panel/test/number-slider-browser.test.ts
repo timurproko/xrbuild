@@ -14,6 +14,59 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
   const number = `document.querySelector('[name="${name}"]')`;
   const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
   const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
+  test(`${name}: a generic refusal restores only the failed row while Balance is being edited`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+    const balance = { ...volume, id: 'balance', label: 'Balance', default: 50 };
+    const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance] } });
+    const client = runSettingsClient(f.server.url);
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      const until = async (js: string) => {
+        for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(40); }
+        assert.fail(js);
+      };
+      const other = `document.querySelector('[name="appSettings.balance"]')`;
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click()`);
+      await evaluate(`(() => {
+        const actual = window.fetch;
+        let first = true;
+        window.fetch = async (url, init) => {
+          if (init?.method === 'PUT' && first && url === '/api/projects/launcher/${mouse ? 'portable-run' : 'manifest'}') {
+            first = false;
+            await new Promise(resolve => { window.refuse = resolve; });
+            return Response.json({ error: 'Slider refused' }, { status: 400 });
+          }
+          if (init?.method === 'PUT' && url === '/api/projects/launcher/manifest' && !window.releaseBalance) {
+            await new Promise(resolve => { window.releaseBalance = resolve; });
+          }
+          return actual(url, init);
+        };
+      })()`);
+      await evaluate(up);
+      await until(`!!window.refuse && ${number}.value === '${step}'`);
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click(); ${other}.focus(); ${other}.select()`);
+      await send('Input.insertText', { text: '75' });
+      await evaluate('window.refuse()');
+      await until(`document.body.textContent.includes('Slider refused')`);
+      assert.deepEqual(await evaluate(`[${number}.value, ${slider}.value, document.activeElement === ${other}, ${other}.value,
+        ${other}.closest('.app-setting-range-row').querySelector('[type=range]').value,
+        ${other}.closest('.app-setting-range-row').querySelector('[data-app-setting-value]').textContent]`),
+        [String(initial), String(initial), true, '75', '75', '75%']);
+      if (!mouse) assert.equal(await evaluate(`document.querySelector('[data-app-setting-value]').textContent`), '60%');
+      await evaluate(`${other}.blur()`);
+      await until('!!window.releaseBalance');
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click(); ${up}; window.releaseBalance()`);
+      for (let i = 0; i < 120; i++) {
+        const values = (await f.get()).manifest.appSettingValues;
+        const retried = mouse ? (await client.view('launcher')).values.mouse?.cursorScale : values?.volume;
+        if (values?.balance === 75 && retried !== undefined) { assert.equal(retried, step); return; }
+        await sleep(40);
+      }
+      assert.fail('Balance and the retried step should both persist');
+    });
+  });
+
   for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh'] as const) {
     test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
       const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume] } });
