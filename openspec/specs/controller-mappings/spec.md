@@ -98,7 +98,7 @@ At start the runtime SHALL apply a baked mapping before the first headset frame 
 
 ### Requirement: Controller presets use the Settings header menu
 
-App SHALL place the one controller schema selector in its controller subgroup, not beside the Run preset icon. It SHALL be clearly named for controller schemas and preserve existing schema management and locks. Controller actions and mappings SHALL NOT become Run preset data.
+The App card SHALL place the one controller schema selector in its controller subgroup, not beside the Run preset icon. It SHALL be clearly named for controller schemas and preserve existing schema management and locks. Controller actions and mappings SHALL NOT become Run preset data.
 
 #### Scenario: Choose a schema from the header
 - **WHEN** the person chooses Trigger only from the Controller schemas control inside App
@@ -110,8 +110,8 @@ App SHALL place the one controller schema selector in its controller subgroup, n
 - **THEN** an editable copy is available from the same controller-specific menu with existing Rename, Duplicate and Delete behavior
 
 #### Scenario: Collapsed settings retain access to presets
-- **WHEN** Settings is compact and App is selected
-- **THEN** the schema selector remains accessible within App without expanding Settings and opening it does not toggle the card
+- **WHEN** Settings is compact and controllers apply
+- **THEN** the schema selector remains accessible within App and opening it neither expands Settings nor switches tabs
 
 #### Scenario: Running app locks schema changes
 - **WHEN** the selected app is running and exposes controller mappings
@@ -132,15 +132,15 @@ The controller presets menu SHALL use the schemas already loaded for its setting
 
 ### Requirement: Each controller is a Settings section
 
-App SHALL group the applicable Left and Right drawings, headings and callouts inside its controller subgroup, sharing one schema choice. There SHALL NOT be separate Left, Right or Controllers Settings tabs or extra dark heading bands.
+The App card SHALL group the applicable Left and Right drawings, headings and callouts inside its controller subgroup, sharing one schema choice. There SHALL NOT be separate Left, Right or Controllers Settings tabs or extra dark heading bands.
 
 #### Scenario: Expanded controller sections
 - **WHEN** Settings is expanded on a Headset app with Controllers selected
 - **THEN** App shows applicable controller sections with one drawing and its callouts per side, without repeating a title in a dark band
 
 #### Scenario: Compact controller tabs
-- **WHEN** Settings is compact and the person selects App
-- **THEN** both applicable drawings and the shared schema control are accessible there without a separate Right or Left tab
+- **WHEN** Settings is compact on a Headset app with Controllers selected
+- **THEN** both applicable drawings and the shared schema control are accessible in App below Settings without a separate Right or Left tab
 
 ### Requirement: Controller data is ready before Settings first renders
 

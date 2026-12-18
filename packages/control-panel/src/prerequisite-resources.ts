@@ -151,10 +151,13 @@ import { digest, plainPath } from './package-content.ts';
 // divider, Hands gear offset and APP subgroups (71 -> 79 markers: the existing .xrb-tab, .xrb-icon-button,
 // .xrb-section-label, .xrb-section-divider classes and --xrb-space-stack / --xrb-edge-icon tokens). No visible text,
 // template or native input changed.
+// Separate App card: style.css retargets the card heading and compact sections and drops the tab divider
+// (same 79 internal markers, shifted). The tab reorder change only swaps minified identifiers in setup.mjs:
+// identical bytes without identifier minification, same 62 markers and offsets. No visible text changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['bdbd590593f519c14524deac3da176d75e79323624697c5ac4bf45b0e2a8585b', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
+  'setup.mjs': ['1a6209f56dbbe86bd27439be22fb4a65351070609e96966aafc0cd47a7077274', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
   'design-system.css': ['0f4f20c65a0e724351cf91e9377e929bd9e772dca955e7fa488cc9f5e3c012e1', 1118, '66d2ce5c6e17199025581916e984ad41d92db97ccd25da160530dbb70b80af8b'],
-  'style.css': ['221ad9f656d55938770e7e4b9aa927a3be76d5a7c571cf550d5adb5178859fab', 79, '19c7952453e765aa68a631b1821b53d0201d8fb5a5fd31f622cbab8b9e6296ce'],
+  'style.css': ['dccd16b0aca848107f4b3b1758f96ffa4f6d75904114301b06cbd4143910cae9', 79, '9a331df2e29a5fcf0e77a790adad4521b71ab327981b0eb19f4d62c3b7010e3d'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

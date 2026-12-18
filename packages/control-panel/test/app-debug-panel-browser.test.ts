@@ -388,9 +388,9 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.'`);
     // In the console the same note is plain centred text on the drawer surface (no dashed box), at the shared size.
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:'none',align:style.align,font:style.font,padding:style.padding });
-    for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#component-settings h2')`)); i++) await sleep(30);
+    for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#settings-sections h2')`)); i++) await sleep(30);
     // Hands is the first section of the Settings card, under its divider header (as a palette group under its tabs).
-    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#component-settings h2'),head=document.querySelector('.component-settings-card .settings-owner-heading');return {gap:h.getBoundingClientRect().top-head.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
+    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#settings-sections h2'),head=document.querySelector('.component-settings-card .settings-owner-heading');return {gap:h.getBoundingClientRect().top-head.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
     assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
     assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);

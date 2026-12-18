@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
 // Cursor is the app's own setting: a MOUSE section after GENERAL while Mouse is a Run input. The first column holds the Cursor
 // dropdown (one Ring entry) and, at the column's end, the cursor the run shows (whole, no tile, centred on the dropdown's
@@ -15,12 +16,13 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     const open = async (id: string) => {
       await navigate(`${f.server.url}?project=${id}`, `!!document.querySelector('#component-settings')`);
       await evaluate(`localStorage.setItem('panel.selected', ${JSON.stringify(id)}); document.querySelector('[data-id="${id}"]')?.click()`);
-      await until(`!!document.querySelector('#component-settings [data-settings-section="general"]') && !document.querySelector('#component-settings [aria-busy="true"]')`);
+      await until(`${runSettingsRead(id)} && !!document.querySelector('#component-settings [data-settings-section="general"]') && !document.querySelector('#component-settings [aria-busy="true"]')`);
     };
     const choose = async (value: string) => {
       await evaluate(`(() => { const input = document.querySelector('#component-settings [name="cursor"]'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     };
-    const stored = async (id: string) => (await f.get(id)).manifest.cursor;
+    const client = runSettingsClient(f.server.url);
+    const stored = async (id: string) => (await client.view(id)).values.mouse?.cursor;
     const savedAs = async (id: string, value: string | undefined) => { for (let i = 0; i < 100 && await stored(id) !== value; i++) await sleep(50); assert.equal(await stored(id), value, `${id} stores ${value}`); };
     const dot = `document.querySelector('#component-settings [name="cursorDot"]')`;
     // The preview: which cursor it draws, whether the drawing is whole (no opaque pixel on the image's edge), and where it
@@ -51,7 +53,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     };
 
     await open('launcher');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings > .component-settings-group')].map(g => g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render', 'App'], 'MOUSE follows GENERAL (Render sits before the pinned App)');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings-sections > .component-settings-group')].map(g => g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render'], 'MOUSE follows GENERAL');
     const choices = await evaluate(`(() => { const d = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown'); return { options: d.dataset.options.split('|'), disabled: d.dataset.disabled ?? '', labels: JSON.parse(d.dataset.labels) }; })()`) as any;
     assert.deepEqual(choices.options, ['auto', 'system', 'ring', 'arrow'], 'Auto, System, one Ring entry and Arrow; no Ring with dot');
     assert.equal(choices.disabled, '', 'no option is disabled');
@@ -110,16 +112,13 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
 
     // Auto on a 3D panel display resolves to the scene arrow.
     await open('plain');
-    let p = await f.get('plain');
     await choose('auto'); await savedAs('plain', 'auto');
-    assert.equal((await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...(p = await f.get('plain')).manifest, display: 'stereo-panel' }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+    await client.choose('plain', { general: { display: 'provider:stereo-panel' }, mouse: { cursor: 'auto' } });
     await open('plain');
     await previewIs('arrow');
 
     // Without Mouse in the Run inputs there is no MOUSE section.
-    p = await f.get('plain');
-    const put = await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...p.manifest, inputs: ['keyboard', 'hand'] }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
-    assert.equal(put.status, 200, JSON.stringify(put.json));
+    await client.choose('plain', { general: { inputs: ['keyboard', 'hand'] } });
     await open('plain');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .cursor-settings-group')`), false, 'no MOUSE section without Mouse');
 
@@ -140,11 +139,13 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     const open = async (id: string) => {
       await navigate(`${f.server.url}?project=${id}`, `!!document.querySelector('#component-settings')`);
       await evaluate(`localStorage.setItem('panel.selected', ${JSON.stringify(id)}); document.querySelector('[data-id="${id}"]')?.click()`);
-      await until(`!!document.querySelector('#component-settings [data-settings-section="general"]') && !!document.querySelector('#component-settings .cursor-preview img')`);
+      await until(`${runSettingsRead(id)} && !!document.querySelector('#component-settings [data-settings-section="general"]') && !!document.querySelector('#component-settings .cursor-preview img')`);
     };
+    const client = runSettingsClient(f.server.url);
     const saved = async (key: 'cursor' | 'cursorScale', value: unknown) => {
-      for (let i = 0; i < 100 && (await f.get('launcher')).manifest[key] !== value; i++) await sleep(50);
-      assert.equal((await f.get('launcher')).manifest[key], value, `launcher stores ${key} ${value}`);
+      const current = async () => (await client.view('launcher')).values.mouse?.[key];
+      for (let i = 0; i < 100 && await current() !== value; i++) await sleep(50);
+      assert.equal(await current(), value, `launcher stores ${key} ${value}`);
     };
     const choose = (value: string) => evaluate(`(() => { const input = document.querySelector('#component-settings [name="cursor"]'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const slide = (value: number) => evaluate(`(() => { const r = document.querySelector('[data-cursor-scale-range]'); r.value = '${value}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -210,17 +211,24 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     const run = { ...f.server.panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
     (f.server.panel.runner as any).s = run; f.server.hub.send('run', run);
     await until(`document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.disabled === true`, 'General\'s Display locks during the run');
-    await evaluate(`window.__cursorPuts = []; const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/app-cursor')) window.__cursorPuts.push([o?.method, o?.body]); return f0(u, o); }`);
+    await evaluate(`window.__cursorPuts = []; const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith('/runtime-settings') && o?.method === 'PUT') window.__cursorPuts.push([o?.method, o?.body]); return f0(u, o); }`);
     const live = await geometry();
     assert.deepEqual(live.disabled, [false, false, false, null], 'Cursor and Scale stay enabled while the app runs');
-    await choose('ring'); await saved('cursor', 'ring');
+    const liveValue = async (key: 'cursor' | 'cursorScale', value: unknown) => {
+      const current = () => f.server.panel.runtimeSettings('launcher')?.cursor?.[key];
+      for (let i = 0; i < 100 && current() !== value; i++) await sleep(50);
+      assert.equal(current(), value);
+    };
+    await choose('ring'); await liveValue('cursor', 'ring');
     await until(`!!document.querySelector('#settings-cursor-dot')`);
     assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot').disabled`), false, 'Dot stays enabled while the app runs');
-    await evaluate(`document.querySelector('#settings-cursor-dot').click()`); await saved('cursor', 'ring-dot');
-    await slide(1.5); await saved('cursorScale', 1.5);
+    await evaluate(`document.querySelector('#settings-cursor-dot').click()`); await liveValue('cursor', 'ring-dot');
+    await slide(1.5); await liveValue('cursorScale', 1.5);
     const puts = await evaluate('window.__cursorPuts') as [string, string][];
     assert.ok(puts.length >= 2 && puts.every(([method]) => method === 'PUT'), `the changes go to the live cursor route (${JSON.stringify(puts)})`);
-    assert.deepEqual(JSON.parse(puts.at(-1)![1]), { cursor: 'ring-dot', cursorScale: 1.5 });
+    assert.deepEqual(JSON.parse(puts.at(-1)![1]), { run: run.startedMs, cursor: { cursorScale: 1.5 } });
+    assert.deepEqual(f.server.panel.runtimeSettings('launcher')?.cursor, { cursor: 'ring-dot', cursorScale: 1.5 });
+    await saved('cursor', 'system'); await saved('cursorScale', 5);
     // The running app's read is scoped to its run: a bare project id gets nothing.
     assert.equal((await f.request('GET', '/api/app-cursor?project=launcher')).status, 404);
     const idle = { ...run, phase: 'idle' };

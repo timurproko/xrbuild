@@ -263,11 +263,11 @@ Headset Run SHALL remain unsupported and refused before preparation or job admis
 
 ### Requirement: Feature-owned tabs follow effective selections
 
-Settings SHALL hide feature sections and rows that are inapplicable to the current Run platform and its inputs. App SHALL remain visible. If an active feature tab disappears, the panel SHALL select a visible fallback. A failed edit SHALL restore the accepted field values and their feature visibility.
+Settings SHALL hide feature sections and rows that are inapplicable to the current Run platform and its inputs. The App card SHALL remain visible independently of the Settings tabs. If an active feature tab disappears, the panel SHALL select a visible fallback. A failed edit SHALL restore the accepted field values and their feature visibility.
 
 #### Scenario: Edit headset Input while a mapping tab is active
-- **WHEN** Controllers is unticked and App is active
-- **THEN** both mappings disappear from App, App stays selected and General still shows Input
+- **WHEN** Controllers is unticked in General while the App card shows controller mappings
+- **THEN** both mappings disappear from App, App stays visible and General stays selected with Input available
 - **AND** enabling Controllers restores the mapping groups inside App, not as separate tabs
 
 #### Scenario: Change the Headset Build preset
