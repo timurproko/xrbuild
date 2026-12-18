@@ -5,6 +5,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
 const volume = { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' };
+const balance = { ...volume, id: 'balance', label: 'Balance', default: 50 };
 const controls = [
   { tab: 'mouse', name: 'cursorScale', initial: 1, step: 1.1, partial: '2', typed: '2.3', external: 3, next: 3.1 },
   { tab: 'app', name: 'appSettings.volume', initial: 60, step: 61, partial: '7', typed: '73', external: 80, next: 81 },
@@ -15,7 +16,6 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
   const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
   const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
   test(`${name}: a generic refusal restores only the failed row while Balance is being edited`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-    const balance = { ...volume, id: 'balance', label: 'Balance', default: 50 };
     const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance] } });
     const client = runSettingsClient(f.server.url);
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -66,6 +66,69 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       assert.fail('Balance and the retried step should both persist');
     });
   });
+
+  for (const exit of ['revert then Tab', 'invalid then Tab', 'click'] as const) {
+    test(`${name}: ${exit} applies the deferred refresh to the whole form`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+      const music = { id: 'music', label: 'Music', type: 'toggle', default: true };
+      const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance, music] } });
+      const client = runSettingsClient(f.server.url);
+      await withBrowser(async ({ navigate, evaluate, send }) => {
+        const until = async (js: string) => {
+          for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(40); }
+          assert.fail(js);
+        };
+        const other = `document.querySelector('[name="appSettings.balance"]')`;
+        const stepper = (field: string) => `${field}.closest('.xrb-number-control').querySelector('[data-number-step="up"]')`;
+        await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
+        await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+        await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
+        await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click(); ${number}.focus(); ${number}.select()`);
+        await send('Input.insertText', { text: partial });
+        if (mouse) await client.choose('launcher', { mouse: { cursorScale: external } });
+        const p = await f.get();
+        const appSettingValues = { volume: 80, balance: 75, music: false };
+        const result = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, appSettingValues }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+        assert.equal(result.status, 200);
+        await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
+        f.server.hub.send('projects-changed', {});
+        await until('!window.oldRow.isConnected');
+        assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value]`), [true, partial]);
+        await evaluate(`${number}.select()`);
+        await send('Input.insertText', { text: exit === 'invalid then Tab' ? '101' : String(initial) });
+        if (exit === 'click') {
+          // Press before blur, release after it: replacing the pressed button would drop the click.
+          const { x, y } = await evaluate(`(() => { const b = ${stepper(mouse ? number : other)}; b.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await sleep(60);
+          await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+        } else {
+          for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        }
+        await until(`document.querySelector('[name="appSettings.music"]')?.checked === false`);
+        if (exit !== 'click') {
+          assert.equal(await evaluate(`document.activeElement === ${stepper(number)}`), true);
+          assert.deepEqual(await evaluate(`[${number}.value, ${slider}.value, ${other}.value,
+            ${other}.closest('.app-setting-range-row').querySelector('[type=range]').value,
+            ${other}.closest('.app-setting-range-row').querySelector('[data-app-setting-value]').textContent]`),
+            [String(external), String(external), '75', '75', '75%']);
+          await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click(); ${stepper(other)}.click()`);
+        }
+        const steppedScale = mouse && exit === 'click';
+        for (let i = 0; i < 120; i++) {
+          const values = (await f.get()).manifest.appSettingValues;
+          const scale = mouse ? (await client.view('launcher')).values.mouse?.cursorScale : null;
+          if (steppedScale ? scale !== external : values.balance !== 75) {
+            assert.deepEqual(values, { ...appSettingValues, balance: steppedScale ? 75 : 76 });
+            if (mouse) assert.equal(scale, steppedScale ? next : external);
+            return;
+          }
+          await sleep(40);
+        }
+        assert.fail('the step should persist against the refreshed values');
+      });
+    });
+  }
 
   for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh', 'Tab after reverting'] as const) {
     test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

@@ -3752,9 +3752,26 @@ function restoreNumberSlider(number) {
   syncNumberSlider(number, value);
 }
 function discardNumberEdit(number) {
-  // Reconcile in place: rebuilding the form during blur removes the next Tab or click target.
   state.dirty = false;
-  restoreNumberSlider(number);
+  if (!state.detailRefreshPending) return restoreNumberSlider(number);
+  // A press on a different stepper can cause this blur. Give it the new value before the click runs,
+  // but leave its button in place until the press (or the browser's Tab navigation) has finished.
+  number.form.querySelectorAll(':is(.cursor-scale-row, .app-setting-range-row) input[type="number"]').forEach(restoreNumberSlider);
+  setTimeout(() => { if (number.isConnected && state.detailRefreshPending) renderDetailAfterPress(); });
+}
+function settingsFocusTarget() {
+  const active = document.activeElement;
+  if (!active?.closest('.component-settings-card')) return;
+  if (active.id) return `#${CSS.escape(active.id)}`;
+  const step = active.dataset.numberStep;
+  const number = active.closest('.xrb-number-control, .cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="number"]');
+  const field = number ?? active.closest('.dropdown')?.querySelector('input[name]') ?? active;
+  if (!field.name) return;
+  const named = `[name="${CSS.escape(field.name)}"]`;
+  if (step) return `#component-settings .xrb-number-control:has(${named}) [data-number-step="${step}"]`;
+  if (active.type === 'range') return `#component-settings :is(.cursor-scale-row, .app-setting-range-row):has(${named}) input[type="range"]`;
+  if (active.matches('.dropdown-btn')) return `#component-settings .dropdown:has(${named}) .dropdown-btn`;
+  return `#component-settings ${named}`;
 }
 function renderSettingsRollback(name) {
   // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.
@@ -3979,6 +3996,7 @@ function renderDetail(force = false) {
   const p = selected();
   // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
   if (state.dirty && !force) {
+    state.detailRefreshPending = true;
     if (!p?.manifest) syncRunDock(p);
     return;
   }
@@ -3990,6 +4008,8 @@ function renderDetail(force = false) {
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
+  const focusTarget = state.detailRefreshPending && !force && settingsFocusTarget();
+  state.detailRefreshPending = false;
   state.dirty = false;
   ensureRunSettings(p);
   const el = $('#detail');
@@ -4112,6 +4132,8 @@ function renderDetail(force = false) {
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(rp, event.target.checked));
   el.querySelectorAll('[data-cursor-scale-range], [data-app-setting-range]').forEach(wireNumberSlider);
+  // The number steppers are installed by a mutation observer after the form is inserted.
+  if (focusTarget) queueMicrotask(() => { if (document.activeElement === document.body) el.querySelector(focusTarget)?.focus({ preventScroll: true }); });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
   const displayInput = $('#component-settings [name="display"]');
