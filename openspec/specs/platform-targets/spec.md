@@ -236,7 +236,7 @@ The upper Project tools trigger SHALL use the existing three-dots icon without c
 
 ### Requirement: Run presets and parameter layout stay consistent
 
-General SHALL show applicable declared runtime fields on Run, Publish and Build. The Run card SHALL contain only Platform and Dev server settings. General SHALL use standard half-row dropdowns and a following left-packed switch line. Applicable Fullscreen and Perspective controls SHALL retain forced-state explanations.
+General SHALL show applicable declared runtime fields on Run, Publish and Build. The Run card SHALL contain only Platform and Dev server settings. General SHALL use standard half-row dropdowns. Desktop and Browser SHALL place Fullscreen and Camera Projection in separate grid cells below them and retain forced-state explanations. Other declarations SHALL keep their following left-packed switch line.
 
 #### Scenario: Conditional headset fields
 - **WHEN** Headset Input changes among None, Hands, Controllers and both
@@ -249,8 +249,12 @@ General SHALL show applicable declared runtime fields on Run, Publish and Build.
 
 #### Scenario: Desktop and Browser general fields
 - **WHEN** Desktop or Browser is selected
-- **THEN** General shows the applicable Display or monitor, Input, Fullscreen and Perspective fields; an inapplicable field is absent rather than shown as not applicable
-- **AND** Perspective On represents non-flat projection, without changing the saved value merely by drawing the switch
+- **THEN** in the two-column General grid Fullscreen sits under Display or monitor in the first column and Camera Projection under Input in the second; inapplicable fields are absent rather than shown as not applicable
+- **AND** the current mode follows the switch immediately: Perspective when on (non-flat), Orthographic when off, without changing the saved value merely by drawing the switch
+
+#### Scenario: Other declarations retain grouped switches
+- **WHEN** a Headset or other plugin declaration shows switches after its dropdowns
+- **THEN** they start together on a left-packed line below the dropdowns even if the second dropdown is absent
 
 ### Requirement: Surface tools reflect existing runtime support
 

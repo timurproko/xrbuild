@@ -3331,23 +3331,33 @@ ready, and SHALL NOT show a separate Loading state or a partly loaded page in be
 
 ### Requirement: The Perspective switch says what on means
 
-Desktop and Browser General SHALL show a plain Perspective switch without side labels. On SHALL mean perspective camera projection; Off SHALL mean orthographic projection. Its accessible checked state and tooltip SHALL express the same meaning. The saved working setting SHALL be positive Perspective intent; authorized running edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
+Desktop and Browser General SHALL label the switch Camera Projection and show one current mode immediately to its right: Perspective when on, Orthographic when off. The accessible name SHALL remain Camera Projection; the checked state, mode text and tooltip SHALL agree. Saved intent SHALL remain positive Perspective and authorized live edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
 
 #### Scenario: On is perspective
-- **WHEN** General shows Perspective for an app using perspective projection
-- **THEN** the switch is on, without position labels, and looks like Fullscreen turned on
+- **WHEN** General shows an app using perspective projection
+- **THEN** Camera Projection is checked, uses the same switch styling as Fullscreen and shows Perspective after the switch
+
+#### Scenario: Switches align with the dropdowns
+- **WHEN** General has room for two columns
+- **THEN** Fullscreen sits under Display in the first column and Camera Projection sits under Input in the second column on the same row
+- **AND** when the grid narrows to one column Camera Projection follows Fullscreen without clipping the mode text
 
 #### Scenario: Camera projection help
-- **WHEN** the person hovers over the Perspective label or switch before or during a run, including on a 3D display
+- **WHEN** the person hovers over the Camera Projection label or switch before or during a run, including on a 3D display
 - **THEN** the tooltip explains in one sentence that On uses perspective and Off uses orthographic (flat) projection
 
 #### Scenario: Off stores the flat run
-- **WHEN** the person turns Perspective Off at idle and reloads the panel
-- **THEN** the switch stays Off and the saved portable value is `perspective: false`, not a saved `flat` field or a summary chip
+- **WHEN** the person turns Camera Projection off at idle and reloads the panel
+- **THEN** Orthographic appears immediately on switching off and remains beside the unchecked switch after reload
+- **AND** the saved portable value is `perspective: false`, not a saved `flat` field or a summary chip
+
+#### Scenario: A preset changes the projection
+- **WHEN** a Run preset or Reset to defaults changes the projection from orthographic to perspective
+- **THEN** the switch turns on and Perspective replaces Orthographic without a reload
 
 #### Scenario: Temporary projection change
-- **WHEN** the app supports an authorized Perspective edit during a run
-- **THEN** it changes only that run and Stop restores the saved switch, with no change to saved intent, preset matching or the next package
+- **WHEN** the person changes Camera Projection during an authorized run
+- **THEN** the switch and its mode text change together for that run only and Stop restores both saved indications, with no change to saved intent, preset matching or the next package
 
 ### Requirement: The Jobs count matches the Logs dot
 
@@ -3606,7 +3616,7 @@ A run SHALL start with the admitted Perspective, Render and cursor intent. Autho
 
 ### Requirement: Render shows effective values and complete quality presets
 
-The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without guess or inheritance wrappers. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. The panel SHALL offer a separate Reset rendering action to follow the app again.
+The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without guess or inheritance wrappers. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering as part of the portable reset. Render SHALL NOT offer a separate Reset rendering action.
 
 #### Scenario: An app's effective settings match a preset
 
@@ -3641,9 +3651,28 @@ The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render
 
 #### Scenario: Reset restores the app's settings
 
-- **GIVEN** the user has applied a preset or individual rendering overrides
-- **WHEN** the user activates Reset rendering
-- **THEN** both preset and per-field overrides are removed from the current save or temporary run scope and the fields follow the app again
+- **GIVEN** the stopped app has a selected Quality preset, individual rendering overrides and another portable Run choice
+- **WHEN** the user chooses Run presets → Reset to defaults in the Settings header
+- **THEN** the current app's active platform loses the Quality selection and field overrides along with its other portable choices, and Render follows the app again without saving copies of its values
+- **AND** named presets, other platforms' portable choices and the app's authored settings remain unchanged
+
+#### Scenario: Reset removes the last Debug layout
+
+- **GIVEN** Desktop has a selected Debug layout and the app's Debug Overlay is on
+- **WHEN** Reset to defaults removes the last selected Debug layout
+- **THEN** the panel also saves the app-local Debug Overlay setting as off
+- **AND** selecting a layout again does not turn Overlay back on
+
+#### Scenario: A single field can still follow its source
+
+- **WHEN** the user chooses Clear override for one overridden rendering field
+- **THEN** that field follows its Quality preset or the app again without clearing other choices
+
+#### Scenario: No separate reset during a run
+
+- **WHEN** the user makes temporary Render edits while the app runs
+- **THEN** Run presets stays locked and there is no action to clear all rendering choices at once
+- **AND** Stop discards temporary edits and restores the saved settings rather than resetting them to defaults
 
 ### Requirement: The Apps creation action stays reachable beside long project lists
 
