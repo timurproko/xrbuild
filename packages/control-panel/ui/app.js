@@ -3705,8 +3705,7 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
-  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(chosen).length ? 'disabled' : ''}>Reset rendering</button></div>`;
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
 function refreshAppSettingRange(input) {
@@ -4220,7 +4219,6 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
-  el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(rp, { preset: null })));
   const surfaceProject = p;
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
     // Lower Settings edits the app as the Run tab shows it; the cards above edit the tab's own.
@@ -4415,11 +4413,10 @@ const closeButtonField = (m) => renderField('<span id="settings-close-button-lab
 async function saveRenderEdit(p, patch) {
   if (p.readOnly) { renderDetail(true); return; }
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
-  // A complete profile replaces every Render choice; with nothing chosen the app's own apply again.
+  // A Quality preset replaces every Render choice; an individual edit changes only that field.
   await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => {
     if (!Object.hasOwn(patch, 'preset')) return runGroupValues(values, 'render', patch);
-    const { render: _, ...rest } = values;
-    return patch.preset ? { ...rest, render: { preset: patch.preset } } : rest;
+    return { ...values, render: { preset: patch.preset } };
   }));
 }
 async function saveSettings(p, form, changedName, rangeInput) {
