@@ -63,8 +63,8 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
       assert.equal(response.status, 503, 'a mutation refusing stale services');
       const body = await response.json();
       assert.equal(body.details.code, 'plugin-discovery-pending');
-      assert.match(body.error, /Checking plugins.*retry the action/i);
-      assert.doesNotMatch(body.error, /restart/i);
+      assert.match(body.error, /not started.*wait.*retry the action/i);
+      assert.doesNotMatch(body.error, /restart|checking plugins|plugin discovery/i);
     }
     assert.equal(extensionAnswered, false, 'a read requiring fresh discovery still waits after the action deadline');
     assert.equal((await request('/api/projects', 1500)).status, 200, 'new readers also succeed after the deadline');

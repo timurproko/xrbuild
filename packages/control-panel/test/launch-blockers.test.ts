@@ -57,8 +57,9 @@ async function reportHarness() {
   const document = { xrbPanelRestarting: false };
   const ask = async (options: Record<string, unknown>) => { asked.push(options); return options.closeOnly ? null : answer; };
   const showErrorDialog = (options: Record<string, unknown>) => { asked.push(options); };
-  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'isPluginDiscoveryPending', 'showErrorDialog', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, isPluginDiscoveryPending, showErrorDialog, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
-  return { asked, report, document, reconnects: () => reconnects, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
+  const notices: Array<{ title: string; message: string }> = [];
+  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'isPluginDiscoveryPending', 'showErrorDialog', 'document', 'statusBar', 'toast', 'watchPluginDiscovery', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, isPluginDiscoveryPending, showErrorDialog, document, { connectionLost() { reconnects++; } }, notices.push.bind(notices), () => {}) as (e: unknown) => void;
+  return { asked, notices, report, document, reconnects: () => reconnects, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
 }
 
 test('error dialog offers Restart only for restart-required refusals', async () => {
@@ -73,6 +74,17 @@ test('error dialog offers Restart only for restart-required refusals', async () 
   assert.equal(h.asked[1].title, 'Something went wrong');
   assert.equal(h.asked[1].retry, undefined);
   assert.equal(h.asked[1].details, "This project's settings are being saved", 'reason metadata stays out of the copied details');
+});
+
+test('a refused action offers retry guidance without announcing plugin discovery', async () => {
+  const h = await reportHarness();
+  h.report({ status: 503, data: { details: { code: 'plugin-discovery-pending' } } });
+  assert.equal(h.asked.length, 0);
+  assert.equal(h.notices.length, 1);
+  const { title, message } = h.notices[0];
+  assert.match(title, /action not started/i);
+  assert.match(message, /wait.*try again/i);
+  assert.doesNotMatch(`${title} ${message}`, /plugin|discovery|restart/i);
 });
 
 test('requests refused mid-restart open no error dialog', async () => {

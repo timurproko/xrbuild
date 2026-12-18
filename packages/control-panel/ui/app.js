@@ -130,25 +130,17 @@ class ApiError extends Error {
 const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
-const pluginDiscoveryNote = document.createElement('span');
-pluginDiscoveryNote.className = 'muted';
-pluginDiscoveryNote.dataset.pluginDiscovery = '';
-pluginDiscoveryNote.setAttribute('role', 'status');
-statusBar.bar.insertBefore(pluginDiscoveryNote, statusBar.bar.querySelector('.xrb-status-spacer'));
-let pluginReadsWaiting = 0, pollingDiscovery = false, releaseForLegacyDiscovery;
+let pollingDiscovery = false, releaseForLegacyDiscovery;
 const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
 const provisionalViews = new Set();
 const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nextPluginDelay = ms => Math.min(ms * 2, 5000);
-const paintPluginDiscovery = () => {
-  pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
-};
 
 // A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
 function watchPluginDiscovery(path) {
   if (path) provisionalViews.add(path.split('?')[0]);
   if (pollingDiscovery) return;
-  pollingDiscovery = true; paintPluginDiscovery();
+  pollingDiscovery = true;
   void (async () => {
     for (let delay = 500; ; delay = nextPluginDelay(delay)) {
       await pluginDelay(delay);
@@ -156,7 +148,7 @@ function watchPluginDiscovery(path) {
         .then(res => res.ok ? res.json() : null).catch(() => null);
       if (status?.checking !== false) continue;
       const views = new Set(provisionalViews); provisionalViews.clear();
-      pollingDiscovery = false; paintPluginDiscovery();
+      pollingDiscovery = false;
       if (views.has('/api/projects')) void loadProjects(true).catch(report);
       if (views.has('/api/plugins/manage')) void loadManagedPlugins(true).catch(report);
       return;
@@ -270,7 +262,6 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
     opts.headers['content-type'] = 'application/json';
   }
-  let retryingDiscovery = false;
   try {
     for (let delay = 500; ; delay = nextPluginDelay(delay)) {
       const res = await fetch(path, opts);
@@ -282,17 +273,12 @@ async function api(method, path, body) {
       const error = new ApiError(res.status, data);
       if (method !== 'GET' || !isPluginDiscoveryPending(error)) throw error;
       // Older server processes can still return 503 until Restart. Never discard an existing view or replay a write.
-      if (!retryingDiscovery) {
-        retryingDiscovery = true; pluginReadsWaiting++; paintPluginDiscovery();
-        releaseForLegacyDiscovery();
-      }
+      releaseForLegacyDiscovery();
       await pluginDelay(delay);
     }
   } catch (error) {
     if (isPanelNetworkError(error)) throw new PanelNetworkError(method, path, error);
     throw error;
-  } finally {
-    if (retryingDiscovery) { pluginReadsWaiting--; paintPluginDiscovery(); }
   }
 }
 
@@ -322,7 +308,7 @@ function report(e) {
   if (isRestartingResponse(e)) return;
   if (isPluginDiscoveryPending(e)) {
     if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
-    toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });
+    toast({ id: 'action-not-started', title: 'Action not started', message: 'Wait a moment, then try again.', tone: 'warn' });
     return;
   }
   // Both the explicit Restart dialog and Update's non-modal notice use the same restart lifecycle.
@@ -6275,7 +6261,13 @@ if(navigationRequest.job){await jobsReady;await openJobInActivity(navigationRequ
  * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
  */
 function syncPluginServicesToast(problem) {
-  if (!problem || maintenanceRunning()) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  // A deferred automatic refresh is not a request to rebuild, including on older servers.
+  const refreshing = /^(?:Plugin discovery changed; wait|Plugin services are refreshing)\b/i.test(problem);
+  if (!problem || refreshing || maintenanceRunning()) {
+    if (syncPluginServicesToast.shown) closeToast('plugin-services');
+    syncPluginServicesToast.shown = null;
+    return;
+  }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);

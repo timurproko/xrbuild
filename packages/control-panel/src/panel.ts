@@ -1047,7 +1047,7 @@ export class Panel {
     const remaining = scan.deadline - performance.now();
     const refuse = () => {
       scan.onTimeout();
-      throw new HttpError(503, 'Plugin discovery is still running. Wait for Checking plugins to finish, then retry the action.', { code: 'plugin-discovery-pending' });
+      throw new HttpError(503, 'This action was not started. Wait a moment, then retry the action.', { code: 'plugin-discovery-pending' });
     };
     if (remaining <= 0) refuse();
     await within(scan.work, remaining, 'Plugin discovery').catch(refuse);

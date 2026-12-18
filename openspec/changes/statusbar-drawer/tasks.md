@@ -10,7 +10,7 @@
 
 ## 2. Plugin discovery and refresh stay silent
 
-- [ ] 2.1 Remove the discovery status node and display-only state, retaining automatic refresh, legacy GET backoff and page release. Update discovery and session-closed browser tests to observe real recovery and reject transient status, toast, dialog or live notices.
-- [ ] 2.2 Give only an attempted, refused action wait-and-retry guidance without referring to a visible check. Update development documentation and check deadline, rollback, receipt and no-replay behavior with focused discovery and Run settings tests.
-- [ ] 2.3 Inspect slow discovery and in-place recovery in the disposable panel with a running job; check the page remains usable and no notice appears. Stop the disposable panel after inspection.
-- [ ] 2.4 Rebuild and compare prerequisite bytes on the combined head, refreshing affected pins after any overlapping main changes. Run prerequisite-delivery, prerequisite-foundation, prerequisite-view-browser, setup-file-row-browser, controller-reference, prerequisite-producer and target-machine-paths with an isolated browser.
+- [x] 2.1 Remove the discovery status node and display-only state, retaining automatic refresh, legacy GET backoff and page release. Update discovery and session-closed browser tests to observe real recovery and reject transient status, toast, dialog or live notices.
+- [x] 2.2 Give only an attempted, refused action wait-and-retry guidance without referring to a visible check. Update development documentation and check deadline, rollback, receipt and no-replay behavior with focused discovery and Run settings tests.
+- [x] 2.3 Inspect slow discovery and in-place recovery in the disposable panel with a running job; check the page remains usable and no notice appears. Stop the disposable panel after inspection.
+- [x] 2.4 Rebuild and compare prerequisite bytes on the combined head, refreshing affected pins after any overlapping main changes. Run prerequisite-delivery, prerequisite-foundation, prerequisite-view-browser, setup-file-row-browser, controller-reference, prerequisite-producer and target-machine-paths with an isolated browser.
