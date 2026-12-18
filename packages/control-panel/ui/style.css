@@ -282,6 +282,7 @@ dialog.ask .log { max-height: 200px; }
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
 #settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: .5; filter: grayscale(1); }
 #plugin-nav .proj.plugin-disabled.selected { background: var(--surface-2); }
+#plugin-sort { margin-inline: auto var(--xrb-edge-icon-pull); }
 #plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--fg); }
 .hero-tag { display: flex; gap: 6px; }
 

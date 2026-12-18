@@ -94,6 +94,7 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
+  pluginSort: localStorage.getItem('panel.pluginSort') === 'name' ? 'name' : 'type',
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -1270,6 +1271,7 @@ const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
+  $('#plugin-sort').setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 
@@ -1360,7 +1362,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   await saveLayout(l);
 }));
 // A colour swatch opens its own popover (a .menu) on this same click; closing menus here would hide it at once.
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, #plugin-sort, .dropdown, [data-component-color]')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -5317,11 +5319,37 @@ function pluginSections(plugins) {
   return groups.filter(group => group.items.length);
 }
 
-function renderManagedPlugins() {
-  const nav = $('#plugin-nav');
-  const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  const empty = !state.managedPlugins.length;
-  $('#plugin-details').hidden = empty;
+const pluginSortButton = $('#plugin-sort'), pluginSortMenu = $('#plugin-sort-menu');
+pluginSortButton.addEventListener('click', () => {
+  if (!pluginSortMenu.hidden) return closeMenu();
+  closeMenu();
+  for (const option of pluginSortMenu.querySelectorAll('[data-sort]')) {
+    option.setAttribute('aria-checked', String(option.dataset.sort === state.pluginSort));
+  }
+  pluginSortButton.setAttribute('aria-expanded', 'true');
+  openFloating(pluginSortMenu, { anchor: pluginSortButton, align: 'end', focus: false });
+  pluginSortMenu.querySelector('[aria-checked="true"]').focus();
+});
+const dismissPluginSort = () => { closeMenu(); pluginSortButton.focus(); };
+pluginSortMenu.addEventListener('keydown', event => {
+  if (event.key === 'Tab') dismissPluginSort();
+  else menuKeyboard(event, pluginSortMenu, dismissPluginSort);
+});
+pluginSortMenu.addEventListener('click', event => {
+  const sort = event.target.closest('[data-sort]')?.dataset.sort;
+  if (!sort) return;
+  dismissPluginSort();
+  if (state.pluginSort === sort) return;
+  state.pluginSort = sort;
+  localStorage.setItem('panel.pluginSort', sort);
+  renderPluginList(); // Keep the selected plugin and any unsaved fields in its detail pane intact.
+});
+
+function renderPluginList() {
+  const nav = $('#plugin-nav'), list = nav.querySelector('.nav-list');
+  const scroll = list?.scrollTop ?? 0;
+  const compare = (a, b) => (state.pluginSort === 'type' && managerType(a).localeCompare(managerType(b)))
+    || managerName(a).localeCompare(managerName(b));
   const row = (p) => {
     const issue = pluginIssue(p);
     const pill = issue ? `<span class="pill"><span class="run-dot plugin-issue ${issue.tone}" data-tooltip="${esc(issue.label)}" aria-label="${esc(issue.label)}"></span></span>` : '';
@@ -5330,15 +5358,20 @@ function renderManagedPlugins() {
       'data-plugin': p.id, 'aria-current': p.id === state.managedId, 'aria-label': p.enabled ? null : `${managerName(p)}, disabled`,
     });
   };
-  nav.innerHTML = sidebarList(empty ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
-    sidebarSection(items.map(row).join(''), { heading: name })).join(''));
+  list?.remove();
+  nav.insertAdjacentHTML('beforeend', sidebarList(!state.managedPlugins.length ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
+    sidebarSection(items.sort(compare).map(row).join(''), { heading: name })).join('')));
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
     state.managedId = b.dataset.plugin;
     localStorage.setItem('panel.managedPlugin', state.managedId);
     renderManagedPlugins();
   }));
+}
 
+function renderManagedPlugins() {
+  renderPluginList();
+  $('#plugin-details').hidden = !state.managedPlugins.length;
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   const el = $('#plugin-detail');
   if (!p) { el.innerHTML = ''; return; }

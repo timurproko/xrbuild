@@ -36,7 +36,12 @@
   </main>
 
   <main id="plugins-manager" class="plugins-manager xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending hidden>
-    <nav id="plugin-nav" class="xrb-workspace-sidebar" aria-label="Installed plugins"></nav>
+    <nav id="plugin-nav" class="xrb-workspace-sidebar" aria-label="Installed plugins">
+      <div class="xrb-workspace-sidebar-heading">
+        <h2>Plugins</h2>
+        <button type="button" class="xrb-icon-button" id="plugin-sort" data-xrb-icon="more-vertical" data-tooltip="Sort plugins" aria-label="Sort plugins" aria-haspopup="menu" aria-expanded="false" aria-controls="plugin-sort-menu"></button>
+      </div>
+    </nav>
     <section id="plugin-details"><div id="plugin-detail"></div></section>
   </main>
 
@@ -51,6 +56,10 @@
     <button type="button" role="menuitem" data-act="refresh-displays">Refresh displays</button>
   </div>
 
+  <div id="plugin-sort-menu" class="menu xrb-choice-menu" role="menu" aria-label="Sort plugins" hidden>
+    <button type="button" role="menuitemradio" data-sort="name">Sort by name</button>
+    <button type="button" role="menuitemradio" data-sort="type">Sort by type</button>
+  </div>
   <div id="project-tools-menu" class="menu xrb-menu" role="menu" aria-label="Project tools" hidden></div>
 
   <div id="version-menu" class="menu xrb-menu" role="menu" aria-label="Version actions" hidden>
