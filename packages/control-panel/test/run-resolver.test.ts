@@ -16,7 +16,7 @@ test('Run resolution is deterministic and keeps absent settings apart from expli
   const view = resolveRun(source)!;
   assert.deepEqual(view, resolveRun(source));
   assert.deepEqual(view.saved, { inputs: [], fullscreen: false, flat: false });
-  assert.deepEqual(view.snapshot.effective, { display: { display: 'desktop', monitor: 0 }, inputs: [], fullscreen: false, flat: false, dev: false });
+  assert.deepEqual(view.snapshot.effective, { display: { display: 'desktop', monitor: 0 }, inputs: [], fullscreen: false, flat: false, dev: false, frameGovernor: true });
   assert.equal(manifest.plugins.desktop.fullscreen, true);
   assert.equal(preferences.flat, false);
 });

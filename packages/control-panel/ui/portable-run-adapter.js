@@ -91,6 +91,7 @@ export function projectPortableValues(platform, manifest, values = {}, { display
   if (render) next = withRenderIntent(next, render.preset ? render : { ...renderIntent(next), ...render });
   const { monitor: _monitor, ...desktop } = next.plugins?.desktop ?? {};
   if (general.fullscreen !== undefined) desktop.fullscreen = general.fullscreen;
+  if (platform === 'desktop' && general.frameGovernor !== undefined) desktop.frameGovernor = general.frameGovernor;
   if (next.plugins?.desktop || Object.keys(desktop).length) next.plugins = { ...next.plugins, desktop };
   return { manifest: next, flat: general.perspective === undefined ? undefined : !general.perspective, fullscreen: general.fullscreen };
 }

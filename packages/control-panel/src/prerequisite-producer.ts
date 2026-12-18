@@ -209,7 +209,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // its test input DLL to app_session_test.dll. No consumer, resource, dependency pin or build recipe change.
 // Restoring the CMake file alone reproduces 313e2c62252fef24eac8ab88e889cae759db2539ddbe5661214c8e30d7798067;
 // restoring both inputs reproduces 4856e7fa7cce7f57c4c82e8281ab25dd5cb374af9ded4353b04bb7c37d6555ad.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f75d8897578bbbbf3ef5339cf8b94fb4cd4ed6c9bd1f995580a74ef2b2874351';
+// Reviewed for the page frame-rate governor: frame_governor.h is new, and main.cpp, args.cpp/.h, debug_topics.cpp/.h,
+// host_config.cpp/.h and status_report.h read the tracker's inference timing, step the page frame rate through
+// SetWindowlessFrameRate and publish it on the Session card. The prerequisite dialog, its capability, consumers, audited
+// setup resources, dependency pins, build recipe and admission checks are unchanged. Before this change the producer
+// fingerprint was f75d8897578bbbbf3ef5339cf8b94fb4cd4ed6c9bd1f995580a74ef2b2874351.
+export const REVIEWED_PREREQUISITE_PRODUCER = '8e5588c7dfefdb025cdeaf6581930a8e1df84a5fa88f13e8fc532a2e7b22f08d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

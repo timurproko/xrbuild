@@ -83,12 +83,13 @@ test('Desktop and Browser fields: dropdowns, then the switches line; Dev server 
     const values = freeze(runSnapshot(d, { manifest: { kind: 'app' }, preferences: { fullscreen: true } }).values);
     assert.deepEqual(brief(runFields(d, { values, facts: { devAvailable: true } })), [
       ['display', 'dropdowns', 'desktop:0', false, false], ['inputs', 'dropdowns', ['mouse', 'keyboard'], false, false],
-      ['fullscreen', 'switches', true, false, false], ['flat', 'switches', false, false, false], ['dev', 'platform-row', false, false, false]], kind);
-    assert.deepEqual(runFields(d, { values, facts: { devAvailable: true }, dialog: true }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat'], 'the Run dialog never shows Dev server');
-    assert.deepEqual(runFields(d, { values, facts: { devAvailable: false } }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat'], 'no Dev server where the app cannot run from source');
+      ['fullscreen', 'switches', true, false, false], ['flat', 'switches', false, false, false], ['dev', 'platform-row', false, false, false],
+      ...(kind === 'desktop' ? [['frameGovernor', 'switches', true, false, false]] : [])], kind);
+    assert.deepEqual(runFields(d, { values, facts: { devAvailable: true }, dialog: true }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat', ...(kind === 'desktop' ? ['frameGovernor'] : [])], 'the Run dialog never shows Dev server');
+    assert.deepEqual(runFields(d, { values, facts: { devAvailable: false } }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat', ...(kind === 'desktop' ? ['frameGovernor'] : [])], 'no Dev server where the app cannot run from source');
   }
   const tips = (d: any, facts: object, values: object) => runFields(d, { values: { ...runSnapshot(d, {}).values, ...values }, facts: { ...facts, devAvailable: true } }).filter(f => f.control === 'switch').map(f => f.tooltip);
-  assert.deepEqual(tips(desktop, {}, {}), ['Run borderless on the selected display.', PROJECTION_TIP, 'Run from source with live reload instead of the last build.']);
+  assert.deepEqual(tips(desktop, {}, {}), ['Run borderless on the selected display.', PROJECTION_TIP, 'Run from source with live reload instead of the last build.', 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.']);
   assert.deepEqual(tips(browser, {}, {}), ['Open the browser preview in fullscreen on the selected display.', PROJECTION_TIP, 'Run from source with live reload instead of the last build.']);
 });
 
@@ -103,13 +104,13 @@ test('a 3D display forces Fullscreen on and keeps the projection hint; a disable
   assert.equal(runSnapshot(desktop, { manifest: { display: 'sr-display' } }).effective.fullscreen, true, 'what Run starts and presets compare: always fullscreen');
 });
 
-// Runtime locks: [facts, Desktop fullscreen/2D/dev disabled, Browser fullscreen/2D/dev disabled].
+// Runtime locks: [facts, Desktop fullscreen/2D/dev/frame-rate governor disabled, Browser fullscreen/2D/dev disabled].
 const LOCKS: Array<[string, object, boolean[], boolean[]]> = [
-  ['idle', {}, [false, false, false], [false, false, false]],
-  ['another app runs', { busy: true }, [true, true, true], [true, false, true]],
-  ['this app starting', { running: true, busy: true }, [true, true, true], [true, true, true]],
-  ['running, not switchable yet', { running: true, busy: true, runReady: true }, [true, true, true], [true, false, true]],
-  ['running and switchable', { running: true, busy: true, runReady: true, viewSwitchable: true }, [true, false, true], [true, false, true]],
+  ['idle', {}, [false, false, false, false], [false, false, false]],
+  ['another app runs', { busy: true }, [true, true, true, true], [true, false, true]],
+  ['this app starting', { running: true, busy: true }, [true, true, true, true], [true, true, true]],
+  ['running, not switchable yet', { running: true, busy: true, runReady: true }, [true, true, true, true], [true, false, true]],
+  ['running and switchable', { running: true, busy: true, runReady: true, viewSwitchable: true }, [true, false, true, true], [true, false, true]],
 ];
 test('runtime locks disable exactly the base switches, with their reasons', () => {
   for (const [name, facts, desktopLocks, browserLocks] of LOCKS) for (const [d, locks] of [[desktop, desktopLocks], [browser, browserLocks]] as const) {
@@ -123,8 +124,8 @@ test('runtime locks disable exactly the base switches, with their reasons', () =
 test('while the app runs, 2D and Dev server show the running app\'s view and mode; stopped, the saved choices', () => {
   const values = runSnapshot(desktop, { preferences: { flat: false, dev: false } }).values;
   const shown = (facts: object) => runFields(desktop, { values, facts: { ...facts, devAvailable: true }, live: { flat: true, dev: true } }).filter(f => f.control === 'switch').map(f => f.value);
-  assert.deepEqual(shown({ running: true }), [false, true, true]);
-  assert.deepEqual(shown({ busy: true }), [false, false, false]);
+  assert.deepEqual(shown({ running: true }), [false, true, true, true]);
+  assert.deepEqual(shown({ busy: true }), [false, false, false, true]);
 });
 
 test('Headset fields: Input and Controller models share a row, Hand ray on the switches line, each shown with its input', () => {

@@ -19,6 +19,7 @@ struct HostArgs {
   double exitAfter = 0;     // --exit-after=S  quit after S seconds (smoke tests)
   std::wstring recordHands;      // --record-hands=<file.hands>  record the HANDS/STATUS stream
   bool cameraView = false;       // --camera-view=on enables the input provider's debug images for this run
+  bool frameGovernor = true, frameGovernorGiven = false;  // --frame-governor=off: the page keeps 60 fps whatever tracking does; the config file's frameGovernor applies unless this is given
   bool cameraStream = true;      // --camera-stream=off starts with delivery paused; switchable over the channel
   std::wstring capture;          // --capture=<file.png>  save the side-by-side frame once
   double captureAfter = 8;       // --capture-after=S

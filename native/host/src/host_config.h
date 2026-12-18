@@ -31,6 +31,10 @@ struct Selection {
 // Reads a JSON object from `path`. Missing file: false with an empty error.
 bool loadFile(const std::wstring& path, nlohmann::json* out, std::string* error);
 
+// Whether the page frame-rate governor runs: --frame-governor= wins, else a false `frameGovernor` in the desktop
+// plugin block (the Run setting) or at the top of the config file turns it off; the default is on.
+bool frameGovernorEnabled(const nlohmann::json& file, const HostArgs& args);
+
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args);
 
 // Explicit URL/app folder overrides the package's published address. Empty means local/default page.
