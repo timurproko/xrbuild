@@ -3387,15 +3387,16 @@ const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f
   disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
 const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
-function runSwitch(f) {
+function runSwitch(f, core) {
   const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
-  const sides = f.sides ? ` aria-description="${esc(`${f.onLabel} when on, ${f.offLabel} when off`)}"` : '';
-  // An inverted switch is on while its value is off (Perspective: on unless the app runs flat), so its label names
-  // what on means and assistive technology reads that state.
   const on = f.inverted ? !f.value : !!f.value;
-  const input = `<input type="checkbox" role="switch"${target}${f.inverted ? ' data-run-inverted' : ''} aria-labelledby="${esc(f.dom.labelId)}"${sides} data-no-tooltip ${on ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
-  // A switch declaring side labels names both positions beside it, from the design system's switch.
-  const control = f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
+  // The projection follows the displayed switch, not the physical display's 2D/3D state.
+  const mode = core && f.id === 'flat' ? (on ? 'Perspective' : 'Orthographic') : '';
+  const description = f.sides ? `${f.onLabel} when on, ${f.offLabel} when off` : mode;
+  const input = `<input type="checkbox" role="switch"${target}${f.inverted ? ' data-run-inverted' : ''} aria-labelledby="${esc(f.dom.labelId)}"${description ? ` aria-description="${esc(description)}"` : ''} data-no-tooltip ${on ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
+  // With the left side omitted, the shared switch places just the current mode after the input.
+  const control = mode ? switchWithSides(input, { on: mode })
+    : f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
   const tip = f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : '';
   return renderField(`<span id="${esc(f.dom.labelId)}"${tip}>${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${tip}>${control}</span>`, { tag: 'div' });
 }
@@ -3430,8 +3431,11 @@ function runParameterHtml(p, { dialog = false } = {}) {
   if (!view) return { row: '', fields: '' };
   const fields = runParameterFields(p, view, { dialog });
   const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
-  const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
-  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
+  const core = view.entry.runPlatform.startsWith('core:');
+  const switches = fields.filter((f) => f.group === 'switches').map(f => runSwitch(f, core)).join('');
+  // Fullscreen and Camera Projection each take a grid cell. Plugin switches keep their own line.
+  const options = core || !switches ? switches : `<div class="xrb-field-switches">${switches}</div>`;
+  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + options };
 }
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 function followRunningView(p, preference, input) {
@@ -4252,7 +4256,7 @@ function renderDetail(force = false) {
     });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
-      // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
+      // Run's switches (Fullscreen, Camera Projection, Dev server, a platform's own) carry no form name: they save through the declaration.
       if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.

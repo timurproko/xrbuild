@@ -112,18 +112,18 @@ export function runParameterEdit(view, id, input, { manifest, runDefaults = null
 }
 
 /**
- * What follows one edit. A browser preference: `live` when the running app's view channel takes it on Run (it re-renders
- * once that app confirms), else a redraw where something else shows it (its chip; the Run dialog always redraws). A
+ * What follows one edit. A browser preference: `live` when the running app's view channel takes it on Run. Redraw
+ * the projection mode with the pending switch value, without waiting for the host to confirm. A
  * manifest value: a switch saves in the background and rolls back with Not saved; a dropdown is awaited with its spinner,
  * a multi-select rolls back on failure too.
- * @param {{ param: object, preference: object | null }} edit
+ * @param {{ param: object, preference: { name: string } | null }} edit
  * @param {{ dialog?: boolean, liveChannel?: boolean }} context `liveChannel`: the page's channel takes live values now
  */
 export function runEditEffects(edit, { dialog = false, liveChannel = false } = {}) {
   const { param } = edit;
   if (edit.preference) {
     const live = !dialog && !!param.live && liveChannel;
-    return { kind: 'preference', live, render: dialog || (!!param.summary && !live) };
+    return { kind: 'preference', live, render: live ? edit.preference.name === 'flat' : dialog || !!param.summary };
   }
   if (param.control === 'switch') return { kind: 'manifest', await: false, rollback: true };
   return { kind: 'manifest', await: true, rollback: param.control === 'multi-select' };
