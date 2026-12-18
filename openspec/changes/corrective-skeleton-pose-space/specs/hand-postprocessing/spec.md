@@ -2,7 +2,7 @@
 
 ### Requirement: Extensible experimental correction module
 
-The shared registration path SHALL expose Corrective skeleton as a pose-space engine that owns smoothing and prediction (outlier gate, rigid palm, learned bone lengths, hinge projection, One Euro filtering of palm pose and unit bone directions, display-time prediction) with eight declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default. Experimental availability SHALL NOT claim improved physical accuracy, acceptable visual quality and SHALL NOT enable correction by default.
+The shared registration path SHALL expose Corrective skeleton as an engine that owns smoothing and prediction, with eight declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default.
 
 #### Scenario: First available module
 - **WHEN** the person explicitly selects Corrective skeleton in a compatible live consumer
@@ -19,3 +19,7 @@ The shared registration path SHALL expose Corrective skeleton as a pose-space en
 #### Scenario: Settings change without rebuilding
 - **WHEN** only setting values of the selected module change and the module can configure itself
 - **THEN** the running instance receives them without a new stage, reset or boundary, and a module that cannot configure itself is rebuilt as before
+
+#### Scenario: Pose-space engine
+- **WHEN** Corrective skeleton processes a hand
+- **THEN** it gates outliers, fits the palm as one rigid body, filters unit bone directions, enforces learned bone lengths and finger hinges, and predicts the pose to display time
