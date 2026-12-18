@@ -4534,17 +4534,21 @@ async function saveSettings(p, form, changedName) {
     m.controllerMapping = id;
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
-    // The app's cursor style and scale, for its runs and packages. They stay live during a run, and then change that run only.
-    // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
-    const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
-    if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
-    const cursor = style === 'ring' && dot ? 'ring-dot' : style, range = cursorScaleRange();
-    const typed = Number.parseFloat(get('cursorScale'));
-    const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
-    const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
-    // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
-    if (projectRunning(p)) { await applyRunOverride(p, 'cursor', changedName === 'cursorScale' ? { cursorScale: scale } : { cursor }); return; }
-    await saveRunChoice(p.id, () => runSettings.edit(p.id, (view) => runGroupValues(view.values, 'mouse', choice)), { name: changedName }); return;
+    // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.
+    let patch;
+    if (changedName === 'cursorScale') {
+      const range = cursorScaleRange(), typed = Number.parseFloat(get('cursorScale'));
+      if (!Number.isFinite(typed)) return;
+      const bounded = Math.min(range.max, Math.max(range.min, typed));
+      patch = { cursorScale: Number((Math.round(bounded / range.step) * range.step).toFixed(1)) };
+    } else {
+      // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+      const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+      if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+      patch = { cursor: style === 'ring' && dot ? 'ring-dot' : style };
+    }
+    if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
+    await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);

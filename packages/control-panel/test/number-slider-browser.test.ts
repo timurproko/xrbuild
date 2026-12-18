@@ -75,6 +75,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       const music = { id: 'music', label: 'Music', type: 'toggle', default: true };
       const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance, music] } });
       const client = runSettingsClient(f.server.url);
+      if (mouse) await client.choose('launcher', { mouse: { cursor: 'system', cursorScale: initial } });
       await withBrowser(async ({ navigate, evaluate, send }) => {
         const until = async (js: string) => {
           for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(40); }
@@ -85,9 +86,10 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
         await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
+        if (mouse) await until(`document.querySelector('[name="cursor"]')?.value === 'system'`);
         await evaluate(`${showControl}; ${number}.focus(); ${number}.select()`);
         await send('Input.insertText', { text: partial });
-        if (mouse) await client.choose('launcher', { mouse: { cursorScale: external } });
+        if (mouse) await client.choose('launcher', { mouse: { cursor: 'ring', cursorScale: external } });
         const p = await f.get();
         const appSettingValues = { volume: 80, balance: 75, music: false };
         const result = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, appSettingValues }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
@@ -120,10 +122,10 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         const steppedScale = mouse && exit === 'click';
         for (let i = 0; i < 120; i++) {
           const values = (await f.get()).manifest.appSettingValues;
-          const scale = mouse ? (await client.view('launcher')).values.mouse?.cursorScale : null;
-          if (steppedScale ? scale !== external : values.balance !== 75) {
+          const savedMouse = mouse ? (await client.view('launcher')).values.mouse : null;
+          if (steppedScale ? savedMouse?.cursorScale !== external : values.balance !== 75) {
             assert.deepEqual(values, { ...appSettingValues, balance: steppedScale ? 75 : 76 });
-            if (mouse) assert.equal(scale, steppedScale ? next : external);
+            if (mouse) assert.deepEqual(savedMouse, { cursor: 'ring', cursorScale: steppedScale ? next : external });
             return;
           }
           await sleep(40);
