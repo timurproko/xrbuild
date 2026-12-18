@@ -20,12 +20,12 @@ function Control({ control }: { control: AppControl }) {
   const bounds = { min: control.min, max: control.max, step: control.step };
   if (control.kind === 'range') {
     const shown = `${control.value}${control.unit}`;
-    const locked = control.disabled ? { disabled: true, title } : {};
+    const locked = control.disabled ? { disabled: true, ...tip(title) } : {};
     // The number is the form field; the unnamed slider mirrors it (wireNumberSlider), as the panel's number slider does.
     return (
       <Field as="div" label={label} error={control.error}>
         <span className="app-setting-range-row">
-          <NumberInput label={label} name={name} aria-label={`${label} value`} aria-invalid={control.error ? true : undefined} {...bounds} defaultValue={control.value} required {...locked} />
+          <NumberInput label={`${label} value`} name={name} aria-label={`${label} value`} aria-invalid={control.error ? true : undefined} {...bounds} defaultValue={control.value} required {...locked} />
           <RangeInput data-app-setting-range={control.unit} aria-label={label} aria-valuetext={control.unit ? shown : undefined} {...bounds} defaultValue={control.value} {...locked} />
           <span data-app-setting-value="" aria-hidden="true">{shown}</span>
         </span>

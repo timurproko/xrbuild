@@ -3601,11 +3601,8 @@ function wireNumberSlider(slider) {
 function clearAppSettingError(input) {
   if (!state.fieldErrors[input.name]) return;
   delete state.fieldErrors[input.name];
-  // A React-owned field draws its error from the model, so the sentence goes by a redraw, not by removing nodes.
-  if (inReactRoot(input)) return redrawSettingsCard();
-  setFieldError(input);
-  // Initial errors from renderField sit outside the compound control.
-  input.closest('.xrb-field-label')?.querySelector(':scope > .field-error')?.remove();
+  // Every field this reaches is drawn by the React card, which takes its error from the model.
+  redrawSettingsCard();
 }
 function currentNumberValue(number) {
   const p = runProject(selected());
