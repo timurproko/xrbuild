@@ -4042,9 +4042,16 @@ function renderDetail(force = false) {
   // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
   const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
+  // Both edits and host reports replace the card. Keep keyboard focus on the same Run switch,
+  // but never carry it to another app or platform that happens to use the same field id.
+  const focusedSwitch = el.querySelector('#component-settings [role="switch"][data-run-param]:focus');
+  const switchScope = focusedSwitch?.form.dataset.dropdownScope;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
+  if (switchScope && switchScope === $('#component-settings')?.dataset.dropdownScope) {
+    document.getElementById(focusedSwitch.id)?.focus({ preventScroll: true });
+  }
   void mountControllerSettings(el.querySelector('[data-controller-settings]'), rp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(rp, id) });
   syncRunPresets(el, rp);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });

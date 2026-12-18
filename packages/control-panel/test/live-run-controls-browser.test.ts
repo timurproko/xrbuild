@@ -48,6 +48,25 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await until(`!!document.querySelector('input[data-run-param="flat"]') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live controls render');
     // The page knows the app runs (its next-start settings lock) before the test changes anything.
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
+    // Two Space presses before any host reply must both reach the same focused switch.
+    const delayedView = server.panel.runner.setView, requests: boolean[] = [];
+    const pending = Promise.withResolvers<void>();
+    server.panel.runner.setView = flat => { requests.push(flat); return pending.promise; };
+    const press = async (key: string, code: string, windowsVirtualKeyCode: number) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+    };
+    try {
+      await evaluate(`document.querySelector('.settings-owner-heading [data-collapse]').focus()`);
+      await press('Tab', 'Tab', 9);
+      assert.equal(await evaluate('document.activeElement.id'), 'act-flat', 'Tab reaches the live projection switch');
+      for (const [checked, mode] of [[false, 'Orthographic'], [true, 'Perspective']]) {
+        await press(' ', 'Space', 32);
+        assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#act-flat');return [document.activeElement===s,s.checked,s.nextElementSibling.textContent,s.getAttribute('aria-description')];})()`),
+          [true, checked, mode, mode], 'focus, checked state and both mode labels follow each key press');
+      }
+      for (let i = 0; i < 80 && requests.length < 2; i++) await sleep(50);
+      assert.deepEqual(requests, [true, false]);
+    } finally { pending.resolve(); server.panel.runner.setView = delayedView; }
     // A steady stream of status from the running app, as a real run sends.
     const ticker = setInterval(() => server.hub.send('status', { pageFps: 60, hostFps: 60 }), 50);
     try {
