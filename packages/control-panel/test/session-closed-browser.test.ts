@@ -85,10 +85,10 @@ test('Session closed recovers to a rendered Apps page even if the replacement ha
       const health = await fetch(new URL('/api/ping', panel.url), { signal: AbortSignal.timeout(2000) });
       assert.equal(health.status, 200);
       assert.equal((await health.json()).app, 'xrb-control-panel');
-      await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && document.querySelector('[data-toast-id="plugin-discovery"] strong')?.textContent === 'Checking plugins…'`);
+      await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`);
       assert.equal(await evaluate(`!document.querySelector('[data-xrb-session-closed][open]') && !document.querySelector('#ask[open]')`), true);
     } finally { finish.resolve(); }
-    await until(evaluate, `!document.querySelector('[data-toast-id="plugin-discovery"]')`);
+    await until(evaluate, `document.querySelector('[data-plugin-discovery]')?.textContent === ''`);
   });
 });
 

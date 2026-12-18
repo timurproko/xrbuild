@@ -8,7 +8,7 @@ import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 };
-const checking = `document.querySelector('.xrb-toasts [data-toast-id="plugin-discovery"] strong')?.textContent === 'Checking plugins…'`;
+const checking = `document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`;
 const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-xrb-error-dialog][open]')`;
 const projectsVisible = (name: string) => `(() => {
   const dashboard = document.querySelector('#dashboard');
@@ -55,7 +55,6 @@ test('Apps loads during a slow plugin scan and refreshes in place when it settle
       await send('Page.addScriptToEvaluateOnNewDocument', { source: watchModal });
       await navigate(app.url, `(${checking}) && ${projectsVisible('Sample project')}`);
       assert.equal(await evaluate(noErrorModal), true);
-      assert.equal(await evaluate(`document.querySelector('[aria-label="Status bar"]').textContent.includes('Checking plugins')`), false);
       assert.equal(build.state, 'running');
       await evaluate(`window.__sameDocument = true; document.querySelector('[data-console-item="jobs"]').click()`);
       await until(evaluate, `!document.querySelector('#xrb-console').hidden && document.querySelector('#jobs').textContent.includes('build and package')`);

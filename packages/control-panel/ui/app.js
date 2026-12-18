@@ -131,19 +131,18 @@ class ApiError extends Error {
 const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
-let pluginDiscoveryNote;
+const pluginDiscoveryNote = document.createElement('span');
+pluginDiscoveryNote.className = 'muted';
+pluginDiscoveryNote.dataset.pluginDiscovery = '';
+pluginDiscoveryNote.setAttribute('role', 'status');
+statusBar.bar.insertBefore(pluginDiscoveryNote, statusBar.bar.querySelector('.xrb-status-spacer'));
 let pluginReadsWaiting = 0, pollingDiscovery = false, releaseForLegacyDiscovery;
 const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
 const provisionalViews = new Set();
 const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nextPluginDelay = ms => Math.min(ms * 2, 5000);
 const paintPluginDiscovery = () => {
-  if (pluginReadsWaiting || pollingDiscovery) {
-    pluginDiscoveryNote ??= toast({ id: 'plugin-discovery', title: 'Checking plugins…', timeoutMs: 0 });
-  } else {
-    pluginDiscoveryNote?.close();
-    pluginDiscoveryNote = null;
-  }
+  pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
 };
 
 // A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
