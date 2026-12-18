@@ -21,7 +21,7 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     };
     const shown = () => evaluate(checkedRunPreset());
     await load();
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .runtime-settings [data-run-param]')].map(e=>e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat', 'frameGovernor']);
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
     await until(`document.querySelector('#act-fullscreen')?.checked`);

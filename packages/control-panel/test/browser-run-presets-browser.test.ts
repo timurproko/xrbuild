@@ -75,7 +75,7 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && document.querySelector('.component-settings-card .run-presets [data-presets-button]')?.getAttribute('aria-label').startsWith('Desktop Run presets')`);
     assert.deepEqual(await options(), [], 'Desktop lists no Browser preset');
     // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
-    assert.deepEqual(await layout(), expected, 'Desktop: the same rule');
+    assert.deepEqual(await layout(), { ...expected, switches: [...expected.switches, 'Frame-rate governor'] }, 'Desktop: the same rule, plus its own Frame-rate governor switch');
     assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
       { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });
