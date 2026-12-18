@@ -1093,18 +1093,21 @@ export class Panel {
           if (snapshot.revision === this.servicesRevision) return;
         }
         const restartRequired = this.codeChanged(snapshot);
-        if (!retrying || snapshot.problem || restartRequired) {
-          this.servicesPending = true;
-          this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
-        }
-        markStage('extension invalidation and tool discovery');
-        await this.onPluginSourcesChanged(restartRequired);
+        // Record the scan result before invalidating runtimes. A failed hook cannot turn a known
+        // code change into a retryable metadata read or leave the previous services available.
         if (snapshot.problem || restartRequired) {
+          this.servicesPending = true;
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
           this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel before using plugins';
           this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
-          this.publicationStatuses.clear(); clearProviderCache(); return;
+          this.publicationStatuses.clear(); clearProviderCache();
+        } else if (!retrying) {
+          this.servicesPending = true;
+          this.servicesProblem = 'Plugin discovery changed; wait for running work to finish';
         }
+        markStage('extension invalidation and tool discovery');
+        await this.onPluginSourcesChanged(restartRequired);
+        if (snapshot.problem || restartRequired) return;
         if (this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
         markStage('service refresh');
         await this.withPluginMutation(() => this.refreshPluginServices());

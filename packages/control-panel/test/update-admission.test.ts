@@ -70,6 +70,7 @@ test('regression: stale or unavailable plugin services cannot veto independent G
     if (state === 'unavailable runtime') f.server.panel.onPluginSourcesChanged = async () => { throw new Error('Plugin runtime unavailable'); };
     await f.server.panel.synchronizePluginServices(true);
     assert.equal(f.server.panel.pluginServiceStatus().pending, true);
+    assert.match(f.server.panel.pluginServiceStatus().problem ?? '', /restart/i, 'a runtime failure cannot mask the detected code change');
     // Neither status nor Update admission should depend on another successful service-discovery pass.
     f.server.panel.synchronizePluginServices = async () => { assert.fail('Update must not require plugin discovery'); };
     const index = path.join(f.workspace.checkout, '.git/index'), indexBefore = await fs.readFile(index);
