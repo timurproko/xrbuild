@@ -1,12 +1,12 @@
 ## Context
 
-The shared resolver reads repository policy only from the verified default-branch commit. This draft is not an opt-in until its manifest lands there.
+The shared resolver reads repository policy only from the verified default-branch commit. The opt-in takes effect only when its manifest lands there.
 
 ## Decisions
 
 - Copy the documented core fixture byte for byte. Omitted app folders and skills inherit empty shared defaults.
-- Keep this PR draft until prerequisite PR #236 has merged, both auto-merge events are present in the default-branch caller, and the maintainer has disabled **Allow auto-merge** under **Settings → General → Pull Requests**. Do not change settings in this change, and do not arm auto-merge for this PR.
-- After both prerequisites are verified, preflight the complete body and candidate with the delivery tooling before handing off to automation. Immediately before a serialized manual merge, the maintainer reruns `delivery check-body --pr <number> --final` against the live target and verifies the setting is still off.
+- Prerequisite PR #236 has merged, the default-branch caller forwards both auto-merge events, and the maintainer has disabled **Allow auto-merge** under **Settings → General → Pull Requests**. This change does not modify settings or arm auto-merge.
+- Preflight the complete body and candidate with the delivery tooling before handing off to automation. Immediately before a serialized manual merge, the maintainer reruns `delivery check-body --pr <number> --final` against the live target and verifies the setting is still off.
 
 ## Post-merge maintainer check
 

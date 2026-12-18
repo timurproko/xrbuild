@@ -5,7 +5,7 @@ Use the shared delivery workflow's explicit core policy so authorized live work 
 ## What Changes
 
 - Add the exact documented core version 1 manifest, with own-file agent commits in live folders and small-change batching. Do not select any app default folders or catalog any project skills.
-- Keep the candidate draft until the prerequisite caller has landed on the default branch and the maintainer has turned off repository auto-merge.
+- Use a serialized manual merge with the prerequisite caller on the default branch and repository auto-merge kept off.
 
 ## Capabilities
 
@@ -19,4 +19,4 @@ None.
 
 ## Impact
 
-Only `.delivery/repo.json` changes outside the planning artifacts. The standalone draft grants no policy and changes no repository settings, caller files, or app behavior.
+Only `.delivery/repo.json` changes outside the planning artifacts. The topic branch grants no policy and changes no repository settings, caller files, or app behavior.
