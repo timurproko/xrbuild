@@ -22,6 +22,7 @@ typedef struct TestPlugin {
   int stereo;
   int empty, malformed, hang_start, hang_stop, hang_destroy, test_hold;
   int invalid_confidence, sporadic, mixed, nan_joint, stall, stall_recover, alternate_blocks, test_timeline;
+  int move_eyes; /* "moveEyes": a display reports eye poses that change every poll, for freshness checks */
   int infer_ms, slow_for_ms; /* "inferMs": each result takes this long; "slowForMs": only for the first so many ms */
   double started_ms;
   volatile LONG running;
@@ -62,6 +63,7 @@ static TestPlugin* make(const XrbHost* host, const char* config) {
   p->alternate_blocks = config && strstr(config, "\"alternateBlocks\":true") != NULL;
   { const char* at = config ? strstr(config, "\"inferMs\":") : NULL; if (at) p->infer_ms = atoi(at + 10); }
   { const char* at = config ? strstr(config, "\"slowForMs\":") : NULL; if (at) p->slow_for_ms = atoi(at + 12); }
+  p->move_eyes = config && strstr(config, "\"moveEyes\":true") != NULL;
   return p;
 }
 
@@ -173,9 +175,11 @@ static int32_t XRB_CALL display_start(void* self, int32_t stereo, XrbDisplayInfo
   return 0;
 }
 static void XRB_CALL display_poll(void* self, XrbEyes* eyes) {
-  (void)self;
-  eyes->left[0] = -0.03f;
-  eyes->right[0] = 0.03f;
+  TestPlugin* p = (TestPlugin*)self;
+  /* A moving pose is a known-fresh one: the offset is the host clock in millimetres, wrapped. */
+  const float moved = p->move_eyes ? (float)((long long)p->host->now_ms(p->host->ctx) % 1000) * 0.00001f : 0.0f;
+  eyes->left[0] = -0.03f + moved;
+  eyes->right[0] = 0.03f + moved;
   eyes->left[2] = eyes->right[2] = 0.5f;
   eyes->stale = 0;
 }
