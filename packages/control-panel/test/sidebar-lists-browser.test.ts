@@ -144,6 +144,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal((await footer()).visible, true, 'page scrolling can reveal New project on a short viewport');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
+    assert.equal(await evaluate(`document.querySelector('#plugin-details').hidden`), false);
     assert.deepEqual(await measure('#plugin-nav'), grouped);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 360, deviceScaleFactor: 1, mobile: false });
     await checkListTrack('#plugin-nav');
@@ -161,6 +162,22 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.deepEqual(await measure('#states'), grouped);
     await evaluate(`document.querySelector('#states [data-state="message"]').click()`);
     await until(`document.querySelector('#states [data-state="message"]').getAttribute('aria-pressed')==='true' && new URLSearchParams(location.search).get('state')==='message'`);
+  });
+});
+
+test('sorting an empty Plugins sidebar keeps the empty message and hides details', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'empty-plugins' });
+  const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  onTeardown(t, () => panel.close());
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const list = `document.querySelector('#plugin-nav .nav-list')`;
+    await navigate(`${panel.url}plugins/`, `!!${list}`);
+    const inventory = () => evaluate(`[${list}.textContent.trim(), document.querySelector('#plugin-details').hidden]`);
+    assert.deepEqual(await inventory(), ['No plugins installed yet.', true]);
+    await evaluate(`document.querySelector('#plugin-sort').click(); document.querySelector('#plugin-sort-menu [data-sort="name"]').click()`);
+    assert.deepEqual(await inventory(), ['No plugins installed yet.', true]);
   });
 });
 

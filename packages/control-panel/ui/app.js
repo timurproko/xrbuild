@@ -5424,8 +5424,10 @@ function renderPluginList() {
       'data-plugin': p.id, 'aria-current': p.id === state.managedId, 'aria-label': p.enabled ? null : `${managerName(p)}, disabled`,
     });
   };
+  const empty = !state.managedPlugins.length;
+  $('#plugin-details').hidden = empty;
   list?.remove();
-  nav.insertAdjacentHTML('beforeend', sidebarList(!state.managedPlugins.length ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
+  nav.insertAdjacentHTML('beforeend', sidebarList(empty ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
     sidebarSection(items.sort(compare).map(row).join(''), { heading: name })).join('')));
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
@@ -5437,7 +5439,6 @@ function renderPluginList() {
 
 function renderManagedPlugins() {
   renderPluginList();
-  $('#plugin-details').hidden = !state.managedPlugins.length;
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   const el = $('#plugin-detail');
   if (!p) { el.innerHTML = ''; return; }
