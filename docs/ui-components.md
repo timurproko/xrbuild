@@ -90,6 +90,9 @@ How React and the existing scripts share a page:
 - A React root is an element marked `data-react-root`. The design-system enhancers (icons, selects, number steppers, tabs, tooltips,
   help text) skip everything inside it, so a block draws the finished markup itself. An element marked `data-react-island` inside a
   root is plain DOM code's: the enhancers apply there (the controller map, the Run presets menu).
+- One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
+  on the tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`. A component that draws such a strip (`Tabs`)
+  must redraw on that event so React's order follows the DOM's.
 - `ui/app.js` keeps the panel's state. Where it redraws a view it builds a plain model and publishes it to the view's store
   (`ui/react/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
   inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them.

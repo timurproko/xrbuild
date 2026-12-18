@@ -1,12 +1,11 @@
-// The app's lower Settings cards. app.js publishes what the card shows (settings-model.js builds it from the panel's
-// state); this file draws them: the Settings card, with its heading (tabs, Run presets slot, chevron) and one panel per
+// The app's lower Settings cards. app.js publishes what the card shows, built from the panel's state by buildSettingsModel;
+// this file draws them: the Settings card, with its heading (tabs, Run presets slot, chevron) and one panel per
 // section the registry lists for the active Run platform, then the App card. Tabs, their saved drag order, status dots
 // and collapse all follow the registry.
 import { useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { settingsOrder, settingsTabSelection } from '../run-model.js';
-import { moveTab } from '../tab-reorder.js';
 import { CollapseButton, Tabs, type TabModel } from './blocks.tsx';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';
@@ -79,7 +78,6 @@ function SettingsCard({ host }: { host: HTMLElement }) {
 
   useLayoutEffect(() => {
     if (remember) write(TAB_KEY, remember);
-    if (!model) return;
   });
   // A section needs attention while it shows an error badge or a Prerequisite one, whoever draws the badge: the tab's dot follows it.
   useLayoutEffect(() => {
@@ -124,7 +122,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
         <section className="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible="" data-collapse-mode="tabs"
           data-settings-owner={model.ownerId} data-collapsed={ordered.length && collapsed ? '' : undefined}>
           <div className="settings-owner-heading xrb-card-heading" data-collapse-heading>
-            <h2 id="component-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>Settings</h2>
+            <h2 id="component-settings-title" className={ordered.length && collapsed ? 'xrb-visually-hidden' : undefined}>Settings</h2>
             {ordered.length ? (
               <Tabs label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-" hidden={!collapsed}
                 tabs={tabs} selected={active} onSelect={select} />

@@ -35,7 +35,7 @@ The panel server SHALL serve React, its JSX runtime, React DOM and the DOM clien
 
 ### Requirement: Design-system enhancers leave React-owned subtrees alone
 
-Every design-system enhancer that rewrites existing markup SHALL skip a subtree marked `data-react-root`, except inside an element marked `data-react-island`, where it applies as on any other part of the page. The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes so a page looks and behaves the same whichever side draws it.
+Every design-system enhancer that rewrites existing markup SHALL skip a subtree marked `data-react-root`, except inside an element marked `data-react-island`, where it applies as on any other part of the page. The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes so a page looks and behaves the same whichever side draws it. One exception: a tab strip marked `data-react-enhance` opts back into `installTabs`, which still sets `draggable` on its tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`; the component that draws the strip SHALL redraw on that event.
 
 #### Scenario: A React-drawn control is enhanced elsewhere
 

@@ -3,7 +3,7 @@
 // design-system.js enhancers skip a [data-react-root] subtree (react-root.js), so a block draws the finished markup
 // itself: the dropdown's button, the number field's steppers, the switch's wrapper.
 import { useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
-import { drawDropdown, iconSvg, sentenceText } from '../design-system.js';
+import { drawDropdown, iconSvg, sentenceText, type XrbIconName } from '../design-system.js';
 import { navigateTab } from '../tab-reorder.js';
 
 /** A hover hint. The tooltip script moves `title` to this attribute on plain markup; a block writes it directly. */
@@ -124,12 +124,12 @@ export function ColorField({ label, name, value, error }: { label: string; name:
 }
 
 /** An icon from the design system's set. */
-export function Icon({ name, className = '' }: { name: string; className?: string }) {
+export function Icon({ name, className = '' }: { name: XrbIconName; className?: string }) {
   return <span className={`xrb-icon${className ? ` ${className}` : ''}`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
 }
 
 /** A square icon button; the icon is the button's only child, as the stylesheet expects. */
-export function IconButton({ icon, label, tooltip, ...rest }: { icon: string; label: string; tooltip?: string } & Record<string, unknown>) {
+export function IconButton({ icon, label, tooltip, ...rest }: { icon: XrbIconName; label: string; tooltip?: string } & Record<string, unknown>) {
   return <button type="button" className="xrb-icon-button" aria-label={label} data-tooltip={tooltip} {...rest} dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />;
 }
 
@@ -166,18 +166,7 @@ export function CollapseButton({ name, controls, collapsed, onToggle, label }: {
   return (
     <button type="button" className="xrb-icon-button card-collapse" data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
       aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${label}`} data-tooltip={collapsed ? 'Expand' : 'Collapse'}
-      onClick={event => { event.stopPropagation(); onToggle(); }}><span className="card-chevron" aria-hidden="true" /></button>
+      onClick={onToggle}><span className="card-chevron" aria-hidden="true" /></button>
   );
 }
 
-/** A card heading with the chevron; extra controls (tabs, a presets menu) go between the title and the chevron. */
-export function CollapseHeading({ title, titleId, titleClassName, name, controls, collapsed, onToggle, label, className = 'collapse-heading', children }:
-  { title: ReactNode; titleId: string; titleClassName?: string; name: string; controls: string; collapsed: boolean; onToggle(): void; label: string; className?: string; children?: ReactNode }) {
-  return (
-    <div className={className} data-collapse-heading>
-      <h2 id={titleId} className={titleClassName}>{title}</h2>
-      {children}
-      <CollapseButton name={name} controls={controls} collapsed={collapsed} onToggle={onToggle} label={label} />
-    </div>
-  );
-}

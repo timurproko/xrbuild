@@ -89,9 +89,9 @@ Do not copy tokens or component rules into a tool. Product styles may position a
 ## React blocks
 
 Pages may draw parts of the panel with React (see `docs/ui-components.md`, "React components"). The blocks in `ui/react/blocks.tsx`
-(Field, Select, Switch, NumberInput, RangeInput, ColorField, Icon, IconButton, Tabs, CollapseHeading) draw the same markup,
+(Field, Select, Switch, NumberInput, RangeInput, ColorField, Icon, IconButton, Tabs, CollapseButton) draw the same markup,
 classes and data attributes as the plain components above, so the stylesheet and the delegated scripts need no second
 version. A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`,
 `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip
-asks `installTabs` for the sliding underline and card-height animation only. The design gallery cases **React blocks** and
+asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **React blocks** and
 **Settings card (React)** show each block and each Settings state.

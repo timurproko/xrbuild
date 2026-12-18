@@ -75,7 +75,7 @@ export type RunChipObservation =
 export function runChipObservations(declaration: Readonly<CheckedRunDeclarationV1>, values: RunValues, options?: { facts?: Record<string, unknown>; labels?: Record<string, (value: unknown) => string> }): RunChipObservation[];
 export function runFeatureTabs(declaration: Readonly<CheckedRunDeclarationV1>, context: { values: RunValues; facts?: Record<string, unknown> }): string[];
 export const SETTINGS_SECTIONS: readonly string[];
-export function settingsOrder(saved: unknown): string[];
+export function settingsOrder(saved: unknown, sections: readonly string[]): string[];
 export function settingsTabSelection(tabs: readonly string[], remembered: string | null | undefined): { active: string | null; remember: string | null };
 export interface DisplayScreen { index: number; name: string; primary?: boolean }
 export interface DisplayProvider { name: string; role?: string; builtin?: boolean; screenName?: string; displayMode?: string }

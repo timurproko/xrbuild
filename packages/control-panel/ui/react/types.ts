@@ -48,7 +48,7 @@ export type AppControl =
   | { kind: 'switch'; label: string; name: string; checked: boolean; disabled: boolean; title: string }
   | { kind: 'text'; label: string; name: string; value: string; disabled: boolean; title: string; error: string | null; maxLength?: number; url: boolean }
   | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled: boolean; title: string; error: string | null }
-  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled: boolean; title: string };
+  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled: boolean; title: string; error: string | null };
 
 export type LibraryField =
   | { kind: 'color'; label: string; name: string; value: string; error: string | null }
@@ -95,6 +95,4 @@ export interface SettingsModel {
   render: RenderModel | null;
   app: AppModel;
   actions: SettingsActions;
-  /** Data of sections registered beside the built-in ones, by section key. */
-  extra?: Record<string, unknown>;
 }

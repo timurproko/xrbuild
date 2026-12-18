@@ -10,8 +10,6 @@ export interface Snapshot<Model> {
    * rendering made it again: a value the person changed and the page has not saved yet does not outlive a redraw.
    */
   epoch: number;
-  /** Counts every publication, including the ones that keep controls (a status badge that changed). */
-  version: number;
 }
 
 export interface Store<Model> {
@@ -22,13 +20,13 @@ export interface Store<Model> {
 }
 
 export function createStore<Model>(): Store<Model> {
-  let snapshot: Snapshot<Model> = { model: null, epoch: 0, version: 0 };
+  let snapshot: Snapshot<Model> = { model: null, epoch: 0 };
   const listeners = new Set<() => void>();
   return {
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot: () => snapshot,
     publish(model, { remount = false } = {}) {
-      snapshot = { model, epoch: snapshot.epoch + (remount ? 1 : 0), version: snapshot.version + 1 };
+      snapshot = { model, epoch: snapshot.epoch + (remount ? 1 : 0) };
       for (const listener of [...listeners]) listener();
     },
   };

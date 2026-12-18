@@ -32,7 +32,7 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
   await withBrowser(async browser => {
     const { evaluate } = browser;
     await open(browser, `${base}/design-system/react-blocks.html?state=fields`);
-    const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="xrb-help probe-help">no full stop</p>`;
+    const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="xrb-help probe-help">no full stop</p><span class="probe-icon" data-xrb-icon="folder"></span><div class="probe-tabs" role="tablist"><button type="button" role="tab" class="xrb-tab" aria-selected="true">One</button></div>`;
     // The panel installs these two enhancers on its own pages; the preview page installs the rest.
     await evaluate(`import('/design-system.js').then(system => { system.enhanceSelects(document); system.enhanceHelpText(document); })`);
     await evaluate(`(() => {
@@ -45,10 +45,10 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
     })()`);
     await sleep(400);
     const read = (id: string) => evaluate(`(() => { const box = document.getElementById(${JSON.stringify(id)});
-      return { select: !!box.querySelector(':scope > select:not([hidden])'), stepper: !!box.querySelector('.xrb-number-control'), tipMoved: box.querySelector('.probe').hasAttribute('data-xrb-tooltip-title'), help: box.querySelector('.probe-help').textContent }; })()`);
-    assert.deepEqual(await read('outside'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.' }, 'plain markup is enhanced');
-    assert.deepEqual(await read('inside'), { select: true, stepper: false, tipMoved: false, help: 'no full stop' }, 'a React root is left as it is');
-    assert.deepEqual(await read('island'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.' }, 'an island inside a root is enhanced');
+      return { select: !!box.querySelector(':scope > select:not([hidden])'), stepper: !!box.querySelector('.xrb-number-control'), tipMoved: box.querySelector('.probe').hasAttribute('data-xrb-tooltip-title'), help: box.querySelector('.probe-help').textContent, icon: !!box.querySelector('.probe-icon svg'), tabs: box.querySelector('.probe-tabs').hasAttribute('data-xrb-tabs-enhanced') }; })()`);
+    assert.deepEqual(await read('outside'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.', icon: true, tabs: true }, 'plain markup is enhanced');
+    assert.deepEqual(await read('inside'), { select: true, stepper: false, tipMoved: false, help: 'no full stop', icon: false, tabs: false }, 'a React root is left as it is');
+    assert.deepEqual(await read('island'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.', icon: true, tabs: true }, 'an island inside a root is enhanced');
   });
 });
 
@@ -58,8 +58,7 @@ test('the Settings card draws its tabs and panels from the registry, in order, w
     const { evaluate } = browser;
     await open(browser, `${base}/design-system/react-settings.html?state=attention`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render']);
-    // run-model.js owns the default section order the saved order is read against; the registry must agree with it.
-    assert.deepEqual(await evaluate(`import('/run-model.js').then(model => model.SETTINGS_SECTIONS)`), ['general', 'mouse', 'hands', 'debug', 'render']);
+    assert.deepEqual(await evaluate(`import('/react/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render'], 'the registry is the one list of sections');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card [data-settings-library], .component-settings-card + .app-settings-card h2') !== null`), true, 'App is a card of its own after Settings, not a tab');
     for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('#settings-tab-hands').dataset.dot`)); i++) await sleep(50);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-hands').dataset.dot`), 'warning');

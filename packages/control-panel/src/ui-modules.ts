@@ -6,16 +6,7 @@ import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { build, transform } from 'esbuild';
 import { PANEL_DIR } from './env.ts';
-import { HttpError } from './http.ts';
-import { isInside } from './projects.ts';
-
-/** The bare specifiers panel modules import, and the /vendor/ file each resolves to (see the import map in ui/index.html). */
-export const VENDOR_IMPORTS: Readonly<Record<string, string>> = {
-  react: '/vendor/react.js',
-  'react/jsx-runtime': '/vendor/react-jsx-runtime.js',
-  'react-dom': '/vendor/react-dom.js',
-  'react-dom/client': '/vendor/react-dom-client.js',
-};
+import { HttpError, resolveServedFile } from './http.ts';
 
 const JAVASCRIPT = 'text/javascript; charset=utf-8';
 
@@ -30,13 +21,7 @@ const transformed = new Map<string, Transformed>();
  * and reused while the file's modification time and size stay the same, so an edit shows on the next request.
  */
 export async function serveUiModule(res: ServerResponse, root: string, urlPath: string): Promise<void> {
-  let rel: string;
-  try { rel = decodeURIComponent(urlPath.split(/[?#]/)[0]!); } catch { throw new HttpError(400, 'bad path'); }
-  rel = rel.replace(/^\/+/, '');
-  if (rel.includes('\0') || !isInside(root, rel)) throw new HttpError(403, 'path outside the served folder');
-  const file = path.resolve(root, rel), stat = fs.statSync(file, { throwIfNoEntry: false });
-  if (!stat?.isFile()) throw new HttpError(404, `not found: ${rel}`);
-  if (!isInside(fs.realpathSync.native(root), fs.realpathSync.native(file))) throw new HttpError(403, 'path outside the served folder');
+  const { file, rel, stat } = resolveServedFile(root, urlPath);
   let entry = transformed.get(file);
   if (!entry || entry.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
     try {
@@ -92,7 +77,7 @@ function bundleVendor(): Promise<Map<string, string>> {
   return vendor;
 }
 
-/** Serves a bundled React module from /vendor/ (one of VENDOR_IMPORTS or its shared chunk); false for any other name. */
+/** Serves a bundled React module from /vendor/ (a name the import map in ui/index.html lists, or the bundle's shared chunk); false for any other name. */
 export async function serveVendorModule(res: ServerResponse, name: string): Promise<boolean> {
   if (!/^[\w.-]+\.js$/.test(name)) return false;
   const text = (await bundleVendor()).get(name);

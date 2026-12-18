@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
-import { CollapseHeading, ColorField, Field, Icon, IconButton, NumberInput, RangeInput, Select, SelectField, Switch, Tabs } from '/react/blocks.tsx';
+import { CollapseButton, ColorField, Field, Icon, IconButton, NumberInput, RangeInput, Select, SelectField, Switch, Tabs } from '/react/blocks.tsx';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'fields';
@@ -49,7 +49,10 @@ function Navigation() {
       <h2>Tabs and collapse heading</h2>
       <Tabs label="Sample tabs" stripId="design-react-tabs" idPrefix="sample-tab-" tabs={tabs} selected={tab} onSelect={setTab} />
       <p className="xrb-help">Selected: {tab}</p>
-      <CollapseHeading title="Collapsible" titleId="design-react-collapse" name="sample" controls="design-react-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="sample" />
+      <div className="collapse-heading" data-collapse-heading>
+        <h2 id="design-react-collapse">Collapsible</h2>
+        <CollapseButton name="sample" controls="design-react-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="sample" />
+      </div>
       <p id="design-react-body" hidden={collapsed} className="xrb-help">The chevron folds this text; only the chevron toggles.</p>
     </div>
   );

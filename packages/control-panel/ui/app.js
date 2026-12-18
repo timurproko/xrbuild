@@ -3612,6 +3612,8 @@ function wireNumberSlider(slider) {
 function clearAppSettingError(input) {
   if (!state.fieldErrors[input.name]) return;
   delete state.fieldErrors[input.name];
+  // A React-owned field draws its error from the model, so the sentence goes by a redraw, not by removing nodes.
+  if (inReactRoot(input)) return redrawSettingsCard();
   setFieldError(input);
   // Initial errors from renderField sit outside the compound control.
   input.closest('.xrb-field-label')?.querySelector(':scope > .field-error')?.remove();
@@ -3704,7 +3706,7 @@ function appOwnControls(rp) {
     }
     const bounds = { min: setting.min, max: setting.max, step: setting.step };
     if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
-    return { kind: 'number', label, name, value, ...bounds, disabled, title };
+    return { kind: 'number', label, name, value, ...bounds, disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
   });
 }
 /**
@@ -3822,6 +3824,12 @@ function dropSettings() {
   hideSettingsCard();
   runPresetMenu?.close();
   settingsHost?.remove();
+}
+/** The card draws its field errors from the model (state.fieldErrors): draw it again, its controls left as they are. */
+function redrawSettingsCard() {
+  const p = selected();
+  if (!p?.manifest || p.manifest.kind !== 'app' || !settingsHost?.isConnected) return;
+  showSettingsCard(settingsHost, buildSettingsModel(p, runProject(p)), { remount: false });
 }
 /** A status the card shows changed (a Hands readiness): drawn again from the page's state, its controls left as they are. */
 function refreshSettings() {
@@ -4238,7 +4246,7 @@ function renderDetail(force = false) {
     });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
-      // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
+      // Run's switches (Fullscreen, Camera Projection, Dev server, a platform's own) carry no form name: they save through the declaration.
       if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
@@ -4652,12 +4660,16 @@ function showFieldErrors(errors) {
   if (errors) state.fieldErrors = errors;
   // The Publish surface has no #settings form: only the forms that exist carry field errors.
   const forms = [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean);
-  for (const form of forms) for (const input of form.querySelectorAll('[name]')) setFieldError(input);
+  // The Settings and App cards are React's: they show these errors from the model, so the page never inserts a node there.
+  let cardsDrawnByReact = false;
+  const plainField = (input) => { if (!inReactRoot(input)) return true; cardsDrawnByReact = true; return false; };
+  for (const form of forms) for (const input of form.querySelectorAll('[name]')) if (plainField(input)) setFieldError(input);
   for (const [name, message] of Object.entries(state.fieldErrors)) {
     const input = forms.map((form) => form.querySelector(`[name="${CSS.escape(name)}"]`)).find(Boolean);
-    if (!input || input.disabled || input.readOnly) continue;
+    if (!input || input.disabled || input.readOnly || !plainField(input)) continue;
     setFieldError(input, message);
   }
+  if (cardsDrawnByReact) redrawSettingsCard();
   const general = Object.entries(state.fieldErrors).filter(([n]) => !forms.some((form) => form.querySelector(`[name="${CSS.escape(n)}"]`))).map(([, m]) => m);
   const generalTarget = forms.map((form) => form.querySelector(':scope > .field-error')).find(Boolean);
   if (generalTarget) generalTarget.textContent = general.join('; ');

@@ -405,14 +405,12 @@ export function settingsTabSelection(tabs, remembered) {
   return { active, remember: remembered && active && active !== remembered ? active : null };
 }
 
-/** Settings' built-in movable sections in their default order. App is a separate card. The Settings card's registry (ui/react/registry.ts) is the source: a test pins that they agree. */
-export const SETTINGS_SECTIONS = Object.freeze(['general', 'mouse', 'hands', 'debug', 'render']);
 /**
  * A saved Settings order in today's sections: RUN became GENERAL, library and controller tabs moved into APP, anything else
  * unknown or repeated is dropped, and a section not saved yet joins at the end. `sections` are the movable sections the card
- * registers (the built-in ones unless told).
+ * registers, in their default order (the registry's keys).
  */
-export function settingsOrder(saved, sections = SETTINGS_SECTIONS) {
+export function settingsOrder(saved, sections) {
   const order = [];
   for (const key of Array.isArray(saved) ? saved : []) {
     const section = key === 'run' ? 'general' : key;

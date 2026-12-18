@@ -30,7 +30,7 @@ function Control({ control }: { control: AppControl }) {
       </Field>
     );
   }
-  return <Field label={label}><NumberInput label={label} name={name} aria-label={label} {...tip(title)} {...bounds} defaultValue={control.value} required disabled={control.disabled} /></Field>;
+  return <Field label={label} error={control.error}><NumberInput label={label} name={name} aria-label={label} aria-invalid={control.error ? true : undefined} {...tip(title)} {...bounds} defaultValue={control.value} required disabled={control.disabled} /></Field>;
 }
 
 function LibraryControl({ field }: { field: LibraryField }) {

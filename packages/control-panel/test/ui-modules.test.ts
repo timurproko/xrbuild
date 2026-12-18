@@ -18,6 +18,7 @@ before(async () => {
   await fs.writeFile(path.join(ui, 'index.html'), '<title>fixture</title>');
   await fs.writeFile(path.join(ui, 'react', 'greeting.tsx'), "import { useState } from 'react';\nexport function Greeting({ name }: { name: string }) { const [n] = useState(1); return <p className=\"xrb-help\">Hello {name} {n}</p>; }\n");
   await fs.writeFile(path.join(ui, 'react', 'broken.tsx'), 'export const x = <div;\n');
+  await fs.writeFile(path.join(root, 'outside.tsx'), 'export const secret = "outside-the-ui-folder";\n');
   await fs.writeFile(path.join(ui, 'react', 'types.d.ts'), 'export type T = string;\n');
   const app = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort(), developerMode: false, uiDir: ui });
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
@@ -59,8 +60,12 @@ test('a file that does not compile fails with its name in the answer, never an e
 test('a missing .tsx file is not found, and a declaration file or a path out of the folder is never sent', async () => {
   assert.equal((await get('/react/absent.tsx')).status, 404);
   assert.notEqual((await get('/react/types.d.ts')).type.startsWith('text/javascript'), true, 'a declaration file is not a module');
-  assert.notEqual((await get('/..%2F..%2Fpackage.json')).status, 200);
-  assert.notEqual((await get('/react/..%2f..%2fsrc%2Fserver.tsx')).status, 200);
+  // A real .tsx file one folder above the UI folder: only the path guard stands between it and the browser.
+  for (const route of ['/..%2Foutside.tsx', '/react/..%2f..%2foutside.tsx']) {
+    const answer = await get(route);
+    assert.equal(answer.status, 403, route);
+    assert.doesNotMatch(answer.text, /outside-the-ui-folder/, route);
+  }
 });
 
 test('React, its JSX runtime, React DOM and its client entry come from /vendor/ and share one React', async () => {
