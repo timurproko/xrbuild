@@ -86,6 +86,11 @@ export interface HandCorrectionInstance {
   sample(request: CorrectionSampleRequest): CorrectionSampleOutput;
   reset(context: CorrectionReset): void;
   dispose(): void;
+  /**
+   * Optional. New values for the settings the instance was created with, applied to the next capture and sample
+   * without a reset: hands, learned data and filters stay. Without it, a settings change rebuilds the instance.
+   */
+  configure?(settings: Readonly<Record<string, boolean | number | string>>): void;
 }
 export interface HandCorrectionModule {
   readonly filteringPolicy?: CorrectionFilteringPolicy;

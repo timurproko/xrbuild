@@ -1,0 +1,103 @@
+import { gateHandStep, jointGateCaptureFrame, type JointGateState } from './hand-joint-gate.ts';
+import { captureJoints, poseJoints, poseStep, hasPalmSupport, type PoseState, type V3 } from './hand-correction-kernel.ts';
+import { poseCorrectorSettings } from './hand-correction-settings.ts';
+import type { HandCorrectionModule, CorrectionJointProvenance, CorrectionPoseHand, CorrectionCaptureInput, CorrectionSampleOutput } from './hand-correction.ts';
+
+/** A hand that loses its palm is held for this long before it is shown as tracked. */
+const HOLD_GRACE_MS = 250;
+
+interface HandRecord {
+  pose: PoseState | null;
+  gate: JointGateState | null;
+  /** The last capture that measured the palm, which a held hand's joints refer to. */
+  posed: { sequence: number; capturePageMs: number; supported: readonly boolean[] } | null;
+  /** Set while held: the tracked wrist the stale pose is moved onto. */
+  heldWrist: V3 | null;
+  keypoints: readonly (readonly number[])[];
+  provenance: readonly CorrectionJointProvenance[];
+}
+const point = (p: readonly number[]): [number, number, number] => [p[0], p[1], p[2]];
+
+/** Pose-space corrector that owns smoothing and prediction. Settings can change at any time through configure(). */
+const module: HandCorrectionModule = {
+  filteringPolicy: 'owns-smoothing',
+  create({ settings: initial }) {
+    let settings = poseCorrectorSettings(initial);
+    const hands = new Map<number, HandRecord>();
+    let last: CorrectionCaptureInput | null = null;
+    const record = (id: number): HandRecord => {
+      let h = hands.get(id);
+      if (!h) { h = { pose: null, gate: null, posed: null, heldWrist: null, keypoints: [], provenance: [] }; hands.set(id, h); }
+      return h;
+    };
+    const unavailable = (input: CorrectionCaptureInput) => ({ version: 1 as const, token: input.token, available: false as const, status: 'insufficient-measurements' as const });
+    return {
+      configure(next) { settings = poseCorrectorSettings(next); },
+      process(input) {
+        last = input;
+        const out: CorrectionPoseHand[] = []; let usable = 0;
+        input.hands.forEach((hand, index) => {
+          const rec = record(hand.id), s = settings;
+          const mask = hand.observations.map(o => o.supported === true);
+          let joints: readonly (readonly [number, number, number])[] = hand.keypoints, supported = mask;
+          let heldFrom: readonly ({ sequence: number; capturePageMs: number } | null)[] | null = null, accepted: readonly boolean[] | null = null;
+          if (s.outlierRejection) {
+            try {
+              const gated = gateHandStep(jointGateCaptureFrame(input, index), rec.gate);
+              if (gated.state) rec.gate = gated.state;
+              if (gated.available) { joints = gated.joints as typeof joints; supported = gated.joints.map(() => true); heldFrom = gated.heldFrom; accepted = gated.accepted; }
+              else if (!gated.state) rec.gate = null;
+            } catch { rec.gate = null; }
+          } else rec.gate = null;
+          const next = poseStep({ joints, supported, scores: hand.observations.map(o => o.score), timeMs: input.capturePageMs }, rec.pose, s);
+          const wrist = point(hand.keypoints[0]);
+          let keypoints: V3[], provenance: CorrectionJointProvenance[];
+          if (next) {
+            rec.pose = next; rec.heldWrist = null;
+            rec.posed = { sequence: input.token.sequence, capturePageMs: input.capturePageMs, supported: mask };
+            keypoints = captureJoints(next, wrist, s);
+            provenance = keypoints.map((p, j): CorrectionJointProvenance => {
+              if (j === 0) return { kind: 'unchanged', reason: 'tracked-wrist', residualM: 0 };
+              const ref = heldFrom?.[j];
+              if (accepted && !accepted[j] && ref) return { kind: 'held', reason: 'outlier-held', residualM: null, heldFrom: ref };
+              if (!mask[j]) return { kind: 'inferred', reason: 'unsupported-joint', residualM: null };
+              const residual = Math.hypot(p[0] - hand.keypoints[j][0], p[1] - hand.keypoints[j][1], p[2] - hand.keypoints[j][2]);
+              return { kind: residual === 0 ? 'unchanged' : 'constrained', reason: 'pose-constrained', residualM: residual };
+            });
+            usable++;
+          } else if (rec.pose && rec.posed && mask[0] && !hasPalmSupport(mask) && input.capturePageMs - rec.posed.capturePageMs <= HOLD_GRACE_MS && input.capturePageMs > rec.posed.capturePageMs) {
+            const at = rec.posed, base = poseJoints(rec.pose, 0, s);
+            rec.heldWrist = wrist;
+            keypoints = base.map(p => [p[0] + wrist[0] - base[0][0], p[1] + wrist[1] - base[0][1], p[2] + wrist[2] - base[0][2]] as V3);
+            provenance = keypoints.map((_, j): CorrectionJointProvenance => j === 0 ? { kind: 'unchanged', reason: 'tracked-wrist', residualM: 0 }
+              : at.supported[j] ? { kind: 'held', reason: 'palm-unsupported', residualM: null, heldFrom: { sequence: at.sequence, capturePageMs: at.capturePageMs } }
+                : { kind: 'inferred', reason: 'palm-unsupported', residualM: null });
+            usable++;
+          } else {
+            // No palm now and nothing recent enough to hold: this hand is shown as the tracker reports it.
+            rec.pose = null; rec.posed = null; rec.heldWrist = null;
+            keypoints = hand.keypoints.map(point);
+            provenance = keypoints.map(() => ({ kind: 'unchanged' as const, reason: 'not-corrected', residualM: 0 }));
+          }
+          rec.keypoints = keypoints; rec.provenance = provenance;
+          out.push({ id: hand.id, handedness: hand.handedness, keypoints, provenance });
+        });
+        for (const id of [...hands.keys()]) if (!input.hands.some(h => h.id === id)) hands.delete(id);
+        return usable ? { version: 1, token: input.token, hands: out, status: 'converged' } : unavailable(input);
+      },
+      sample({ token, samplePageMs }): CorrectionSampleOutput {
+        if (!last) throw new Error('No capture to sample');
+        const s = settings;
+        return { version: 1, token, samplePageMs, status: 'converged', hands: last.hands.map(hand => {
+          const rec = hands.get(hand.id);
+          if (!rec) throw new Error('Unknown hand');
+          const shown = rec.pose && !rec.heldWrist ? poseJoints(rec.pose, samplePageMs - rec.pose.timeMs, s) : rec.keypoints;
+          return { id: hand.id, handedness: hand.handedness, keypoints: shown.map(point), provenance: rec.provenance };
+        }) };
+      },
+      reset({ handId }) { if (handId === undefined) { hands.clear(); last = null; } else hands.delete(handId); },
+      dispose() { hands.clear(); last = null; },
+    };
+  },
+};
+export default module;

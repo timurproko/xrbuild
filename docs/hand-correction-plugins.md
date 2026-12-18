@@ -30,11 +30,10 @@ In owns-smoothing mode, display samples are checked separately (their predicted 
 age/grace and cannot refresh provider scores/support. A failed sample uses the retained current raw capture after
 safe reset, once, without rerunning process or manufacturing additional gesture captures.
 
-**Required follow-up:** the independently developed `@app/runtime/hand-refiner` / `refineHandStep` currently
-returns corrected capture-time joints, provenance and residuals only. A temporal adapter supplying smoothing,
-constraint-preserving display prediction and module-specific temporal evidence is still required for owns-smoothing.
-It must not be advertised as supplied by capture-only refinement. The **Corrective skeleton** adapter (id `experimental-refiner`)
-truthfully declares `pre-filter`, not plugin-owned prediction. It is not enabled by default or a quality claim.
+The **Corrective skeleton** (id `experimental-refiner`) is a pose-space engine that declares `owns-smoothing`: it filters
+the palm pose and the bone directions itself and predicts the display pose, so the SDK's axis filter and prediction are skipped.
+It is not enabled by default. The earlier capture-only refiner (`hand-refiner.ts`, `hand-correction-refiner.ts`) stays in the
+repository for offline benchmarks only; no live registration loads it. See [measured results](hand-correction-results.md).
 `handCorrectionModules()` lists lazy metadata/factories. `registerHandCorrection({owner,id,label,filteringPolicy,load})`
 adds a neutral module through the same hook; duplicate identities are refused. Registration never calls `load`.
 The experimental implementation loads only when explicitly selected. Another corrector can register without
@@ -67,6 +66,11 @@ modules do not win by directory order or borrow another owner's module. Availabi
 checked, **not runtime ready**, selected in a preset or active. `discoverHandCorrectionPlugins` and
 `handCorrectionRegistry` remain server-side passive APIs. The live catalog adds explicit lazy core registrations,
 including Corrective skeleton. A module exports its `HandCorrectionModule` as the ES-module default export.
+
+A registration may carry `settingsVersion` and `settings` (the declarations the Layers card draws), and an instance may
+implement `configure(settings)`. When only setting values change, the module is the same and `settingsVersion` is unchanged,
+ingress calls `configure` on the running instance: no new stage, reset or boundary, so tracked hands and learned lengths stay.
+A module without `configure`, or one whose call fails, is rebuilt as before.
 
 Settings reuse the existing mesh **data** schema only: at most eight boolean, finite bounded number or select
 fields with valid defaults, 1–16 unique select choices, and at most 2 KiB of supplied values. Unknown keys,
@@ -177,7 +181,10 @@ by default and browser-local. Ingress exposes only the current immutable capture
 physical coordinates kept separate from their identically transformed adjusted coordinates, plus identity/token
 and provenance. Stale/retired/bypassed pairs are unavailable. The faint overlay uses the same scene mapping but
 never feeds input, gestures, pointers or mesh; those continue to use the final sampled corrected skeleton.
-The comparison is against capture-time provider data, not independent truth or matched display-time prediction.
+While the comparison is on, ingress also feeds the same tracked frames to a separate viewer-only SDK filter with correction
+Off and samples it at the same display time as the corrected skeleton, so the two differ only by the correction. That
+filter never feeds input, gestures, pointers or mesh. Before its first frame arrives the overlay shows the capture-time
+provider frame. Neither skeleton is independent truth.
 
 ## Current standalone replay and portable boundary
 
