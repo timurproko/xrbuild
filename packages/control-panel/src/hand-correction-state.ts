@@ -19,7 +19,7 @@ export function correctionChoice(value: unknown): MeshChoice {
 export async function liveCorrectionRegistry(core: string, workspace: string) {
   const discovered = await discoverHandCorrectionPlugins(core, workspace);
   const builtins = handCorrectionModules().map(m => ({ owner: m.owner, id: m.id, label: m.label, available: true, reason: '', closure: null,
-    declaration: { version: 1, id: m.id, label: m.label, filteringPolicy: m.filteringPolicy, module: 'core.js', settingsVersion: 1, settings: [] } as HandCorrectionDeclaration }));
+    declaration: { version: 1, id: m.id, label: m.label, filteringPolicy: m.filteringPolicy, module: 'core.js', settingsVersion: m.settingsVersion ?? 1, settings: (m.settings ?? []).map(f => ({ ...f })) } as HandCorrectionDeclaration }));
   const plugins = [...builtins, ...discovered.plugins];
   return { plugins, revision: createHash('sha256').update(JSON.stringify([discovered.revision, builtins])).digest('hex') };
 }

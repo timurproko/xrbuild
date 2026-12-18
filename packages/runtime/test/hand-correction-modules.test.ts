@@ -33,13 +33,9 @@ test('registry is lazy and extensible; duplicate identities do not win by order'
   assert.ok(handCorrectionModules().some(m => m.id === 'test-module')); assert.equal(loaded, 0);
   assert.throws(() => registerHandCorrection(handCorrectionModules().find(m => m.id === 'test-module')!)); remove();
 });
-test('experimental refiner is an immutable capture-only pre-filter adapter with explicit solver outcomes and reset', async () => {
+test('Corrective skeleton is a registered engine that owns smoothing and declares its eight settings', async () => {
   const entry = handCorrectionModules().find(m => m.id === 'experimental-refiner')!;
-  assert.equal(entry.label, 'Corrective skeleton'); const module = await entry.load(); assert.equal(module.filteringPolicy, 'pre-filter');
-  const instance = module.create({ version: 1, settingsVersion: 1, settings: { maxIterations: 0 } });
-  const input = capture(), before = JSON.stringify(input);
-  const result = correctionProcessOutput(input, instance.process(input)); assert.equal(result.status, 'budget-exhausted'); assert.equal(JSON.stringify(input), before);
-  instance.reset({ reason: 'epoch', token: input.token });
-  assert.deepEqual(correctionProcessOutput(input, instance.process(input)), result);
-  instance.dispose(); assert.throws(() => instance.sample({ token: input.token, samplePageMs: 30 }), /SDK sampling/);
+  assert.equal(entry.label, 'Corrective skeleton'); assert.equal(entry.filteringPolicy, 'owns-smoothing');
+  assert.deepEqual(entry.settings!.map(d => d.key), ['palmSteadiness', 'fingerSteadiness', 'responsiveness', 'predictionMs', 'boneLengthLock', 'palmRigidity', 'fingerHinge', 'outlierRejection']);
+  assert.equal((await entry.load()).filteringPolicy, 'owns-smoothing');
 });

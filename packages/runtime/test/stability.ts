@@ -42,6 +42,11 @@ export interface Correction<S> {
     anatomy?: Readonly<Record<number,AnatomyEvidence>>;
     stabilizer?:Readonly<Record<number,StabilizerEvidence>>;
     gate?:Readonly<Record<number,JointGateEvidence>> };
+  /**
+   * A correction that owns display-time prediction shows this instead of the stepped frame, which is the capture
+   * pose. leadMs is how far past the frame's capture time the hand is shown (0 for the capture-time pose).
+   */
+  display?: (state: S, frame: HandsMessage, leadMs: number) => HandsMessage;
 }
 export interface Variant<S = unknown> {
   name: string;
@@ -85,7 +90,7 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
         id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1,
         anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
       }));
-    } else hands = frame.hands.map((h) => ({ id: h.id, handedness: h.handedness,
+    } else hands = (variant.correction?.display?.(state as S, frame, leadMs) ?? frame).hands.map((h) => ({ id: h.id, handedness: h.handedness,
       anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
     return { t: original.captureTimeMs, hands, ...(stabilizer?{stabilizer}:{}), ...(gate?{gate}:{}) };
   });
@@ -176,6 +181,34 @@ function bend(h: PoseHand, [a, b, c]: [number, number, number]) {
   return { angle: Math.acos(Math.max(-1, Math.min(1, x.reduce((s, v, j) => s + v * y[j], 0) / (lx * ly)))), length: Math.min(lx, ly) };
 }
 
+export const SIDEWAYS_LIMIT_DEG = 15;
+/**
+ * Sideways bend of the middle and end finger joints: the angle between a bone and the plane that holds the previous
+ * bone and the palm's across direction (index to pinky knuckle). A finger bends like a hinge, so only measurement
+ * noise and constraint-free smoothing push this up; thumbs are excluded because their joints are not hinges in that plane.
+ */
+export function sidewaysBend(shown: PoseFrame[]) {
+  const unit = (v: number[]) => { const n = Math.hypot(...v); return v.map(x => x / n); };
+  const angles: number[] = [];
+  for (const frame of shown) for (const h of frame.hands) {
+    if (!supported(h, [5, 17])) continue;
+    const across = h.keypoints[5].map((v, i) => v - h.keypoints[17][i]);
+    for (const base of [5, 9, 13, 17]) for (const k of [0, 1]) {
+      const ids = [base + k, base + k + 1, base + k + 2];
+      if (!supported(h, ids)) continue;
+      const [a, b, c] = ids.map(i => h.keypoints[i]);
+      const u1 = b.map((v, i) => v - a[i]), u2 = c.map((v, i) => v - b[i]);
+      if (Math.hypot(...u1) < 1e-6 || Math.hypot(...u2) < 1e-6) continue;
+      const w1 = unit(u1), w2 = unit(u2), along = across.reduce((t, v, i) => t + v * w1[i], 0);
+      const axis = across.map((v, i) => v - along * w1[i]);
+      if (Math.hypot(...axis) < 1e-6) continue;
+      const n = unit(axis);
+      angles.push(Math.asin(Math.min(1, Math.abs(w2.reduce((t, v, i) => t + v * n[i], 0)))) * 180 / Math.PI);
+    }
+  }
+  return { samples: angles.length, p95Deg: percentile(angles, 0.95), overLimitFraction: angles.length ? angles.filter(a => a > SIDEWAYS_LIMIT_DEG).length / angles.length : null };
+}
+
 export function skeletonMetrics(shown: PoseFrame[]) {
   const tracks = groupTracks(shown);
   const boneTracks = [];
@@ -212,7 +245,7 @@ export function skeletonMetrics(shown: PoseFrame[]) {
     }
   }
   const cvs = boneTracks.flatMap((t) => t.bones.flatMap((b) => b.cv === null ? [] : [b.cv]));
-  return { boneTracks, boneCv: { median: percentile(cvs, 0.5), worst: cvs.length ? Math.max(...cvs) : null },
+  return { sideways: sidewaysBend(shown), boneTracks, boneCv: { median: percentile(cvs, 0.5), worst: cvs.length ? Math.max(...cvs) : null },
     angleJumps: { count: jumps.length, eligible, unsupported, degenerate, missingSpeed,
       sizeDeg: errors(jumps), excessDeg: errors(excess), handSpeedMps: errors(speeds) } };
 }

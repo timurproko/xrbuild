@@ -28,12 +28,20 @@ export class HandCorrectionStage {
     this.policy = correctionFilteringPolicy(privateModule.filteringPolicy);
     try {
       const instance = privateModule.create({ version: 1, settingsVersion, settings: Object.freeze({ ...settings }) });
-      if (!instance || ['process', 'sample', 'reset', 'dispose'].some(k => typeof instance[k as keyof HandCorrectionInstance] !== 'function')) throw new Error('Invalid synchronous correction instance');
+      if (!instance || ['process', 'sample', 'reset', 'dispose'].some(k => typeof instance[k as keyof HandCorrectionInstance] !== 'function') || instance.configure !== undefined && typeof instance.configure !== 'function') throw new Error('Invalid synchronous correction instance');
       this.instance = instance;
     }
     catch { this.state = { state: 'failed', reason: 'Correction could not start', failures: 3 }; }
   }
   get captureInput() { return this.input; }
+  /**
+   * Applies new settings to the live instance without a reset. False means the module cannot take them in place
+   * (no configure, a failed or retired instance, or configure threw) and the caller must rebuild the stage.
+   */
+  configure(settings: Readonly<Record<string, boolean | number | string>>): boolean {
+    if (!this.instance?.configure || this.state.state === 'failed') return false;
+    try { this.instance.configure(Object.freeze({ ...settings })); return true; } catch { return false; }
+  }
   /** False means duplicate/retired capture; null means current raw fallback. */
   process(frame: HandsMessage, capturePageMs: number, context: CorrectionContext, generation: number, configuration: number, geometryGeneration = generation): HandsMessage | false {
     if (this.owner && this.owner !== context.provider) this.reset('source');

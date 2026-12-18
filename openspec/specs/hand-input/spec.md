@@ -391,8 +391,8 @@ Correction modules SHALL declare `owns-smoothing` or `pre-filter`. The former SH
 - **THEN** its validated temporal pose is used without SDK axis filtering or prediction and without advancing capture gesture debounce on sampling
 
 #### Scenario: Capture-only refiner
-- **WHEN** the existing capture-only refiner is registered for live use
-- **THEN** it is clearly experimental and declares pre-filter rather than being represented as a complete smoothing/display-prediction module
+- **WHEN** the built-in Corrective skeleton, which replaced the capture-only refiner, is registered for live use
+- **THEN** it is clearly experimental and declares owns-smoothing, supplying its own smoothing and display prediction
 
 #### Scenario: Existing runtime use
 - **WHEN** correction is Off or no correction has been selected
