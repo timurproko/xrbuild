@@ -7,8 +7,8 @@ The maintainer integration decision accepts these scenarios:
 - The drawer header shows only the active title in the former tab-label style without an underline, alongside its counters and controls.
 - Dragging or using Alt with Left or Right saves the tab order across pages and reloads, including when Recordings registers later.
 - Keyboard navigation follows the displayed order, each tab labels its own panel, and dismissal from within the drawer returns focus to its tab.
-- Slow plugin checks and older servers' temporary read refusals refresh in place without status text, toasts or announcements.
-- A refused action asks the person to wait and retry without referring to a progress notice or replaying the action.
+- Slow plugin checks and older servers' temporary read refusals refresh in place without a Checking plugins progress notice in the status bar or a toast.
+- Discovery errors retain their recovery notifications, and refused actions keep their existing retry guidance without automatic replay.
 
 ```openspec-delivery
 {
@@ -25,12 +25,12 @@ The maintainer integration decision accepts these scenarios:
     "The drawer header shows only the active title in the former tab-label style without an underline, alongside its counters and controls.",
     "Dragging or using Alt with Left or Right saves the tab order across pages and reloads, including when Recordings registers later.",
     "Keyboard navigation follows the displayed order, each tab labels its own panel, and dismissal from within the drawer returns focus to its tab.",
-    "Slow plugin checks and older servers' temporary read refusals refresh in place without status text, toasts or announcements.",
-    "A refused action asks the person to wait and retry without referring to a progress notice or replaying the action."
+    "Slow plugin checks and older servers' temporary read refusals refresh in place without a Checking plugins progress notice in the status bar or a toast.",
+    "Discovery errors retain their recovery notifications, and refused actions keep their existing retry guidance without automatic replay."
   ],
-  "archiveDigest": "052ffd01ac591d96909f5cbdd34152f45ba9f51fadaebf1f6e06ed554987f7a2",
-  "specDigest": "e468d097b1a7e1aefc55d26e8cb31de339a14617b9ded4e2d733ad94d4e16f36",
-  "tasksDigest": "50c91ce7941013b62520ea09fe01f6fb0389f4619296ddccd7a30f1e000697f2",
+  "archiveDigest": "a176945ed514501f1484edb87a83e4db16e3a866c5d6c412cab56f76adcf753b",
+  "specDigest": "7999f8e5462765d02f0be556648b79397fe0e6ae61c9042ac09acf43175dadf8",
+  "tasksDigest": "96457d4a55a05722218484e66bb366b66f10354df6e1a2ba4d6bfc6f6bdb8805",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
