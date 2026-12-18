@@ -463,7 +463,12 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
 .settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: 8px; }
 /* Compact, the tabs scroll sideways rather than wrap; APP follows its divider, which is no tab. */
-.component-settings-card > .settings-owner-heading > .settings-section-tabs { overflow-x: auto; scrollbar-width: none; }
+/* Include the heading divider inside the horizontal scrollport so it cannot clip the shared underline. */
+.component-settings-card > .settings-owner-heading > .settings-section-tabs {
+  overflow-x: auto; scrollbar-width: none;
+  margin-bottom: calc(-1 * var(--xrb-tab-underline-h)); padding-bottom: var(--xrb-tab-underline-h);
+  --xrb-tab-underline-bottom: 0px;
+}
 .settings-section-tabs > .xrb-tab { flex: none; }
 .settings-section-tabs > [draggable="true"] { cursor: grab; }
 .settings-section-tabs > .settings-tabs-divider { display: flex; flex: none; align-self: center; width: 1px; height: 16px; background: var(--line); }
