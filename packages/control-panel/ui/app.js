@@ -3753,9 +3753,9 @@ function restoreNumberSlider(number) {
   syncNumberSlider(number, value);
 }
 function discardNumberEdit(number) {
+  // Reconcile in place: rebuilding the form during blur removes the next Tab or click target.
   state.dirty = false;
   restoreNumberSlider(number);
-  renderDetailAfterPress();
 }
 function renderSettingsRollback(name) {
   // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.

@@ -67,7 +67,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
     });
   });
 
-  for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh'] as const) {
+  for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh', 'Tab after reverting'] as const) {
     test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
       const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume] } });
       const client = runSettingsClient(f.server.url);
@@ -86,6 +86,10 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         const type = async (text: string) => {
           await evaluate(`${number}.focus(); ${number}.select()`);
           await send('Input.insertText', { text });
+        };
+        const tabToStepper = async () => {
+          for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+          assert.equal(await evaluate(`document.activeElement === ${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]')`), true, 'Tab reaches the up stepper');
         };
         const refresh = async () => {
           await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
@@ -116,6 +120,13 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
             return actual(url, init);
           };
         })()`);
+        if (scenario === 'Tab after reverting') {
+          await type(partial);
+          await type(String(initial));
+          await tabToStepper();
+          assert.deepEqual(await evaluate(`[${number}.value, ${slider}.value, writes]`), [String(initial), String(initial), []]);
+          return;
+        }
         if (refreshDuringEdit) {
           await type(partial);
           if (mouse) await client.choose('launcher', { mouse: { cursorScale: external } });
@@ -127,7 +138,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
           await refresh();
           assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, writes]`), [true, partial, []]);
           await type(scenario === 'invalid after refresh' ? '101' : String(initial));
-          await evaluate(`${number}.blur()`);
+          await tabToStepper();
           await until(`${number}.value === '${external}' && ${slider}.value === '${external}'`);
           await evaluate(up);
           await until('window.saved');
