@@ -20,9 +20,12 @@ test('Publish shows the same Settings card as Run and Build, keeps the selected 
     const card = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card');return {
       tabs:[...c.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t=>t.dataset.tab), collapsed:c.hasAttribute('data-collapsed'),
       selected:c.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab, presets:c.querySelectorAll('.settings-owner-heading [data-presets-button]').length,
+      app:c.nextElementSibling.matches('.app-settings-card') && !!c.nextElementSibling.querySelector('[data-settings-library]')?.getClientRects().length,
       display:c.querySelector('[name="display"]')?.value ?? null, topRun:['display','inputs','fullscreen','perspective'].filter(n=>document.querySelector('#settings [name="'+n+'"]')) };})()`);
     await until(`!!document.querySelector('.component-settings-card [data-presets-button]')`);
     const run = await card() as any;
+    assert.equal(run.app, true, 'the App card follows Settings and exposes library controls');
+    assert.equal(run.tabs.includes('app'), false);
     for (const [surface, collapsed] of [['display', true], ['build', false]] as const) {
       await evaluate(`(()=>{const card=document.querySelector('.component-settings-card');if(card.hasAttribute('data-collapsed')!==${collapsed})card.querySelector('[data-collapse]').click();card.querySelector('[data-tab="mouse"]').click();})()`);
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);

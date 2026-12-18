@@ -22,7 +22,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
     // no lower Run section, preset dropdown, Adjust dialog, value chips or summary; one presets icon, in the Settings header.
     const structure = () => evaluate(`(()=>{const top=document.querySelector('#settings'),card=document.querySelector('.component-settings-card');return {
       topFields:[...top.querySelectorAll('[name]')].map(e=>e.getAttribute('name')).filter(n=>['display','inputs','headsetInputs','fullscreen','perspective','cursor','handsPreset'].includes(n)),
-      generalFirst:card.querySelector('#component-settings > .component-settings-group')?.dataset.settingsKey,
+      generalFirst:card.querySelector('#settings-sections > .component-settings-group')?.dataset.settingsKey,
       display:!!card.querySelector('[data-settings-key="general"] [name="display"]'),
       legacy:['.run-adjust-dialog','[data-run-adjust]','[data-settings-key="run"]','[data-settings-section="run"]','[name="runPreset"]','.run-chips','.runtime-settings .status-chips'].filter(q=>document.querySelector(q)),
       presets:document.querySelectorAll('[data-presets-button][aria-label*="Run presets"]').length,

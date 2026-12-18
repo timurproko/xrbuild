@@ -4,7 +4,7 @@
 // Where the hand points: the ray from the viewer's eyes through the index fingertip,
 // intersected with the panel plane, i.e. the spot on the glass that sits behind the
 // fingertip from the viewer's point of view. Pinch = button down, release = up + click.
-import { KP, type Hand } from './hands.ts';
+import { HandEdgeCursor, KP, type Hand } from './hands.ts';
 import type { DisplayInfo } from './host.ts';
 import type { Vec3 } from './protocol.ts';
 import { isNativePointerTarget, markPointerProvenance } from './pointer-provenance.ts';
@@ -77,6 +77,7 @@ export class PointerEmulation {
   private cancelling = false;
   private recordedBarrier = false;
   private neutralEvidence: ((hand: Hand) => boolean) | undefined;
+  private readonly edgeCursors = new Map<number, HandEdgeCursor>();
   private rearm = new Map<number, { sequence: number | null; neutral: boolean }>();
 
   constructor(options: PointerEmulationOptions) {
@@ -85,6 +86,14 @@ export class PointerEmulation {
 
   /** Call once per frame with the current hands and the viewer's eye centre (panel frame). */
   update(hands: Hand[], eye: Vec3, display: DisplayInfo, capture?: { sequence: number; visible: boolean }): void {
+    // Read even while disabled, so a pinch from before the pointer was enabled does not press on enabling.
+    const edges = new Map<number, ReturnType<HandEdgeCursor['take']>>();
+    for (const id of this.edgeCursors.keys()) if (!hands.some(h => h.id === id)) this.edgeCursors.delete(id);
+    for (const h of hands) {
+      let cursor = this.edgeCursors.get(h.id);
+      if (!cursor) { cursor = new HandEdgeCursor(); this.edgeCursors.set(h.id, cursor); }
+      edges.set(h.id, cursor.take(h));
+    }
     if (!this.enabled) return;
     const fresh = new Set<number>();
     if (this.recordedBarrier) {
@@ -109,7 +118,9 @@ export class PointerEmulation {
     const hit = hand ? projectToPanel(eye, hand.keypoints[KP.INDEX_TIP], display) : null;
     const inside = !!hit && hit.u >= 0 && hit.u <= 1 && hit.v >= 0 && hit.v <= 1;
     const armed = !this.recordedBarrier || !!hand && (this.state.down || this.rearm.get(hand.id)?.neutral === true && fresh.has(hand.id));
-    const wantDown = !!hand && hand.pinching && armed && (inside || this.state.down);
+    // A pinch that opened and closed between two frames still presses once; the next frame releases it.
+    const pressed = !!hand && (hand.pinching || !this.state.down && edges.get(hand.id)!.pinchStart > 0);
+    const wantDown = pressed && armed && (inside || this.state.down);
 
     if (!hand || !hit) {
       if (this.state.down) this.release(false);

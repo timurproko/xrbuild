@@ -14,7 +14,7 @@ const stripKey = (list) => `${list.hasAttribute('data-xrb-tabs-order-shared') ? 
 const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
 const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');
 /**
- * A tab marked `data-xrb-tab-pinned` (Settings' App) keeps its place after the others: it is never dragged, moved or a
+ * A tab marked `data-xrb-tab-pinned` keeps its place after the others: it is never dragged, moved or a
  * drop target, and the order saved for its strip names only the movable tabs.
  */
 const pinned = (tab) => tab.hasAttribute('data-xrb-tab-pinned');
@@ -37,8 +37,9 @@ export function mergedTabOrder(saved, visible) {
 }
 function saveOrder(list) {
   const keys = movableOf(list).map(tabKey);
-  // A strip with a pinned tab keeps the places of its hidden tabs; any other strip saves what it shows.
-  const order = tabsOf(list).some(pinned) ? mergedTabOrder(readOrder(list), keys) : keys;
+  // Settings has conditional tabs even when none of its tabs are pinned.
+  const keepHidden = list.hasAttribute('data-xrb-keep-hidden-order') || tabsOf(list).some(pinned);
+  const order = keepHidden ? mergedTabOrder(readOrder(list), keys) : keys;
   try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(order)); } catch { /* storage unavailable: this view only */ }
 }
 

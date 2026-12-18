@@ -48,12 +48,12 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
       await until(`!!document.querySelector('[data-surface="${surface}"]') && !document.querySelector('[data-surface="${surface}"]').disabled`, `${surface} is offered`);
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
-      await until(`!!document.querySelector('.component-settings-card [data-settings-key="app"]')`, 'Settings is drawn');
+      await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn');
       await sleep(300);
     };
-    const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
+    const view = () => evaluate(`(() => { const card = document.querySelector('#component-settings');
       return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab),
-        stacked: [...card.querySelectorAll('#component-settings [data-settings-key]')].map(g => g.dataset.settingsKey),
+        stacked: [...card.querySelectorAll('#settings-sections [data-settings-key]')].map(g => g.dataset.settingsKey),
         open: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null }; })()`) as Promise<any>;
 
     const handsGeneral = () => evaluate(`(async()=>{const d=document.querySelector('#component-settings [name="inputs"]')?.closest('.dropdown');if(!d)return null;d.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));
@@ -66,7 +66,7 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
       await open(surface);
       const v = await view();
       assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
-      assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render', 'app'].includes(tab)), [], 'no placeholder tab');
+      assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render'].includes(tab)), [], 'no placeholder tab');
       assert.deepEqual(await handsGeneral(), ['Hands (not available)', 'true'], `Browser ${surface}: General keeps the saved Hand input`);
     }
     // HANDS was the open tab: the first remaining tab shows instead.
@@ -90,7 +90,7 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     await choose('webxr', 'headset');
     await open('build');
     // (This fixture's Headset declares no Run fields, so General has nothing to show; settings-sections-locked covers both.)
-    assert.deepEqual((await view()).tabs.filter((tab: string) => tab !== 'general'), ['app'], 'Headset has General and App only');
+    assert.deepEqual((await view()).tabs.filter((tab: string) => tab !== 'general'), [], 'Headset has no Settings tabs besides applicable General fields');
     const after = (await f.get()).manifest;
     assert.equal(JSON.stringify({ ...after, target: undefined, platform: undefined }), JSON.stringify({ ...JSON.parse(before), target: undefined, platform: undefined }), 'drawing Settings wrote nothing else');
   });

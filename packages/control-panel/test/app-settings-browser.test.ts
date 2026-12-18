@@ -33,10 +33,10 @@ test('generated App controls save idle values and overlay only the active run', 
       await until(`!!document.querySelector('#component-settings') && document.querySelector('[data-id="${id}"]').getAttribute('aria-current') !== 'false'`, 'Settings opened');
     };
     const field = (id: string) => `document.querySelector('[name="appSettings.${id}"]')`;
-    const tab = `document.querySelector('.settings-section-tabs [data-tab="app"]')`;
+    const card = `document.querySelector('.app-settings-card')`;
     const change = (id: string, value: string) => evaluate(`(() => { const input = ${field(id)}; input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await open('launcher');
-    await until(`!!${tab} && !!${field('palette')}`, 'App tab generated');
+    await until(`!!${card} && !!${field('palette')}`, 'App card generated');
     assert.deepEqual(await evaluate(`[${field('palette')}.value, ${field('music')}.checked, ${field('volume')}.type, ${field('volume')}.value, ${field('volume')}.step]`), ['warm', true, 'number', '0.5', '0.1']);
     assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`), true);
     // One APP section: the app's own controls first, then each declared component group under its heading, divided.
@@ -63,16 +63,16 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual((await f.get()).manifest.appSettingValues, { palette: 'cool' });
 
     await open('plain');
-    // App is always the pinned last section; an app with no declaration or exposed component settings says so.
-    await until(`!!${tab} && document.querySelector('[data-settings-key="app"] .settings-empty')?.textContent.trim() === 'No app settings.' && !document.querySelector('[data-settings-key="app"] [name^="appSettings."]')`, 'an empty App says No app settings.');
+    // App remains visible even without a declaration or exposed component settings.
+    await until(`!!${card} && document.querySelector('[data-settings-key="app"] .settings-empty')?.textContent.trim() === 'No app settings.' && !document.querySelector('[data-settings-key="app"] [name^="appSettings."]')`, 'an empty App says No app settings.');
     await open('bundled:launcher');
-    await until(`!!${tab} && ${field('volume')}?.disabled`, 'read-only App controls are locked');
+    await until(`!!${card} && ${field('volume')}?.disabled`, 'read-only App controls are locked');
     assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled && ${field('music')}.disabled`), true);
     const p = await f.get();
     const headset = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset' }, mtimeMs: p.manifestMtimeMs });
     assert.equal(headset.status, 200);
     await open('launcher');
-    await until(`!!${tab} && !document.querySelector('.settings-section-tabs [data-tab="render"]')`, 'Headset App tab is independent of Render');
+    await until(`!!${card} && !document.querySelector('.settings-section-tabs [data-tab="render"]')`, 'Headset App card is independent of Render');
   });
 });
 
@@ -110,8 +110,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       const app = `document.querySelector('#projects [data-id="${id}"]')`;
       await navigate(f.server.url, `!!${app}`);
       await evaluate(`${app}.click()`);
-      await until(() => evaluate(`!!${slider}`), 'App settings loaded');
-      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
+      await until(() => evaluate(`!!${slider}?.getClientRects().length`), 'App settings visible');
     };
     const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
     const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
@@ -143,10 +142,9 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
         const response = await realFetch(url, init);
         if (url !== '/api/projects/launcher/runtime-settings' || init?.method !== 'GET') return response;
         window.fetch = realFetch;
-        const data = await response.json();
         window.sliderHydrationWaiting = true;
         await gate;
-        return { ok: response.ok, status: response.status, json: async () => data };
+        return response;
       };
     })()`);
     setRun({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
@@ -224,8 +222,7 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
     await navigate(f.server.url, `!!${launcher}`);
     await evaluate(`${launcher}.click()`);
     await until(`!!${volume} && !${button}.disabled && window.appsEvents?.readyState === EventSource.OPEN`, 'app settings and event stream are ready');
-    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click();
-      ${volume}.focus(); ${volume}.select();`);
+    await evaluate(`${volume}.focus(); ${volume}.select();`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
     await evaluate(`${volume}.blur()`);
@@ -314,8 +311,7 @@ test('text App inputs commit once on blur or Enter, preserve spaces and reject a
     const open = async (id: string) => {
       await navigate(f.server.url, `!!document.querySelector('[data-id="${id}"]')`);
       await evaluate(`document.querySelector('[data-id="${id}"]').click()`);
-      await until(`!!${caption}`, 'text settings opened');
-      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]')?.click()`);
+      await until(`!!${caption}?.getClientRects().length`, 'text settings visible');
     };
     const type = async (selector: string, text: string) => {
       await evaluate(`(() => { const input = ${selector}; input.focus(); input.select(); })()`);

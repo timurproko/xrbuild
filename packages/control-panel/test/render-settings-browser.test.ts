@@ -141,7 +141,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
       panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'render-draft' }, close() {} };
       // Use a fresh page so the earlier idle save's final redraw or the run transition cannot race the draft.
       await navigate(f.server.url, `!!document.querySelector('[data-run-locked]') && !!${caption}`);
-      await evaluate(`document.querySelector('#settings-tab-app').click()`);
+      assert.ok(await evaluate(`${caption}.getClientRects().length`), 'App field is visible alongside Render');
       await until(async () => await evaluate(`${caption}.getBoundingClientRect().width > 0`));
       await evaluate(`${caption}.focus()`);
       await send('Input.insertText', { text: 'unfinished caption' });
