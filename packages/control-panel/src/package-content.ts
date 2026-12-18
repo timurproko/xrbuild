@@ -381,7 +381,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     ...(isCursorStyle(start.cursor) ? { cursor: start.cursor } : {}), ...(isCursorScale(start.cursorScale) ? { cursorScale: start.cursorScale } : {}),
     // The saved Frame-rate governor off choice survives packaging whatever display is selected: the desktop block is dropped for
     // other providers, so only this Boolean is carried, as the host's top-level `frameGovernor`.
-    ...(start.frameGovernor === false || (o.config.plugins.desktop as { frameGovernor?: unknown } | undefined)?.frameGovernor === false ? { frameGovernor: false } : {}),
+    ...(start.frameGovernor === false || (o.config.plugins.desktop as { frameGovernor?: unknown } | undefined)?.frameGovernor === false ? { frameGovernor: false as const } : {}),
     // The package version it is built with, for the app to show (host info `appVersion`).
     ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}) };
   const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
