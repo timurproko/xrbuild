@@ -192,7 +192,7 @@ export async function followPanelPreparation(origin=location.origin,state=null) 
 export function menuKeyboard(event,menu,close) {
   if(event.key==='Escape'){event.preventDefault();close();return;}
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
-  const items=[...menu.querySelectorAll('[role="menuitem"]')].filter(el=>!el.disabled&&!el.hidden),at=items.indexOf(menu.ownerDocument.activeElement);
+  const items=[...menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].filter(el=>!el.disabled&&!el.hidden),at=items.indexOf(menu.ownerDocument.activeElement);
   if(!items.length)return;event.preventDefault();
   const next=event.key==='Home'?0:event.key==='End'?items.length-1:at<0?0:(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
   items[next].focus();

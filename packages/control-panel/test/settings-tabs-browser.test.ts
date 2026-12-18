@@ -79,7 +79,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await sleep(400);
     const underline = (list: string) => evaluate(`(() => { const l = document.querySelector('${list}'), i = l.querySelector('.xrb-tab-indicator'), s = i && getComputedStyle(i), on = getComputedStyle(l.querySelector('[role="tab"][aria-selected="true"]')), off = getComputedStyle(l.querySelector('[role="tab"][aria-selected="false"]'));
       const head = l.closest('.settings-owner-heading') ?? l;
-      return { shown: !!i && !i.hidden && i.getBoundingClientRect().width > 0, onBorder: !!i && Math.round(i.getBoundingClientRect().bottom) === Math.round(head.getBoundingClientRect().bottom), background: s?.backgroundColor, height: s?.height, radius: s?.borderRadius, on: [on.color, on.fontWeight, on.fontSize, on.letterSpacing, on.textTransform], off: [off.color, off.fontWeight, off.fontSize, off.letterSpacing, off.textTransform] }; })()`);
+      const insideClip = getComputedStyle(l).overflowY === 'visible' || i.getBoundingClientRect().bottom <= l.getBoundingClientRect().top + l.clientHeight + 0.5;
+      return { shown: !!i && !i.hidden && insideClip && i.getBoundingClientRect().width > 0, onBorder: !!i && Math.round(i.getBoundingClientRect().bottom) === Math.round(head.getBoundingClientRect().bottom), background: s?.backgroundColor, height: s?.height, radius: s?.borderRadius, on: [on.color, on.fontWeight, on.fontSize, on.letterSpacing, on.textTransform], off: [off.color, off.fontWeight, off.fontSize, off.letterSpacing, off.textTransform] }; })()`);
     assert.deepEqual(await underline('.component-settings-card .settings-section-tabs'), await underline('.project-workflow-tabs'), 'the selected settings tab looks like the selected RUN / BUILD tab');
     assert.equal((await underline('.component-settings-card .settings-section-tabs') as any).shown, true);
     // No empty band: General's first field starts right under the header row.

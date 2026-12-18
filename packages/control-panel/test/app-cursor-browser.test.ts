@@ -211,7 +211,7 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     const run = { ...f.server.panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
     (f.server.panel.runner as any).s = run; f.server.hub.send('run', run);
     await until(`document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.disabled === true`, 'General\'s Display locks during the run');
-    await evaluate(`window.__cursorPuts = []; const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith('/runtime-settings') && o?.method === 'PUT') window.__cursorPuts.push([o?.method, o?.body]); return f0(u, o); }`);
+    await evaluate(`window.__cursorPuts = []; const f0 = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith('/runtime-settings') && o?.method === 'PUT') window.__cursorPuts.push(JSON.parse(o.body)); return f0(u, o); }`);
     const live = await geometry();
     assert.deepEqual(live.disabled, [false, false, false, null], 'Cursor and Scale stay enabled while the app runs');
     const liveValue = async (key: 'cursor' | 'cursorScale', value: unknown) => {
@@ -224,9 +224,10 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot').disabled`), false, 'Dot stays enabled while the app runs');
     await evaluate(`document.querySelector('#settings-cursor-dot').click()`); await liveValue('cursor', 'ring-dot');
     await slide(1.5); await liveValue('cursorScale', 1.5);
-    const puts = await evaluate('window.__cursorPuts') as [string, string][];
-    assert.ok(puts.length >= 2 && puts.every(([method]) => method === 'PUT'), `the changes go to the live cursor route (${JSON.stringify(puts)})`);
-    assert.deepEqual(JSON.parse(puts.at(-1)![1]), { run: run.startedMs, cursor: { cursorScale: 1.5 } });
+    assert.deepEqual(await evaluate('window.__cursorPuts'), [
+      { run: run.startedMs, cursor: { cursor: 'ring' } }, { run: run.startedMs, cursor: { cursor: 'ring-dot' } },
+      { run: run.startedMs, cursor: { cursorScale: 1.5 } },
+    ]);
     assert.deepEqual(f.server.panel.runtimeSettings('launcher')?.cursor, { cursor: 'ring-dot', cursorScale: 1.5 });
     await saved('cursor', 'system'); await saved('cursorScale', 5);
     // The running app's read is scoped to its run: a bare project id gets nothing.

@@ -989,12 +989,12 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-title-progress { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Fullscreen display menu: one item per display, its size muted under the name, the chosen one ticked on the right like a dropdown option. */
 .menu.xrb-fullscreen-screens { width: max-content; max-width: calc(100vw - 16px); }
-.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"]) { display: flex; align-items: center; gap: 10px; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: nowrap; }
+:is(.xrb-choice-menu, .xrb-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"]) { display: flex; align-items: center; gap: 10px; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: nowrap; }
 .xrb-fullscreen-screens .xrb-screen-text { display: flex; flex-direction: column; gap: 2px; margin-right: 10px; }
 .xrb-fullscreen-screens .xrb-screen-size { font-size: .8rem; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])::after { content: ""; flex: none; width: 7px; height: 4px; margin-left: auto; padding-left: 0; border: solid transparent; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
-.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] { color: var(--accent); }
-.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after { border-color: currentColor; }
+:is(.xrb-choice-menu, .xrb-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])::after { content: ""; flex: none; width: 7px; height: 4px; margin-left: auto; padding-left: 0; border: solid transparent; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+:is(.xrb-choice-menu, .xrb-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] { color: var(--accent); }
+:is(.xrb-choice-menu, .xrb-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after { border-color: currentColor; }
 
 /* Controller map: both controllers drawn with one colour-coded callout per input slot (controller-map.js). The input
    colours reference the theme tokens; strokes use currentColor, so both themes work. */

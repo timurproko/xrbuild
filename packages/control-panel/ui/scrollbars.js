@@ -120,7 +120,7 @@ export function installOverlayScrollbars(doc = document) {
     for (const element of candidates) if (element && !regions.has(element)) {regions.set(element,[]);resize.observe(element);}
   }
   const SIDE_PANELS = '.xrb-workspace-sidebar, .debug-panel, .hands-panel';
-  function viewport(element, isPage) {
+  function viewport(element, isPage, inset) {
     // Bars of the page and of anything on it end above the bottom chrome (the status bar and an open console), which
     // float over the page; only the chrome's own scrollers draw inside it.
     const onPage = isPage || !element.closest('.xrb-status-bar, .xrb-console');
@@ -157,9 +157,15 @@ export function installOverlayScrollbars(doc = document) {
       let area = null;
       if (panel && panel !== element) {
         const card = panel.getBoundingClientRect(),own = element.getBoundingClientRect();
-        const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .xrb-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
+        // Lists already start below all fixed rows, including search and filters. Align the painted track
+        // to that scrollport (update adds the overlay inset), rather than guessing which row is the title.
+        let top = own.top - inset;
+        if (!element.matches('.xrb-sidebar-list')) {
+          const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .xrb-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
+          top = (heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16;
+        }
         const bottom = card.bottom - panel.clientTop - 16;
-        area = {top:(heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16,
+        area = {top,
           bottom: element.nextElementSibling?.matches('.xrb-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
       }
       for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
@@ -185,7 +191,7 @@ export function installOverlayScrollbars(doc = document) {
     const inset = parseFloat(tokens.getPropertyValue('--xrb-scrollbar-inset')) || 2;
     const minimum = parseFloat(tokens.getPropertyValue('--xrb-scrollbar-min')) || 24;
     for (const [element,bars] of regions) {
-      const isPage = element === doc.scrollingElement,style = win.getComputedStyle(element),box = viewport(element,isPage);
+      const isPage = element === doc.scrollingElement,style = win.getComputedStyle(element),box = viewport(element,isPage,inset);
       const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-xrb-scrollbar="none"]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
       const axes = {y:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowY)) && !/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1,
         x:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowX)) && !/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1};

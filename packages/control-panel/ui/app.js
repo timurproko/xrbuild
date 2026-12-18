@@ -41,7 +41,7 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {busyAfter,switchWithSides,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {busyAfter,switchWithSides,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,fieldFocusSelector,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
@@ -94,6 +94,7 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
+  pluginSort: localStorage.getItem('panel.pluginSort') === 'name' ? 'name' : 'type',
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -170,13 +171,13 @@ const settingsWriter = new SettingsWriter({
     representProject(id);
     const appErrors = error.data?.fields?.filter(field => field.field === 'appSettingValues' || field.field.startsWith('appSettingValues.')) ?? [];
     if (selected()?.id === id) {
+      // A generic refusal has no field list. The optimistic and rolled-back manifests identify the affected rows.
+      restoreAppSettingsFields(previous, selected().manifest);
       if (appErrors.length) {
-        restoreAppSettingsFields(previous, selected().manifest);
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
       } else {
-        renderDetail(true);
-        for (const owner of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(owner);
+        renderSettingsRollback();
       }
     }
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
@@ -1259,6 +1260,7 @@ const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
+  $('#plugin-sort').setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 
@@ -1349,7 +1351,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   await saveLayout(l);
 }));
 // A colour swatch opens its own popover (a .menu) on this same click; closing menus here would hide it at once.
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, #plugin-sort, .dropdown, [data-component-color]')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -1620,7 +1622,7 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
-async function applyAppRunSetting(p, id, value, rangeInput) {
+async function applyAppRunSetting(p, id, value, slider) {
   const held = liveEditsOf(p, 'appSettings'), { edits, startedMs } = held;
   const active = () => projectRunning(p) && state.run.startedMs === startedMs;
   const show = () => {
@@ -1631,7 +1633,7 @@ async function applyAppRunSetting(p, id, value, rangeInput) {
   const ticket = edits.begin({ app: { [id]: value } });
   show();
   state.dirty = false;
-  if (!rangeInput) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
+  if (!slider) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
   // Send in gesture order so an older value cannot reach the server last.
   held.running = (held.running ?? Promise.resolve()).then(async () => {
     if (!active()) return;
@@ -1644,10 +1646,9 @@ async function applyAppRunSetting(p, id, value, rangeInput) {
       show();
       toast({ id: `runtime-app-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
       if (active() && selected()?.id === p.id) {
-        if (rangeInput?.isConnected && rangeInput.value === String(value)) {
-          rangeInput.value = String(runOverrides(p)?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings.find(s => s.id === id)?.default);
-          refreshAppSettingRange(rangeInput);
-        } else if (!rangeInput?.isConnected) renderDetailAfterPress(true);
+        // A projects refresh may already have replaced the row that sent this edit.
+        if (slider) restoreNumberSlider($('#component-settings')?.elements.namedItem(`appSettings.${id}`));
+        else renderSettingsRollback();
       }
     }
   });
@@ -1692,7 +1693,8 @@ async function applyRunOverride(p, kind, changed) {
   } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
-    toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
+    toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
+    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback('cursorScale' in changed ? 'cursorScale' : undefined);
   }
 }
 /**
@@ -3457,7 +3459,7 @@ async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
   catch (error) {
     ended();
     if (error.data?.details?.reason === 'monitor-handle') await loadMonitors().catch(() => {});
-    if (selected()?.id === id) { renderDetail(true); for (const dropdown of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(dropdown); }
+    if (selected()?.id === id) renderSettingsRollback(name);
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
     toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
     return false;
@@ -3637,8 +3639,7 @@ function cursorSettingsField(p) {
   // Ring's Dot switch (the Debug Overlay's switch control): an option of that cursor only, on the next row.
   const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
   const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''}></span></span>`, { tag: 'div' }) : '';
-  const bounds = `min="${range.min}" max="${range.max}" step="${range.step}"`;
-  const scaleField = renderField('<span id="settings-cursor-scale-label">Scale</span>', `<span class="cursor-scale-row"><input type="number" name="cursorScale" id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label" ${bounds} value="${scale}" required><input type="range" class="xrb-range" data-cursor-scale-range aria-label="Scale slider" ${bounds} value="${scale}"></span>`, { tag: 'div' });
+  const scaleField = numberSliderField('Scale', 'cursorScale', range, scale);
   // Row 1: Cursor and its preview fill the first column, Scale (the panel's number field and slider) the second. Row 2, only
   // when the chosen cursor has options of its own (Ring's Dot), starts under Cursor; later such options follow on it.
   // Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
@@ -3689,16 +3690,77 @@ function renderingSettingsField(p, { divider = false } = {}) {
   return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
-function refreshAppSettingRange(input) {
-  const unit = input.dataset.appSettingRange;
-  if (unit === undefined) return;
-  const text = `${input.value}${unit}`;
-  input.parentElement.querySelector('[data-app-setting-value]').textContent = text;
-  if (unit) input.setAttribute('aria-valuetext', text);
+// Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it.
+function numberSliderField(label, name, range, value, { disabled = false, title = '', error = '' } = {}) {
+  const scale = name === 'cursorScale', unit = range.unit ?? '', shown = esc(`${value}${unit}`);
+  const attrs = `min="${range.min}" max="${range.max}" step="${range.step}" value="${value}"${disabled ? ` disabled title="${esc(title)}"` : ''}`;
+  const numberLabel = scale ? 'id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label"' : `aria-label="${label} value"`;
+  const sliderLabel = scale ? 'data-cursor-scale-range aria-label="Scale slider"' : `data-xrb-range-fill data-app-setting-range="${esc(unit)}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}`;
+  return renderField(scale ? '<span id="settings-cursor-scale-label">Scale</span>' : label, `<span class="${scale ? 'cursor-scale-row' : 'app-setting-range-row'}">
+    <input type="number" name="${name}" ${numberLabel} ${attrs} required${error ? ' aria-invalid="true"' : ''}>
+    <input type="range" class="xrb-range" ${sliderLabel} ${attrs}>
+    ${scale ? '' : `<span data-app-setting-value aria-hidden="true">${shown}</span>`}</span>`, { tag: 'div', error });
+}
+function wireNumberSlider(slider) {
+  const number = slider.parentElement.querySelector('input[type="number"]');
+  slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
+  slider.addEventListener('change', () => number.dispatchEvent(new Event('change', { bubbles: true })));
+  number.addEventListener('input', () => { if (number.validity.valid) syncNumberSlider(number); });
+  number.addEventListener('blur', () => {
+    // Reverting the text before blur fires no change. Finish the form edit against the latest project.
+    if (state.dirty) discardNumberEdit(number);
+  });
+  syncNumberSlider(number);
+}
+function clearAppSettingError(input) {
+  if (!state.fieldErrors[input.name]) return;
+  delete state.fieldErrors[input.name];
+  setFieldError(input);
+  // Initial errors from renderField sit outside the compound control.
+  input.closest('.xrb-field-label')?.querySelector(':scope > .field-error')?.remove();
+}
+function currentNumberValue(number) {
+  const p = runProject(selected());
+  if (!p?.manifest) return;
+  const live = runOverrides(p);
+  if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
+  const id = number.name.slice('appSettings.'.length);
+  return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
+}
+function restoreNumberSlider(number) {
+  if (!number?.matches('input[type="number"]') || !number.closest('.cursor-scale-row, .app-setting-range-row')) return;
+  const value = currentNumberValue(number);
+  if (value === undefined) return;
+  if (!state.dirty || document.activeElement !== number) number.value = String(value);
+  number.defaultValue = String(value);
+  syncNumberSlider(number, value);
+}
+function discardNumberEdit(number) {
+  state.dirty = false;
+  if (!state.detailRefreshPending) return restoreNumberSlider(number);
+  // A press on a different stepper can cause this blur. Give it the new value before the click runs,
+  // but leave its button in place until the press (or the browser's Tab navigation) has finished.
+  number.form.querySelectorAll(':is(.cursor-scale-row, .app-setting-range-row) input[type="number"]').forEach(restoreNumberSlider);
+  setTimeout(() => { if (number.isConnected && state.detailRefreshPending) renderDetailAfterPress(); });
+}
+function renderSettingsRollback(name) {
+  // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.
+  if (name) restoreNumberSlider($(`#component-settings input[type="number"][name="${CSS.escape(name)}"]`));
+  renderDetail();
+  for (const dropdown of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(dropdown);
+}
+function syncNumberSlider(number, value = number.value) {
+  const slider = number.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
+  if (!slider) return;
+  slider.value = value;
+  if (slider.hasAttribute('data-cursor-scale-range')) return showCursorPreviewScale(slider.valueAsNumber);
+  const unit = slider.dataset.appSettingRange, text = `${slider.value}${unit}`;
+  slider.parentElement.querySelector('[data-app-setting-value]').textContent = text;
+  if (unit) slider.setAttribute('aria-valuetext', text);
 }
 // Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
 function restoreAppSettingsFields(previous, saved) {
-  for (const setting of saved.appSettings ?? []) {
+  for (const setting of saved?.appSettings ?? []) {
     const name = setting.id;
     const optimistic = previous?.appSettingValues?.[name] ?? setting.default;
     const restored = saved.appSettingValues?.[name] ?? setting.default;
@@ -3707,9 +3769,10 @@ function restoreAppSettingsFields(previous, saved) {
     if (!input || input.disabled) continue;
     if (setting.type === 'toggle') {
       if (input.checked === optimistic) input.checked = restored;
+    } else if (input.closest('.app-setting-range-row')) {
+      restoreNumberSlider(input);
     } else if (input.value === String(optimistic)) {
       input.defaultValue = input.value = String(restored);
-      refreshAppSettingRange(input);
       const dropdown = input.closest('.dropdown');
       if (dropdown) refreshDropdown(dropdown);
     }
@@ -3745,8 +3808,7 @@ function appSettingsField(p) {
     }
     const bounds = `min="${setting.min}" max="${setting.max}" step="${setting.step}"`;
     if (hasAppSettingSlider(setting)) {
-      const unit = setting.unit ?? '', shown = esc(`${value}${unit}`), error = !disabled && state.fieldErrors[name];
-      return renderField(label, `<span class="app-setting-range-row"><input type="range" class="xrb-range" data-xrb-range-fill data-app-setting-range="${esc(unit)}" name="${name}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}${error ? ' aria-invalid="true"' : ''} title="${esc(title)}" ${bounds} value="${value}" ${lock}><span data-app-setting-value aria-hidden="true">${shown}</span></span>`, { error });
+      return numberSliderField(label, name, setting, value, { disabled, title, error: !disabled && state.fieldErrors[name] });
     }
     return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" ${bounds} value="${value}" required ${lock}>`);
   });
@@ -3910,6 +3972,7 @@ function renderDetail(force = false) {
   const p = selected();
   // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
   if (state.dirty && !force) {
+    state.detailRefreshPending = true;
     if (!p?.manifest) syncRunDock(p);
     return;
   }
@@ -3921,6 +3984,8 @@ function renderDetail(force = false) {
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
+  const focusTarget = state.detailRefreshPending && !force && document.activeElement?.closest('#component-settings') && fieldFocusSelector(document.activeElement);
+  state.detailRefreshPending = false;
   state.dirty = false;
   ensureRunSettings(p);
   const el = $('#detail');
@@ -4051,13 +4116,9 @@ function renderDetail(force = false) {
 
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(rp, event.target.checked));
-  // Scale's slider and number field move together and resize the preview as they go; letting go saves (the number's change).
-  const cursorScaleNumber = $('#settings-cursor-scale'), cursorScaleSlider = $('[data-cursor-scale-range]');
-  // The preview's size is set here, before the first paint (the page keeps no inline styles in its markup).
-  if (cursorScaleNumber) showCursorPreviewScale(Number(cursorScaleNumber.value));
-  cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
-  cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
-  cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });
+  el.querySelectorAll('[data-cursor-scale-range], [data-app-setting-range]').forEach(wireNumberSlider);
+  // The number steppers are installed by a mutation observer after the form is inserted.
+  if (focusTarget) queueMicrotask(() => { if (document.activeElement === document.body) el.querySelector('#component-settings')?.querySelector(focusTarget)?.focus({ preventScroll: true }); });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
   const displayInput = $('#component-settings [name="display"]');
@@ -4231,20 +4292,19 @@ function renderDetail(force = false) {
     form.addEventListener('pointerdown', beginRange);
     form.addEventListener('input', action(async ({ target: input }) => {
       if (input.name) state.dirty = true;
-      if (input.matches('[data-app-setting-text], [data-app-setting-range]') && state.fieldErrors[input.name]) {
-        delete state.fieldErrors[input.name]; setFieldError(input);
-      }
+      if (input.matches('[data-app-setting-text]')) clearAppSettingError(input);
       if (!input.matches('[data-app-setting-range]') || input.disabled) return;
       const project = rangeProject();
       if (!project || project.readOnly) return;
-      refreshAppSettingRange(input);
+      const number = input.parentElement.querySelector('input[type="number"]');
+      clearAppSettingError(number);
       const run = appSettingRun(project);
       if (!rangeRun.has(input)) rangeRun.set(input, run);
-      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), input.name, input);
+      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name);
     }));
     form.addEventListener('keydown', event => {
       beginRange(event);
-      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text]')) return;
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], :is(.cursor-scale-row, .app-setting-range-row) input[type="number"]')) return;
       event.preventDefault();
       event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
     });
@@ -4265,14 +4325,22 @@ function renderDetail(force = false) {
       // Debug layouts are the app's Run values, saved by the Debug module's adapter (which also keeps a run's change to that run).
       if (event.target.name === 'debugLayouts') { await activity.debug.setLayouts(p, JSON.parse(event.target.value || '[]')); return; }
       const input = event.target;
-      if (input.matches('[data-app-setting-range]')) {
-        const project = rangeProject(), run = rangeRun.get(input);
-        rangeRun.delete(input);
+      const slider = input.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
+      if (slider) {
+        const project = rangeProject(), run = rangeRun.get(slider);
+        rangeRun.delete(slider);
         if (!project) return;
         if (run !== undefined && run !== appSettingRun(project)) { state.dirty = false; renderDetailAfterPress(true); return; }
         if (run != null) return; // Live input already applied.
-        refreshAppSettingRange(input);
-        await saveSettings(project, new FormData(form), input.name, input);
+        // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
+        const scale = input.name === 'cursorScale';
+        if (!input.validity.valid && (!scale || !input.value || Number(input.defaultValue) !== currentNumberValue(input))) {
+          discardNumberEdit(input); return;
+        }
+        clearAppSettingError(input);
+        input.defaultValue = input.value;
+        syncNumberSlider(input);
+        await saveSettings(runProject(project), new FormData(form), input.name);
         return;
       }
       await saveSettings(p, new FormData(form), input.name);
@@ -4415,7 +4483,7 @@ async function saveRenderEdit(p, patch) {
     return { ...values, render: { preset: patch.preset } };
   }));
 }
-async function saveSettings(p, form, changedName, rangeInput) {
+async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
@@ -4448,17 +4516,21 @@ async function saveSettings(p, form, changedName, rangeInput) {
     m.controllerMapping = id;
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
-    // The app's cursor style and scale, for its runs and packages. They stay live during a run, and then change that run only.
-    // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
-    const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
-    if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
-    const cursor = style === 'ring' && dot ? 'ring-dot' : style, range = cursorScaleRange();
-    const typed = Number.parseFloat(get('cursorScale'));
-    const scale = Number.isFinite(typed) ? Number((Math.round(Math.min(range.max, Math.max(range.min, typed)) / range.step) * range.step).toFixed(1)) : p.manifest?.cursorScale;
-    const choice = { cursor, ...(typeof scale === 'number' ? { cursorScale: scale } : {}) };
-    // During a run only the changed field goes to that run (temporary), so it never undoes another live choice.
-    if (projectRunning(p)) { await applyRunOverride(p, 'cursor', changedName === 'cursorScale' ? { cursorScale: scale } : { cursor }); return; }
-    await saveRunChoice(p.id, () => runSettings.edit(p.id, (view) => runGroupValues(view.values, 'mouse', choice))); return;
+    // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.
+    let patch;
+    if (changedName === 'cursorScale') {
+      const range = cursorScaleRange(), typed = Number.parseFloat(get('cursorScale'));
+      if (!Number.isFinite(typed)) return;
+      const bounded = Math.min(range.max, Math.max(range.min, typed));
+      patch = { cursorScale: Number((Math.round(bounded / range.step) * range.step).toFixed(1)) };
+    } else {
+      // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+      const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+      if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+      patch = { cursor: style === 'ring' && dot ? 'ring-dot' : style };
+    }
+    if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
+    await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
@@ -4471,15 +4543,16 @@ async function saveSettings(p, form, changedName, rangeInput) {
     const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
-    if ((setting.type === 'text' || rangeInput) && value === prior) { state.dirty = false; return; }
+    const slider = hasAppSettingSlider(setting);
+    if ((setting.type === 'text' || slider) && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
-    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, rangeInput);
+    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
     const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
     for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
     state.dirty = false;
-    if (!rangeInput) renderDetailAfterPress(true);
+    if (!slider) renderDetailAfterPress(true);
     await saving;
     return;
   }
@@ -5294,11 +5367,37 @@ function pluginSections(plugins) {
   return groups.filter(group => group.items.length);
 }
 
-function renderManagedPlugins() {
-  const nav = $('#plugin-nav');
-  const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  const empty = !state.managedPlugins.length;
-  $('#plugin-details').hidden = empty;
+const pluginSortButton = $('#plugin-sort'), pluginSortMenu = $('#plugin-sort-menu');
+pluginSortButton.addEventListener('click', () => {
+  if (!pluginSortMenu.hidden) return closeMenu();
+  closeMenu();
+  for (const option of pluginSortMenu.querySelectorAll('[data-sort]')) {
+    option.setAttribute('aria-checked', String(option.dataset.sort === state.pluginSort));
+  }
+  pluginSortButton.setAttribute('aria-expanded', 'true');
+  openFloating(pluginSortMenu, { anchor: pluginSortButton, align: 'end', focus: false });
+  pluginSortMenu.querySelector('[aria-checked="true"]').focus();
+});
+const dismissPluginSort = () => { closeMenu(); pluginSortButton.focus(); };
+pluginSortMenu.addEventListener('keydown', event => {
+  if (event.key === 'Tab') dismissPluginSort();
+  else menuKeyboard(event, pluginSortMenu, dismissPluginSort);
+});
+pluginSortMenu.addEventListener('click', event => {
+  const sort = event.target.closest('[data-sort]')?.dataset.sort;
+  if (!sort) return;
+  dismissPluginSort();
+  if (state.pluginSort === sort) return;
+  state.pluginSort = sort;
+  localStorage.setItem('panel.pluginSort', sort);
+  renderPluginList(); // Keep the selected plugin and any unsaved fields in its detail pane intact.
+});
+
+function renderPluginList() {
+  const nav = $('#plugin-nav'), list = nav.querySelector('.nav-list');
+  const scroll = list?.scrollTop ?? 0;
+  const compare = (a, b) => (state.pluginSort === 'type' && managerType(a).localeCompare(managerType(b)))
+    || managerName(a).localeCompare(managerName(b));
   const row = (p) => {
     const issue = pluginIssue(p);
     const pill = issue ? `<span class="pill"><span class="run-dot plugin-issue ${issue.tone}" data-tooltip="${esc(issue.label)}" aria-label="${esc(issue.label)}"></span></span>` : '';
@@ -5307,15 +5406,21 @@ function renderManagedPlugins() {
       'data-plugin': p.id, 'aria-current': p.id === state.managedId, 'aria-label': p.enabled ? null : `${managerName(p)}, disabled`,
     });
   };
-  nav.innerHTML = sidebarList(empty ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
-    sidebarSection(items.map(row).join(''), { heading: name })).join(''));
+  const empty = !state.managedPlugins.length;
+  $('#plugin-details').hidden = empty;
+  list?.remove();
+  nav.insertAdjacentHTML('beforeend', sidebarList(empty ? sidebarEmpty('No plugins installed yet.') : pluginSections(state.managedPlugins).map(({ name, items }) =>
+    sidebarSection(items.sort(compare).map(row).join(''), { heading: name })).join('')));
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
     state.managedId = b.dataset.plugin;
     localStorage.setItem('panel.managedPlugin', state.managedId);
     renderManagedPlugins();
   }));
+}
 
+function renderManagedPlugins() {
+  renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   const el = $('#plugin-detail');
   if (!p) { el.innerHTML = ''; return; }

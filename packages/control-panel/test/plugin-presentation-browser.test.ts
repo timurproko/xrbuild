@@ -40,6 +40,21 @@ test('Plugins omit empty Settings and render Debug through the manifest emoji pa
         await evaluate(`(()=>{const hands=document.querySelector('[data-plugin="bundled:input-hands"] .plugin-symbol-emoji');return [getComputedStyle(hands).filter,getComputedStyle(hands).fontFamily]})()`), 'Debug uses the same tint/font rendering as Hands');
       await evaluate(`document.querySelector('[data-plugin="bundled:publisher-webxr"]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), true, 'populated plugin settings remain');
+
+      const order = () => evaluate(`[...document.querySelectorAll('#plugin-nav [data-plugin]')].map(row => [row.querySelector('.meta').textContent, row.querySelector('.name').textContent])`) as Promise<[string, string][]>;
+      const byType = await order();
+      assert.deepEqual(byType, [...byType].sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y)));
+      await evaluate(`window.detail = document.querySelector('#plugin-detail .settings-owner-heading'); document.querySelector('#plugin-sort').click()`);
+      assert.equal(await evaluate(`document.activeElement.dataset.sort`), 'type');
+      await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); document.activeElement.click()`);
+      assert.equal(await evaluate(`document.activeElement.id === 'plugin-sort' && window.detail.isConnected`), true);
+      const byName = [...byType].sort((a, b) => a[1].localeCompare(b[1]));
+      assert.notDeepEqual(byName, byType);
+      assert.deepEqual(await order(), byName);
+      await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-plugin="bundled:debug"]')`);
+      assert.deepEqual(await order(), byName);
+      await evaluate(`document.querySelector('#plugin-sort').click()`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#plugin-sort-menu [role=menuitemradio][aria-checked=true]')].map(item => item.dataset.sort)`), ['name']);
     });
   } finally { await panel.close(); }
 });

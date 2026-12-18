@@ -12,7 +12,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-card-fields > .settings-section { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
 .settings-card-fields > .settings-boolean-field { grid-column: 1 / -1; }
-.settings-section { margin: 4px 0 0; }
+.settings-section, .settings-subgroup.xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
@@ -175,8 +175,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
 /* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* Toolbar: platform choices, display/run options and Open JSON…, which keeps the top-right
-   corner; when the card is narrow, the run options move to a second line together, left-aligned. */
+/* When the card is narrow the options wrap together, keeping Dev server right-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: 8px; }
@@ -184,8 +183,9 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .platform-switch { gap: var(--xrb-space-field); }
 .platform-switch .platform-title { font-size: .78rem; color: var(--muted); font-weight: 500; }
 .platform-switch .state { justify-self: start; }
-/* Fullscreen, 2D and Dev server follow the Platform tabs on the same row. */
+/* Only Run pushes its options to the far edge. */
 .settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.settings-tools:has(#act-dev) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {
@@ -282,6 +282,7 @@ dialog.ask .log { max-height: 200px; }
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
 #settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: .5; filter: grayscale(1); }
 #plugin-nav .proj.plugin-disabled.selected { background: var(--surface-2); }
+#plugin-sort { margin-inline: auto var(--xrb-edge-icon-pull); }
 #plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--fg); }
 .hero-tag { display: flex; gap: 6px; }
 
@@ -447,10 +448,14 @@ dialog.ask .log { max-height: 200px; }
 .cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--xrb-select-h); height: var(--xrb-select-h); }
 .cursor-preview img { display: block; flex: 0 0 auto; width: auto; }
 .cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
-.cursor-scale-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; height: var(--xrb-select-h); }
-.cursor-scale-row > .xrb-number-control { min-width: 0; }
-.app-setting-range-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--xrb-space-stack); min-height: var(--xrb-select-h); }
-.app-setting-range-row > [data-app-setting-value] { grid-column: 2; grid-row: 1; min-inline-size: 4ch; text-align: end; color: var(--fg); font-variant-numeric: tabular-nums; }
+.cursor-scale-row, .app-setting-range-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; min-height: var(--xrb-select-h); }
+:is(.cursor-scale-row, .app-setting-range-row) > .xrb-number-control { min-width: 0; }
+.app-own-settings { container-type: inline-size; }
+@container (max-width: 500px) {
+  .settings-grid > :has(.app-setting-range-row) { grid-column: 1 / -1; }
+}
+.app-setting-range-row { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
+.app-setting-range-row > [data-app-setting-value] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; min-inline-size: 4ch; text-align: end; color: var(--fg); font-variant-numeric: tabular-nums; }
 .app-setting-range-row > .field-error { grid-column: 1 / -1; }
 
 /* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */
@@ -458,13 +463,16 @@ dialog.ask .log { max-height: 200px; }
 .settings-owner-heading > .run-presets:empty { display: none; }
 .component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
 .settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: 8px; }
-/* Compact, the tabs scroll sideways rather than wrap. */
-.component-settings-card > .settings-owner-heading > .settings-section-tabs { overflow-x: auto; scrollbar-width: none; }
+/* Compact tabs scroll sideways. Include the heading divider in the scrollport so it cannot clip the underline. */
+.component-settings-card > .settings-owner-heading > .settings-section-tabs {
+  overflow-x: auto; scrollbar-width: none;
+  margin-bottom: calc(-1 * var(--xrb-tab-underline-h)); padding-bottom: var(--xrb-tab-underline-h);
+  --xrb-tab-underline-bottom: 0px;
+}
 .settings-section-tabs > .xrb-tab { flex: none; }
 .settings-section-tabs > [draggable="true"] { cursor: grab; }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
 .settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.settings-subgroup.xrb-section-divider { padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
 .settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 .settings-subgroup-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .settings-subgroup-heading > h3 { flex: 1 1 auto; }

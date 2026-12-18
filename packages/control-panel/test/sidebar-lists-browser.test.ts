@@ -52,6 +52,21 @@ test('left list sidebars share Apps geometry without sharing selection or search
         addGap: footer ? round(box(footer).top-box(list.lastElementChild).bottom) : null,
         emptyWidth: a ? round(box(list.querySelector('.xrb-sidebar-list-empty') ?? first).width-box(first).width) : 0 };
     })()`);
+    const checkListTrack = async (selector: string) => {
+      const nav = `document.querySelector('${selector}')`;
+      const header = `${nav}.querySelector('.nav-tabs, .xrb-workspace-sidebar-heading')`;
+      const list = `${nav}.querySelector('.xrb-sidebar-list')`;
+      const top = await evaluate(`${header}.getBoundingClientRect().top`);
+      await until(`(() => {
+        const list = ${list}, bar = document.querySelector('.xrb-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
+        return !!bar && Math.abs(bar.getBoundingClientRect().top - list.getBoundingClientRect().top) < 1
+          && bar.getBoundingClientRect().top >= ${header}.getBoundingClientRect().bottom;
+      })()`);
+      await evaluate(`${list}.scrollTop = 25`);
+      assert.equal(await evaluate(`${list}.scrollTop`), 25);
+      assert.equal(await evaluate(`${header}.getBoundingClientRect().top`), top, 'only the list scrolls');
+      await evaluate(`${list}.scrollTop = 0`);
+    };
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 12, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
@@ -90,6 +105,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
       return { y, inset: Math.round(card.getBoundingClientRect().bottom - bottom - parseFloat(style.borderBottomWidth)),
         visible: document.elementFromPoint(x + width / 2, y + height / 2) === button };
     })()`);
+    await checkListTrack('#projects');
     const top = await footer();
     assert.equal(top.visible, true, 'New project is visible before scrolling');
     assert.equal(top.inset, 18);
@@ -128,7 +144,14 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.equal((await footer()).visible, true, 'page scrolling can reveal New project on a short viewport');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
+    assert.equal(await evaluate(`document.querySelector('#plugin-details').hidden`), false);
     assert.deepEqual(await measure('#plugin-nav'), grouped);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 360, deviceScaleFactor: 1, mobile: false });
+    await checkListTrack('#plugin-nav');
+    // A taller filter area between the title and list must not extend the track into the fixed rows.
+    await evaluate(`document.querySelector('#plugin-nav .xrb-workspace-sidebar-heading').style.marginBottom = '36px'`);
+    await checkListTrack('#plugin-nav');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:tester"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#plugin-nav [aria-current="true"]').dataset.plugin`), 'bundled:tester');
     await navigate(`${panel.url}settings/`, `!!document.querySelector('#settings-nav [data-settings-filter="all"]')`);
@@ -139,6 +162,22 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.deepEqual(await measure('#states'), grouped);
     await evaluate(`document.querySelector('#states [data-state="message"]').click()`);
     await until(`document.querySelector('#states [data-state="message"]').getAttribute('aria-pressed')==='true' && new URLSearchParams(location.search).get('state')==='message'`);
+  });
+});
+
+test('sorting an empty Plugins sidebar keeps the empty message and hides details', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'empty-plugins' });
+  const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  onTeardown(t, () => panel.close());
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const list = `document.querySelector('#plugin-nav .nav-list')`;
+    await navigate(`${panel.url}plugins/`, `!!${list}`);
+    const inventory = () => evaluate(`[${list}.textContent.trim(), document.querySelector('#plugin-details').hidden]`);
+    assert.deepEqual(await inventory(), ['No plugins installed yet.', true]);
+    await evaluate(`document.querySelector('#plugin-sort').click(); document.querySelector('#plugin-sort-menu [data-sort="name"]').click()`);
+    assert.deepEqual(await inventory(), ['No plugins installed yet.', true]);
   });
 });
 
