@@ -52,6 +52,21 @@ test('left list sidebars share Apps geometry without sharing selection or search
         addGap: footer ? round(box(footer).top-box(list.lastElementChild).bottom) : null,
         emptyWidth: a ? round(box(list.querySelector('.xrb-sidebar-list-empty') ?? first).width-box(first).width) : 0 };
     })()`);
+    const checkListTrack = async (selector: string) => {
+      const nav = `document.querySelector('${selector}')`;
+      const header = `${nav}.querySelector('.nav-tabs, .xrb-workspace-sidebar-heading')`;
+      const list = `${nav}.querySelector('.xrb-sidebar-list')`;
+      const top = await evaluate(`${header}.getBoundingClientRect().top`);
+      await until(`(() => {
+        const list = ${list}, bar = document.querySelector('.xrb-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
+        return !!bar && Math.abs(bar.getBoundingClientRect().top - list.getBoundingClientRect().top) < 1
+          && bar.getBoundingClientRect().top >= ${header}.getBoundingClientRect().bottom;
+      })()`);
+      await evaluate(`${list}.scrollTop = 25`);
+      assert.equal(await evaluate(`${list}.scrollTop`), 25);
+      assert.equal(await evaluate(`${header}.getBoundingClientRect().top`), top, 'only the list scrolls');
+      await evaluate(`${list}.scrollTop = 0`);
+    };
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 12, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
@@ -90,6 +105,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
       return { y, inset: Math.round(card.getBoundingClientRect().bottom - bottom - parseFloat(style.borderBottomWidth)),
         visible: document.elementFromPoint(x + width / 2, y + height / 2) === button };
     })()`);
+    await checkListTrack('#projects');
     const top = await footer();
     assert.equal(top.visible, true, 'New project is visible before scrolling');
     assert.equal(top.inset, 18);
@@ -129,6 +145,12 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}plugins/`, `document.querySelectorAll('#plugin-nav [data-plugin]').length===3`);
     assert.deepEqual(await measure('#plugin-nav'), grouped);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 360, deviceScaleFactor: 1, mobile: false });
+    await checkListTrack('#plugin-nav');
+    // A taller filter area between the title and list must not extend the track into the fixed rows.
+    await evaluate(`document.querySelector('#plugin-nav .xrb-workspace-sidebar-heading').style.marginBottom = '36px'`);
+    await checkListTrack('#plugin-nav');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:tester"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#plugin-nav [aria-current="true"]').dataset.plugin`), 'bundled:tester');
     await navigate(`${panel.url}settings/`, `!!document.querySelector('#settings-nav [data-settings-filter="all"]')`);
