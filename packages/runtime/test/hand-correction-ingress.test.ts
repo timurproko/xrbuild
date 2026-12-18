@@ -208,3 +208,18 @@ test('backwards capture clocks immediately release old gesture/filter tracks and
   assert.equal(events.filter(e => e === 'pinchend').length, 1);
   f.ingress.close(120);
 });
+
+// Intent: sliders redraw the yellow skeleton without resetting hands (captain: adjust live and see results in the viewport).
+test('new setting values reach a module that can configure itself without a reset or a new stage', () => {
+  const applied: unknown[] = [], f = fixture();
+  const module: HandCorrectionModule = { filteringPolicy: 'owns-smoothing', create: () => ({ process: output, sample() { throw Error('unused'); }, reset() {}, dispose() {},
+    configure(settings) { applied.push(settings); } }) };
+  f.ingress.configureCorrection(module, { predictionMs: 50 }, () => 0, 1);
+  f.ingress.push('native', wire(1), 16);
+  const stage = f.ingress.correctionStage, generation = f.ingress.generation;
+  f.ingress.configureCorrection(module, { predictionMs: 10 }, () => 0, 1);
+  assert.deepEqual(applied, [{ predictionMs: 10 }]);
+  assert.equal(f.ingress.correctionStage, stage); assert.equal(f.ingress.generation, generation);
+  f.ingress.configureCorrection(module, { predictionMs: 10 }, () => 0, 2);
+  assert.notEqual(f.ingress.correctionStage, stage);
+});

@@ -65,6 +65,7 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
 
     await evaluate(`document.querySelector('#act-fullscreen').click();document.querySelector('#act-flat').click()`);
     await until(`document.querySelector('#act-fullscreen').checked && !document.querySelector('#act-flat').checked`);
+    assert.equal(await evaluate(`document.querySelector('#act-flat + .xrb-switch-side').textContent`), 'Orthographic');
     await openMenu();
     await until(`!!document.querySelector('.run-presets [data-preset-reset]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-reset]').click()`);
@@ -73,6 +74,7 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
     await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>!s.values.general)`);
     assert.deepEqual((await client.view('launcher')).values, {}, 'Reset puts the app\'s own values back');
+    assert.equal(await evaluate(`document.querySelector('#act-flat + .xrb-switch-side').textContent`), 'Perspective');
     assert.deepEqual((await f.get()).manifest, saved, 'none of it changed the app itself');
   });
 });

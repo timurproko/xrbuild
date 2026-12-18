@@ -41,7 +41,7 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {busyAfter,switchWithSides,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {busyAfter,switchWithSides,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,fieldFocusSelector,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
@@ -1877,7 +1877,9 @@ function mountSettingsTabs(card) {
   const list = document.createElement('div');
   list.className = 'xrb-tabs settings-section-tabs';
   list.setAttribute('role', 'tablist'); list.setAttribute('aria-label', 'Settings sections'); list.dataset.xrbTabsId = 'settings-sections';
-  const sections = [...card.querySelectorAll('#component-settings > .component-settings-group')];
+  list.dataset.xrbKeepHiddenOrder = '';
+  const pane = card.querySelector('#settings-sections');
+  const sections = pane.querySelectorAll(':scope > .component-settings-group');
   for (const section of sections) {
     const key = section.dataset.settingsKey, label = section.querySelector(':scope > h2, :scope > .component-settings-heading > h2')?.textContent.trim() || key;
     const tab = document.createElement('button');
@@ -1885,8 +1887,6 @@ function mountSettingsTabs(card) {
     tab.setAttribute('role', 'tab'); tab.textContent = label;
     section.id = `settings-section-${key}`; section.dataset.settingsSection = key;
     tab.setAttribute('aria-controls', section.id);
-    // APP stays last, after a divider that is no tab: it is never dragged, nor a place to drop.
-    if (key === 'app') { tab.dataset.xrbTabPinned = ''; list.append(Object.assign(document.createElement('span'), { className: 'settings-tabs-divider' })); list.lastChild.setAttribute('aria-hidden', 'true'); }
     list.append(tab);
   }
   heading.insertBefore(list, heading.querySelector('.run-presets-menu, [data-run-presets], [data-collapse]'));
@@ -1897,7 +1897,7 @@ function mountSettingsTabs(card) {
   applySettingsView(card);
   watchStatusFields(card);
   // The dots follow the sections' status badges as they change, without a re-render.
-  new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  new MutationObserver(() => syncSettingsTabDots(card)).observe(pane, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 }
 /** The saved order of Settings' movable sections, read in today's terms (and saved so) whatever version saved it. */
 function settingsSectionOrder() {
@@ -1932,9 +1932,8 @@ function applySettingsView(card) {
   const compact = card.hasAttribute('data-collapsed');
   const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
   let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
-  // A feature that disappears must not leave a remembered hidden selection that returns on the next redraw. RUN's place is
-  // GENERAL's now, and a library or controller tab is inside APP.
-  const migrated = stored === 'run' ? 'general' : stored?.startsWith('library:') || ['left', 'right', 'controllers'].includes(stored) ? 'app' : undefined;
+  // RUN became GENERAL. Obsolete App, library and controller selections use the missing-tab fallback.
+  const migrated = stored === 'run' ? 'general' : undefined;
   const selection = settingsTabSelection(tabs.map(tab => tab.dataset.tab), migrated ?? stored);
   const current = tabs.find(tab => tab.dataset.tab === selection.active);
   const remember = selection.remember ?? (migrated && selection.active);
@@ -1972,9 +1971,9 @@ document.addEventListener('keydown', (event) => {
   if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
   event.preventDefault();
-  // Alt+Left/Right moves a movable section among the others; APP keeps its place.
+  // Alt+Left/Right reorders the visible Settings sections.
   if (event.altKey) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { const movable = tabs.filter(item => !item.hasAttribute('data-xrb-tab-pinned')); moveTab(tab, movable.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1)); tab.focus(); }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { moveTab(tab, index + (event.key === 'ArrowRight' ? 1 : -1)); tab.focus(); }
     return;
   }
   const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
@@ -3389,15 +3388,16 @@ const runDropdown = (f) => field(esc(f.label), f.dom.name, f.value, { options: f
   disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, inputAttributes: `data-run-param="${esc(f.id)}"` });
 const domAttributes = (dom) => Object.entries(dom.attributes).map(([name, value]) => ` ${name}="${esc(value)}"`).join('');
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
-function runSwitch(f) {
+function runSwitch(f, core) {
   const target = `${f.dom.id ? ` id="${esc(f.dom.id)}"` : ''}${domAttributes(f.dom)}${f.forced ? '' : ` data-run-param="${esc(f.id)}"`}`;
-  const sides = f.sides ? ` aria-description="${esc(`${f.onLabel} when on, ${f.offLabel} when off`)}"` : '';
-  // An inverted switch is on while its value is off (Perspective: on unless the app runs flat), so its label names
-  // what on means and assistive technology reads that state.
   const on = f.inverted ? !f.value : !!f.value;
-  const input = `<input type="checkbox" role="switch"${target}${f.inverted ? ' data-run-inverted' : ''} aria-labelledby="${esc(f.dom.labelId)}"${sides} data-no-tooltip ${on ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
-  // A switch declaring side labels names both positions beside it, from the design system's switch.
-  const control = f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
+  // The projection follows the displayed switch, not the physical display's 2D/3D state.
+  const mode = core && f.id === 'flat' ? (on ? 'Perspective' : 'Orthographic') : '';
+  const description = f.sides ? `${f.onLabel} when on, ${f.offLabel} when off` : mode;
+  const input = `<input type="checkbox" role="switch"${target}${f.inverted ? ' data-run-inverted' : ''} aria-labelledby="${esc(f.dom.labelId)}"${description ? ` aria-description="${esc(description)}"` : ''} data-no-tooltip ${on ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}>`;
+  // With the left side omitted, the shared switch places just the current mode after the input.
+  const control = mode ? switchWithSides(input, { on: mode })
+    : f.sides ? switchWithSides(input, { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' }) : `<span class="xrb-switch">${input}</span>`;
   const tip = f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : '';
   return renderField(`<span id="${esc(f.dom.labelId)}"${tip}>${esc(f.label)}</span>`, `<span class="settings-debug-switch run-option-switch"${tip}>${control}</span>`, { tag: 'div' });
 }
@@ -3432,8 +3432,11 @@ function runParameterHtml(p, { dialog = false } = {}) {
   if (!view) return { row: '', fields: '' };
   const fields = runParameterFields(p, view, { dialog });
   const dropdowns = fields.filter((f) => f.group === 'dropdowns').map(runDropdown).join('');
-  const switches = fields.filter((f) => f.group === 'switches').map(runSwitch).join('');
-  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + (switches ? `<div class="xrb-field-switches">${switches}</div>` : '') };
+  const core = view.entry.runPlatform.startsWith('core:');
+  const switches = fields.filter((f) => f.group === 'switches').map(f => runSwitch(f, core)).join('');
+  // Fullscreen and Camera Projection each take a grid cell. Plugin switches keep their own line.
+  const options = core || !switches ? switches : `<div class="xrb-field-switches">${switches}</div>`;
+  return { row: fields.filter((f) => f.group === 'platform-row').map(runRowToggle).join(''), fields: dropdowns + options };
 }
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 function followRunningView(p, preference, input) {
@@ -3536,7 +3539,7 @@ function sharedRun(p) {
 let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
 /** The one Run presets icon sits in lower Settings' header, before its chevron, on every workflow tab; one menu per app. */
 function syncRunPresets(el, p) {
-  const slot = el.querySelector(':scope > .component-settings-card [data-run-presets]');
+  const slot = el.querySelector('#component-settings [data-run-presets]');
   if (!slot || !sharedRun(p)) { runPresetMenu?.close(); return; }
   runPresetSlot ??= Object.assign(document.createElement('span'), { className: 'run-presets run-presets-menu' });
   if (runPresetFor !== p.id) {
@@ -3702,8 +3705,7 @@ function renderingSettingsField(p, { divider = false } = {}) {
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
-  const reset = `<div><button type="button" class="ghost" data-reset-rendering ${locked || !Object.keys(chosen).length ? 'disabled' : ''}>Reset rendering</button></div>`;
-  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div>${reset}</div>`;
+  return `<div class="xrb-stack component-settings-group rendering-settings-group${divider ? ' xrb-section-divider' : ''}"><h2>Render</h2><div class="settings-grid">${quality}${occlusion}${aa}${resolution}</div></div>`;
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
 // Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it.
@@ -3758,20 +3760,6 @@ function discardNumberEdit(number) {
   // but leave its button in place until the press (or the browser's Tab navigation) has finished.
   number.form.querySelectorAll(':is(.cursor-scale-row, .app-setting-range-row) input[type="number"]').forEach(restoreNumberSlider);
   setTimeout(() => { if (number.isConnected && state.detailRefreshPending) renderDetailAfterPress(); });
-}
-function settingsFocusTarget() {
-  const active = document.activeElement;
-  if (!active?.closest('.component-settings-card')) return;
-  if (active.id) return `#${CSS.escape(active.id)}`;
-  const step = active.dataset.numberStep;
-  const number = active.closest('.xrb-number-control, .cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="number"]');
-  const field = number ?? active.closest('.dropdown')?.querySelector('input[name]') ?? active;
-  if (!field.name) return;
-  const named = `[name="${CSS.escape(field.name)}"]`;
-  if (step) return `#component-settings .xrb-number-control:has(${named}) [data-number-step="${step}"]`;
-  if (active.type === 'range') return `#component-settings :is(.cursor-scale-row, .app-setting-range-row):has(${named}) input[type="range"]`;
-  if (active.matches('.dropdown-btn')) return `#component-settings .dropdown:has(${named}) .dropdown-btn`;
-  return `#component-settings ${named}`;
 }
 function renderSettingsRollback(name) {
   // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.
@@ -3849,7 +3837,7 @@ function appSettingsField(p) {
 const settingsSection = (key, title, body, extra = '') => body ? `<div class="xrb-stack component-settings-group" data-settings-key="${key}"${extra}>${title}${body}</div>` : '';
 /**
  * Lower Settings' sections for the app as the Run tab shows it (`rp`): GENERAL, MOUSE, HANDS, DEBUG and RENDER where the
- * active Run platform applies them, then APP, always last. `p` is the app on the tab shown, whose run lock applies.
+ * active Run platform applies them, then a separate App card. `p` is the app on the tab shown, whose run lock applies.
  */
 function lowerSettingsHtml(p, rp) {
   const m = rp.manifest;
@@ -3876,9 +3864,13 @@ function lowerSettingsHtml(p, rp) {
     usesHands ? settingsSection('hands', handsHeading, hands) : '',
     settingsSection('debug', '<h2>Debug</h2>', debug),
     renderingSettingsField(rp).replace('class="xrb-stack component-settings-group rendering-settings-group"', 'class="xrb-stack component-settings-group rendering-settings-group" data-settings-key="render"'),
-    appSectionHtml(p, rp, features),
   ].filter(Boolean);
-  return sections.map((section, index) => index ? section.replace('component-settings-group', 'component-settings-group xrb-section-divider') : section).join('');
+  const recovery = runSettingsRecoveryHtml(p);
+  const settings = sections.length || recovery ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${sections.length && settingsCollapsed() ? 'data-collapsed' : ''}>
+    <div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${sections.length ? collapseButton('settings', 'settings-sections') : ''}</div>
+    <div id="settings-sections" class="xrb-stack">${recovery}${sections.join('')}</div>
+  </section>` : '';
+  return `<form id="component-settings" class="xrb-card-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(m)}`)}">${settings}${appSectionHtml(p, rp, features)}</form>`;
 }
 /** DEBUG: the Overlay switch and the Close button, saved for the app's next runs. */
 function debugSettingsHtml(p) {
@@ -3891,7 +3883,7 @@ function debugSettingsHtml(p) {
   return `<div class="settings-grid">${picker}${overlay}${closeButtonField(m)}</div>`;
 }
 /**
- * APP, pinned last and always present: the app's own settings, then the settings of each library it exposes (UI Kit's Theme),
+ * The App card is always present: the app's own settings, then the settings of each library it exposes (UI Kit's Theme),
  * then its controller mapping where the platform has controllers. Each keeps its own storage and live behaviour; none is a
  * Run value. An app with none of them says so.
  */
@@ -3915,7 +3907,9 @@ function appSectionHtml(p, rp, features) {
   const controllers = hands.length ? `<section class="xrb-stack settings-subgroup controller-settings" data-controller-group><div class="settings-subgroup-heading"><h3 class="xrb-section-label" id="controller-settings-title">Controllers</h3><span class="controller-presets" data-controller-presets></span></div>${controllerSettingsHtml(rp, { running: projectRunning(p), hands })}</section>` : '';
   const parts = [own, ...libraries, controllers].filter(Boolean);
   const body = parts.length ? parts.map((part, index) => index ? part.replace('settings-subgroup', 'settings-subgroup xrb-section-divider') : part).join('') : '<p class="xrb-help settings-empty">No app settings.</p>';
-  return `<div class="xrb-stack component-settings-group app-settings-group" data-settings-key="app"><h2>App</h2>${body}</div>`;
+  return `<section class="card app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title">
+    <div class="settings-owner-heading xrb-card-heading"><h2 id="app-settings-title">App</h2></div>${body}
+  </section>`;
 }
 
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
@@ -4008,7 +4002,7 @@ function renderDetail(force = false) {
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
-  const focusTarget = state.detailRefreshPending && !force && settingsFocusTarget();
+  const focusTarget = state.detailRefreshPending && !force && document.activeElement?.closest('#component-settings') && fieldFocusSelector(document.activeElement);
   state.detailRefreshPending = false;
   state.dirty = false;
   ensureRunSettings(p);
@@ -4069,14 +4063,12 @@ function renderDetail(force = false) {
   const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
   // Lower Settings shows the active Run platform's sections on Run, Publish and Build alike, whatever platform the card above
   // builds or publishes: `rp` is the app as the Run tab shows it. Only Dev server stays on the Platform row, on Run.
-  const rp = runProject(p), rm = rp.manifest;
+  const rp = runProject(p);
   const runParameters = runParameterHtml(rp);
   const lower = m.kind === 'app' ? lowerSettingsHtml(p, rp) : null;
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
-  const collapsed = settingsCollapsed();
-  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${runSettingsRecoveryHtml(p)}${lower}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
@@ -4118,9 +4110,20 @@ function renderDetail(force = false) {
   // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
   const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
+  // Both edits and host reports replace the card. Keep keyboard focus on the same Run switch,
+  // but never carry it to another app or platform that happens to use the same field id.
+  const focusedSwitch = el.querySelector('#component-settings [role="switch"][data-run-param]:focus');
+  const switchScope = focusedSwitch?.form.dataset.dropdownScope;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
-  el.querySelector(':scope > .component-settings-card')?.remove();
-  if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
+  el.querySelector(':scope > #component-settings')?.remove();
+  if (lower) {
+    el.insertAdjacentHTML('beforeend', lower);
+    const card = el.querySelector('.component-settings-card');
+    if (card?.querySelector('[data-collapse]')) mountSettingsTabs(card);
+    if (switchScope && switchScope === $('#component-settings')?.dataset.dropdownScope) {
+      document.getElementById(focusedSwitch.id)?.focus({ preventScroll: true });
+    }
+  }
   void mountControllerSettings(el.querySelector('[data-controller-settings]'), rp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(rp, id) });
   syncRunPresets(el, rp);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
@@ -4133,7 +4136,7 @@ function renderDetail(force = false) {
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(rp, event.target.checked));
   el.querySelectorAll('[data-cursor-scale-range], [data-app-setting-range]').forEach(wireNumberSlider);
   // The number steppers are installed by a mutation observer after the form is inserted.
-  if (focusTarget) queueMicrotask(() => { if (document.activeElement === document.body) el.querySelector(focusTarget)?.focus({ preventScroll: true }); });
+  if (focusTarget) queueMicrotask(() => { if (document.activeElement === document.body) el.querySelector('#component-settings')?.querySelector(focusTarget)?.focus({ preventScroll: true }); });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
   const displayInput = $('#component-settings [name="display"]');
@@ -4291,7 +4294,6 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
-  el.querySelector('[data-reset-rendering]')?.addEventListener('click', action(() => saveRenderEdit(rp, { preset: null })));
   const surfaceProject = p;
   for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
     // Lower Settings edits the app as the Run tab shows it; the cards above edit the tab's own.
@@ -4326,7 +4328,7 @@ function renderDetail(force = false) {
     });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
-      // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
+      // Run's switches (Fullscreen, Camera Projection, Dev server, a platform's own) carry no form name: they save through the declaration.
       if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
@@ -4493,11 +4495,10 @@ const closeButtonField = (m) => renderField('<span id="settings-close-button-lab
 async function saveRenderEdit(p, patch) {
   if (p.readOnly) { renderDetail(true); return; }
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
-  // A complete profile replaces every Render choice; with nothing chosen the app's own apply again.
+  // A Quality preset replaces every Render choice; an individual edit changes only that field.
   await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => {
     if (!Object.hasOwn(patch, 'preset')) return runGroupValues(values, 'render', patch);
-    const { render: _, ...rest } = values;
-    return patch.preset ? { ...rest, render: { preset: patch.preset } } : rest;
+    return { ...values, render: { preset: patch.preset } };
   }));
 }
 async function saveSettings(p, form, changedName) {

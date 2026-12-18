@@ -61,7 +61,7 @@ its title. Each callout is a shared dropdown that
 offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an
 action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
-720 px. The right system button is a disabled field marked Reserved by the system. It is used by Settings → Controllers
+720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
 ([controller mappings](controller-mappings.md)) and shown in the design gallery's **Controller map** case.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`

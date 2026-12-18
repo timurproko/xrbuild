@@ -54,10 +54,15 @@ export class HandFrameIngress {
   ready = true;
   private closed = false;
   private correction: HandCorrectionStage | null = null;
+  private correctionModule: HandCorrectionModule | null = null;
+  private correctionSettingsVersion = 0;
   private configuration = 0;
   private epoch = 0;
   private geometry = 0;
   private resettingInput = false;
+  /** Viewer-only: the same tracked frames smoothed by the SDK with correction Off, for Raw comparison. Never feeds input, gestures or meshes. */
+  private offViewer: HandInput | null = null;
+  private offViewerWanted = false;
   private readonly stopRetirement: () => void;
   onReset: (() => void) | null = null;
   providerIdentity: string | null = null;
@@ -65,7 +70,10 @@ export class HandFrameIngress {
   get correctionStage() { return this.correction; }
   configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
     if (this.closed || !module && !this.correction) return;
-    this.correction?.close(); this.correction = null; this.configuration++;
+    // Same module and settings schema: only values changed, so keep the hands, learned data and filters.
+    if (module && module === this.correctionModule && settingsVersion === this.correctionSettingsVersion && this.correction?.configure(settings)) return;
+    this.correction?.close(); this.correction = null; this.configuration++; this.offViewer = null;
+    this.correctionModule = module; this.correctionSettingsVersion = settingsVersion;
     this.boundary();
     if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); });
   }
@@ -73,7 +81,7 @@ export class HandFrameIngress {
     const previous = this.resettingInput; this.resettingInput = true;
     try { this.input.reset(now); } finally { this.resettingInput = previous; }
   }
-  private boundary(): void { this.onReset?.(); this.generation++; this.resetInput(this.inputNow()); this.capabilities = ALL_CAPABILITIES; }
+  private boundary(): void { this.offViewer = null; this.onReset?.(); this.generation++; this.resetInput(this.inputNow()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
   private inputNow: () => number;
@@ -99,6 +107,10 @@ export class HandFrameIngress {
       effective = processed;
     }
     const prepared = prepareHandFrame(effective, this.profile);
+    if (this.correction && this.offViewerWanted) {
+      this.offViewer ??= new HandInput();
+      this.offViewer.push(prepareHandFrame(frame, this.profile), capturePageMs);
+    }
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
     const corrected = this.correction?.output;
     if (corrected) this.input.push(prepared, capturePageMs, { policy: this.correction!.policy,
@@ -112,10 +124,13 @@ export class HandFrameIngress {
     if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
     const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
     const points = (values: readonly Vec3[]) => Object.freeze(values.map(p => Object.freeze([...p] as Vec3)));
+    this.offViewerWanted = true;
+    const off = this.offViewer?.sample(samplePageMs) ?? [];
     return Object.freeze({ token: input.token, capturePageMs: input.capturePageMs, hands: Object.freeze(input.hands.map((h, i) => Object.freeze({
       id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: output.hands[i].keypoints,
       rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(correctedAdjusted.hands[i].keypoints),
       provenance: output.hands[i].provenance,
+      offKeypoints: ((k) => k ? points(k) : null)(off.find(o => o.id === h.id)?.keypoints),
     }))) });
   }
   sample(samplePageMs: number, observe?: HandObservationSink): Hand[] {

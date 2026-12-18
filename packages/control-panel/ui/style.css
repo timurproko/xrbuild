@@ -366,7 +366,7 @@ dialog.ask .log { max-height: 200px; }
 
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
-.component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
+#component-settings > .card > .settings-owner-heading { margin-bottom: 4px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
@@ -378,7 +378,7 @@ dialog.ask .log { max-height: 200px; }
    the row changes: it fills the space up to the selected section's gear and the chevron. */
 .component-settings-card > .settings-owner-heading > .settings-section-tabs { flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; margin: 0 36px 0 0; padding: 0; border: 0; }
 .settings-section-tabs[hidden], .component-settings-group[hidden] { display: none; }
-.component-settings-card[data-collapsed] #component-settings > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.component-settings-card[data-collapsed] #settings-sections > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
 /* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
    just left of the chevron, so no empty band is left above the section's first field. */
 .component-settings-card[data-collapsed] .component-settings-group > h2 { display: none; }
@@ -387,7 +387,7 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
 .component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .xrb-icon-button { right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 2 * (28px + 8px)); }
-.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) > .settings-owner-heading:has(~ #component-settings > .component-settings-group:not([hidden]) > .component-settings-heading) > .settings-section-tabs { margin-right: 44px; }
+.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) > .settings-owner-heading:has(~ #settings-sections > .component-settings-group:not([hidden]) > .component-settings-heading) > .settings-section-tabs { margin-right: 44px; }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
@@ -463,8 +463,7 @@ dialog.ask .log { max-height: 200px; }
 .settings-owner-heading > .run-presets:empty { display: none; }
 .component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
 .settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: 8px; }
-/* Compact, the tabs scroll sideways rather than wrap; APP follows its divider, which is no tab. */
-/* Include the heading divider inside the horizontal scrollport so it cannot clip the shared underline. */
+/* Compact tabs scroll sideways. Include the heading divider in the scrollport so it cannot clip the underline. */
 .component-settings-card > .settings-owner-heading > .settings-section-tabs {
   overflow-x: auto; scrollbar-width: none;
   margin-bottom: calc(-1 * var(--xrb-tab-underline-h)); padding-bottom: var(--xrb-tab-underline-h);
@@ -472,7 +471,6 @@ dialog.ask .log { max-height: 200px; }
 }
 .settings-section-tabs > .xrb-tab { flex: none; }
 .settings-section-tabs > [draggable="true"] { cursor: grab; }
-.settings-section-tabs > .settings-tabs-divider { display: flex; flex: none; align-self: center; width: 1px; height: 16px; background: var(--line); }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
 .settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 .settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }

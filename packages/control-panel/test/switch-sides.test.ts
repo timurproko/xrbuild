@@ -23,6 +23,8 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.equal(switchWithSides('<input>', { off: '3D', on: '2D', reversed: true }),
     '<span class="xrb-switch xrb-switch-sides xrb-switch-reversed"><span class="xrb-switch-side" data-side="on" aria-hidden="true">2D</span><input><span class="xrb-switch-side" data-side="off" aria-hidden="true">3D</span></span>');
   assert.match(switchWithSides('<input>', { off: '<b>', on: 'x' }), /&lt;b&gt;/);
+  assert.equal(switchWithSides('<input>', { on: 'Orthographic' }),
+    '<span class="xrb-switch xrb-switch-sides"><input><span class="xrb-switch-side" data-side="on" aria-hidden="true">Orthographic</span></span>', 'a single trailing label needs no empty leading side');
   // Side labels keep one fixed muted style: no rule styles them by the switch state; a reversed switch is mirrored.
   assert.doesNotMatch(css, /[^\n]*:(checked|disabled)[^{\n]*\.xrb-switch-side/);
   assert.equal(css.match(/\.xrb-switch-side[\s{,\[]/g)?.length, 1, 'one side-label rule');
@@ -41,14 +43,14 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
-test('Desktop and Browser show Perspective as a plain switch, on in 3D, storing a positive Perspective', () => {
+test('Desktop and Browser label Camera Projection and store a positive Perspective', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const declaration = BUILTIN_RUN_DECLARATIONS[platform];
     const flat = declaration.parameters.find((p: { id: string }) => p.id === 'flat');
     assert.deepEqual({ label: flat.label, inverted: flat.inverted, sides: flat.sides, onLabel: flat.onLabel, path: flat.record.path, preference: flat.binding.preference },
-      { label: 'Perspective', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
+      { label: 'Camera Projection', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
     const field = runFields(declaration, { values: { display: 'desktop:0', inputs: [], fullscreen: false, flat: true, dev: false } }).find(f => f.id === 'flat')!;
-    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Perspective', true, undefined, true], platform);
+    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Camera Projection', true, undefined, true], platform);
     // The switch shows `flat` inverted; the saved Run value is Perspective itself, positive, and no chip names it.
     for (const flatValue of [true, false]) assert.deepEqual(runFieldValues({ platform, values: {} }, 'flat', flatValue), { general: { perspective: !flatValue } }, `${platform} ${flatValue}`);
   }

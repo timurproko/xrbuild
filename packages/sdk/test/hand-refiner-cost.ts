@@ -31,6 +31,7 @@ export function measureVariantCost(frames:HandsMessage[],variant:Variant<any>,le
       const before=performance.now();
       let corrected=frame,calibration:Readonly<Record<number,StabilizerEvidence>>|undefined;
       if(variant.correction) {const next=variant.correction.step(frame,state);corrected=next.frame;state=next.state;calibration=next.stabilizer;}
+      if(variant.correction?.display) variant.correction.display(state,frame,leadMs);
       if(input) {input.push(corrected,frame.captureTimeMs);input.sample(frame.captureTimeMs+leadMs);}
       const duration=performance.now()-before;
       if(measure && frame.hands.length) {

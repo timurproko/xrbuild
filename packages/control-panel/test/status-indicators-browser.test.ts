@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('item 24: the Jobs count is a small blue number matching the Logs dot, and Perspective is a plain switch on in 3D', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('item 24: the Jobs count is a small blue number matching the Logs dot, and Camera Projection shows its current mode', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-marks' });
   const project = path.join(workspace, 'projects/Apps/viewer');
@@ -39,23 +39,27 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
     assert.ok(Number(look.height) <= Number(look.dot) + 4, `the number is about the dot's size (${look.height} vs ${look.dot})`);
     assert.ok(Math.abs(Number(look.countMid)) <= 1.5 && Math.abs(Number(look.dotMid)) <= 1.5, `both sit on the middle of their label's x-height (${look.countMid}, ${look.dotMid})`);
 
-    // Perspective: no state label, on in 3D, and switching it off stores the flat (2D) run.
+    // Camera Projection: one trailing mode, on for perspective, off for orthographic.
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
     await until(`!!document.querySelector('input[data-run-param="flat"]')`, 'the camera switch renders');
     const camera = `document.querySelector('input[data-run-param="flat"]')`;
     const label = `document.getElementById(${camera}.getAttribute('aria-labelledby'))`;
-    assert.equal(await evaluate(`${label}.textContent`), 'Perspective');
+    assert.equal(await evaluate(`${label}.textContent`), 'Camera Projection');
+    const mode = () => evaluate(`[${camera}.checked, ${camera}.getAttribute('aria-description'), ...[...${camera}.parentElement.querySelectorAll('.xrb-switch-side')].map(e=>e.textContent)]`);
     // Loading the selected project's settings can replace the label before the hover delay expires.
     await until(`(${label}.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true })),
       document.querySelector('.xrb-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
-    assert.equal(await evaluate(`!!document.querySelector('.xrb-switch-state, .xrb-switch-state-label, .xrb-switch-reversed [data-run-param="flat"]')`), false, 'no state label and no mirrored switch');
-    assert.equal(await evaluate(`${camera}.checked`), true, 'on: the default 3D run is perspective');
+    assert.equal(await evaluate(`!!${camera}.closest('.xrb-switch-reversed')`), false, 'not mirrored');
+    assert.deepEqual(await mode(), [true, 'Perspective', 'Perspective']);
     await evaluate(`${camera}.click()`);
-    await until(`!${camera}.checked`, 'switched off');
+    assert.deepEqual(await mode(), [false, 'Orthographic', 'Orthographic'], 'switch and mode change together');
     await sleep(600);
     await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]')`);
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
     await until(`!!document.querySelector('input[data-run-param="flat"]')`, 'the camera switch renders again');
-    assert.equal(await evaluate(`${camera}.checked`), false, 'off is kept: the app now runs flat (2D)');
+    await until(`!${camera}.checked`, 'the saved projection loads');
+    assert.deepEqual(await mode(), [false, 'Orthographic', 'Orthographic'], 'off and its mode survive reload');
+    await evaluate(`${camera}.click()`);
+    assert.deepEqual(await mode(), [true, 'Perspective', 'Perspective']);
   });
 });

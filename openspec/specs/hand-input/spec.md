@@ -391,8 +391,8 @@ Correction modules SHALL declare `owns-smoothing` or `pre-filter`. The former SH
 - **THEN** its validated temporal pose is used without SDK axis filtering or prediction and without advancing capture gesture debounce on sampling
 
 #### Scenario: Capture-only refiner
-- **WHEN** the existing capture-only refiner is registered for live use
-- **THEN** it is clearly experimental and declares pre-filter rather than being represented as a complete smoothing/display-prediction module
+- **WHEN** the built-in Corrective skeleton, which replaced the capture-only refiner, is registered for live use
+- **THEN** it is clearly experimental and declares owns-smoothing, supplying its own smoothing and display prediction
 
 #### Scenario: Existing runtime use
 - **WHEN** correction is Off or no correction has been selected
@@ -932,3 +932,19 @@ the hit point or at the fixed length. A hand ray that is off, lost or untracked 
 #### Scenario: Suppressed ray is hidden
 - **WHEN** a hand's ray is switched off because the hand is near a control
 - **THEN** its line and cursor are hidden
+
+### Requirement: Pinch and grab edges survive low render frame rates
+
+Hand input SHALL count each hand's pinch and grab starts and ends as they are decided and expose the counts on every sampled hand. The Interactor and the pointer SHALL act on the starts and ends since their own previous frame, not on a comparison of the current flag with the previous frame's. The correction engine and its settings SHALL NOT change.
+
+#### Scenario: Pinch shorter than the render interval
+- **WHEN** a pinch starts and ends in 33 ms between two render frames 66 ms apart
+- **THEN** the Interactor and the pointer each see exactly one start and one end
+
+#### Scenario: Render frame rate at or above the hand rate
+- **WHEN** each render frame sees at most one pinch or grab change
+- **THEN** the Interactor and the pointer start and end exactly as they did before the counts existed
+
+#### Scenario: Hand identity reused or counts absent
+- **WHEN** a hand identity is reused after loss, or a hand carries no counts
+- **THEN** counts keep increasing for the reused identity, and hands without counts fall back to comparing flags

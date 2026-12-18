@@ -38,7 +38,7 @@ test('the page registry resolves the server-served owners, never another schema,
   assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), []);
 });
 
-test('Desktop Run fields: Display, Input, Fullscreen and 2D with their DOM names; Dev server only on the Platform row', () => {
+test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row', () => {
   const v = view(DESKTOP, { preferences: { fullscreen: true, flat: false, dev: true } });
   const sources = runOptionSources(v, { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true });
   assert.deepEqual(shape(runFieldViews(v, { sources })), [
@@ -55,7 +55,7 @@ test('Desktop Run fields: Display, Input, Fullscreen and 2D with their DOM names
   ]);
 });
 
-test('Desktop locks: Display and Input while it runs, the switches while any app runs; 2D follows the running view', () => {
+test('Desktop locks: Display and Input while it runs, the switches while any app runs; Camera Projection follows the running view', () => {
   const field = (facts: object, live: object = {}) => Object.fromEntries(runFieldViews(view(DESKTOP, { facts: { devAvailable: true, ...facts } }), { live }).map(f => [f.id, [f.value, f.disabled]]));
   assert.deepEqual(field({ busy: true }), { display: ['desktop:0', false], inputs: [['mouse', 'keyboard'], false], fullscreen: [false, true], flat: [false, true], dev: [false, true] });
   assert.deepEqual(field({ running: true, busy: true }, { flat: true, dev: true }), { display: ['desktop:0', true], inputs: [['mouse', 'keyboard'], true], fullscreen: [false, true], flat: [true, true], dev: [true, true] });
@@ -137,7 +137,8 @@ test('what follows an edit: redraws, the live view channel, and how a manifest v
   assert.deepEqual(runEditEffects(pref(DESKTOP, 'fullscreen')), { kind: 'preference', live: false, render: true });
   assert.deepEqual(runEditEffects(pref(DESKTOP, 'dev')), { kind: 'preference', live: false, render: false });
   assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat')), { kind: 'preference', live: false, render: true });
-  assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat'), { liveChannel: true }), { kind: 'preference', live: true, render: false });
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat'), { liveChannel: true }), { kind: 'preference', live: true, render: true }, 'redraw the current mode immediately');
+  assert.deepEqual(runEditEffects(pref(DESKTOP, 'dev'), { liveChannel: true }), { kind: 'preference', live: true, render: false });
   assert.deepEqual(runEditEffects(pref(DESKTOP, 'flat'), { dialog: true, liveChannel: true }), { kind: 'preference', live: false, render: true });
   const manifest = (id: string) => ({ param: param(HEADSET, id), preference: null });
   assert.deepEqual(runEditEffects(manifest('handRay')), { kind: 'manifest', await: false, rollback: true });

@@ -36,11 +36,17 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   panel.sessionHandPresetId = 'default'; Object.defineProperty(panel.handSessions, 'live', { get: () => sessionLive });
   const result = await request('PUT', '', { selected, values: {}, revision: snapshot.revision, registryRevision: snapshot.registryRevision }); assert.equal(result.status, 200);
   for (const live of [appLive, sessionLive]) {
-    assert.equal(live.envelope.correction.key, 'core/experimental-refiner'); assert.equal(live.envelope.correction.filteringPolicy, 'pre-filter');
+    assert.equal(live.envelope.correction.key, 'core/experimental-refiner'); assert.equal(live.envelope.correction.filteringPolicy, 'owns-smoothing');
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision }), false, 'old SDK acknowledgement cannot claim correction applied');
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision,
       correction: { version: 1, key: live.envelope.correction.key, generation: live.envelope.sequence, state: 'active', reason: '' } }), true);
   }
+  // Intent: the Corrective skeleton's eight settings are declared and an edited value reaches the live Hands consumers.
+  assert.equal(snapshot.plugins[0].declaration.settings.length, 8);
+  const fresh = (await request()).data;
+  const edited = await request('PUT', '', { selected, values: { predictionMs: 20, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });
+  assert.equal(edited.status, 200);
+  assert.equal(appLive.envelope.correction.settings.predictionMs, 20); assert.equal(appLive.envelope.correction.settings.outlierRejection, false);
   assert.equal((await request('PUT', '', { selected: null, revision: snapshot.revision, registryRevision: snapshot.registryRevision })).status, 409);
   const store = await readHandPresetsState(f.core, f.workspace), copied = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Copy', revision: store.revision });
   const copy = await readHandPreset(f.core, f.workspace, copied.selected); assert.deepEqual(copy.correction?.selected, selected);

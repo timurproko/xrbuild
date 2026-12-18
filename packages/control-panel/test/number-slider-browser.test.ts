@@ -12,6 +12,9 @@ const controls = [
 ];
 for (const { tab, name, initial, step, partial, typed, external, next } of controls) {
   const mouse = tab === 'mouse';
+  // The App card is always visible below Settings; only Scale needs a section selected.
+  const showControl = mouse ? `document.querySelector('.settings-section-tabs [data-tab="mouse"]').click()`
+    : `document.querySelector('.app-settings-card').scrollIntoView({ block: 'nearest', behavior: 'instant' })`;
   const number = `document.querySelector('[name="${name}"]')`;
   const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
   const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
@@ -27,7 +30,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
       await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
-      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click()`);
+      await evaluate(showControl);
       await evaluate(`(() => {
         const actual = window.fetch;
         let first = true;
@@ -45,7 +48,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       })()`);
       await evaluate(up);
       await until(`!!window.refuse && ${number}.value === '${step}'`);
-      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click(); ${other}.focus(); ${other}.select()`);
+      await evaluate(`${other}.focus(); ${other}.select()`);
       await send('Input.insertText', { text: '75' });
       await evaluate('window.refuse()');
       await until(`document.body.textContent.includes('Slider refused')`);
@@ -56,7 +59,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       if (!mouse) assert.equal(await evaluate(`document.querySelector('[data-app-setting-value]').textContent`), '60%');
       await evaluate(`${other}.blur()`);
       await until('!!window.releaseBalance');
-      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click(); ${up}; window.releaseBalance()`);
+      await evaluate(`${up}; window.releaseBalance()`);
       for (let i = 0; i < 120; i++) {
         const values = (await f.get()).manifest.appSettingValues;
         const retried = mouse ? (await client.view('launcher')).values.mouse?.cursorScale : values?.volume;
@@ -82,7 +85,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
         await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
-        await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click(); ${number}.focus(); ${number}.select()`);
+        await evaluate(`${showControl}; ${number}.focus(); ${number}.select()`);
         await send('Input.insertText', { text: partial });
         if (mouse) await client.choose('launcher', { mouse: { cursorScale: external } });
         const p = await f.get();
@@ -112,7 +115,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
             ${other}.closest('.app-setting-range-row').querySelector('[type=range]').value,
             ${other}.closest('.app-setting-range-row').querySelector('[data-app-setting-value]').textContent]`),
             [String(external), String(external), '75', '75', '75%']);
-          await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click(); ${stepper(other)}.click()`);
+          await evaluate(`${stepper(other)}.click()`);
         }
         const steppedScale = mouse && exit === 'click';
         for (let i = 0; i < 120; i++) {
@@ -162,7 +165,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
         await until(`${number}?.value === '${initial}' && !!document.querySelector('.cursor-preview img') && !!document.querySelector('[data-run-locked]') === ${live}`);
-        await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click()`);
+        await evaluate(showControl);
         await evaluate(`(() => {
           const actual = window.fetch;
           window.writes = [];

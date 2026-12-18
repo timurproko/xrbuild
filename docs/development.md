@@ -98,7 +98,7 @@ supplied data and return data and effects. The page consumes them through thin a
   refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
-  RENDER, then the pinned APP) its tab conditions show; `ui/app.js` only draws them and supplies facts.
+  RENDER) its tab conditions show. `ui/app.js` draws them and the separate App card from the same Run platform.
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
   preview reads the host/Browser backend's model values.
@@ -244,7 +244,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 
 ## App settings
 
-In `app.json`, declare the controls the panel should show in **Settings → App**. For example:
+In `app.json`, declare the controls the panel should show in the **App** card below **Settings** on Run, Publish and Build. For example:
 
 ```json
 "appSettings": [
@@ -270,7 +270,8 @@ Text is a single line and commits on blur or Enter. It preserves whitespace and 
 `maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
 HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective
 settings map must fit in 1,280 serialized JSON code units, including keys and defaults, for launch and live transport.
-An absent or empty declaration has no App tab. The panel stores idle choices separately in `appSettingValues`;
+Without a declaration, the App card still shows applicable library and controller controls, or “No app settings.”
+The panel stores idle choices separately in `appSettingValues`;
 if you remove or retype a setting, update any incompatible saved choice in the same manifest edit.
 
 Pass the same declaration to the runtime (for example, bundle just the manifest's `appSettings` field):

@@ -218,6 +218,20 @@ export function sentenceText(value){let text=String(value??'').trim();if(!text)r
 function normalizeHelp(element){const next=sentenceText(element.textContent);if(element.textContent!==next)element.textContent=next;}
 export function enhanceHelpText(root=document){const apply=node=>{if(node instanceof Element&&node.matches('.xrb-help'))normalizeHelp(node);node.querySelectorAll?.('.xrb-help').forEach(normalizeHelp);};apply(root);const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='characterData')apply(record.target.parentElement);else for(const node of record.addedNodes)if(node instanceof Element)apply(node);}});observer.observe(root===document?document.documentElement:root,{childList:true,subtree:true,characterData:true});return()=>observer.disconnect();}
 export function setFieldError(input,message=''){if(!(input instanceof HTMLInputElement||input instanceof HTMLSelectElement||input instanceof HTMLTextAreaElement))return null;const control=input.closest('.dropdown,.xrb-number-control')??input,button=control.querySelector?.('.dropdown-btn'),invalid=!!message;if(invalid){input.setAttribute('aria-invalid','true');button?.setAttribute('aria-invalid','true');}else{input.removeAttribute('aria-invalid');button?.removeAttribute('aria-invalid');}let error=control.nextElementSibling?.matches?.('.xrb-help.field-error')?control.nextElementSibling:null;if(!invalid){error?.remove();return null;}if(!error){error=document.createElement('span');error.className='xrb-help field-error';control.after(error);}error.textContent=message;return error;}
+/** Find the same focus target in a rebuilt form, including controls added by the field enhancements. */
+export function fieldFocusSelector(active) {
+  if (active.id) return `#${CSS.escape(active.id)}`;
+  const step = active.dataset.numberStep;
+  const field = step ? active.closest('.xrb-number-control')?.querySelector('input[type="number"]')
+    : active.type === 'range' && !active.name ? active.closest('.xrb-field-label')?.querySelector('input[type="number"]')
+    : active.closest('.dropdown')?.querySelector('input[name]') ?? active;
+  if (!field?.name) return;
+  const named = `[name="${CSS.escape(field.name)}"]`;
+  if (step) return `.xrb-number-control:has(${named}) [data-number-step="${CSS.escape(step)}"]`;
+  if (active.type === 'range' && !active.name) return `.xrb-field-label:has(${named}) input[type="range"]`;
+  if (active.matches('.dropdown-btn')) return `.dropdown:has(${named}) .dropdown-btn`;
+  return named;
+}
 function numberLabel(input){return input.getAttribute('aria-label')||input.closest('label')?.childNodes[0]?.textContent?.trim()||input.name||input.id||'value';}
 export function enhanceNumberInput(input){if(!(input instanceof HTMLInputElement)||input.type!=='number')return()=>{};return enhanceNumberControl(input,{prefix:'xrb',label:numberLabel(input),delegated:true});}
 export function installNumberSteppers(root=document){const disposers=[],apply=node=>{if(node instanceof HTMLInputElement&&node.type==='number')disposers.push(enhanceNumberInput(node));node.querySelectorAll?.('input[type="number"]').forEach(input=>disposers.push(enhanceNumberInput(input)));};apply(root);const observer=new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node instanceof Element)apply(node);});observer.observe(root===document?document.documentElement:root,{childList:true,subtree:true});const click=event=>{const button=event.target.closest?.('[data-number-step]');if(!button||!root.contains(button))return;const input=button.closest('.xrb-number-control')?.querySelector('input[type="number"]');if(!input||input.disabled)return;button.dataset.numberStep==='up'?input.stepUp():input.stepDown();input.dispatchEvent(new Event('change',{bubbles:true}));};root.addEventListener('click',click);return()=>{observer.disconnect();root.removeEventListener('click',click);disposers.splice(0).reverse().forEach(dispose=>dispose());};}

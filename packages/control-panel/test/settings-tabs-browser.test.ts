@@ -22,8 +22,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       const shown = e => !!e && e.getClientRects().length > 0;
       return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('xrb-visually-hidden'),
         tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
-        sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
-    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['General', 'Mouse', 'Hands', 'Render', 'App'], selected: 'General', sections: ['general', 'mouse', 'hands', 'render', 'app'] };
+        sections: [...card.querySelectorAll('#settings-sections > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
+    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['General', 'Mouse', 'Hands', 'Render'], selected: 'General', sections: ['general', 'mouse', 'hands', 'render'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
     // The chips beside a dropdown (the Hands readiness): one line, centred on the dropdown box (not its label) within
     // 0.5px; what follows still clears it. A narrow window shows the chips that fit and '…'.
@@ -64,11 +64,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'false'`);
     assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, sections: ['general'] }, 'compact: tabs on the header row, one section');
-    // APP is last, after a divider that is no tab and takes no focus; only App is pinned.
-    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('.settings-section-tabs'), kids = [...list.children].filter(e => !e.classList.contains('xrb-tab-indicator') && !e.classList.contains('xrb-tab-drop-line'));
-      return { last: kids.at(-1).dataset.tab, divider: kids.at(-2).classList.contains('settings-tabs-divider') && kids.at(-2).getAttribute('aria-hidden') === 'true' && kids.at(-2).tabIndex < 0 && !kids.at(-2).hasAttribute('role'), dividers: list.querySelectorAll('.settings-tabs-divider').length,
-        pinned: [...list.querySelectorAll('[role="tab"]')].filter(t => t.hasAttribute('data-xrb-tab-pinned')).map(t => t.dataset.tab), draggable: [...list.querySelectorAll('[role="tab"]')].map(t => t.draggable) }; })()`),
-      { last: 'app', divider: true, dividers: 1, pinned: ['app'], draggable: [true, true, true, true, false] });
+    assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs :is(.settings-tabs-divider, [data-xrb-tab-pinned], [data-tab="app"])')`), false);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].every(t => t.draggable)`), true);
     // The one Run presets icon sits on the header row, after the tabs and right before the chevron.
     assert.deepEqual(await evaluate(`(() => { const head = document.querySelector('.component-settings-card .settings-owner-heading'), icons = head.querySelectorAll('[data-presets-button]'), b = icons[0]?.getBoundingClientRect(), c = head.querySelector('[data-collapse]').getBoundingClientRect(), tabs = head.querySelector('.settings-section-tabs').getBoundingClientRect();
       return { icons: icons.length, label: icons[0]?.getAttribute('aria-label').replace(': custom values', ''), beforeChevron: !!b && b.right <= c.left && b.left >= tabs.right - 1, sameRow: !!b && Math.abs((b.top + b.bottom) / 2 - (c.top + c.bottom) / 2) <= 1 }; })()`),
@@ -88,17 +85,16 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     assert.equal((await underline('.component-settings-card .settings-section-tabs') as any).shown, true);
     // No empty band: General's first field starts right under the header row.
     assert.ok(await evaluate(`document.querySelector('[data-settings-section="general"] .settings-grid').getBoundingClientRect().top - document.querySelector('.component-settings-card .settings-owner-heading').getBoundingClientRect().bottom`) as number <= 20, 'the first field follows the header row without an empty band');
-    // Switching tabs swaps the section, and never toggles the view. UI Kit's Theme is inside App: there is no UI KIT tab.
-    await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].find(t => t.textContent.trim() === 'App').click()`);
-    await until(`document.querySelector('.settings-section-tabs [aria-selected="true"]').textContent.trim() === 'App'`);
-    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, selected: 'App', sections: ['app'] }, 'App alone shows');
-    assert.equal(await evaluate(`document.querySelector('[data-settings-section="app"]').getAttribute('role')`), 'tabpanel');
-    // The section's controls keep working inside its tab, under the library's own heading.
-    assert.equal(await evaluate(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('[data-settings-section="app"]:not([hidden]) [data-settings-library="bundled:ui-kit"]')`), true);
+    // App is a labelled sibling, not a tab panel, and remains visible with General.
+    assert.equal(await evaluate(`(() => {
+      const settings = document.querySelector('.component-settings-card'), app = settings.nextElementSibling;
+      return app.matches('.card.app-settings-card:not([role="tabpanel"])') && app.getBoundingClientRect().top > settings.getBoundingClientRect().bottom
+        && app.querySelector('h2').id === app.getAttribute('aria-labelledby') && !!app.querySelector('[data-settings-library="bundled:ui-kit"] .dropdown-btn').getClientRects().length;
+    })()`), true);
     assert.equal(await evaluate(`document.querySelector('[data-settings-library="bundled:ui-kit"] h3').textContent.trim()`), 'UI Kit');
-    // Home and End reach the ends, App included; the divider is skipped.
+    // Home, End and wrapping stay within the platform tabs.
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
-    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'General'], ['End', 'End', 35, 'App'], ['ArrowRight', 'ArrowRight', 39, 'General'], ['ArrowLeft', 'ArrowLeft', 37, 'App']] as const) {
+    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'General'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'General'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
       await until(`document.activeElement?.textContent.trim() === '${expected}' && document.activeElement.getAttribute('aria-selected') === 'true'`, `${key} selects and focuses ${expected}`);
@@ -108,7 +104,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     const band = await evaluate(`(() => { const box = e => e.getBoundingClientRect(), head = box(document.querySelector('.component-settings-card .settings-owner-heading')), gear = box(document.querySelector('[data-settings-section="hands"] [data-hands-adjust]')), presets = box(document.querySelector('.settings-owner-heading [data-presets-button]')), tabs = box(document.querySelector('.settings-section-tabs'));
       return { gearInRow: gear.top >= head.top && gear.bottom <= head.bottom, left: gear.right <= presets.left, clear: tabs.right <= gear.left + 1 }; })()`);
     assert.deepEqual(band, { gearInRow: true, left: true, clear: true }, 'the Hands gear is on the header row, left of the presets icon, clear of the tabs');
-    // Arrow keys move between tabs; Render sits between Hands and App.
+    // Arrow keys move between tabs; Render follows Hands.
     await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
@@ -120,7 +116,6 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await until(`document.activeElement?.textContent.trim() === 'Render'`, 'ArrowRight selects Render');
-    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
     // A section that needs attention marks its tab with the warning dot.
     // (No Hands preset exists here, so the section's status badge is added as the preset status would show it.)
     await evaluate(`(() => { const badge = document.createElement('span'); badge.className = 'state busy'; badge.dataset.handsPresetStatus = 'test'; badge.textContent = 'Prerequisite'; document.querySelector('[data-settings-section="hands"] .settings-grid').append(badge); })()`);
@@ -130,17 +125,17 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await until(`!document.querySelector('.settings-section-tabs [data-tab="hands"]').dataset.dot`, 'the dot goes with the badge');
     // The compact view and its tab survive a reload.
     await open();
-    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, selected: 'App', sections: ['app'] }, 'still compact on App after a reload');
+    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, selected: 'Render', sections: ['render'] }, 'still compact on Render after a reload');
     // Expanding shows every section again, and that survives a reload too.
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'true'`);
-    assert.deepEqual(await view(), { ...stacked, selected: 'App' });
+    assert.deepEqual(await view(), { ...stacked, selected: 'Render' });
     await open();
-    assert.deepEqual(await view(), { ...stacked, selected: 'App' }, 'still expanded after a reload');
+    assert.deepEqual(await view(), { ...stacked, selected: 'Render' }, 'still expanded after a reload');
   });
 });
 
-test('App and a library named App share the one pinned App section, with separate groups and values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('App and a library named App share one card and obsolete tab selections fall back to the first visible tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t, {
     libraryName: 'App', launcher: { appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }] },
   });
@@ -149,29 +144,24 @@ test('App and a library named App share the one pinned App section, with separat
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
       for (let i = 0; i < 100; i++) {
-        if (await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="app"]') && !!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')`)) return;
+        if (await evaluate(`!!document.querySelector('.component-settings-card + .app-settings-card [name="componentSettings.bundled:ui-kit.theme"]')`)) return;
         await sleep(50);
       }
       assert.fail('App section not rendered for launcher');
     };
     await open();
     await evaluate(`if (document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'true') document.querySelector('[data-collapse="settings"]').click()`);
-    await evaluate(`document.querySelector('[data-tab="app"]').click()`);
     const state = () => evaluate(`(() => {
-      const tabs = [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.dataset.tab), app = document.querySelector('[data-settings-section="app"]');
-      return { tabs, shown: !app.hidden, headings: [...app.querySelectorAll('h2, h3')].map(h => h.textContent.trim()), music: !!app.querySelector('[name="appSettings.music"]'), theme: !!app.querySelector('[data-settings-library="bundled:ui-kit"] [name="componentSettings.bundled:ui-kit.theme"]') };
+      const tabs = [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.dataset.tab), app = document.querySelector('.app-settings-card');
+      return { tabs, shown: !!app.getClientRects().length, headings: [...app.querySelectorAll('h2, h3')].map(h => h.textContent.trim()), music: !!app.querySelector('[name="appSettings.music"]'), theme: !!app.querySelector('[data-settings-library="bundled:ui-kit"] [name="componentSettings.bundled:ui-kit.theme"]') };
     })()`);
-    const expected = { tabs: ['general', 'mouse', 'hands', 'render', 'app'], shown: true, headings: ['App', 'App (library)'], music: true, theme: true };
+    const expected = { tabs: ['general', 'mouse', 'hands', 'render'], shown: true, headings: ['App', 'App (library)'], music: true, theme: true };
     assert.deepEqual(await state(), expected);
-    await open();
-    assert.deepEqual(await state(), expected, 'App stays selected after a reload; no library tab');
-    // App is no drag source: dragging it before General changes nothing.
-    await evaluate(`(() => {
-      const a = document.querySelector('[data-tab="app"]'), b = document.querySelector('[data-tab="general"]'), r = b.getBoundingClientRect();
-      const at = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: r.left + 2, clientY: r.top + r.height / 2 };
-      a.dispatchEvent(new DragEvent('dragstart', at)); b.dispatchEvent(new DragEvent('drop', at)); a.dispatchEvent(new DragEvent('dragend', at));
-    })()`);
-    await open();
-    assert.deepEqual(await state(), expected, 'App keeps its pinned place');
+    for (const obsolete of ['app', 'library:bundled:ui-kit', 'left']) {
+      await evaluate(`localStorage.setItem('panel.appSettingsTab', '${obsolete}'); localStorage.setItem('xrb.tabOrder./|Settings sections', JSON.stringify(['render', 'general']))`);
+      await open();
+      assert.deepEqual(await state(), { ...expected, tabs: ['render', 'general', 'mouse', 'hands'] });
+      assert.deepEqual(await evaluate(`[document.querySelector('.settings-section-tabs [aria-selected="true"]').dataset.tab, localStorage.getItem('panel.appSettingsTab')]`), ['render', 'render'], obsolete);
+    }
   });
 });

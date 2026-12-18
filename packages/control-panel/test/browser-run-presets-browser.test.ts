@@ -30,11 +30,16 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     assert.doesNotMatch(String(await shownDisplay()), /sr.?display/i, 'Display shows the monitor Browser runs on, never the saved native display');
 
-    // What a preset holds is a field, what it does not is a chip: Fullscreen and 2D are labelled switches under the dropdowns.
-    const layout = () => evaluate(`(()=>{const line=document.querySelector('.runtime-settings .xrb-field-switches'),display=document.querySelector('#component-settings [name="display"]').closest('.dropdown').getBoundingClientRect();
-      return {switches:[...(line?.querySelectorAll('[role="switch"]')??[])].map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
-        below:!!line&&line.getBoundingClientRect().top>=display.bottom, chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
-    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Perspective'], below: true, chips: ['Dev server'] }, 'Browser: switches under Display/Input, only Dev server on the Platform row');
+    const layout = () => evaluate(`(()=>{
+      const grid=document.querySelector('.runtime-settings'), switches=[...grid.querySelectorAll('[role="switch"]')];
+      const [display,input]=['display','inputs'].map(name=>grid.querySelector('[name="'+name+'"]').closest('.dropdown').getBoundingClientRect());
+      const [full,camera]=switches.map(s=>s.getBoundingClientRect()), mode=switches[1].nextElementSibling;
+      return {switches:switches.map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
+        aligned:full.top>=display.bottom && Math.abs(full.top-camera.top)<1 && Math.abs(full.left-display.left)<1 && Math.abs(camera.left-input.left)<1,
+        trailing:mode?.getBoundingClientRect().left>camera.right && mode.textContent,
+        chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
+    const expected = { switches: ['Fullscreen', 'Camera Projection'], aligned: true, trailing: 'Perspective', chips: ['Dev server'] };
+    assert.deepEqual(await layout(), expected, 'Browser: switches align under Display/Input, only Dev server on the Platform row');
     assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');
 
     assert.equal(await evaluate(`document.querySelector('#act-dev').closest('label').getBoundingClientRect().right === document.querySelector('.settings-toolbar').getBoundingClientRect().right`), true, 'Dev server sits at the end of the Platform row');
@@ -51,12 +56,18 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     assert.equal(await shown(), stored.id, 'the saved preset is checked');
 
     // Editing a field makes the app Custom; choosing the preset puts its values back.
-    await evaluate(`document.querySelector('#act-fullscreen').click()`);
+    await evaluate(`document.querySelector('#act-fullscreen').click(); document.querySelector('#act-flat').click()`);
+    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .xrb-switch-side')?.textContent==='Orthographic'`);
+    assert.deepEqual(await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');grid.style.width='320px';
+      const full=grid.querySelector('#act-fullscreen').getBoundingClientRect(), camera=grid.querySelector('#act-flat').getBoundingClientRect(), mode=grid.querySelector('.xrb-switch-side').getBoundingClientRect();
+      const result=[camera.top>full.bottom,Math.abs(camera.left-full.left)<1,mode.left>camera.right && mode.right<=grid.getBoundingClientRect().right];grid.style.width='';return result;})()`),
+      [true, true, true], 'narrow General stacks the switches and keeps the current mode inside the grid');
     await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-id="${stored.id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${stored.id}"]').click()`);
     await until(`!document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom') && !document.querySelector('#act-fullscreen').checked`);
+    assert.deepEqual(await layout(), expected, 'applying the Browser preset restores the projection and mode together');
     assert.equal((await f.get()).manifest.display, 'sr-display', 'a Browser preset never replaces the Desktop display');
 
     // Browser presets are Browser's own list: Desktop does not offer them and Browser does not offer Desktop's.
@@ -66,7 +77,7 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && document.querySelector('.component-settings-card .run-presets [data-presets-button]')?.getAttribute('aria-label').startsWith('Desktop Run presets')`);
     assert.deepEqual(await options(), [], 'Desktop lists no Browser preset');
     // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
-    assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Perspective'], below: true, chips: ['Dev server'] }, 'Desktop: the same rule');
+    assert.deepEqual(await layout(), expected, 'Desktop: the same rule');
     assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
       { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });

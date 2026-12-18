@@ -169,7 +169,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     rawVisual.visible = !!rawComparison;
     rawVisual.update(rawComparison ? currentHands.filter(h => h.lastSeen === rawComparison.capturePageMs).map(h => {
       const pair = rawComparison.hands.find(p => p.id === h.id);
-      return pair ? { ...h, keypoints: pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
+      return pair ? { ...h, keypoints: pair.offKeypoints ?? pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
     }) : [], panel);
     if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
     if (!sized) fit();

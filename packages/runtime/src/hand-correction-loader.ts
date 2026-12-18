@@ -32,7 +32,8 @@ export class HandCorrectionLoader {
   private readonly origin: string;
   constructor(origin: string) { this.origin = origin; }
   async load(descriptor: HandCorrectionDescriptor | null): Promise<void> {
-    const signature = JSON.stringify(descriptor);
+    // Setting values do not change which module runs, so they must not reload it or drop the loaded instance.
+    const signature = JSON.stringify(descriptor && { ...descriptor, settings: undefined });
     if (signature === this.signature && (this.module || this.problem)) return;
     this.signature = signature;
     const generation = ++this.generation; this.module = null; this.problem = '';

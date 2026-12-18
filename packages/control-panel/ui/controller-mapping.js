@@ -116,7 +116,7 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
     dispose();
     const fresh = document.createElement('div');
     fresh.innerHTML = controllerSettingsHtml(current, { running, hands: sections.map(part => part.dataset.controllerHand) });
-    // Section elements stay because Settings tabs point at them; only their contents are redrawn.
+    // Keep each hand's section mounted and redraw only its controls.
     for (const part of sections) {
       const next = fresh.querySelector(`[data-controller-hand="${part.dataset.controllerHand}"]`);
       part.replaceChildren(...next.childNodes);

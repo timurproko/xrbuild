@@ -151,14 +151,18 @@ import { digest, plainPath } from './package-content.ts';
 // divider, Hands gear offset and APP subgroups (71 -> 79 markers: the existing .xrb-tab, .xrb-icon-button,
 // .xrb-section-label, .xrb-section-divider classes and --xrb-space-stack / --xrb-edge-icon tokens). No visible text,
 // template or native input changed.
-// Apps and Plugins: setup.mjs anchors sidebar tracks to the list (62 -> 63 markers; .xrb-sidebar-list is the
-// only added string). design-system.css shares four checked-item rules with .xrb-choice-menu (1118 -> 1122).
-// style.css adjusts slider, divider, Dev server, sort button and tab layout (79 -> 81: existing internal
-// selectors and spacing, icon and underline tokens only). No visible setup text, template or native input changed.
+// Separate App card: style.css retargets the card heading and compact sections and drops the tab divider
+// (same 79 internal markers, shifted). The tab reorder change only swaps minified identifiers in setup.mjs:
+// identical bytes without identifier minification, same 62 markers and offsets. No visible text changed.
+// Apps and Plugins on the separate-card layout: setup.mjs anchors sidebar tracks to the list (62 -> 63,
+// only .xrb-sidebar-list added). The form focus helper is omitted from setup; only minified identifiers
+// shift. design-system.css shares four checked-item rules with .xrb-choice-menu
+// (1118 -> 1122). style.css adjusts slider, divider, Dev server, sort button and tab layout (79 -> 81:
+// existing selectors and spacing, icon and underline tokens). No setup text, template or native input changes.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['8e62fc55441d008351e9298bfc20ee4911a8f9befd5e125037c3364851684701', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
+  'setup.mjs': ['5cdc346d31a4de40d53b35b4ae54cec9fd1160a9dfc3e3bcbb3c78977166a6be', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
   'design-system.css': ['a5b04056833e09aaa9292efc182a3bc7fd1653d3f8e77837ec4514780f22cb96', 1122, '8200a6be8cc69c1f22dd7b0c66e2cf3a567ee132003179e8786d1a7a240d0b1e'],
-  'style.css': ['f15e8a317bf64b4bb3ffadf202cea7e06b73886ed77fdbea9be46e35175d0894', 81, '66ab6c282d1c54b9406ccad857abdc9fbf1ca3612e49c09e4287eef5e5c08dbf'],
+  'style.css': ['583ddba07450121584f7c3c6315df294fb7ced66593034fc4f6c9cb3b7629de4', 81, '6eb3e11b0a0a3c00a117a679f4a9a75d173a01148d79979e9d9f27e97abf2b97'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
