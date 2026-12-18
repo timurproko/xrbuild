@@ -3709,6 +3709,7 @@ function refreshAppSettingRange(input) {
   const unit = input.dataset.appSettingRange;
   if (unit === undefined) return;
   const text = `${input.value}${unit}`;
+  input.parentElement.querySelector('[data-app-setting-number]').value = input.value;
   input.parentElement.querySelector('[data-app-setting-value]').textContent = text;
   if (unit) input.setAttribute('aria-valuetext', text);
 }
@@ -3762,7 +3763,11 @@ function appSettingsField(p) {
     const bounds = `min="${setting.min}" max="${setting.max}" step="${setting.step}"`;
     if (hasAppSettingSlider(setting)) {
       const unit = setting.unit ?? '', shown = esc(`${value}${unit}`), error = !disabled && state.fieldErrors[name];
-      return renderField(label, `<span class="app-setting-range-row"><input type="range" class="xrb-range" data-xrb-range-fill data-app-setting-range="${esc(unit)}" name="${name}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}${error ? ' aria-invalid="true"' : ''} title="${esc(title)}" ${bounds} value="${value}" ${lock}><span data-app-setting-value aria-hidden="true">${shown}</span></span>`, { error });
+      const attrs = `title="${esc(title)}" ${bounds} value="${value}" ${lock}`;
+      return renderField(label, `<span class="app-setting-range-row">
+        <input type="number" data-app-setting-number aria-label="${label} value" ${attrs} required>
+        <input type="range" class="xrb-range" data-xrb-range-fill data-app-setting-range="${esc(unit)}" name="${name}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}${error ? ' aria-invalid="true"' : ''} ${attrs}>
+        <span data-app-setting-value aria-hidden="true">${shown}</span></span>`, { error, tag: 'div' });
     }
     return renderField(label, `<input type="number" name="${name}" aria-label="${label}" title="${esc(title)}" ${bounds} value="${value}" required ${lock}>`);
   });
@@ -4232,6 +4237,7 @@ function renderDetail(force = false) {
     };
     form.addEventListener('pointerdown', beginRange);
     form.addEventListener('input', action(async ({ target: input }) => {
+      if (input.matches('[data-app-setting-number]') && !rangeRun.has(input)) rangeRun.set(input, appSettingRun(p));
       if (input.name) state.dirty = true;
       if (input.matches('[data-app-setting-text], [data-app-setting-range]') && state.fieldErrors[input.name]) {
         delete state.fieldErrors[input.name]; setFieldError(input);
@@ -4246,7 +4252,7 @@ function renderDetail(force = false) {
     }));
     form.addEventListener('keydown', event => {
       beginRange(event);
-      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text]')) return;
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], [data-app-setting-number]')) return;
       event.preventDefault();
       event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
     });
@@ -4254,6 +4260,19 @@ function renderDetail(force = false) {
     form.addEventListener('change', action(async (event) => {
       // Run's switches (Fullscreen, 2D, Dev server, a platform's own) carry no form name: they save through the declaration.
       if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
+      // Only the slider owns the form value. Commit typed values and stepper clicks through its save path.
+      if (event.target.matches('[data-app-setting-number]')) {
+        const number = event.target, slider = number.closest('.app-setting-range-row').querySelector('[data-app-setting-range]');
+        const project = rangeProject(), run = rangeRun.get(number);
+        rangeRun.delete(number);
+        if (!project || number.disabled || !number.validity.valid || (run !== undefined && run !== appSettingRun(project))) {
+          number.value = slider.value;
+          return;
+        }
+        slider.value = number.value;
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
       if (!event.target.name) return;
       // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
       if (event.target.disabled) { renderDetail(false); return; }

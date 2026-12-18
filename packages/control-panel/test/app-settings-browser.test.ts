@@ -113,7 +113,8 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       await until(() => evaluate(`!!${slider}`), 'App settings loaded');
       await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
     };
-    const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
+    const number = `${slider}.parentElement.querySelector('[data-app-setting-number]')`;
+    const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${number}.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
     const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
       const info = { key, code: key, windowsVirtualKeyCode: key === 'ArrowLeft' ? 37 : 39 };
       await send('Input.dispatchKeyEvent', { ...info, type: 'keyDown' });
@@ -125,7 +126,14 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     assert.equal(await see(60), true);
     const { nodes }: { nodes: { role?: { value: string }; name?: { value: string }; value?: { value: number } }[] } = await send('Accessibility.getFullAXTree');
     assert.ok(nodes.some(node => node.role?.value === 'slider' && node.name?.value === 'Master volume' && node.value?.value === 60));
+    await evaluate(`${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`);
+    assert.equal(await see(61), true);
+    await until(async () => (await f.get()).manifest.appSettingValues?.masterVolume === 61, 'stepper edit saves the shared value');
+    await evaluate(`${number}.value = '101'; ${number}.dispatchEvent(new Event('change', { bubbles: true }))`);
+    assert.equal(await see(61), true, 'invalid number restores the current value');
     await evaluate(`${slider}.focus()`);
+    await arrow('ArrowLeft');
+    assert.equal(await see(60), true);
     await arrow('ArrowRight');
     assert.equal(await see(61), true);
     await arrow('ArrowRight');
@@ -143,10 +151,9 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
         const response = await realFetch(url, init);
         if (url !== '/api/projects/launcher/runtime-settings' || init?.method !== 'GET') return response;
         window.fetch = realFetch;
-        const data = await response.json();
         window.sliderHydrationWaiting = true;
         await gate;
-        return { ok: response.ok, status: response.status, json: async () => data };
+        return response; // Keep the discovery headers read by the panel's API client.
       };
     })()`);
     setRun({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
@@ -190,7 +197,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await until(() => see(62), 'Stop restores the saved slider and readout');
     assert.deepEqual((await f.get()).manifest.appSettingValues, { masterVolume: 62 });
     await open('bundled:launcher');
-    assert.equal(await evaluate(`${slider}.disabled`), true);
+    assert.equal(await evaluate(`${slider}.disabled && ${number}.disabled`), true);
     assert.equal(await see(60), true);
   });
 });
