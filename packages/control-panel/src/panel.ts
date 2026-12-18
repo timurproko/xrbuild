@@ -1047,15 +1047,18 @@ export class Panel {
     return within(scan.work, 150, 'Plugin view grace period').then(() => false, () => true);
   }
 
-  /** Mutations must never proceed on a stale scan, even if a read has already rendered from it. */
+  /** Wait for the scan to settle. Its result gates service consumers, not unrelated writes or recovery. */
   async synchronizePluginServices(force = false): Promise<void> {
     const scan = this.checkPluginServices(force);
-    if (scan) {
-      const remaining = scan.deadline - performance.now();
-      const refuse = () => { scan.onTimeout(); throw this.discoveryRefusal(); };
-      if (remaining <= 0) refuse();
-      await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
-    }
+    if (!scan) return;
+    const remaining = scan.deadline - performance.now();
+    const refuse = () => { scan.onTimeout(); throw this.discoveryRefusal(); };
+    if (remaining <= 0) refuse();
+    await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
+  }
+
+  /** A failed read emptied the catalogs. Refuse before a mutation can use them as a valid empty result. */
+  requirePluginDiscovery(): void {
     if (this.servicesPending === 'retry-discovery') throw this.discoveryRefusal();
   }
 
@@ -3281,6 +3284,7 @@ ${target.identity.slug}`;
 
   /** Refuses with the first specific cause; `details.reason` lets the UI offer Restart when only a restart helps. */
   private refuseIfLaunchBlocked(p: Project, state: LaunchState): void {
+    if (state.servicesPending) this.requirePluginDiscovery();
     const blocked = launchBlocker({ ...state, settingsSaving: this.savingHands || this.settingsWrites.has(p.id) });
     if (blocked) throw new HttpError(409, blocked.message, { reason: blocked.reason, restart: blocked.restart });
   }
@@ -3498,6 +3502,9 @@ ${target.identity.slug}`;
       return true;
     }
     if (method !== 'POST' || rest.length !== 1) return false;
+    // These actions need live platform owners, packagers or publishers before checking a receipt or starting work.
+    if (['run', 'preview', 'export-source', 'package', 'package-setup', 'publish', 'activate', 'delete-release', 'unpublish', 'publication-refresh'].includes(rest[0]!))
+      this.requirePluginDiscovery();
     switch (rest[0]) {
       case 'migrate-runtime':
         sendJson(res, 202, jobSummary(this.migrateRuntime(p)));

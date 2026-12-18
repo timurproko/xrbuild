@@ -417,7 +417,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
       if (method === 'GET' || method === 'HEAD') {
         if (await waitForPluginRead(res) === null) return;
-      } else await panel.synchronizePluginServices(true);
+      } else {
+        await panel.synchronizePluginServices(true);
+        panel.requirePluginDiscovery();
+      }
       if (await panel.extensions.handle(req, res)) return;
       throw new HttpError(404, 'Extension route not found');
     }
@@ -637,7 +640,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) {
         if (method === 'GET' || method === 'HEAD') {
           if (await waitForPluginRead(res) === null) return;
-        } else await panel.synchronizePluginServices(true);
+        } else {
+          await panel.synchronizePluginServices(true);
+          panel.requirePluginDiscovery();
+        }
       }
       if (await managedTools.handle(req, res, url.pathname)) return;
       if (method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -694,6 +700,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         return sendJson(res, 200, status);
       }
       if (method === 'POST' && action === 'retry') {
+        panel.requirePluginDiscovery();
         const status = await managedTools.retry(id);
         if (!status) throw new HttpError(404, `no managed tool ${id}`);
         return sendJson(res, 202, status);
@@ -709,6 +716,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return sendJson(res, 200, { opened: projects });
     }
     if (is('POST', 'workspace', 'create')) {
+      panel.requirePluginDiscovery();
       const added = canonicalPath(projects) === canonicalPath(workspace) ? await createWorkspace(core, projects) : await createProjectWorkspace(core, projects);
       await writeEditorConfig(core, projects);
       log(`[projects] ${projects}: added ${added.length} files`);
@@ -851,6 +859,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       let p = await findProject(id);
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
+      // These edits return a new capability receipt based on the discovered platform owners.
+      if (method === 'PUT' && rest[0] === 'portable-run') panel.requirePluginDiscovery();
       const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
       if (runSettings !== undefined) return sendJson(res, 200, runSettings);
       if (rest.length === 1 && rest[0] === 'run-settings') {
@@ -875,6 +885,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
       if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
+        panel.requirePluginDiscovery();
         const body = await readJson<{ folder?: string; name?: string }>(req);
         panel.assertProjectIdle(p);
         const catalog = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project);
@@ -952,6 +963,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (method === 'PUT' && rest[0] === 'manifest' && rest.length === 1) {
         const body = await readJson<{ manifest?: Manifest; mtimeMs?: number; revision?: string; confirm?: string[] }>(req);
         if (!body.manifest) throw new HttpError(400, 'manifest missing');
+        panel.requirePluginDiscovery();
         body.manifest = panel.withoutObsoleteContentChoices(body.manifest);
         const appSettingsChanged = JSON.stringify(p.manifest?.appSettings) !== JSON.stringify(body.manifest.appSettings)
           || JSON.stringify(p.manifest?.appSettingValues) !== JSON.stringify(body.manifest.appSettingValues);

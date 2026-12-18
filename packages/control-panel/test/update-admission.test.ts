@@ -53,6 +53,21 @@ test('job cancellation and status bypass plugin discovery while an Update comman
   assert.equal(ended.status, 200); assert.equal(ended.data.cancelled, true); assert.equal(ended.data.state, 'cancelled'); assert.equal(ended.data.error, 'Update cancelled');
 });
 
+test('Update fetches and applies core changes even when plugin discovery keeps failing', { timeout: 90000 }, async t => {
+  const f = await serverFixture(t), target = await f.core.publish();
+  let scans = 0;
+  f.server.panel.discoverPluginServices = async () => { scans++; throw new Error('Temporary metadata read error'); };
+  await f.server.panel.synchronizePluginServices(true);
+  assert.deepEqual(f.server.panel.pluginServiceStatus(), { pending: true, problem: null });
+  assert.equal((await f.request('GET')).status, 200);
+  const started = await f.request('POST');
+  assert.equal(started.status, 202);
+  const job = await f.finish(started.data.id);
+  assert.equal(job.state, 'done', job.lines.join('\n'));
+  assert.equal(f.core.head(), target);
+  assert.equal(scans, 1, 'neither status nor Update requires another discovery pass');
+});
+
 test('regression: stale or unavailable plugin services cannot veto independent Git recovery', { timeout: 400000 }, async t => {
   for (const state of ['dirty plugin code', 'unavailable runtime']) for (const conflict of [false, true]) await t.test(`${state}; workspace ${conflict ? 'source conflict' : 'already current'}`, { timeout: 90000 }, async t => {
     const f = await serverFixture(t), plugin = path.join(f.workspace.publisher, 'plugins/demo');

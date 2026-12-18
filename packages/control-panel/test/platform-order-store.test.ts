@@ -6,6 +6,28 @@ import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
+test('a failed plugin scan does not veto layout writes or bypass their revision check', async t => {
+  const f = await componentSettingsFixture(t), route = '/api/layout/platform-slots';
+  const dir = path.join(f.workspace, 'plugins/example');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '1.0.0' }));
+  const source = path.join(dir, 'unused.mjs');
+  await fs.writeFile(source, 'export const version = 1;');
+  await fs.link(source, path.join(dir, 'another.mjs'));
+  const before = (await f.request('GET', route)).json;
+  assert.deepEqual(f.server.panel.pluginServiceStatus(), { pending: true, problem: null });
+  const edit = { revision: before.revision, platformSlots: ['alt', 'headset', 'desktop'] };
+  const saved = await f.request('PATCH', route, edit);
+  assert.equal(saved.status, 200);
+  assert.notEqual(saved.json.revision, before.revision);
+  assert.deepEqual((await f.request('GET', route)).json.platformSlots, edit.platformSlots);
+  assert.equal((await f.request('PATCH', route, edit)).status, 409);
+  const blocked = await f.request('POST', '/api/projects/launcher/package', {});
+  assert.equal(blocked.status, 503);
+  assert.equal(blocked.json.details.code, 'plugin-discovery-pending');
+  assert.match(blocked.json.error, /not started.*retry/i);
+});
+
 test('slot order reads do not migrate bytes; explicit saves replace old arrays without moving projects', async t => {
   const f = await componentSettingsFixture(t), route = '/api/layout/platform-slots';
   const initial = (await f.request('GET', '/api/projects')).json;
