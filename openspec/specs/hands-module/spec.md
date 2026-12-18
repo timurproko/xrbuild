@@ -645,8 +645,8 @@ DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/b
 
 #### Scenario: Raw comparison
 - **WHEN** correction is enabled and both skeleton rows are checked
-- **THEN** Hands draws the matched provider capture with the preset's full appearance, without its pinch/grab indicator, and the corrected skeleton with the same appearance in the corrective colour, both with the same user transform and scene mapping
-- **AND** provider overlay joints never feed interaction, gestures or mesh
+- **THEN** Hands draws the same tracked frames smoothed with correction Off, sampled at the same display moment as the corrected skeleton, with the preset's full appearance and without its pinch/grab indicator, and the corrected skeleton with the same appearance in the corrective colour, both with the same user transform and scene mapping
+- **AND** the correction-Off comparison skeleton is filtered by a separate viewer-only SDK filter and never feeds interaction, gestures or mesh
 
 #### Scenario: Raw comparison unavailable
 - **WHEN** correction is Off, a frame is bypassed or its identity/configuration pairing is retired
@@ -1055,3 +1055,15 @@ When Hands applies, Settings SHALL expose the existing Hands preset dropdown on 
 - **WHEN** the app runs with a Hands preset or switches to a platform for which its Hands configuration does not apply
 - **THEN** the dropdown is locked for the running owner or absent on the unsupported platform, respectively
 - **AND** standalone Hands preset management and session ownership do not change
+
+### Requirement: Corrective skeleton settings adjust live
+
+The Corrective skeleton layer card SHALL show the engine's eight declared settings (palm steadiness, finger steadiness, responsiveness, prediction, bone length lock, palm rigidity, finger hinge and outlier rejection). A finished edit SHALL redraw the corrected skeleton within half a second without resetting tracked hands or learned lengths. Edits SHALL save to the current Hands preset when idle and stay run-only during a managed app run.
+
+#### Scenario: Dragging a slider while hands are tracked
+- **WHEN** the person drags a setting while a hand is tracked
+- **THEN** the corrected skeleton changes within 0.5 s and the hand is not re-learned or briefly drawn raw
+
+#### Scenario: Managed run
+- **WHEN** a setting is edited while a managed app runs
+- **THEN** the running app's correction changes and the saved preset stays unchanged
