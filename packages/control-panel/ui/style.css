@@ -12,7 +12,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-card-fields > .settings-section { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
 .settings-card-fields > .settings-boolean-field { grid-column: 1 / -1; }
-.settings-section { margin: 4px 0 0; }
+.settings-section, .settings-subgroup.xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
@@ -469,7 +469,6 @@ dialog.ask .log { max-height: 200px; }
 .settings-section-tabs > .settings-tabs-divider { display: flex; flex: none; align-self: center; width: 1px; height: 16px; background: var(--line); }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
 .settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.settings-subgroup.xrb-section-divider { padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
 .settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 .settings-subgroup-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .settings-subgroup-heading > h3 { flex: 1 1 auto; }

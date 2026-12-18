@@ -29,6 +29,10 @@ test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep thei
     }
     const group=await evaluate(`(()=>{const g=document.querySelector('[data-plugin-settings] .settings-section.xrb-section-divider');return {border:getComputedStyle(g).borderTopWidth,text:g.textContent};})()`);
     assert.equal(group.border,'1px');assert.equal(group.text,'Second group');
+    assert.deepEqual(await evaluate(`(() => {
+      const heading = document.querySelector('[data-plugin-settings] .settings-section.xrb-section-divider');
+      return [heading.getBoundingClientRect().top - heading.previousElementSibling.getBoundingClientRect().bottom, getComputedStyle(heading).paddingTop];
+    })()`), [16, '12px']);
     await evaluate(`const theme=document.querySelector('#panel-appearance [name=theme]');theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}))`);
     assert.equal(await evaluate(`localStorage.getItem('panel.theme')`),'dark');
     await fs.access(path.join(root,'.xrb/app-settings.json')).then(()=>assert.fail('Theme must stay browser-local'),()=>{});
