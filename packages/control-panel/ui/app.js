@@ -262,6 +262,7 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
     opts.headers['content-type'] = 'application/json';
   }
+  let retryingDiscovery = false;
   try {
     for (let delay = 500; ; delay = nextPluginDelay(delay)) {
       const res = await fetch(path, opts);
@@ -273,7 +274,10 @@ async function api(method, path, body) {
       const error = new ApiError(res.status, data);
       if (method !== 'GET' || !isPluginDiscoveryPending(error)) throw error;
       // Older server processes can still return 503 until Restart. Never discard an existing view or replay a write.
-      releaseForLegacyDiscovery();
+      if (!retryingDiscovery) {
+        retryingDiscovery = true;
+        releaseForLegacyDiscovery();
+      }
       await pluginDelay(delay);
     }
   } catch (error) {
@@ -308,7 +312,7 @@ function report(e) {
   if (isRestartingResponse(e)) return;
   if (isPluginDiscoveryPending(e)) {
     if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
-    toast({ id: 'action-not-started', title: 'Action not started', message: 'Wait a moment, then try again.', tone: 'warn' });
+    toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });
     return;
   }
   // Both the explicit Restart dialog and Update's non-modal notice use the same restart lifecycle.
@@ -6261,13 +6265,7 @@ if(navigationRequest.job){await jobsReady;await openJobInActivity(navigationRequ
  * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
  */
 function syncPluginServicesToast(problem) {
-  // Older servers also send background discovery diagnostics as service problems.
-  const discovery = /^(?:Plugin discovery|Plugin services are refreshing)\b/i.test(problem);
-  if (!problem || discovery || maintenanceRunning()) {
-    if (syncPluginServicesToast.shown) closeToast('plugin-services');
-    syncPluginServicesToast.shown = null;
-    return;
-  }
+  if (!problem || maintenanceRunning()) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);

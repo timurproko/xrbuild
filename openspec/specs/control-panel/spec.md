@@ -3986,7 +3986,7 @@ While an app runs, its Run presets button SHALL be disabled with a reason. The c
 
 ### Requirement: Slow plugin discovery keeps the panel usable
 
-The panel SHALL keep the page and job status usable during plugin discovery. Read-only data SHALL remain available from independent or provisional sources, or wait for fresh services without the mutation deadline. Provisional reads and discovery-only refusals SHALL refresh automatically. Background discovery and refresh SHALL NOT produce any user-facing notice. Mutations requiring fresh services SHALL remain gated and SHALL NOT be replayed automatically.
+The panel SHALL keep the page and job status usable during plugin discovery. Read-only data SHALL remain available from independent or provisional sources, or wait for fresh services without the mutation deadline. Provisional reads and discovery-only refusals SHALL refresh automatically without a progress notice. Error messages and gated-action refusals SHALL remain unchanged. Mutations requiring fresh services SHALL remain gated and SHALL NOT be replayed automatically.
 
 #### Scenario: Discovery runs past the deadline during Build
 - **WHEN** a Build, Rebuild or package job is active and discovery is still in flight beyond the mutation deadline
@@ -3996,15 +3996,19 @@ The panel SHALL keep the page and job status usable during plugin discovery. Rea
 #### Scenario: Discovery settles
 - **WHEN** the current discovery check settles after a provisional response
 - **THEN** the affected views refresh in place, without waiting for the job to finish
-- **AND** no status text, toast, dialog, live announcement or other discovery notice appears at any point
+- **AND** the panel does not display Checking plugins progress in the status bar or a toast
+
+#### Scenario: Discovery reports an error
+- **WHEN** plugin discovery reports a service problem
+- **THEN** the existing error notification and recovery action remain available
 
 #### Scenario: An older server refuses a read
 - **WHEN** an older panel process answers a read with a discovery-in-progress refusal
-- **THEN** the browser retains the rendered page and silently retries the read with backoff
+- **THEN** the browser retains the rendered page and retries the read with backoff without a progress notice
 
 #### Scenario: An action needs fresh services
 - **WHEN** a fresh-service action reaches its discovery deadline
-- **THEN** only the attempted action reports that it did not start and asks the person to wait and retry, without referring to a progress notice, repeating the action or suggesting a restart merely for slowness
+- **THEN** the action refuses with instructions to wait and retry, without repeating the action or suggesting a restart merely for slowness
 
 #### Scenario: Build after a refused Run setting edit
 - **WHEN** an edit is refused during discovery and Run settings are still refreshing
