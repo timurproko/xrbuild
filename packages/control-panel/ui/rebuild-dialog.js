@@ -420,7 +420,10 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
   } catch (error) {
     // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.
     if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
-    progress.show(placeholder, error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    if (progress.element.open) progress.render(placeholder, message);
+    // A refused start has no job to inspect. Report it without taking focus back after dismissal.
+    else toast({ id: 'maintenance-start-failed', title: `${label} could not start`, message, tone: 'warn' });
     return null;
   }
 

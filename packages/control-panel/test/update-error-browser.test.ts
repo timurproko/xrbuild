@@ -124,7 +124,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
   });
 });
 
-test('confirming Update after desktop setup opens fresh progress and offers Retry on failure', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'] as const) test(`Update after desktop setup: ${outcome}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-after-setup' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -137,6 +137,8 @@ test('confirming Update after desktop setup opens fresh progress and offers Retr
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
       assert.fail(label);
     };
+    const refusal = 'Another job is already running';
+    const admit = outcome === 'job failed';
     await evaluate(`{
       const realFetch=window.fetch;
       window.setupPosts=0; window.updatePosts=0; window.installed=false;
@@ -147,12 +149,18 @@ test('confirming Update after desktop setup opens fresh progress and offers Retr
           if(init?.method==='POST') { ++setupPosts; return Promise.resolve(Response.json(setupJob,{status:202})); }
           return Promise.resolve(Response.json({canBuild:installed,busy:false,revision:'setup',steps:[{id:'native-deps',label:'Native libraries',state:installed?'ready':'missing',action:'native-deps'}]}));
         }
-        if(route==='/api/update'&&init?.method==='POST') { ++updatePosts; return Promise.resolve(Response.json({id:951,kind:'update',state:'running',lines:[]},{status:202})); }
+        if(route==='/api/update'&&init?.method==='POST') {
+          ++updatePosts;
+          return new Promise(resolve=>{window.answerStart=()=>resolve(${admit}
+            ? Response.json({id:951,kind:'update',state:'running',lines:[]},{status:202})
+            : Response.json({error:${JSON.stringify(refusal)}},{status:409}));});
+        }
         if(route==='/api/jobs'&&updatePosts) return new Promise(resolve=>{window.failUpdate=()=>resolve(Response.json({jobs:[{id:951,...${JSON.stringify(failed)}}]}));});
         if(route==='/api/jobs'&&setupPosts) { installed=true; return Promise.resolve(Response.json({jobs:[{...setupJob,state:'done'}]})); }
         return realFetch(url,init);
       };
-      void import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));
+      window.updateWork=import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));
+      void 0; // Do not await the held start request from this CDP call.
     }`);
     await until(`!!document.querySelector('${checklist} [data-desktop-install="native-deps"]')`, 'the missing prerequisite checklist appears');
     assert.equal(await evaluate(`document.querySelector('${checklist} [data-desktop-build]').disabled`), true);
@@ -161,11 +169,27 @@ test('confirming Update after desktop setup opens fresh progress and offers Retr
     assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'the installer closed its own progress');
     assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 0]);
     await evaluate(`document.querySelector('${checklist} [data-desktop-build]').click()`);
-    await until('!!window.failUpdate', 'the newly confirmed Update starts and waits for status');
-    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true, 'the new action is visible without reopening dismissed Retry progress');
-    await evaluate('window.failUpdate()');
-    await until(`document.querySelector('${dialog} [data-error-title]')?.textContent==='Update needs attention'`, 'the failed Update opens the shared error notice');
-    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false);
+    await until('!!window.answerStart', 'the newly confirmed Update sends its start request');
+    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true, 'confirmation opens fresh progress');
+    const dismissed = outcome === 'dismissed before refusal';
+    if (dismissed) {
+      await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false);
+    }
+    await evaluate('window.answerStart()');
+    if (admit) {
+      await until('!!window.failUpdate', 'the accepted Update is followed');
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true);
+      await evaluate('window.failUpdate()');
+    }
+    await evaluate('window.updateWork.then(()=>true)');
+    if (dismissed) {
+      assert.equal(await evaluate(`!!document.querySelector('${dialog}, ${progress}')`), false, 'a late refusal does not open a modal');
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="maintenance-start-failed"]')?.textContent ?? ''`), /Another job is already running/);
+    } else {
+      assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]')?.textContent`), 'Update needs attention');
+      assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false);
+    }
     assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 1]);
   });
 });

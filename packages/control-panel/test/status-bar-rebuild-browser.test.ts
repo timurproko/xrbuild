@@ -53,14 +53,12 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       await until(`(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden && b.dataset.needed === 'true'; })()`, 'the status bar shows Rebuild');
       assert.match(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`), /Components changed|Stop the running app/);
 
-      // Changed page files want a Restart too: with both pending the badge reads Rebuild (it restarts the panel), and
-      // Restart shows only once the rebuild is done and a restart is still needed.
+      // Pending unswapped browser assets give Restart priority over a simultaneously needed Rebuild.
       const shown = `[...document.querySelectorAll('[data-status-item]')].filter(b => !b.hidden && b.dataset.needed === 'true').map(b => b.dataset.statusItem)`;
       await evaluate(`document.xrbPanelAssetsChanged = true; document.xrbStatusBar.syncBlocked()`);
-      await sleep(200);
-      assert.deepEqual(await evaluate(shown), ['rebuild'], 'Rebuild, not Restart, while both are pending');
-      await evaluate(`document.xrbStatusBar.set('rebuild', { needed: false, reason: '' })`);
-      await until(`JSON.stringify(${shown}) === '["restart"]'`, 'Restart once the rebuild is done and a restart is still needed');
+      assert.deepEqual(await evaluate(shown), ['restart'], 'Restart has priority while both are pending');
+      await evaluate(`document.xrbPanelAssetsChanged = false; document.xrbStatusBar.syncBlocked()`);
+      assert.deepEqual(await evaluate(shown), ['rebuild'], 'Rebuild remains once the Restart need clears');
     });
     assert.equal(settled.componentsNeedRebuild, false, 'settled services need no rebuild');
   } finally { pending(false); await server.close(); }

@@ -127,7 +127,8 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
   const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
-  assert.match(consoleSource, /get\('\/api\/jobs'\)\)\.then\(\(\{ jobs: list \}\) => \{\r?\n    for \(const j of list\) jobs\.set\(j\.id,/, 'reloading restores queued and running jobs and their log lines');
+  assert.match(consoleSource, /const \{ jobs: list, latestMaintenance \} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
+  assert.match(consoleSource, /lines: live\?\.lines\?\.length \? live\.lines : snapshot\.lines \?\? \[\]/, 'the merge restores saved log lines when the live stream has none');
   assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
   assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');

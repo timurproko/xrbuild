@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '@xr-build/dev-panel';
 import { selectedTarget } from '@xr-build/panel-bootstrap';
 import { freePort } from '../src/host-runner.ts';
@@ -94,14 +95,22 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   const entry = path.join(f.core, 'launch.mjs');
   await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
   const child = spawn(process.execPath, [entry], {
-    cwd: f.core, windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_HOME: path.join(home, '.xrbuild'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: f.core, windowsHide: true, detached: process.platform !== 'win32',
+    env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_HOME: path.join(home, '.xrbuild'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
-  const exited = new Promise(resolve => child.once('exit', resolve));
-  const ping = async () => fetch(origin + '/api/ping', { signal: AbortSignal.timeout(1000) }).then(r => r.json()).catch(() => null);
+  const exited = new Promise<void>((resolve, reject) => { child.once('exit', () => resolve()); child.once('error', reject); });
+  void exited.catch(() => {});
+  const exitsWithin = async (ms: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { return await Promise.race([exited.then(() => true), new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), ms); })]); }
+    finally { clearTimeout(timer); }
+  };
+  const deadline = (ms: number) => AbortSignal.any([t.signal, AbortSignal.timeout(ms)]);
+  const ping = async () => fetch(origin + '/api/ping', { signal: deadline(1000) }).then(r => r.json()).catch(() => null);
   const wait = async (previous?: string) => {
-    for (let i = 0; i < 250; i++) {
+    for (let i = 0; i < 250 && !t.signal.aborted; i++) {
       const p = await ping(); if (p?.app === 'xrb-control-panel' && p.instanceId !== previous) return p;
       if (child.exitCode !== null) assert.fail(output);
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -118,7 +127,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     const binaryBefore = await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'));
     const receiptBefore = await fs.stat(path.join(path.dirname(snapshot), 'snapshot.json'));
     await fs.writeFile(path.join(snapshot, 'xrb-plugins.json'), JSON.stringify({ disabled: ['fixture'] }));
-    const response = await fetch(origin + '/api/restart', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
+    const response = await fetch(origin + '/api/restart', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}', signal: deadline(10_000) });
     assert.equal(response.status, 200);
     const next = await wait(first.instanceId);
     assert.equal(next.workspace, snapshot);
@@ -136,7 +145,19 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.match(output, /unknown-0000000c has no recorded owning checkout/);
     assert.equal(JSON.parse(await fs.readFile(path.join(generation, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch recorded its owner');
   } finally {
-    await fetch(origin + '/api/quit', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
-    await exited;
+    try {
+      await fetch(origin + '/api/quit', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}', signal: AbortSignal.timeout(5000) }).catch(() => {});
+      if (!await exitsWithin(5000)) {
+        // A failed graceful shutdown must fail the test, not leave the wrapper and its server holding the shard open.
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+          try {
+            if (process.platform === 'win32') await promisify(execFile)('taskkill', ['/PID', String(child.pid), '/T', '/F'], { timeout: 5000, windowsHide: true });
+            else process.kill(-child.pid, 'SIGKILL');
+          } catch { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
+        }
+        const stopped = await exitsWithin(3000);
+        assert.fail(`Development launcher did not exit after Quit (${stopped ? 'terminated owned fixture' : 'termination not confirmed'})\n${output}`);
+      }
+    } finally { child.stdout.destroy(); child.stderr.destroy(); child.unref(); }
   }
 });

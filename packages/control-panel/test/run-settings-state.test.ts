@@ -135,7 +135,7 @@ test('a change notification refreshes the next receipt without letting a stalled
   assert.deepEqual(sent, ['r2', 'r2'], 'a completed read does not replay the action');
 });
 
-test('an announced receipt is refreshed after the older passive GET fails', async () => {
+test('an announced receipt is refreshed after the older passive GET fails', { timeout: 3000 }, async () => {
   const passive = Promise.withResolvers<any>(), fresh = Promise.withResolvers<any>();
   const view = (revision: string) => ({ platform: 'desktop', values: {}, receipt: { platform: 'desktop', revision } });
   const reads = [view('r1'), passive.promise, fresh.promise];
@@ -156,7 +156,7 @@ test('an announced receipt is refreshed after the older passive GET fails', asyn
   assert.equal(settings.problem('sample'), null);
 });
 
-test('a replacement GET shares the original receipt deadline and does not retry its own failure', async t => {
+test('a replacement GET shares the original receipt deadline and does not retry its own failure', { timeout: 3000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const passive = Promise.withResolvers<any>(), fresh = Promise.withResolvers<any>();
   let reads = 0;

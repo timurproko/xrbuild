@@ -47,9 +47,16 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   await withBrowser(async browser => {
     // Rebuild and Update live in the status bar; the item shows while needed, so the test marks it needed and clicks
     // the real status bar button (the real Apps action handlers, not a component-only mock).
-    const press = `(()=>{document.xrbStatusBar.set('${action}',{needed:true,reason:'Test'});document.querySelector('.xrb-status-bar [data-status-item="${action}"]').click();})()`;
-    await browser.navigate(server!.url, `!!document.xrbStatusBar&&!!document.querySelector('.xrb-status-bar [data-status-item="${action}"]')`);
-    await browser.evaluate(press);
+    const chip = `.xrb-status-bar [data-status-item="${action}"]`;
+    const ready = `document.querySelector('${chip}').checkVisibility()`;
+    const press = `(()=>{const bar=document.xrbStatusBar;
+      if('${action}'==='update')bar.set('rebuild',{needed:false});
+      bar.set('${action}',{needed:true,reason:'Test'});
+      if(!${ready})return false;
+      document.querySelector('${chip}').click();return true;
+    })()`;
+    await browser.navigate(server!.url, `!!document.xrbStatusBar&&!!document.querySelector('${chip}')`);
+    assert.equal(await browser.evaluate(press), true, `${action} must be visible before pressing its chip`);
     await until(() => browser.evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog]')?.open`));
     const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
     assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
