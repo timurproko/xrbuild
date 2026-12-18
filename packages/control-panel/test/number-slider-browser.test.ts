@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sleep, withBrowser } from './browser-fixture.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { runSettingsClient } from './run-settings.client.ts';
+
+const volume = { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' };
+const controls = [
+  { tab: 'mouse', name: 'cursorScale', initial: 1, step: 1.1, partial: '2', typed: '2.3', external: 3, next: 3.1 },
+  { tab: 'app', name: 'appSettings.volume', initial: 60, step: 61, partial: '7', typed: '73', external: 80, next: 81 },
+];
+for (const { tab, name, initial, step, partial, typed, external, next } of controls) {
+  const mouse = tab === 'mouse';
+  const number = `document.querySelector('[name="${name}"]')`;
+  const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
+  const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
+  for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh'] as const) {
+    test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+      const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume] } });
+      const client = runSettingsClient(f.server.url);
+      const live = scenario === 'live refusal after redraw', refreshDuringEdit = scenario.endsWith('after refresh');
+      const route = live ? 'runtime-settings' : mouse ? 'portable-run' : 'manifest';
+      const runner = f.server.panel.runner, idle = runner.state();
+      if (live) {
+        (runner as any).s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+        t.after(() => { (runner as any).s = idle; });
+      }
+      await withBrowser(async ({ navigate, evaluate, send }) => {
+        const until = async (js: string) => {
+          for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(40); }
+          assert.fail(js);
+        };
+        const type = async (text: string) => {
+          await evaluate(`${number}.focus(); ${number}.select()`);
+          await send('Input.insertText', { text });
+        };
+        const refresh = async () => {
+          await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
+          f.server.hub.send('projects-changed', {});
+          await until('!window.oldRow.isConnected');
+        };
+        await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
+        await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+        await until(`${number}?.value === '${initial}' && !!document.querySelector('.cursor-preview img') && !!document.querySelector('[data-run-locked]') === ${live}`);
+        await evaluate(`document.querySelector('.settings-section-tabs [data-tab="${tab}"]').click()`);
+        await evaluate(`(() => {
+          const actual = window.fetch;
+          window.writes = [];
+          window.fetch = async (url, init) => {
+            if (init?.method === 'PUT' && url === '/api/projects/launcher/${route}') {
+              const body = JSON.parse(init.body);
+              const values = body.values ?? body.manifest ?? body;
+              writes.push(values.mouse?.cursorScale ?? values.cursor?.cursorScale ?? values.appSettings?.volume ?? values.appSettingValues?.volume);
+              if (${!refreshDuringEdit} && writes.length === 1) {
+                await new Promise(resolve => { window.refuse = resolve; });
+                const fields = ${!mouse && scenario === 'stepper retry'} ? [{ field: 'appSettingValues.volume', message: 'Slider refused' }] : [];
+                return Response.json({ error: 'Slider refused', fields }, { status: 400 });
+              }
+              const response = await actual(url, init);
+              window.saved = response.ok;
+              return response;
+            }
+            return actual(url, init);
+          };
+        })()`);
+        if (refreshDuringEdit) {
+          await type(partial);
+          if (mouse) await client.choose('launcher', { mouse: { cursorScale: external } });
+          else {
+            const p = await f.get();
+            const result = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, appSettingValues: { volume: external } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+            assert.equal(result.status, 200);
+          }
+          await refresh();
+          assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, writes]`), [true, partial, []]);
+          await type(scenario === 'invalid after refresh' ? '101' : String(initial));
+          await evaluate(`${number}.blur()`);
+          await until(`${number}.value === '${external}' && ${slider}.value === '${external}'`);
+          await evaluate(up);
+          await until('window.saved');
+          assert.deepEqual(await evaluate('writes'), [next]);
+          return;
+        }
+        await evaluate(up);
+        await until('!!window.refuse');
+        if (scenario === 'stepper retry') {
+          await evaluate('window.refuse()');
+          await until(`document.body.textContent.includes('Slider refused') && ${number}.value === '${initial}'`);
+          if (!mouse) assert.equal(await evaluate(`${number}.getAttribute('aria-invalid')`), 'true');
+          await evaluate(up);
+          await until('window.saved');
+          assert.deepEqual(await evaluate('writes'), [step, step]);
+          assert.equal(await evaluate(`!!${number}.closest('.xrb-field-label').querySelector('[aria-invalid="true"], .field-error')`), false);
+          return;
+        }
+        if (live) {
+          await evaluate(`window.oldSlider = ${slider}; void 0`);
+          await refresh();
+          await until('!window.oldSlider.isConnected');
+        }
+        const text = live ? partial : typed;
+        await type(text);
+        await evaluate('window.refuse()');
+        await until(`document.body.textContent.includes('Slider refused')`);
+        assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, writes]`), [true, text, String(initial), [step]]);
+        if (!mouse) assert.equal(await evaluate(`document.querySelector('[data-app-setting-value]').textContent`), `${initial}%`);
+        await type(typed);
+        await evaluate(`${number}.blur()`);
+        await until('window.saved');
+        assert.deepEqual(await evaluate('writes'), [step, Number(typed)]);
+        assert.equal(await evaluate(`${number}.hasAttribute('aria-invalid')`), false);
+      });
+    });
+  }
+}

@@ -185,8 +185,7 @@ const settingsWriter = new SettingsWriter({
         showFieldErrors({ ...state.fieldErrors, ...Object.fromEntries(appErrors.filter(field => field.field.includes('.'))
           .map(field => [field.field.replace('appSettingValues.', 'appSettings.'), field.message])) });
       } else {
-        renderDetail(true);
-        for (const owner of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(owner);
+        renderSettingsRollback();
       }
     }
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
@@ -1633,7 +1632,7 @@ async function applyRuntimeSettings(p, values) {
     toast({ id: `runtime-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
   }
 }
-async function applyAppRunSetting(p, id, value, rangeInput) {
+async function applyAppRunSetting(p, id, value, slider) {
   const held = liveEditsOf(p, 'appSettings'), { edits, startedMs } = held;
   const active = () => projectRunning(p) && state.run.startedMs === startedMs;
   const show = () => {
@@ -1644,7 +1643,7 @@ async function applyAppRunSetting(p, id, value, rangeInput) {
   const ticket = edits.begin({ app: { [id]: value } });
   show();
   state.dirty = false;
-  if (!rangeInput) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
+  if (!slider) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
   // Send in gesture order so an older value cannot reach the server last.
   held.running = (held.running ?? Promise.resolve()).then(async () => {
     if (!active()) return;
@@ -1657,10 +1656,9 @@ async function applyAppRunSetting(p, id, value, rangeInput) {
       show();
       toast({ id: `runtime-app-settings-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
       if (active() && selected()?.id === p.id) {
-        if (rangeInput?.isConnected) {
-          const restored = runOverrides(p)?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings.find(s => s.id === id)?.default;
-          restoreNumberSlider(rangeInput, value, restored);
-        } else renderDetailAfterPress(true);
+        // A projects refresh may already have replaced the row that sent this edit.
+        if (slider) restoreNumberSlider($('#component-settings')?.elements.namedItem(`appSettings.${id}`));
+        else renderSettingsRollback();
       }
     }
   });
@@ -1705,7 +1703,8 @@ async function applyRunOverride(p, kind, changed) {
   } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
-    toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' }); renderDetail(true);
+    toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
+    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback();
   }
 }
 /**
@@ -3475,7 +3474,7 @@ async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
   catch (error) {
     ended();
     if (error.data?.details?.reason === 'monitor-handle') await loadMonitors().catch(() => {});
-    if (selected()?.id === id) { renderDetail(true); for (const dropdown of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(dropdown); }
+    if (selected()?.id === id) renderSettingsRollback();
     document.dispatchEvent(new CustomEvent('run-settings-rolled-back', { detail: { id } }));
     toast({ id: `settings-input-rollback-${id}`, title: 'Not saved', message: error.message, tone: 'err' });
     return false;
@@ -3723,6 +3722,10 @@ function wireNumberSlider(slider) {
   slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
   slider.addEventListener('change', () => number.dispatchEvent(new Event('change', { bubbles: true })));
   number.addEventListener('input', () => { if (number.validity.valid) syncNumberSlider(number); });
+  number.addEventListener('blur', () => {
+    // Reverting the text before blur fires no change. Finish the form edit against the latest project.
+    if (state.dirty) discardNumberEdit(number);
+  });
   syncNumberSlider(number);
 }
 function clearAppSettingError(input) {
@@ -3732,9 +3735,32 @@ function clearAppSettingError(input) {
   // Initial errors from renderField sit outside the compound control.
   input.closest('.xrb-field-label')?.querySelector(':scope > .field-error')?.remove();
 }
-function restoreNumberSlider(number, optimistic, restored) {
-  if (number.value === String(optimistic)) number.value = String(restored);
-  syncNumberSlider(number, restored);
+function currentNumberValue(number) {
+  const p = runProject(selected());
+  if (!p?.manifest) return;
+  const live = runOverrides(p);
+  if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
+  const id = number.name.slice('appSettings.'.length);
+  return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
+}
+function restoreNumberSlider(number) {
+  if (!number?.matches('input[type="number"]') || !number.closest('.cursor-scale-row, .app-setting-range-row')) return;
+  const value = currentNumberValue(number);
+  if (value === undefined) return;
+  if (!state.dirty || document.activeElement !== number) number.value = String(value);
+  number.defaultValue = String(value);
+  syncNumberSlider(number, value);
+}
+function discardNumberEdit(number) {
+  state.dirty = false;
+  restoreNumberSlider(number);
+  renderDetailAfterPress();
+}
+function renderSettingsRollback() {
+  // Use the ordinary form refresh, not a forced blur (which would submit newer typing).
+  restoreNumberSlider(document.activeElement);
+  renderDetail();
+  for (const dropdown of document.querySelectorAll('#settings .dropdown, #component-settings .dropdown')) refreshDropdown(dropdown);
 }
 function syncNumberSlider(number, value = number.value) {
   const slider = number.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
@@ -3757,7 +3783,7 @@ function restoreAppSettingsFields(previous, saved) {
     if (setting.type === 'toggle') {
       if (input.checked === optimistic) input.checked = restored;
     } else if (input.closest('.app-setting-range-row')) {
-      restoreNumberSlider(input, optimistic, restored);
+      restoreNumberSlider(input);
     } else if (input.value === String(optimistic)) {
       input.defaultValue = input.value = String(restored);
       const dropdown = input.closest('.dropdown');
@@ -4268,11 +4294,11 @@ function renderDetail(force = false) {
       clearAppSettingError(number);
       const run = appSettingRun(project);
       if (!rangeRun.has(input)) rangeRun.set(input, run);
-      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name, number);
+      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name);
     }));
     form.addEventListener('keydown', event => {
       beginRange(event);
-      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], .app-setting-range-row input[type="number"]')) return;
+      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], :is(.cursor-scale-row, .app-setting-range-row) input[type="number"]')) return;
       event.preventDefault();
       event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
     });
@@ -4293,17 +4319,22 @@ function renderDetail(force = false) {
       // Debug layouts are the app's Run values, saved by the Debug module's adapter (which also keeps a run's change to that run).
       if (event.target.name === 'debugLayouts') { await activity.debug.setLayouts(p, JSON.parse(event.target.value || '[]')); return; }
       const input = event.target;
-      const slider = input.closest('.app-setting-range-row')?.querySelector('[data-app-setting-range]');
+      const slider = input.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
       if (slider) {
         const project = rangeProject(), run = rangeRun.get(slider);
         rangeRun.delete(slider);
         if (!project) return;
         if (run !== undefined && run !== appSettingRun(project)) { state.dirty = false; renderDetailAfterPress(true); return; }
         if (run != null) return; // Live input already applied.
-        if (!input.validity.valid) { state.dirty = false; renderDetail(); return; }
+        // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
+        const scale = input.name === 'cursorScale';
+        if (!input.validity.valid && (!scale || !input.value || Number(input.defaultValue) !== currentNumberValue(input))) {
+          discardNumberEdit(input); return;
+        }
         clearAppSettingError(input);
+        input.defaultValue = input.value;
         syncNumberSlider(input);
-        await saveSettings(project, new FormData(form), input.name, input);
+        await saveSettings(runProject(project), new FormData(form), input.name);
         return;
       }
       await saveSettings(p, new FormData(form), input.name);
@@ -4447,7 +4478,7 @@ async function saveRenderEdit(p, patch) {
     return patch.preset ? { ...rest, render: { preset: patch.preset } } : rest;
   }));
 }
-async function saveSettings(p, form, changedName, rangeInput) {
+async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
@@ -4503,15 +4534,16 @@ async function saveSettings(p, form, changedName, rangeInput) {
     const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
-    if ((setting.type === 'text' || rangeInput) && value === prior) { state.dirty = false; return; }
+    const slider = hasAppSettingSlider(setting);
+    if ((setting.type === 'text' || slider) && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
-    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, rangeInput);
+    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
     const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
     for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
     state.dirty = false;
-    if (!rangeInput) renderDetailAfterPress(true);
+    if (!slider) renderDetailAfterPress(true);
     await saving;
     return;
   }
