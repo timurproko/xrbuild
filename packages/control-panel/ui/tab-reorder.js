@@ -55,8 +55,15 @@ export function applyTabOrder(list, order = readOrder(list)) {
   const sorted = [...tabs].sort((a, b) => rank(a) - rank(b));
   if (sorted.every((tab, i) => tab === tabs[i])) return false;
   // Re-insert the tabs as one run where the first tab stood; other children (spacers, actions) keep their places.
+  const focused = list.ownerDocument.activeElement;
   let at = tabs[0].previousSibling;
-  for (const tab of sorted) { list.insertBefore(tab, at ? at.nextSibling : list.firstChild); at = tab; }
+  for (const tab of sorted) {
+    const next = at ? at.nextSibling : list.firstChild;
+    if (tab !== next) list.insertBefore(tab, next);
+    at = tab;
+  }
+  // Late contributions can restore a saved order while a person is using the strip.
+  if (list.contains(focused) && list.ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
   return true;
 }
 
@@ -74,6 +81,20 @@ export function moveTab(tab, index) {
   list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
   resyncSelection(list);
   return true;
+}
+
+/** Hosts own activation; navigation follows the current strip order, Alt+arrows only move the focused tab. */
+export function navigateTab(event, tab) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+  if (!step && event.key !== 'Home' && event.key !== 'End') return null;
+  event.preventDefault();
+  const tabs = tabsOf(tab.parentElement), index = tabs.indexOf(tab);
+  if (event.altKey) {
+    if (step) moveTab(tab, index + step);
+    return null;
+  }
+  if (!step) return event.key === 'Home' ? tabs[0] : tabs.at(-1);
+  return tabs[(index + step + tabs.length) % tabs.length];
 }
 
 export function installTabReorder(root = document) {
@@ -134,14 +155,20 @@ export function installTabReorder(root = document) {
     setTimeout(() => ghost.remove(), 0);
     requestAnimationFrame(() => { if (dragged === tab) tab.classList.add('xrb-tab-dragging'); });
   };
+  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
+  // A retired tab cannot bubble dragend to the root. A drop can also precede the mutation observer.
+  const activeDrag = () => {
+    if (dragged && (!dragged.isConnected || !dragged.parentElement?.matches('[role="tablist"]') || pinned(dragged))) end();
+    return !!dragged;
+  };
   // Entering any element must accept the drag too, or the cursor flashes "not allowed" between dragover events.
   const enter = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
   };
   const over = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const slot = slotAt(event);
@@ -149,7 +176,7 @@ export function installTabReorder(root = document) {
     if (unchanged(slot)) clear(); else showLine(slot.tab, slot.where);
   };
   const drop = (event) => {
-    if (!dragged) return;
+    if (!activeDrag()) return;
     event.preventDefault();
     event.stopPropagation();  // a tab drop belongs to its strip, never to another drop area under the pointer
     const slot = slotAt(event), { tab } = slot, list = tab.parentElement;
@@ -163,9 +190,11 @@ export function installTabReorder(root = document) {
     }
     end();
   };
-  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
   scan(root === document ? document.documentElement : root);
-  const observer = new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) scan(node); });
+  const observer = new MutationObserver((records) => {
+    activeDrag();
+    for (const record of records) for (const node of record.addedNodes) scan(node);
+  });
   observer.observe(root === document ? document.documentElement : root, { childList: true, subtree: true });
   // Capture phase: other drag areas on the page (sidebar sections, platform tabs) cannot swallow a tab drag.
   root.addEventListener('dragstart', start);
@@ -173,5 +202,5 @@ export function installTabReorder(root = document) {
   root.addEventListener('dragover', over, true);
   root.addEventListener('drop', drop, true);
   root.addEventListener('dragend', end);
-  return () => { observer.disconnect(); root.removeEventListener('dragstart', start); root.removeEventListener('dragenter', enter, true); root.removeEventListener('dragover', over, true); root.removeEventListener('drop', drop, true); root.removeEventListener('dragend', end); };
+  return () => { observer.disconnect(); end(); root.removeEventListener('dragstart', start); root.removeEventListener('dragenter', enter, true); root.removeEventListener('dragover', over, true); root.removeEventListener('drop', drop, true); root.removeEventListener('dragend', end); };
 }

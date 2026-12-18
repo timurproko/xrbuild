@@ -3,14 +3,45 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('every tab strip reorders by drag and drop; the order is remembered per page and strip', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('retiring a dragged contribution cancels the drop and releases unrelated drags', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(f.server.url, `!!document.querySelector('#activity-jobs-tab')`);
+    for (const beforeObserver of [true, false]) {
+      const result = await evaluate(`(async () => {
+        const errors = [], onError = event => errors.push(event.message);
+        window.addEventListener('error', onError);
+        const owner = document.xrbConsole.registerTab({id:'extra',label:'Extra'});
+        const source = document.querySelector('#activity-extra-tab'), target = document.querySelector('#activity-jobs-tab');
+        const at = { bubbles:true, cancelable:true, dataTransfer:new DataTransfer(), clientX:target.getBoundingClientRect().left };
+        const claimed = (node, type) => !node.dispatchEvent(new DragEvent(type, at));
+        const line = () => !!document.querySelector('.xrb-tab-drop-line');
+        claimed(source, 'dragstart');
+        claimed(target, 'dragover');
+        const indicated = line();
+        owner.dispose();
+        if (!${beforeObserver}) await Promise.resolve();
+        const staleLine = !${beforeObserver} && line();
+        const drop = claimed(target, 'drop');
+        at.dataTransfer = new DataTransfer();
+        claimed(document.body, 'dragstart');
+        const unrelated = ['dragenter', 'dragover', 'drop'].some(type => claimed(target, type));
+        window.removeEventListener('error', onError);
+        return { indicated, staleLine, drop, unrelated, line:line(), errors };
+      })()`);
+      assert.deepEqual(result, { indicated:true, staleLine:false, drop:false, unrelated:false, line:false, errors:[] });
+    }
+  });
+});
+
+test('every tab strip reorders by drag and drop; the order is remembered per page and strip', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
-    const order = `Array.from(document.querySelectorAll('#xrb-console .activity-tabs [role="tab"]'),t=>t.textContent.trim())`;
+    const order = `Array.from(document.querySelectorAll('.xrb-status-bar [role=tablist] > [role=tab]'),t=>t.querySelector('span').textContent)`;
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
-    // The console's tabs: shown from the status bar.
-    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    // The console can be reordered without opening it.
+    assert.equal(await evaluate(`document.xrbConsole.open`), false);
     assert.deepEqual(await evaluate(order), ['Jobs', 'Logs', 'Debug']);
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('[role="tablist"] > [role="tab"]')).every(t=>t.draggable === !t.hasAttribute('data-xrb-tab-pinned'))`), true, 'text and icon tabs are all draggable, a pinned tab is not');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-xrb-tab-pinned]')].map(t=>t.dataset.tab)`), [], 'App is not a pinned tab');
@@ -18,6 +49,8 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-log-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.deepEqual(await evaluate(order), ['Logs', 'Jobs', 'Debug']);
+    assert.equal(await evaluate(`document.xrbConsole.open`), false);
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
     // Dragging far past the strip (no "not allowed" area) drops at the end; far before it, at the start.
     const dragTo = (id: string, x: string) => evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#${id}'),card=document.querySelector('#xrb-console').getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:${x},clientY:card.bottom-10};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));const over=new DragEvent('dragover',at);document.body.dispatchEvent(over);document.body.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));return over.defaultPrevented})()`);
@@ -28,11 +61,41 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     await dragTo('activity-debug-tab', '0');
     assert.deepEqual(await evaluate(order), ['Debug', 'Logs', 'Jobs']);
     // Arrow keys follow the visible order.
-    await evaluate(`document.querySelector('#activity-log-tab').click();document.querySelector('#activity-log-tab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))`);
+    await evaluate(`document.querySelector('#activity-log-tab').focus()`);
+    const codes = { ArrowRight: 39, Home: 36, End: 35, Enter: 13 };
+    const press = async (key: keyof typeof codes, modifiers = 0) => {
+      const input = { key, code: key, modifiers, windowsVirtualKeyCode: codes[key] };
+      await send('Input.dispatchKeyEvent', { ...input, type: 'keyDown', text: key === 'Enter' ? '\r' : '' });
+      await send('Input.dispatchKeyEvent', { ...input, type: 'keyUp' });
+    };
+    await press('ArrowRight');
     assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');
+    await press('Home');
+    assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'debug');
+    await press('ArrowRight', 1);
+    assert.deepEqual(await evaluate(order), ['Logs', 'Debug', 'Jobs']);
+    assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'debug');
+    await press('Home'); await press('ArrowRight', 1);
+    await press('End');
+    assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'jobs');
+    await press('Enter');
+    assert.equal(await evaluate(`document.xrbConsole.open`), false);
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
     await until(`${order}.join()==='Debug,Logs,Jobs'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.consoleItem)`), ['debug', 'log', 'jobs'], 'the status bar items follow the saved order');
+    // A contributed tab can arrive after the initial render and disappear between visits.
+    await evaluate(`window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});document.querySelector('#activity-jobs-tab').focus()`);
+    await press('ArrowRight', 1);
+    assert.deepEqual(await evaluate(order), ['Debug', 'Logs', 'Recordings', 'Jobs']);
+    await evaluate(`window.recordings.dispose();document.querySelector('#activity-debug-tab').focus()`);
+    await press('ArrowRight', 1);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
+    await evaluate(`document.querySelector('#activity-jobs-tab').focus();window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'})`);
+    assert.deepEqual(await evaluate(order), ['Logs', 'Debug', 'Recordings', 'Jobs']);
+    assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'jobs', 'restoring the saved order keeps focus');
+    await evaluate(`window.recordings.show();document.querySelector('#activity-recordings-tab').focus();window.recordings.dispose()`);
+    assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'log');
+    assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Logs');
     // The workflow tabs re-render with every project view: their saved order is re-applied each time.
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('[data-surface="build"]'),to=document.querySelector('[data-surface="display"]'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);

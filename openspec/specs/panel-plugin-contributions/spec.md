@@ -45,11 +45,12 @@ A compatible extension SHALL be able to contribute a control immediately after P
 
 ### Requirement: Owned console contribution
 
-A compatible extension SHALL be able to add an owner-qualified console tab and matching status-bar opener, with toolbar actions, a fixed strip under the toolbar and a scrolling body. The host SHALL retain the existing drawer's resize bounds, default height, open/close state, focus, selection and persisted ordering. Duplicate contribution identities SHALL be refused.
+A compatible extension SHALL be able to add an owner-qualified console tab in the status bar that doubles as its opener, with toolbar actions, a fixed strip under the toolbar and a scrolling body in the drawer. The host SHALL retain the existing drawer's resize bounds, default height, open/close state, focus, selection and persisted ordering. Duplicate contribution identities SHALL be refused.
 
 #### Scenario: Extension tab opened from status bar
 - **WHEN** the person activates an extension's status-bar item
 - **THEN** the existing console opens on that tab and a second activation closes it under the ordinary console behavior
+- **AND** the drawer header shows the contributed title, not a second tab
 
 #### Scenario: Fixed controls and scrolling rows
 - **WHEN** the contributed body's content is longer than the drawer
@@ -58,6 +59,10 @@ A compatible extension SHALL be able to add an owner-qualified console tab and m
 #### Scenario: Existing console without plugins
 - **WHEN** no compatible extension is selected
 - **THEN** Jobs, Logs and Debug retain their existing content, controls, focus and persisted ordering without placeholders
+
+#### Scenario: Restoring a contributed tab
+- **WHEN** a previously reordered contribution becomes available after the built-in tabs have appeared
+- **THEN** its single status-bar tab returns to its saved place without duplicating any item
 
 ### Requirement: Bounded extension retirement
 
