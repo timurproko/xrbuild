@@ -30,8 +30,12 @@ async function until(evaluate: (expression: string) => Promise<any>, expression:
 const frameReady=`!document.querySelector('[data-page-pending]')&&(document.body?.dataset.case==='main' ? document.querySelector('#design-main')?.dataset.fixtureReady==='true' : document.querySelector('#preview')?.contentDocument?.documentElement?.dataset.fixtureReady==='true')`;
 // Read-only shell requests: navigation discovery, the running app, the status bar's Restart/Rebuild/Update polling and
 // the console's jobs, run log, activity history and live events.
-// The shell's own reads, never a case's: /api/preparing is the status bar's session check when a slow read or stream drop needs it.
-const SHELL_READS=['GET /api/preparing','GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
+// The shell's own reads, never a case's: /api/ping with /api/preparing is the status bar's session check when a slow read or
+// stream drop needs it.
+const SHELL_READS=['GET /api/ping','GET /api/preparing','GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
+// /settings and /plugins replace themselves with /settings/ and /plugins/ while app.js is still running. Chrome drops a
+// readiness evaluate queued behind that script with "Inspected target navigated or closed" once the replacement commits,
+// so these tests open the final routes.
 const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
@@ -48,7 +52,7 @@ test('core Theme overrides System immediately, persists across routes and frames
       };
     `});
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
-    const settings=`${f.url}settings?module=control-panel`;
+    const settings=`${f.url}settings/?module=control-panel`;
     await navigate(settings,`!!document.querySelector('#panel-appearance [name=theme]')`);
     assert.equal(await evaluate(`document.querySelector('#panel-appearance [name=theme]').value`),'system');
     assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`),false,'ordinary user menu hides the gallery');
@@ -73,7 +77,7 @@ test('core Theme overrides System immediately, persists across routes and frames
     assert.deepEqual(await evaluate(palette),light);
     await choose('Dark');assert.deepEqual(await evaluate(palette),dark);
     assert.equal(await evaluate(`document.querySelector('link[rel=icon]').href`),darkIcon);
-    await navigate(`${f.url}plugins`,`!!document.body && !document.body.classList.contains('workspace-pending')`);
+    await navigate(`${f.url}plugins/`,`!!document.body && !document.body.classList.contains('workspace-pending')`);
     assert.equal(await evaluate(`document.documentElement.dataset.theme`),'dark');assert.deepEqual(await evaluate(palette),dark);
     await navigate(settings,`document.querySelector('#panel-appearance [name=theme]')?.value==='dark'`);
     await choose('System');assert.equal(await evaluate(`localStorage.getItem('panel.theme')`),null);
@@ -113,7 +117,7 @@ test('a late plugin inventory keeps the open Settings Theme dropdown and its foc
         return response;
       };
     `});
-    await navigate(`${f.url}settings?module=control-panel`,`!!document.querySelector('#panel-appearance .dropdown-btn')`);
+    await navigate(`${f.url}settings/?module=control-panel`,`!!document.querySelector('#panel-appearance .dropdown-btn')`);
     assert.equal(await evaluate(`window.__pluginsHandled`),false,'the plugin inventory is still pending');
     await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
     holding=false;held.splice(0).forEach(serve=>serve());
