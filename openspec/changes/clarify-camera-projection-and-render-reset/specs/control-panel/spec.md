@@ -72,7 +72,14 @@ The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render
 - **GIVEN** the stopped app has a selected Quality preset, individual rendering overrides and another portable Run choice
 - **WHEN** the user chooses Run presets → Reset to defaults in the Settings header
 - **THEN** the current app's active platform loses the Quality selection and field overrides along with its other portable choices, and Render follows the app again without saving copies of its values
-- **AND** named presets, other platforms and the app's own settings remain unchanged
+- **AND** named presets, other platforms' portable choices and the app's authored settings remain unchanged
+
+#### Scenario: Reset removes the last Debug layout
+
+- **GIVEN** Desktop has a selected Debug layout and the app's Debug Overlay is on
+- **WHEN** Reset to defaults removes the last selected Debug layout
+- **THEN** the panel also saves the app-local Debug Overlay setting as off
+- **AND** selecting a layout again does not turn Overlay back on
 
 #### Scenario: A single field can still follow its source
 
