@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { iconSvg } from '../ui/design-system.js';
+import { navigateTab } from '../ui/tab-reorder.js';
 
 const read = (name: string) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
 const app = read('app.js');
@@ -15,7 +16,14 @@ test('console labels and ordering match the visible actions', () => {
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
   assert.doesNotMatch(html, /activity-tab|id="log-card"/, 'the Apps page has no Activity card of its own');
-  assert.match(consoleSource, /e\.key === 'Home' \? 0 : e\.key === 'End' \? n - 1/);
+  assert.match(consoleSource, /navigateTab\(event, button\)/);
+  const children = ['Debug', 'Jobs', 'Logs'].map(label => ({ label, getAttribute: () => 'tab' }));
+  const button = Object.assign(children[1], { parentElement: { children } });
+  for (const [key, expected] of [['Home', 'Debug'], ['End', 'Logs']]) {
+    let prevented = false;
+    assert.equal(navigateTab({ key, preventDefault() { prevented = true; } }, button)?.label, expected);
+    assert.ok(prevented, `${key} does not scroll the page`);
+  }
   // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start/Stop or why it cannot run.
   assert.match(app, /btn\.title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : blocker \?\? 'Start';/);
 });

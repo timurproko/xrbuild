@@ -575,7 +575,8 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .xrb-tab-toolbar-end { justify-self: end; margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-tabs, .activity-tabs { position: relative; display: flex; gap: 20px; align-items: stretch; height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
 :where([role="tablist"]) { position: relative; }
-.xrb-tab, .activity-tab { position: relative; padding: 0 2px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.xrb-tab, .activity-tab, .xrb-console-title { padding: 0 2px; font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.xrb-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .xrb-tabs.xrb-tabs-compact { align-items: flex-end; gap: 18px; flex: none; box-sizing: border-box; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding: 0; }
 .xrb-tabs-compact .xrb-tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 8px; }
 .xrb-tabs-compact .xrb-tab.xrb-drop-target { border-radius: 6px 6px 0 0; background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -919,8 +920,9 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-status-item:is(:hover, :focus-visible) { outline: none; box-shadow: none; }
 .xrb-status-item[data-needed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 24%, transparent); }
 .xrb-status-spacer { flex: 1 1 auto; }
-.xrb-console-item[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); }
-.xrb-console-item[aria-pressed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
+.xrb-console-tabs { position: relative; display: flex; align-items: center; gap: inherit; height: 100%; }
+.xrb-console-item[aria-selected="true"] { background: var(--surface-2); color: var(--fg); }
+.xrb-console-item[aria-selected="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
 /* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
 .xrb-console-count { color: var(--accent); font-size: .625rem; font-weight: 600; line-height: 1; align-self: center; position: relative; top: 1px; font-variant-numeric: tabular-nums; }
 .xrb-console-alert { width: 7px; height: 7px; border-radius: 50%; background: var(--err); align-self: center; position: relative; top: 1px; }
@@ -933,7 +935,7 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; touch-action: none; outline: none; z-index: 2; }
 .xrb-console-resize:focus-visible { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .xrb-console-resizing, .xrb-console-resizing * { cursor: ns-resize !important; user-select: none; }
-/* Tabs and actions take equal flexible sides, so the chips stay centred in the toolbar whatever the tab labels; at
+/* Title and actions take equal flexible sides, so the chips stay centred in the toolbar; at
    narrow widths the chips shrink and scroll sideways rather than overlap either side. */
 .xrb-console > .xrb-tab-toolbar { margin-inline: 0; padding-inline: var(--xrb-content-inline); flex: none; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
 .xrb-console .xrb-tab-toolbar-end { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-inline-end: 0; }

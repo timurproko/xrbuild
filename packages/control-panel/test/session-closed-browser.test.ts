@@ -85,10 +85,12 @@ test('Session closed recovers to a rendered Apps page even if the replacement ha
       const health = await fetch(new URL('/api/ping', panel.url), { signal: AbortSignal.timeout(2000) });
       assert.equal(health.status, 200);
       assert.equal((await health.json()).app, 'xrb-control-panel');
-      await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && document.querySelector('[data-plugin-discovery]')?.textContent === 'Checking plugins…'`);
+      await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && performance.getEntriesByName(location.origin+'/api/plugins/discovery').length > 0`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-plugin-discovery]') || /checking plugins/i.test(document.body.innerText)`), false);
       assert.equal(await evaluate(`!document.querySelector('[data-xrb-session-closed][open]') && !document.querySelector('#ask[open]')`), true);
     } finally { finish.resolve(); }
-    await until(evaluate, `document.querySelector('[data-plugin-discovery]')?.textContent === ''`);
+    await until(evaluate, `performance.getEntriesByName(location.origin+'/api/projects?afterDiscovery=1').length > 0`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-plugin-discovery]') || /checking plugins/i.test(document.body.innerText)`), false);
   });
 });
 

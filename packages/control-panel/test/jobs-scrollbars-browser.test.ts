@@ -52,7 +52,8 @@ test('Jobs overlays target only usable visible overflow across output, tabs, upd
       await until(`!!document.querySelector('.xrb-scrollbar[aria-controls=activity-jobs]')`);
       assert.equal(await evaluate(`[...document.querySelectorAll('.xrb-scrollbar')].every(b=>document.getElementById(b.getAttribute('aria-controls'))?.isConnected)`), true, `${page || 'Apps'}: no orphaned bars`);
     }
-    await evaluate(`document.querySelector('#activity-jobs-tab').click();document.querySelector('#jobs-clear').click()`);
+    assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').ariaSelected`), 'true');
+    await evaluate(`document.querySelector('#jobs-clear').click()`);
     await until(`document.querySelector('#jobs .empty-note')!==null`);
     await until(`!document.querySelector('.xrb-scrollbar[aria-controls=activity-jobs]')`);
   });

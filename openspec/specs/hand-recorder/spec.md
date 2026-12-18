@@ -92,7 +92,7 @@ Library read/rename/range/delete operations SHALL require authenticated same-ori
 
 ### Requirement: Flat single-selection Recordings console
 
-Recordings SHALL be a tab beside Jobs, Logs and Debug in the existing console with a status-bar opener. Its idle empty state SHALL be exactly No recordings yet. Each flat row SHALL contain an inline-editable name and time range, with a kind summary in the existing detail text when validated metadata supplies it. Selection SHALL be singular, with no row disclosure, extra detail component, status chips, track chooser or per-row action cluster.
+Recordings SHALL open the existing console from a reorderable status-bar tab beside Jobs, Logs and Debug. Its idle empty state SHALL be exactly No recordings yet. Each flat row SHALL contain an inline-editable name and time range, with a kind summary in the existing detail text when validated metadata supplies it. Selection SHALL be singular, with no row disclosure, extra detail component, status chips, track chooser or per-row action cluster.
 
 #### Scenario: Modified or keyboard selection
 - **WHEN** the person selects another recording with modifiers or the keyboard

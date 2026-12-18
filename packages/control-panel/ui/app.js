@@ -1,7 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
-import { applyTabOrder, moveTab } from './tab-reorder.js';
+import { applyTabOrder, navigateTab } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -131,25 +131,17 @@ class ApiError extends Error {
 const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 const activity = statusBar.console;
-const pluginDiscoveryNote = document.createElement('span');
-pluginDiscoveryNote.className = 'muted';
-pluginDiscoveryNote.dataset.pluginDiscovery = '';
-pluginDiscoveryNote.setAttribute('role', 'status');
-statusBar.bar.insertBefore(pluginDiscoveryNote, statusBar.bar.querySelector('.xrb-status-spacer'));
-let pluginReadsWaiting = 0, pollingDiscovery = false, releaseForLegacyDiscovery;
+let pollingDiscovery = false, releaseForLegacyDiscovery;
 const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
 const provisionalViews = new Set();
 const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nextPluginDelay = ms => Math.min(ms * 2, 5000);
-const paintPluginDiscovery = () => {
-  pluginDiscoveryNote.textContent = pluginReadsWaiting || pollingDiscovery ? 'Checking plugins…' : '';
-};
 
 // A fresh server flags provisional inventory responses. Poll a cheap status route rather than repeating filesystem scans.
 function watchPluginDiscovery(path) {
   if (path) provisionalViews.add(path.split('?')[0]);
   if (pollingDiscovery) return;
-  pollingDiscovery = true; paintPluginDiscovery();
+  pollingDiscovery = true;
   void (async () => {
     for (let delay = 500; ; delay = nextPluginDelay(delay)) {
       await pluginDelay(delay);
@@ -157,7 +149,7 @@ function watchPluginDiscovery(path) {
         .then(res => res.ok ? res.json() : null).catch(() => null);
       if (status?.checking !== false) continue;
       const views = new Set(provisionalViews); provisionalViews.clear();
-      pollingDiscovery = false; paintPluginDiscovery();
+      pollingDiscovery = false;
       if (views.has('/api/projects')) void loadProjects(true).catch(report);
       if (views.has('/api/plugins/manage')) void loadManagedPlugins(true).catch(report);
       return;
@@ -284,7 +276,7 @@ async function api(method, path, body) {
       if (method !== 'GET' || !isPluginDiscoveryPending(error)) throw error;
       // Older server processes can still return 503 until Restart. Never discard an existing view or replay a write.
       if (!retryingDiscovery) {
-        retryingDiscovery = true; pluginReadsWaiting++; paintPluginDiscovery();
+        retryingDiscovery = true;
         releaseForLegacyDiscovery();
       }
       await pluginDelay(delay);
@@ -292,8 +284,6 @@ async function api(method, path, body) {
   } catch (error) {
     if (isPanelNetworkError(error)) throw new PanelNetworkError(method, path, error);
     throw error;
-  } finally {
-    if (retryingDiscovery) { pluginReadsWaiting--; paintPluginDiscovery(); }
   }
 }
 
@@ -1968,16 +1958,8 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
-  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
-  event.preventDefault();
-  // Alt+Left/Right reorders the visible Settings sections.
-  if (event.altKey) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { moveTab(tab, index + (event.key === 'ArrowRight' ? 1 : -1)); tab.focus(); }
-    return;
-  }
-  const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-  selectSettingsTab(next); next.focus();
+  const next = tab && navigateTab(event, tab);
+  if (next) { selectSettingsTab(next); next.focus(); }
 });
 /**
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
