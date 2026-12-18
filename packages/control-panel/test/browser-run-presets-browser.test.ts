@@ -37,6 +37,8 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     assert.deepEqual(await layout(), { switches: ['Fullscreen', 'Perspective'], below: true, chips: ['Dev server'] }, 'Browser: switches under Display/Input, only Dev server on the Platform row');
     assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');
 
+    assert.equal(await evaluate(`document.querySelector('#act-dev').closest('label').getBoundingClientRect().right === document.querySelector('.settings-toolbar').getBoundingClientRect().right`), true, 'Dev server sits at the end of the Platform row');
+
     // Save a Browser preset through the shared presets menu.
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-store]')`);

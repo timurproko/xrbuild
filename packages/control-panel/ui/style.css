@@ -175,8 +175,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
 /* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* Toolbar: platform choices, display/run options and Open JSON…, which keeps the top-right
-   corner; when the card is narrow, the run options move to a second line together, left-aligned. */
+/* When the card is narrow the options wrap together, keeping Dev server right-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: 8px; }
@@ -184,8 +183,9 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .platform-switch { gap: var(--xrb-space-field); }
 .platform-switch .platform-title { font-size: .78rem; color: var(--muted); font-weight: 500; }
 .platform-switch .state { justify-self: start; }
-/* Fullscreen, 2D and Dev server follow the Platform tabs on the same row. */
+/* Only Run pushes its options to the far edge. */
 .settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.settings-tools:has(#act-dev) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {
