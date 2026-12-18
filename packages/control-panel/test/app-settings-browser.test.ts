@@ -113,7 +113,9 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       assert.fail(message);
     };
     const field = (id: string) => `document.querySelector('[name="appSettings.${id}"]')`;
-    const slider = field('masterVolume'), readout = `${slider}.parentElement.querySelector('[data-app-setting-value]')`;
+    const number = field('masterVolume');
+    const range = (id: string) => `${field(id)}?.closest('.app-setting-range-row').querySelector('[type="range"]')`;
+    const slider = range('masterVolume'), readout = `${slider}.parentElement.querySelector('[data-app-setting-value]')`;
     const open = async (id: string) => {
       const app = `document.querySelector('#projects [data-id="${id}"]')`;
       await navigate(f.server.url, `!!${app}`);
@@ -121,7 +123,6 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       await until(() => evaluate(`!!${slider}`), 'App settings loaded');
       await evaluate(`document.querySelector('.settings-section-tabs [data-tab="app"]').click()`);
     };
-    const number = `${slider}.parentElement.querySelector('[data-app-setting-number]')`;
     const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${number}.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
     const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
       const info = { key, code: key, windowsVirtualKeyCode: key === 'ArrowLeft' ? 37 : 39 };
@@ -129,8 +130,8 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       await send('Input.dispatchKeyEvent', { ...info, type: 'keyUp' });
     };
     await open('launcher');
-    assert.deepEqual(await evaluate(`[${slider}.type, ${slider}.min, ${slider}.max, ${slider}.step, ${field('volume')}.type, ${field('fixed')}.type]`),
-      ['range', '0', '100', '1', 'number', 'number']);
+    assert.deepEqual(await evaluate(`[${number}.type, ${slider}.type, ${slider}.name, ${slider}.min, ${slider}.max, ${slider}.step, ${field('volume')}.type, ${field('fixed')}.type]`),
+      ['number', 'range', '', '0', '100', '1', 'number', 'number']);
     assert.equal(await see(60), true);
     const { nodes }: { nodes: { role?: { value: string }; name?: { value: string }; value?: { value: number } }[] } = await send('Accessibility.getFullAXTree');
     assert.ok(nodes.some(node => node.role?.value === 'slider' && node.name?.value === 'Master volume' && node.value?.value === 60));
@@ -190,7 +191,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y, button: 'left', clickCount: 1 });
     await until(() => evaluate(`window.capturedVolumeSlider !== ${slider}`), 'the deferred hydration redraw runs after release');
     assert.equal(await see(dragged), true);
-    assert.deepEqual(await evaluate(`[${field('oneStep')}.type, ${field('fraction')}.type, ${field('fraction')}.value]`), ['number', 'range', '0.3'], 'range requires a reachable second value, including exact decimal steps');
+    assert.deepEqual(await evaluate(`[${field('oneStep')}.type, ${range('fraction')}.type, ${field('fraction')}.value]`), ['number', 'range', '0.3'], 'range requires a reachable second value, including exact decimal steps');
     assert.equal(liveWrites, dragWrites, 'change does not duplicate the live input');
     assert.equal(manifestWrites, savedWrites, 'the drag writes no manifest');
 
@@ -223,8 +224,8 @@ test('App slider number drafts survive project refresh and late rejection; a val
   const volume = { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' };
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: [volume] } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const number = `document.querySelector('[data-app-setting-number]')`;
-    const slider = `document.querySelector('[name="appSettings.volume"]')`;
+    const number = `document.querySelector('[name="appSettings.volume"]')`;
+    const slider = `document.querySelector('[data-app-setting-range]')`;
     const readout = `document.querySelector('[data-app-setting-value]')`;
     const until = async (js: string) => {
       for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
@@ -256,7 +257,7 @@ test('App slider number drafts survive project refresh and late rejection; a val
     await evaluate(`window.originalRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
     f.server.hub.send('projects-changed', {});
     await until('!window.originalRow.isConnected');
-    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, window.writes]`), [true, '7', '60', []]);
+    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, window.writes]`), [true, '7', '7', []]);
     await type('101');
     await evaluate(`${number}.blur()`);
     assert.equal(await evaluate(`${number}.value`), '60', 'invalid draft rejected without a write');
@@ -265,13 +266,13 @@ test('App slider number drafts survive project refresh and late rejection; a val
     assert.deepEqual(await evaluate('window.writes'), [61]);
     await type('73');
     await evaluate('window.rejectStep()');
-    await until(`${slider}.getAttribute('aria-invalid') === 'true'`);
+    await until(`${number}.getAttribute('aria-invalid') === 'true'`);
     assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, ${readout}.textContent]`), [true, '73', '60', '60%']);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await until('window.writes.length === 2');
     assert.deepEqual(await evaluate('window.writes'), [61, 73]);
-    assert.deepEqual(await evaluate(`[${slider}.value, ${readout}.textContent, ${slider}.hasAttribute('aria-invalid'), !!${slider}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
+    assert.deepEqual(await evaluate(`[${slider}.value, ${readout}.textContent, ${number}.hasAttribute('aria-invalid'), !!${number}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
     for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.volume !== 73; i++) await sleep(30);
     assert.equal((await f.get()).manifest.appSettingValues?.volume, 73);
   });
