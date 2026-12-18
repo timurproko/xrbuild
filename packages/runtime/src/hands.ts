@@ -100,10 +100,47 @@ export interface Hand {
   tip: Vec3;
   /** between thumb tip and index tip */
   pinchPoint: Vec3;
+  /**
+   * Running count of this hand's pinch and grab starts and ends since it appeared, kept per sample() call so a
+   * reader that runs once per render frame sees a pinch that opened and closed between two of its frames. Read it
+   * with `HandEdgeCursor`; absent on hands from producers that only know the current flags.
+   */
+  edges?: HandEdgeCounts;
   /** true while inside the grace period (not in the newest tracking result) */
   coasting: boolean;
   /** page time (ms) of the newest tracking result for this hand */
   lastSeen: number;
+}
+
+export interface HandEdgeCounts { pinchStarts: number; pinchEnds: number; grabStarts: number; grabEnds: number }
+export type HandEdges = { pinchStart: number; pinchEnd: number; grabStart: number; grabEnd: number };
+
+/**
+ * One reader's place in a hand's edge counts. Each render-frame reader (Interactor, pointer) owns a cursor, so
+ * several hand samples between its frames still show up as the exact number of starts and ends it missed.
+ */
+export class HandEdgeCursor {
+  private seen: HandEdgeCounts = { pinchStarts: 0, pinchEnds: 0, grabStarts: 0, grabEnds: 0 };
+  private pinching = false;
+  private grabbing = false;
+
+  /** Edges since the previous call. Hands without counts fall back to comparing the flag with the last call's. */
+  take(hand: Hand): HandEdges {
+    const e = hand.edges;
+    const out: HandEdges = e
+      ? { pinchStart: this.delta(e.pinchStarts, 'pinchStarts'), pinchEnd: this.delta(e.pinchEnds, 'pinchEnds'), grabStart: this.delta(e.grabStarts, 'grabStarts'), grabEnd: this.delta(e.grabEnds, 'grabEnds') }
+      : { pinchStart: hand.pinching && !this.pinching ? 1 : 0, pinchEnd: !hand.pinching && this.pinching ? 1 : 0, grabStart: hand.grabbing && !this.grabbing ? 1 : 0, grabEnd: !hand.grabbing && this.grabbing ? 1 : 0 };
+    this.pinching = hand.pinching;
+    this.grabbing = hand.grabbing;
+    return out;
+  }
+
+  // A lower count means another HandInput feeds this reader: count from zero.
+  private delta(now: number, key: keyof HandEdgeCounts): number {
+    const before = this.seen[key];
+    this.seen[key] = now;
+    return now >= before ? now - before : now;
+  }
 }
 
 export type HandEvent =
@@ -155,6 +192,7 @@ interface Track {
   grabCount: number;
   pinching: boolean;
   grabbing: boolean;
+  edges: HandEdgeCounts;
 }
 
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -181,6 +219,8 @@ export class HandInput {
   private readonly opts: Settings;
   private readonly tracks = new Map<number, Track>();
   private readonly listeners = new Map<(e: HandEvent) => void, boolean>();
+  /** Kept past a hand's loss so a reused id keeps counting up and readers never mistake a new track for an old one. */
+  private readonly edgeTotals = new Map<number, HandEdgeCounts>();
   private silentDepth = 0;
   /** Reconstruct causal input state without emitting historical application actions. */
   silently<T>(work: () => T): T { this.silentDepth++; try { return work(); } finally { this.silentDepth--; } }
@@ -212,6 +252,7 @@ export class HandInput {
           captureTime: capturePageMs, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
           lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
           distancePinch: false, pinchCount: 0, curlGrab: false, grabCount: 0, pinching: false, grabbing: false,
+          edges: this.edgeTotals.get(wire.id) ?? this.newEdgeTotals(wire.id),
         };
         if (this.opts.smoothing) for (let i = 0; i < NUM_KEYPOINTS * 3; i++) t.filters.push(new OneEuro(this.opts.smoothing));
         this.tracks.set(wire.id, t);
@@ -367,12 +408,20 @@ export class HandInput {
     const pinching = t.distancePinch || (this.opts.nativePinch && t.nativePinch);
     if (pinching !== t.pinching) {
       t.pinching = pinching;
+      t.edges[pinching ? 'pinchStarts' : 'pinchEnds']++;
       this.emit({ type: pinching ? 'pinchstart' : 'pinchend', hand: this.view(t, now) });
     }
     if (t.grab !== t.grabbing) {
       t.grabbing = t.grab;
+      t.edges[t.grab ? 'grabStarts' : 'grabEnds']++;
       this.emit({ type: t.grab ? 'grabstart' : 'grabend', hand: this.view(t, now) });
     }
+  }
+
+  private newEdgeTotals(id: number): HandEdgeCounts {
+    const totals = { pinchStarts: 0, pinchEnds: 0, grabStarts: 0, grabEnds: 0 };
+    this.edgeTotals.set(id, totals);
+    return totals;
   }
 
   private view(t: Track, displayPageMs: number): Hand {
@@ -395,6 +444,7 @@ export class HandInput {
         supported: t.confidence.map(score => score === null ? null : !coasting && score > 0),
         ageMs: t.supportedAt.map(at => at === null || !Number.isFinite(displayPageMs) ? null : Math.max(0, displayPageMs - at)),
       },
+      edges: { ...t.edges },
       pinching: t.pinching,
       pinchStrength: t.pinching ? 1 : Math.min(1, Math.max(0, strength)),
       grabbing: t.grabbing,

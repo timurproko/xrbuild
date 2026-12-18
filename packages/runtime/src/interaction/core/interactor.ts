@@ -4,7 +4,7 @@
 // the target kind's release rule. Ray pointers - the mouse, controllers and hands' rays - are
 // further "hands" (rays) through the same rules: each has its own id and its own hover and hold.
 import * as THREE from 'three';
-import { KP } from '../../hands.ts';
+import { HandEdgeCursor, KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
@@ -62,8 +62,7 @@ interface Capture {
 }
 
 interface HandMemory {
-  pinching: boolean;
-  grabbing: boolean;
+  edges: HandEdgeCursor;
   /** poke targets this hand has approached from the front */
   armed: Set<PokeTarget>;
   /** targets hovered last frame (for the hover hysteresis) */
@@ -274,10 +273,9 @@ export class Interactor {
     for (const h of hands) {
       const id = h.hand.id;
       const mem = this.memoryOf(id);
-      const pinchEdge = h.hand.pinching && !mem.pinching;
-      const grabEdge = h.hand.grabbing && !mem.grabbing;
-      mem.pinching = h.hand.pinching;
-      mem.grabbing = h.hand.grabbing;
+      const edges = mem.edges.take(h.hand);
+      const pinchEdge = edges.pinchStart > 0;
+      const grabEdge = edges.grabStart > 0;
       if (this.directPaused.has(id)) { mem.hovered = new Set(); continue; }
       if (this.captures.has(id) || h.hand.coasting) continue;
       let best: Candidate | null = null, engaging: Candidate | null = null;
@@ -632,7 +630,7 @@ export class Interactor {
 
   private memoryOf(id: number): HandMemory {
     let m = this.memory.get(id);
-    if (!m) { m = { pinching: false, grabbing: false, armed: new Set(), hovered: new Set(), behind: new Map() }; this.memory.set(id, m); }
+    if (!m) { m = { edges: new HandEdgeCursor(), armed: new Set(), hovered: new Set(), behind: new Map() }; this.memory.set(id, m); }
     return m;
   }
 
