@@ -55,8 +55,15 @@ export function applyTabOrder(list, order = readOrder(list)) {
   const sorted = [...tabs].sort((a, b) => rank(a) - rank(b));
   if (sorted.every((tab, i) => tab === tabs[i])) return false;
   // Re-insert the tabs as one run where the first tab stood; other children (spacers, actions) keep their places.
+  const focused = list.ownerDocument.activeElement;
   let at = tabs[0].previousSibling;
-  for (const tab of sorted) { list.insertBefore(tab, at ? at.nextSibling : list.firstChild); at = tab; }
+  for (const tab of sorted) {
+    const next = at ? at.nextSibling : list.firstChild;
+    if (tab !== next) list.insertBefore(tab, next);
+    at = tab;
+  }
+  // Late contributions can restore a saved order while a person is using the strip.
+  if (list.contains(focused) && list.ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
   return true;
 }
 
@@ -74,6 +81,20 @@ export function moveTab(tab, index) {
   list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
   resyncSelection(list);
   return true;
+}
+
+/** Hosts own activation; navigation follows the current strip order, Alt+arrows only move the focused tab. */
+export function navigateTab(event, tab) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+  if (!step && event.key !== 'Home' && event.key !== 'End') return null;
+  event.preventDefault();
+  const tabs = tabsOf(tab.parentElement), index = tabs.indexOf(tab);
+  if (event.altKey) {
+    if (step) moveTab(tab, index + step);
+    return null;
+  }
+  if (!step) return event.key === 'Home' ? tabs[0] : tabs.at(-1);
+  return tabs[(index + step + tabs.length) % tabs.length];
 }
 
 export function installTabReorder(root = document) {

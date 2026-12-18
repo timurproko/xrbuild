@@ -21,7 +21,7 @@ async function fixture(t: TestContext, realRepo = false) {
   return panel;
 }
 const ready = `['jobs','log','debug'].every(id=>document.querySelector('.xrb-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
-const items = `[...document.querySelectorAll('.xrb-status-bar > button')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
+const items = `[...document.querySelectorAll('.xrb-status-bar > button, .xrb-status-bar [role=tablist] > [role=tab]')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
 test('the console opens from the status bar on every page, resizes, closes with Esc and remembers its tab, height and order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const panel = await fixture(t);
@@ -36,7 +36,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
       assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, `${page}: closed until asked`);
       await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
       assert.equal(await evaluate(`!document.querySelector('#xrb-console').hidden && document.querySelector('#activity-log-tab').getAttribute('aria-selected')==='true' && !document.querySelector('#activity-log').hidden`), true, `${page}: Logs opens the drawer on Logs`);
-      assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-pressed')`), 'true');
+      assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Logs');
+      assert.equal(await evaluate(`document.querySelector('#xrb-console [role=tab], #xrb-console [role=tablist], #xrb-console .xrb-tab-indicator')`), null);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [role=tablist][aria-label=Console] > [role=tab]')].map(t=>[t.dataset.consoleItem,t.tabIndex,t.ariaSelected,document.getElementById(t.getAttribute('aria-controls')).getAttribute('aria-labelledby')===t.id])`),
+        [['jobs', -1, 'false', true], ['log', 0, 'true', true], ['debug', -1, 'false', true]]);
       const geometry = await evaluate(`(()=>{const d=document.querySelector('#xrb-console').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return {left:d.left,right:innerWidth-d.right,gap:b.top-d.bottom}})()`);
       assert.deepEqual(geometry, { left: 0, right: 0, gap: 0 }, `${page}: full width, right above the status bar`);
       await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
@@ -48,8 +51,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
       await until(`document.querySelector('#xrb-console').hidden`);
       await evaluate(`document.querySelector('[data-console-item="debug"]').click()`);
       assert.match(await evaluate(`document.querySelector('#run-debug-none').textContent`), /^(No debug yet\.|Debug is not available\.)$/, 'nothing runs (this fixture has no Debug module)');
-      await evaluate(`document.querySelector('.xrb-console-close').click()`);
+      await evaluate(`document.querySelector('.xrb-console-close').focus();document.querySelector('.xrb-console-close').click()`);
       assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, 'the close button closes it');
+      assert.equal(await evaluate(`document.activeElement.id`), 'activity-debug-tab');
+      assert.equal(await evaluate(`document.querySelectorAll('.xrb-status-bar [aria-selected=true]').length`), 0);
     }
     // Resize by dragging the top edge, within 160px and 70% of the window; the height is remembered.
     await navigate(panel.url, ready);
@@ -77,11 +82,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     assert.equal(await evaluate(`document.querySelector('#jobs .empty-note').textContent`), 'No jobs yet.');
     assert.ok(await evaluate(`(()=>{const n=document.querySelector('#jobs .empty-note'),t=document.createRange();t.selectNodeContents(n);const r=t.getBoundingClientRect(),b=document.querySelector('.xrb-console-body').getBoundingClientRect();return Math.abs((r.top+r.bottom)/2-(b.top+b.bottom)/2)<2&&Math.abs((r.left+r.right)/2-(b.left+b.right)/2)<2})()`), 'Jobs\' empty state is centred');
     // Empty states are plain centred text on the drawer surface: no border or fill.
-    for (const [tab, note] of [['jobs', '#jobs .empty-note'], ['log', '#log-empty'], ['debug', '#run-debug-none']] as const) {
+    for (const [tab, note] of [['log', '#log-empty'], ['jobs', '#jobs .empty-note'], ['debug', '#run-debug-none']] as const) {
       await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
       assert.deepEqual(await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${note}'));return [s.borderTopStyle,s.backgroundColor,s.textAlign]})()`), ['none', 'rgba(0, 0, 0, 0)', 'center'], `${tab}: plain empty state`);
     }
-    await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
     // The toolbar ends with Clear (an X, on Jobs and Logs) right before Hide (a chevron); all controls are 28px tall.
     for (const [tab, label] of [['jobs', 'Clear jobs'], ['log', 'Clear logs']] as const) {
       await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
@@ -92,15 +96,15 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`document.querySelector('#activity-debug-tab').click()`);
     assert.equal(await evaluate(`!!document.querySelector('.xrb-tab-toolbar-end span:not([hidden]) .xrb-console-clear')`), false, 'Debug has nothing to clear');
 
-    // Reordering the drawer's tabs reorders the status bar items, live and after a reload on any page.
+    // Reorder at the status bar without switching away from Debug.
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs']);
+    assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.xrb-console-title').textContent`), 'Debug');
     await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
       await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs'], `${page}: one saved order`);
+      assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
     // A needed (coloured) item and the open console item react to hover in their own colour.
@@ -221,6 +225,7 @@ test('a job link opens the console on that job, expanded and in view, on Apps an
       await navigate(`${panel.url}${route}?job=${ids[3]}`, ready);
       await until(`!document.querySelector('#xrb-console').hidden && document.querySelector('details[data-job="${ids[3]}"]')?.open===true`);
       assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');
+      assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Jobs');
       assert.equal(await evaluate(`new URLSearchParams(location.search).has('job')`), false, 'the link is consumed');
       assert.equal(await evaluate('location.pathname'), `/${route}`, 'the page stays where the link pointed');
       await until(`(()=>{const c=document.querySelector('details[data-job="${ids[3]}"]').closest('.item').getBoundingClientRect(),l=document.querySelector('#jobs').getBoundingClientRect();return c.top>=l.top-1&&c.top<l.bottom})()`);
@@ -261,7 +266,7 @@ test('each console tab scrolls as one full-width container down to its last item
     await navigate(panel.url, ready);
     for (let i = 0; i < 100 && !panel.hub.size; i++) await sleep(20);
     for (let i = 0; i < 120; i++) panel.hub.send('run-log', `${(i / 10).toFixed(3)} [host] line ${i}`);
-    const check = (tab: string, last: string) => evaluate(`(async()=>{document.querySelector('#activity-${tab}-tab').click();await new Promise(requestAnimationFrame);
+    const check = (tab: string, last: string) => evaluate(`(async()=>{document.querySelector('#activity-${tab}-tab[aria-selected=false]')?.click();await new Promise(requestAnimationFrame);
       const panel=document.querySelector('#activity-${tab}');panel.scrollTop=panel.scrollHeight;await new Promise(requestAnimationFrame);
       const item=${last},b=item.getBoundingClientRect(),body=document.querySelector('.xrb-console-body').getBoundingClientRect(),bar=document.querySelector('.xrb-status-bar').getBoundingClientRect();
       const inner=[...panel.querySelectorAll('*')].filter(e=>e!==panel&&e.scrollHeight>e.clientHeight+1&&['auto','scroll'].includes(getComputedStyle(e).overflowY)&&!e.closest('pre, details'));
@@ -347,11 +352,11 @@ test('the console and status bar line up with the page content gutters on Apps',
       await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .xrb-tab')`);
       const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
         const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
-        return {sidebar:box('#projects').left,card:box('.component-settings-card').right,tab:box('#xrb-console [role="tab"]').left,chevron:box('.xrb-console-close').right,
+        return {sidebar:box('#projects').left,card:box('.component-settings-card').right,title:box('.xrb-console-title').left,chevron:box('.xrb-console-close').right,
           more:box('[data-status-menu="more"]').left,consoleEnd:[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect().right,
           line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
       const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);
-      near(x.tab, x.sidebar, 'the first console tab starts at the sidebar card left edge');
+      near(x.title, x.sidebar, 'the console title starts at the sidebar card left edge');
       near(x.line.left, x.sidebar, 'console lists start at the sidebar card left edge');
       near(x.more, x.sidebar, 'More starts at the sidebar card left edge');
       near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');

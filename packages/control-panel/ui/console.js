@@ -1,4 +1,4 @@
-// The panel's console: one drawer above the status bar on every page, with three tabs.
+// The panel's console: one drawer above the status bar, with built-in and contributed tabs in the bar.
 //   Jobs   the panel's jobs, newest first: state, step and time, output with copy, Cancel; Clear removes finished ones.
 //   Logs   one time-ordered list from the app's run log (App, Panel and plugin debug sources), the Hands history
 //          (/api/activity) and job start/finish lines (Jobs).
@@ -9,7 +9,7 @@
 import { iconSvg } from './design-system.js';
 import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
-import { applyTabOrder } from './tab-reorder.js';
+import { applyTabOrder, navigateTab } from './tab-reorder.js';
 import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, pipelineStage, queuedJobText } from './job-lines.js';
 
 // A list/clear reply can arrive after a newer stream event, including a later state of the same job.
@@ -210,10 +210,9 @@ const counted = (label = '') => `${label ? `<span class="xrb-filter-label">${lab
 // Logs chips: the sources first, then a wider gap, then Messages, Warnings and Errors.
 const levelChips = levels => levels.map(([level, tone, name]) => chip(`data-level="${level}"${tone ? ` data-tone="${tone}"` : ''} aria-label="Only ${name}" data-tooltip="Only ${name}"`, counted())).join('');
 function drawerMarkup() {
-  const tab = (id, selected) => `<button type="button" class="activity-tab" role="tab" id="activity-${id}-tab" data-tab="${id}" aria-controls="activity-${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${TAB_LABELS[id]}</button>`;
   return `<div class="xrb-console-resize" role="separator" aria-orientation="horizontal" aria-label="Resize console" tabindex="0"></div>
     <div class="xrb-tab-toolbar">
-      <div class="activity-tabs" role="tablist" aria-label="Console" data-xrb-tabs-order="console" data-xrb-tabs-order-shared>${CONSOLE_TABS.map((id, i) => tab(id, i === 0)).join('')}</div>
+      <span class="xrb-console-title"></span>
       <div class="xrb-tab-toolbar-center">
         <div id="activity-log-filters" class="log-filters xrb-console-filters" hidden>
           <div id="log-sources" class="xrb-filter-group" role="group" aria-label="Log sources">${LOG_SOURCES.map(([id, label]) => chip(`data-source="${id}" aria-label="Only ${label}" data-tooltip="Only ${label}"`, counted(label))).join('')}<span id="log-debug" class="log-debug" role="group" aria-label="Plugin debug messages" hidden></span></div>
@@ -272,7 +271,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
 
   // ---- state ------------------------------------------------------------------------------------------------------
   const saved = read(CONSOLE_KEYS.tab);
-  let tab = tabs.includes(saved) ? saved : 'log';
+  let tab = tabs.includes(saved) ? saved : 'log', pendingTab = null;
   let open = false, height = Number(read(CONSOLE_KEYS.height)) || DEFAULT_HEIGHT;
   const filters = { levels: readSet(CONSOLE_KEYS.levels), sources: readSet(CONSOLE_KEYS.sources), jobStates: readSet(CONSOLE_KEYS.jobStates) };
   // A page may preset the source chips for each opening (Hands: its own lines). That selection is temporary: it is
@@ -285,25 +284,41 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
 
   // ---- status bar items -------------------------------------------------------------------------------------------
   const items = new Map();
+  const tablist = doc.createElement('div');
+  tablist.className = 'xrb-console-tabs';
+  tablist.setAttribute('role', 'tablist'); tablist.setAttribute('aria-label', 'Console');
+  // Keep the drawer's existing cross-page order, including temporarily absent contributions.
+  tablist.dataset.xrbTabsOrder = 'console'; tablist.dataset.xrbTabsOrderShared = ''; tablist.dataset.xrbKeepHiddenOrder = '';
+  function addTab(id) {
+    const button = doc.createElement('button');
+    button.type = 'button'; button.className = 'xrb-status-item xrb-console-item';
+    button.id = `activity-${id}-tab`; button.dataset.consoleItem = button.dataset.tab = id;
+    button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', `activity-${id}`);
+    const label = doc.createElement('span'); label.textContent = labels[id];
+    button.append(label);
+    if (id === 'jobs') { const count = doc.createElement('span'); count.className = 'xrb-console-count'; count.hidden = true; button.append(count); }
+    if (id === 'log') { const dot = doc.createElement('span'); dot.className = 'xrb-console-alert'; dot.hidden = true; dot.setAttribute('aria-hidden', 'true'); button.append(dot); }
+    button.addEventListener('click', () => toggle(id));
+    button.addEventListener('keydown', (event) => {
+      const next = navigateTab(event, button);
+      if (!next) return;
+      if (open) selectTab(next.dataset.tab); else show(next.dataset.tab);
+      next.focus();
+    });
+    items.set(id, button); tablist.append(button);
+    return button;
+  }
+  for (const id of tabs) addTab(id);
+  applyTabOrder(tablist);
   if (bar) {
     const spacer = doc.createElement('span'); spacer.className = 'xrb-status-spacer'; spacer.setAttribute('aria-hidden', 'true');
-    bar.append(spacer);
-    for (const id of tabs) {
-      const button = doc.createElement('button');
-      button.type = 'button'; button.className = 'xrb-status-item xrb-console-item'; button.dataset.consoleItem = id;
-      button.setAttribute('aria-controls', 'xrb-console'); button.setAttribute('aria-pressed', 'false');
-      const label = doc.createElement('span'); label.textContent = TAB_LABELS[id];
-      button.append(label);
-      if (id === 'jobs') { const count = doc.createElement('span'); count.className = 'xrb-console-count'; count.hidden = true; button.append(count); }
-      if (id === 'log') { const dot = doc.createElement('span'); dot.className = 'xrb-console-alert'; dot.hidden = true; dot.setAttribute('aria-hidden', 'true'); button.append(dot); }
-      button.addEventListener('click', () => toggle(id));
-      items.set(id, button); bar.append(button);
-    }
+    bar.append(spacer, tablist);
   }
   function syncItems() {
     for (const [id, button] of items) {
       const shown = open && tab === id;
-      button.setAttribute('aria-pressed', String(shown));
+      button.setAttribute('aria-selected', String(shown));
+      button.tabIndex = tab === id ? 0 : -1;
       button.dataset.tooltip = `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`;
     }
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length, count = items.get('jobs')?.querySelector('.xrb-console-count');
@@ -328,11 +343,11 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function selectTab(name, focus = false) {
     if (!tabs.includes(name)) return;
+    pendingTab = null;
     if (tab === 'jobs' && open) jobsScroll = $('#activity-jobs').scrollTop;
     tab = name; write(CONSOLE_KEYS.tab, name);
+    $('.xrb-console-title').textContent = labels[name];
     for (const id of tabs) {
-      const button = $(`#activity-${id}-tab`);
-      button.setAttribute('aria-selected', String(id === name)); button.tabIndex = id === name ? 0 : -1;
       $(`#activity-${id}`).hidden = id !== name;
       const group = $(`#activity-${id}-filters`); if (group) group.hidden = id !== name;
       $(`#activity-${id}-actions`).hidden = id !== name;
@@ -341,8 +356,8 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     if (name === 'log') { logAlert = false; renderLogs(); }
     if (name === 'jobs') { renderJobs(); $('#activity-jobs').scrollTop = jobsAtEnd ? 0 : jobsScroll; }
     if (name === 'debug') { void debug.ensure(); debug.render(); }
-    if (focus) $(`#activity-${name}-tab`).focus();
     syncItems();
+    if (focus) items.get(name).focus();
   }
   function setWorkspaceScroll(opening) {
     if (doc.body.classList.contains('xrb-console-open') === opening) return;
@@ -369,31 +384,17 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   function hide() {
     if (!open) return;
     if (tab === 'jobs') jobsScroll = $('#activity-jobs').scrollTop;
+    const restoreFocus = drawer.contains(doc.activeElement);
     open = false; drawer.hidden = true; write(CONSOLE_KEYS.open, '0');
     setWorkspaceScroll(false);
     // A temporary (page preset) source selection ends with this opening.
     if (sourcesTemporary) { filters.sources = readSet(CONSOLE_KEYS.sources); sourcesTemporary = false; }
-    if (drawer.contains(doc.activeElement)) items.get(tab)?.focus();
     syncItems();
+    if (restoreFocus) items.get(tab)?.focus();
   }
   /** A status item: opens on its tab, or closes when its tab is already open. */
   function toggle(name) { if (open && tab === name) hide(); else show(name); }
 
-  function wireTab(id) {
-    const button = $(`#activity-${id}-tab`);
-    // Selecting a tab shows the console (a tab is only reachable while it is shown, except from scripts).
-    button.addEventListener('click', () => (open ? selectTab(id) : show(id)));
-    button.addEventListener('keydown', (e) => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-      e.preventDefault();
-      // Arrows follow the visible order, which the user may have changed by dragging the tabs.
-      const order = Array.from(drawer.querySelectorAll('.activity-tabs [role="tab"]'), (b) => b.dataset.tab);
-      const at = order.indexOf(id), n = order.length;
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (at + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
-      selectTab(order[next], true);
-    });
-  }
-  for (const id of tabs) wireTab(id);
   $('.xrb-console-close').addEventListener('click', hide);
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
@@ -691,42 +692,30 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
   void pageReady.then(() => { if (!disposed) connect(); });
 
-  // ---- tab order --------------------------------------------------------------------------------------------------
-  // Dragging the console's tabs reorders them (tab-reorder.js, one order for every page); the status bar's Jobs, Logs
-  // and Debug follow the same order, live and after a reload.
-  const tablist = $('.activity-tabs');
-  function syncItemOrder() {
-    const order = Array.from(tablist.querySelectorAll(':scope > [role="tab"]'), (t) => t.dataset.tab);
-    for (const id of order) { const button = items.get(id); if (button) bar?.append(button); }
-  }
-  applyTabOrder(tablist);
-  new win.MutationObserver(syncItemOrder).observe(tablist, { childList: true });
-  if (bar) syncItemOrder();
-
   // ---- start ------------------------------------------------------------------------------------------------------
   selectTab(tab);
   applyHeight(height);
   if (read(CONSOLE_KEYS.open) === '1') show(tab);
-  syncItems();
+  // A late extension may restore its tab only until the person or a job link chooses another.
+  if (saved && !tabs.includes(saved)) pendingTab = saved;
   const api = {
     element: drawer,
     /** Owned contribution mounts; only core controls drawer state and focus. */
     registerTab({ id, label }) {
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
       tabs.push(id); labels[id] = label;
-      const button = doc.createElement('button'); button.type = 'button'; button.className = 'activity-tab'; button.id = `activity-${id}-tab`; button.dataset.tab = id; button.setAttribute('role', 'tab'); button.textContent = label; button.setAttribute('aria-controls', `activity-${id}`);
-      tablist.append(button);
+      const button = addTab(id);
       const panel = doc.createElement('div'); panel.id = `activity-${id}`; panel.className = 'xrb-extension-panel'; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', button.id); $('.xrb-console-body').append(panel);
       const actions = doc.createElement('span'); actions.id = `activity-${id}-actions`; $('.xrb-console-close').before(actions);
       const strip = doc.createElement('div'); strip.className = 'xrb-extension-strip'; $('.xrb-console-body').before(strip);
-      const item = doc.createElement('button'); item.type = 'button'; item.className = 'xrb-status-item xrb-console-item'; item.dataset.consoleItem = id; item.textContent = label; item.setAttribute('aria-controls', 'xrb-console'); item.onclick = () => toggle(id); items.set(id, item); bar?.append(item);
-      contributions.set(id, { strip }); wireTab(id); applyTabOrder(tablist); syncItemOrder();
-      if (saved === id) selectTab(id); else selectTab(tab);
+      contributions.set(id, { strip }); applyTabOrder(tablist);
+      panel.hidden = actions.hidden = strip.hidden = true;
+      if (pendingTab === id) selectTab(id); else syncItems();
       return { body: panel, toolbar: actions, strip, show: () => show(id), dispose() {
         if (!contributions.has(id)) return;
-        if (tab === id) selectTab('log');
+        if (tab === id) selectTab('log', doc.activeElement === button || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); items.delete(id);
-        button.remove(); panel.remove(); actions.remove(); strip.remove(); item.remove(); syncItems();
+        button.remove(); panel.remove(); actions.remove(); strip.remove(); syncItems();
       } };
     },
     /** The jobs store, shared with the page that passed it. */
@@ -775,7 +764,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     disposed = true;
     detach(); own?.close(); own = null; drawer.remove();
     setWorkspaceScroll(false);
-    for (const button of items.values()) button.remove();
+    tablist.remove();
     bar?.querySelector(':scope > .xrb-status-spacer')?.remove();
     delete doc.xrbConsole;
   };

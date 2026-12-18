@@ -26,10 +26,12 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       assert.equal(await evaluate('!!document.querySelector("[data-console-item=plugin-workspace-example-example]")'), true);
       await evaluate('document.querySelector("[data-console-item=plugin-workspace-example-example]").click()');
       assert.equal(await evaluate('document.xrbConsole.tab'), 'plugin-workspace-example-example');
+      assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Example');
+      assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [role=tab][aria-selected=true]').getAttribute('aria-controls')`), 'activity-plugin-workspace-example-example');
       assert.equal(await evaluate('document.querySelector("#activity-plugin-workspace-example-example .empty-note").textContent'), 'No examples yet.');
       assert.equal(await evaluate('Math.round(document.xrbConsole.element.getBoundingClientRect().height)'), 320);
       assert.equal(await evaluate('document.querySelector("[data-panel-run-control] [data-run-pause], [data-panel-run-control] .xrb-run-pause").nextElementSibling.className'), 'xrb-run-extension');
-      await evaluate('document.xrbConsole.hide()');
+      await evaluate('document.querySelector("[data-console-item=plugin-workspace-example-example]").click()');
       assert.equal(await evaluate('document.xrbConsole.open'), false);
     }
     await evaluate(`(async()=>{

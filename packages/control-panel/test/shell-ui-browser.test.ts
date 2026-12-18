@@ -50,17 +50,17 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         for (const tab of ['jobs', 'log']) {
           await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
           const layout = await evaluate(`(() => {
-            const head=document.querySelector('#xrb-console .xrb-tab-toolbar'), tabs=head.querySelector('[role=tablist]'), center=head.querySelector('.xrb-tab-toolbar-center'), end=head.querySelector('.xrb-tab-toolbar-end');
-            const a=tabs.getBoundingClientRect(),b=center.getBoundingClientRect(),c=end.getBoundingClientRect();
-            // The first tab and the Hide button sit on the page's outer content edges: equal insets from the toolbar's sides.
+            const head=document.querySelector('#xrb-console .xrb-tab-toolbar'), title=head.querySelector('.xrb-console-title'), center=head.querySelector('.xrb-tab-toolbar-center'), end=head.querySelector('.xrb-tab-toolbar-end');
+            const a=title.getBoundingClientRect(),b=center.getBoundingClientRect(),c=end.getBoundingClientRect();
+            // The title and the Hide button sit on the page's outer content edges: equal insets from the toolbar's sides.
             const hide=end.querySelector('.xrb-console-close'),hb=hide.getBoundingClientRect(),h=head.getBoundingClientRect();
             const svg={closest:()=>hide};
-            const leftInset=tabs.querySelector('[role=tab]').getBoundingClientRect().left-h.left,rightInset=h.right-hb.right;
+            const leftInset=a.left-h.left,rightInset=h.right-hb.right;
             const clear=end.querySelector('span:not([hidden]) .xrb-console-clear');
             return {leftInset,rightInset,hitWidth:svg.closest('button').getBoundingClientRect().width,clear:clear?.dataset.tooltip,clearHeight:clear?.getBoundingClientRect().height,visible:!document.querySelector('#activity-${tab}-filters').hidden,otherHidden:document.querySelector('#activity-${tab === 'jobs' ? 'log' : 'jobs'}-filters').hidden,
-              tabChildren:[...tabs.children].every(e=>e.getAttribute('role')==='tab'||e.getAttribute('aria-hidden')==='true'), overlap:a.right>b.left+1||b.right>c.left+1,
+              title:title.innerText,plain:title.tabIndex===-1&&!head.querySelector('[role=tablist],.xrb-tab-indicator')&&getComputedStyle(title,'::after').content==='none', overlap:a.right>b.left+1||b.right>c.left+1,
               innerTools:!!document.querySelector('#activity-${tab} .log-filters'), height:head.getBoundingClientRect().height};})()`);
-          assert.equal(layout.visible, true); assert.equal(layout.otherHidden, true); assert.equal(layout.tabChildren, true);
+          assert.equal(layout.visible, true); assert.equal(layout.otherHidden, true); assert.equal(layout.plain, true); assert.equal(layout.title, tab === 'jobs' ? 'JOBS' : 'LOGS');
           assert.equal(layout.overlap, false, `${width}/${tab}`); assert.equal(layout.innerTools, false); assert.ok(layout.height < 55);
           assert.ok(Math.abs(layout.leftInset-layout.rightInset)<2, `balanced visible insets: ${JSON.stringify(layout)}`);
           assert.equal(layout.hitWidth, 28);

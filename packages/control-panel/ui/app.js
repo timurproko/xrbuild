@@ -1,7 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
-import { applyTabOrder, moveTab } from './tab-reorder.js';
+import { applyTabOrder, navigateTab } from './tab-reorder.js';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -1966,16 +1966,8 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
-  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
-  event.preventDefault();
-  // Alt+Left/Right reorders the visible Settings sections.
-  if (event.altKey) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { moveTab(tab, index + (event.key === 'ArrowRight' ? 1 : -1)); tab.focus(); }
-    return;
-  }
-  const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-  selectSettingsTab(next); next.focus();
+  const next = tab && navigateTab(event, tab);
+  if (next) { selectSettingsTab(next); next.focus(); }
 });
 /**
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
