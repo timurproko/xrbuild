@@ -85,6 +85,18 @@ test('the Settings card remembers its tab and its collapse, and keeps a dragged 
     assert.equal(await evaluate(`localStorage.getItem('panel.appSettingsTab')`), 'debug');
     // Arrow keys select the next tab and focus it.
     await evaluate(`document.querySelector('#settings-tab-debug').focus()`);
+    // A moved tab keeps keyboard focus into the last place too: React would append it after the strip's underline.
+    const altArrow = async (key: string, windowsVirtualKeyCode: number) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, modifiers: 1 });
+      await sleep(200);
+    };
+    const tabOrder = `[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`;
+    await altArrow('ArrowRight', 39);
+    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'render', 'debug']);
+    assert.equal(await evaluate(`document.activeElement.id`), 'settings-tab-debug', 'focus stays on the tab moved into the last place');
+    await altArrow('ArrowLeft', 37);
+    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'debug', 'render']);
+    assert.equal(await evaluate(`document.activeElement.id`), 'settings-tab-debug', 'focus stays on the tab moved back');
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.deepEqual(await visible(), ['render']);
     // Alt+ArrowLeft moves the focused tab before its neighbour and saves the order.

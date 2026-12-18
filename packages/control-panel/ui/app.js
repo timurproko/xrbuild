@@ -1,7 +1,6 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
-import { applyTabOrder, navigateTab } from './tab-reorder.js';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
@@ -4477,6 +4476,8 @@ async function saveSettings(p, form, changedName) {
     const slider = hasAppSettingSlider(setting);
     if ((setting.type === 'text' || slider) && value === prior) { state.dirty = false; return; }
     if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
+    // The card draws this error from state.fieldErrors, so a value that now passes must drop it before the card is drawn again.
+    delete state.fieldErrors[changedName];
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;

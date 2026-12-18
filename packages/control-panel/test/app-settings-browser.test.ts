@@ -329,6 +329,38 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
   });
 });
 
+test('a rejected App number shows one sentence-cased error drawn by the card, with aria-invalid, until a valid value is entered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  // Intent: the App card is React's, so a field error comes from the card's model and is never a node the page inserts into it.
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const volume = `document.querySelector('[name="appSettings.volume"]')`;
+    const until = async (js: string, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    const key = async (name: string, code: string, windowsVirtualKeyCode: number) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode });
+    };
+    await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
+    await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
+    await until(`!!${volume}`, 'the App card shows Volume');
+    await evaluate(`${volume}.focus(); ${volume}.select();`);
+    await key('Backspace', 'Backspace', 8);
+    await evaluate(`${volume}.blur()`);
+    const errors = `[...document.querySelectorAll('.app-settings-card .field-error')].map(e => e.textContent)`;
+    await until(`${errors}.length > 0`, 'the rejected value shows an error');
+    assert.deepEqual(await evaluate(errors), ['Enter a finite number.'], 'one error, sentence-cased');
+    assert.equal(await evaluate(`${volume}.getAttribute('aria-invalid')`), 'true');
+    // The error sits in the field's own label and was drawn by React, not inserted beside the input.
+    assert.equal(await evaluate(`!!${volume}.closest('label')?.querySelector('.field-error')`), true);
+    await evaluate(`${volume}.focus(); ${volume}.select();`);
+    await send('Input.insertText', { text: '0.4' });
+    await evaluate(`${volume}.blur()`);
+    await until(`${errors}.length === 0`, 'a valid value clears the error');
+    assert.equal(await evaluate(`${volume}.hasAttribute('aria-invalid')`), false);
+  });
+});
+
 test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const names = ['one', 'two', 'three'];
   const appSettings = names.map(id => ({ id, label: id, type: 'text', default: '', maxLength: 400 }));
