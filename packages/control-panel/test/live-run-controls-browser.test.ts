@@ -11,7 +11,7 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 // Every frame, what each live control shows; a change must go old -> new once, never back to old in between.
 const SAMPLER = `window.__samples = []; (function tick() {
   const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
-  window.__samples.push({ t: Math.round(performance.now()), flat: flat ? flat.checked : null, scale: scale ? scale.value : null, aa: aa ? aa.value : null });
+  window.__samples.push({ t: Math.round(performance.now()), flat: flat ? flat.checked : null, mode: flat?.nextElementSibling?.textContent, scale: scale ? scale.value : null, aa: aa ? aa.value : null });
   window.__sampling = requestAnimationFrame(tick); })();`;
 const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
 
@@ -48,6 +48,25 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await until(`!!document.querySelector('input[data-run-param="flat"]') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live controls render');
     // The page knows the app runs (its next-start settings lock) before the test changes anything.
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
+    // Two Space presses before any host reply must both reach the same focused switch.
+    const delayedView = server.panel.runner.setView, requests: boolean[] = [];
+    const pending = Promise.withResolvers<void>();
+    server.panel.runner.setView = flat => { requests.push(flat); return pending.promise; };
+    const press = async (key: string, code: string, windowsVirtualKeyCode: number) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+    };
+    try {
+      await evaluate(`document.querySelector('.settings-owner-heading [data-collapse]').focus()`);
+      await press('Tab', 'Tab', 9);
+      assert.equal(await evaluate('document.activeElement.id'), 'act-flat', 'Tab reaches the live projection switch');
+      for (const [checked, mode] of [[false, 'Orthographic'], [true, 'Perspective']]) {
+        await press(' ', 'Space', 32);
+        assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#act-flat');return [document.activeElement===s,s.checked,s.nextElementSibling.textContent,s.getAttribute('aria-description')];})()`),
+          [true, checked, mode, mode], 'focus, checked state and both mode labels follow each key press');
+      }
+      for (let i = 0; i < 80 && requests.length < 2; i++) await sleep(50);
+      assert.deepEqual(requests, [true, false]);
+    } finally { pending.resolve(); server.panel.runner.setView = delayedView; }
     // A steady stream of status from the running app, as a real run sends.
     const ticker = setInterval(() => server.hub.send('status', { pageFps: 60, hostFps: 60 }), 50);
     try {
@@ -56,7 +75,8 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       // Meanwhile the run reports itself again and again, still with the old view (the host has not switched yet).
       for (let i = 0; i < 6; i++) { await sleep(100); server.hub.send('run', { ...run }); }
       await sleep(50);
-      server.hub.send('run', { ...run, flat: true });
+      run.flat = true;
+      server.hub.send('run', run);
       await sleep(400);
       // Render scale and anti-aliasing change through their dropdowns' value fields.
       // While each write is under way, other project news reloads the list (still the saved, older values).
@@ -67,7 +87,8 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       await evaluate(`(() => { const i = document.querySelector('[name="rendering.antialias"]'); i.value = 'fxaa'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await reloads();
       await sleep(900);
-      const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; scale: string; aa: string }[];
+      const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; mode: string; scale: string; aa: string }[];
+      assert.ok(samples.every(s => s.mode === (s.flat ? 'Perspective' : 'Orthographic')), 'mode follows the switch on every frame, including pending live changes');
       assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
       assert.deepEqual(transitions(samples.map(s => s.scale)), ['', '1.5'], 'Render scale changes once from its unset default');
       assert.deepEqual(transitions(samples.map(s => s.aa)), ['', 'fxaa'], 'An unreported mode is not guessed before the first edit');
@@ -75,6 +96,11 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
     const pick = async () => { await navigate(server.url, `!!document.querySelector('nav .proj')`); await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`); };
     await pick();
+    await until(`document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'reload reflects the live projection');
+    // A refused live edit must roll back both the native checkbox and the label drawn next to it.
+    server.panel.runner.setView = async () => { throw new Error('View unavailable'); };
+    assert.equal(await evaluate(`(document.querySelector('#act-flat').click(),document.querySelector('#act-flat + .xrb-switch-side').textContent)`), 'Perspective');
+    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'a refused view restores the switch and mode');
     await until(`document.querySelector('[name="rendering.renderScale"]')?.value === '1.5' && document.querySelector('[name="rendering.antialias"]')?.value === 'fxaa'`, 'a reloaded page shows the run\'s temporary Render settings');
     await evaluate(`(() => { for (const [k,v] of [['quality','high'],['renderScale','2'],['ambientOcclusion','off']]) { const i = document.querySelector('[name="rendering.'+k+'"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     const viewer = async () => (await discoverProjectCatalog(repo, workspace, (server.panel as any).projects)).projects.find(({ project }: any) => project.id === projectId)!.project;
@@ -88,7 +114,7 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     const idle = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null };
     (server.panel.runner as any).s = idle; server.hub.send('run', idle);
     const preRun = `(() => { const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
-      return !!flat && flat.checked === true && scale?.value === '' && aa?.value === ''
+      return !!flat && flat.checked === true && flat.nextElementSibling?.textContent === 'Perspective' && scale?.value === '' && aa?.value === ''
         && document.querySelector('[name="rendering.quality"]')?.value === '' && document.querySelector('[name="rendering.ambientOcclusion"]')?.value === ''; })()`;
     await until(preRun, 'the controls return to their pre-run values when the run ends');
     await sleep(900);
