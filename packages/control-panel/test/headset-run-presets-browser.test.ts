@@ -44,8 +44,10 @@ test('Headset Run configures shared presets, Build starts with General and heads
         const draft = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
         // Force the background-rerender failure: stale server value in a replacement anchor, then a layout shift.
         await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)}),owner=input.closest('.dropdown'),copy=owner.cloneNode(true);copy.querySelector('input').value=${JSON.stringify(original)};owner.replaceWith(copy);copy.closest('.settings-grid').style.paddingTop='${repeat ? 0 : 18}px';})()`);
-        await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
-        const result = await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)}),a=input.closest('.dropdown').getBoundingClientRect(),list=document.querySelector('.dropdown-list'),b=list?.getBoundingClientRect();return {value:input.value,anchored:!!b&&Math.abs(b.left-a.left)<2&&Math.abs(b.top-a.bottom-4)<2,focused:!!list?.contains(document.activeElement)};})()`);
+        // The menu follows its field once per animation frame, and the page also re-renders the form in the background
+        // while the toggles save. Read it in the frame it follows in, before paint: a later task can see a re-render the
+        // menu has not followed yet, which no frame ever shows.
+        const result = await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const input=document.querySelector(${JSON.stringify(selector)}),a=input.closest('.dropdown').getBoundingClientRect(),list=document.querySelector('.dropdown-list'),b=list?.getBoundingClientRect();resolve({value:input.value,anchored:!!b&&Math.abs(b.left-a.left)<2&&Math.abs(b.top-a.bottom-4)<2,focused:!!list?.contains(document.activeElement)});})))`);
         assert.equal(result.value, draft, `${selector}: pending multi-selection survives anchor replacement`);
         assert.equal(result.anchored, true, `${selector}: menu stays under its current field, not page origin`);
         assert.equal(result.focused, true, `${selector}: keyboard focus stays in the menu`);
