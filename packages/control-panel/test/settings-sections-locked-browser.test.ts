@@ -10,7 +10,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 
 // While Publish or Build is locked until a rebuild, the Settings card below shows exactly the sections it shows unlocked:
 // the Run platform's, the same on Run, Publish and Build, never every section; the open section stays when switching tabs.
-const HEADSET_SECTIONS = ['general', 'app'], UNKNOWN_SECTIONS = ['app'];
+const HEADSET_SECTIONS = ['general'], UNKNOWN_SECTIONS: string[] = [];
 
 test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -36,7 +36,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       if (surface !== 'display') await until(`${locked ? '' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
-      await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [role="tab"]')`, 'Settings is drawn');
+      await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn even without a platform declaration');
       await sleep(250);
       return sections();
     };
@@ -104,11 +104,11 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display');
-    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="app"]').click()`);
-    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'app'`, 'APP is open');
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'General is open');
     for (const surface of ['publish', 'build', 'display'] as const) {
       await show(surface);
-      assert.equal(await openTab(), 'app', `APP stays open on ${surface}`);
+      assert.equal(await openTab(), 'general', `General stays open on ${surface}`);
+      assert.ok(await evaluate(`document.querySelector('.app-settings-card [data-settings-library]')?.getClientRects().length`), `App stays visible on ${surface}`);
     }
   });
 });

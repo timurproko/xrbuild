@@ -14,10 +14,10 @@ test('Settings is its own card under Run on every tab, with shared dividers and 
     await until(`!document.querySelector('#settings [aria-busy="true"]') && !!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]') && !!document.querySelector('#component-settings [data-settings-key="hands"]') && ${runSettingsRead('launcher')}`);
     const run = await evaluate(`document.querySelector('#settings').innerHTML`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading h2').textContent`), 'Settings');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#component-settings > .component-settings-group')).map(g=>g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render', 'App'], 'GENERAL leads Settings; APP is last');
-    assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#component-settings > .component-settings-group'));return groups.length===5&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#settings-sections > .component-settings-group')).map(g=>g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render'], 'GENERAL leads Settings; App is separate');
+    assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     // Each section's own dropdowns: the Run values in General, no Run preset dropdown anywhere; UI Kit's Theme inside App.
-    assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings > .component-settings-group')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),
+    assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),
       { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme'] });
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-settings-key="app"] .settings-subgroup h3')).map(h=>h.textContent.trim())`), ['UI Kit'], 'UI Kit is a group inside App, not its own section');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .xrb-help:not(.settings-empty)')`), false);
@@ -46,6 +46,20 @@ test('Settings is its own card under Run on every tab, with shared dividers and 
     assert.equal(saved.platformSettings, undefined);
     assert.equal(saved.target, undefined);
     assert.equal(saved.platform, undefined);
+
+    // The App card stays live even when the Build surface above it locks for the run.
+    const runner = f.server.panel.runner as any, idle = runner.state();
+    const runState = (state: object) => { runner.s = state; f.server.hub.send('run', state); };
+    const theme = `document.querySelector('.app-settings-card [name="componentSettings.bundled:ui-kit.theme"]')`;
+    try {
+      runState({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
+      await until(`!!document.querySelector('[data-locked-by-run]') && !!${theme}?.closest('.dropdown').querySelector('.dropdown-btn:not(:disabled)')`);
+      await evaluate(`${theme}.value = 'default'; ${theme}.dispatchEvent(new Event('change', { bubbles: true }))`);
+      await until(`fetch('/api/projects/launcher/runtime-settings').then(r=>r.json()).then(v=>v.componentSettings?.['bundled:ui-kit']?.theme==='default')`);
+      assert.equal(await evaluate(`${theme}.value`), 'default');
+      assert.equal((await f.get()).manifest.componentSettings['bundled:ui-kit'].theme, 'accent');
+    } finally { runState(idle); }
+    await until(`${theme}?.value==='accent' && !document.querySelector('[data-locked-by-run]')`);
     await evaluate(`localStorage.setItem('panel.selected','plain')`);
     await navigate(`${f.server.url}?project=plain`, `!!document.querySelector('[data-surface="display"]')`);
     // Select by rendered name rather than relying on persisted preference keys.

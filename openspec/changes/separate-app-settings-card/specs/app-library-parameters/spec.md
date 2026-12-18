@@ -19,3 +19,15 @@ The separate App card SHALL group parameters by each library that the current pr
 #### Scenario: Existing surfaces remain unchanged
 - **WHEN** the user switches between Run, Publish and Build
 - **THEN** the same consuming project's applicable library controls are available without changing the workflow action or adding controls to an app that does not expose them
+
+### Requirement: Settings changed during a run are temporary
+
+While an app runs, a change to a live-capable setting (library parameters) SHALL apply to that run only: it SHALL reach the running app without restarting it and SHALL NOT be saved. Stopping the app, or starting another run, SHALL drop temporary values so the App card and the next run show the saved values. Next-start settings SHALL be locked while the app runs. One panel mechanism SHALL hold temporary values for every live-capable kind of setting.
+
+#### Scenario: Trying a theme while the app runs
+- **WHEN** the person changes the Theme in the App card while the app runs
+- **THEN** the running app switches theme in place, nothing is written to the project, and after Stop the App card shows the saved theme again
+
+#### Scenario: Setting that needs a restart
+- **WHEN** the app runs
+- **THEN** Platform, Display, Input and other next-start settings are locked with a note to stop the app first

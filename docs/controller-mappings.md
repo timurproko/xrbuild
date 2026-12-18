@@ -89,10 +89,10 @@ The settings and bindings are taken when Publish, Build or Export is pressed. A 
 
 Changing either controller's bindings (even under the same schema ID), input membership, Controller models or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
 
-## Settings → App → Controllers
+## App → Controllers
 
-Headset apps (a WebXR target with a platform) show a **Controllers** part inside the **App** section of their Settings
-card, after the app's own settings and UI Kit, while Controllers is one of the Headset inputs in General:
+Headset apps (a WebXR target with a platform) show **Controllers** in the **App** card below Settings,
+after the app's own settings and UI Kit, while Controllers is one of the Headset inputs in General:
 
 - The **schema menu** (the gear on the Controllers heading, named *Controller schemas*) chooses the app's schema. It
   is not the Run presets icon in the Settings header; Run presets never change a schema or a binding. There is no

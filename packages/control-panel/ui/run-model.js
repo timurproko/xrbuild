@@ -405,7 +405,7 @@ export function settingsTabSelection(tabs, remembered) {
   return { active, remember: remembered && active && active !== remembered ? active : null };
 }
 
-/** Settings' movable sections in their default order; APP follows them, pinned. */
+/** Settings' movable sections in their default order. App is a separate card. */
 export const SETTINGS_SECTIONS = Object.freeze(['general', 'mouse', 'hands', 'debug', 'render']);
 /**
  * A saved Settings order in today's sections: RUN became GENERAL, library and controller tabs moved into APP, anything else
