@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
 test('Render shows actual inherited values, matches presets, restores sparse settings and keeps a run\'s FXAA temporary', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } }), client = runSettingsClient(f.server.url);
+  const browserValues = { general: { perspective: false } };
+  await client.platform('launcher', 'browser');
+  await client.choose('launcher', browserValues);
+  await client.platform('launcher', 'desktop');
+  await client.addPreset('launcher', 'desktop', 'Saved quality', { render: { preset: 'high' } });
+  const presets = await client.presets('launcher');
   await withBrowser(async ({ navigate, evaluate }) => {
     const go = async (id: string) => {
       await navigate(f.server.url, '!!document.querySelector("nav .proj")');
@@ -24,16 +31,25 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     };
     // The app's saved Render choice: only what was chosen, the app's own files untouched.
     const persisted = async (expected: object | undefined, id = 'launcher') => {
-      for (let i = 0; i < 80; i++) { if (JSON.stringify((await client.view(id)).values.render) === JSON.stringify(expected)) return; await sleep(50); }
+      for (let i = 0; i < 80; i++) { if (isDeepStrictEqual((await client.view(id)).values.render, expected)) return; await sleep(50); }
       assert.deepEqual((await client.view(id)).values.render, expected);
+    };
+    const menuButton = `document.querySelector('.settings-owner-heading .run-presets [data-presets-button]')`;
+    const resetDefaults = async () => {
+      await until(`${menuButton} && !${menuButton}.disabled`);
+      await evaluate(`${menuButton}.click()`);
+      await until(`!!document.querySelector('.run-presets [data-preset-reset]')`);
+      await evaluate(`document.querySelector('.run-presets [data-preset-reset]').click()`);
+      await persisted(undefined);
+      await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     };
     await go('launcher');
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     await persisted(undefined);
     await pick('quality', 'Medium');
     await persisted({ preset: 'medium' });
-    await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
-    await persisted(undefined);
+    assert.equal(await evaluate(`document.querySelector('.rendering-settings-group').querySelectorAll('button:not(.dropdown-btn)').length`), 0, 'only Render dropdowns, no separate reset');
+    await resetDefaults();
     await pick('ambientOcclusion', 'Off');
     await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
     await persisted({ ambientOcclusion: 'off' });
@@ -47,7 +63,14 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await pick('quality', 'High');
     await expect(['High', 'Full', 'MSAA 4x', '125%']);
     await persisted({ preset: 'high' });
-    await evaluate(`document.querySelector('[data-reset-rendering]').click()`);
+    await pick('ambientOcclusion', 'Off');
+    await persisted({ preset: 'high', ambientOcclusion: 'off' });
+    await evaluate(`document.querySelector('#act-flat').click()`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(view=>view.values.general?.perspective===false)`);
+    await resetDefaults();
+    assert.deepEqual((await client.view('launcher')).values, {}, 'reset clears the whole working copy, not just rendering');
+    assert.deepEqual(await client.presets('launcher'), presets, 'the saved preset is not changed');
+    await go('launcher');
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     await persisted(undefined);
     // Saved MSAA 2x, live FXAA: while the app runs the screen can show FXAA, a choice of that run only; nothing is saved and
@@ -56,11 +79,15 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     const run = { ...idle, projectId: 'launcher', phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
     panel.runner.s = run; f.server.hub.send('run', run);
     try {
-      await until(`!!document.querySelector('[data-run-locked]')`);
+      await until(`!!document.querySelector('[data-run-locked]') && ${menuButton}?.disabled`);
       await pick('antialias', 'FXAA');
       await expect(['Custom', 'Half', 'FXAA', '100%']);
       for (let i = 0; i < 80 && panel.runtimeSettings('launcher')?.rendering?.antialias !== 'fxaa'; i++) await sleep(50);
       assert.equal(panel.runtimeSettings('launcher')?.rendering?.antialias, 'fxaa', 'the run shows FXAA');
+      await pick('antialias', 'Clear override');
+      await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
+      await pick('antialias', 'FXAA');
+      await expect(['Custom', 'Half', 'FXAA', '100%']);
       await sleep(300);
       await persisted(undefined);
     } finally { panel.runner.s = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null }; f.server.hub.send('run', panel.runner.s); }
@@ -77,6 +104,8 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await expect(['Low', 'Off', 'Auto', '75%']);
     await persisted({ preset: 'low' }, 'plain');
   });
+  await client.platform('launcher', 'browser');
+  assert.deepEqual((await client.view('launcher')).values, browserValues, 'the other platform retains its own choices');
 });
 
 test('a report does not replace a text draft, and one field can follow an unknown or nonstandard app value', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {

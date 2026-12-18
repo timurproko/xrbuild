@@ -102,12 +102,14 @@ only settings module, selecting Apps instead; All remains available when another
 Project row provenance uses **embedded** without separate embedded-only section headings or a read-only detail screen.
 Installed source remains immutable; normal controls edit persistent user state. Sidebar focus outlines are inset and following section headings do not overlap preceding row borders.
 Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Cursor is a per-app setting: the app's Settings card shows a **Mouse** section (after Run) when Mouse is one of its Run inputs. Its **Cursor** dropdown lists one Ring entry with a **Dot** switch beside it; Ring with Dot is stored as `ring-dot`. The value is saved as `cursor` in the app's `app.json` (a run-settings override for read-only bundled apps), reaches Run and preview through the `app-cursor` launch parameter, and is written into the packaged host config for Build and Export. Unset values and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere).
-Rendering is per app. **Settings → Render** shows actual configured Ambient Occlusion, Anti-aliasing and Render scale for non-Headset apps. An unreported value stays unselected. **Quality** shows Low (Off, Auto, 75%), Medium (Half, MSAA 2x, 100%), or High (Full, MSAA 4x, 125%) when all three match and there is no conflicting active profile; otherwise it shows Custom. Selecting a named preset applies its profile as well as the three values, even if those values already match. Use **Clear override** in a field to follow the app or preset again without changing the others. **Reset rendering** clears the complete preset and all overrides.
+Rendering is per app. **Settings → Render** shows actual configured Ambient Occlusion, Anti-aliasing and Render scale for non-Headset apps. An unreported value stays unselected. **Quality** shows Low (Off, Auto, 75%), Medium (Half, MSAA 2x, 100%), or High (Full, MSAA 4x, 125%) when all three match and there is no conflicting active profile; otherwise it shows Custom. Selecting a named preset applies its profile as well as the three values, even if those values already match. Use **Clear override** in a field to follow the app or preset again without changing the others, including during a run.
+
+To return all rendering fields to the app's values, stop the app and choose **Run presets → Reset to defaults** in the Settings header. This clears the Quality preset and rendering overrides **along with the other portable Run choices for this app and platform**. It does not change saved presets. Clearing the last Desktop Debug layout also turns off the app's Debug Overlay; selecting a layout again leaves Overlay off until you turn it on.
 
 An app can declare its managed baseline in `app.json`, for example `"renderingDefaults": { "ambientOcclusion": "off", "antialias": "auto", "renderScale": 1 }`. Declare only values the app intends to use. Undeclared fields stay app-owned; a compatible running app reports its baseline, including an authored resolution scale, only for the current run. The panel stores preset selection in `renderingPreset` and individual overrides in `rendering`, not copies of inherited values. Launch parameters and baked pages carry the resolved choices to previews, packages and publications. A bundled app shows the controls locked; duplicate it to change them.
-While the app runs, Render, Cursor and the Perspective switch change that run only, like a play mode: the running
+While the app runs, Render, Cursor and the Camera Projection switch change that run only, like a play mode: the running
 app applies them live, nothing is saved, and the saved values show again when the run ends. A run always starts with the
-saved values; a 3D display that starts mono does not turn Perspective off. Each such change names its run: one that arrives after
+saved values; a 3D display that starts mono does not change the selected projection. Each such change names its run: one that arrives after
 the run ended is refused, never saved. A panel page reloaded during the run shows the run's choices. Workspace apps carry their own runtime copy (`runtime/`): an older copy ignores the settings until it is refreshed.
 Tab underlines snap to their selected position on section entry, hidden-list reveal and layout/font resizing; only
 actual visible selection changes animate, so returning to Apps does not slide the Develop/Build underline from the left.
@@ -275,9 +277,10 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   while its condition holds; a `live` switch shows the running app's reported value while it runs. A switch whose off
   position is itself a choice declares `offLabel`, its chip while off, and may declare `onLabel`, its chip while on when
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
-  (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false, so its label can
-  name what on means: Desktop and Browser's **Perspective** switch is on in 3D and off in 2D, storing `flat` as before,
-  and its chip reads 2D or 3D (`onLabel` / `offLabel` without `sides`). Its tooltip explains both camera projections.
+  (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false. In Desktop and Browser General,
+  **Camera Projection** sits under Input, beside Fullscreen. The switch shows **Perspective** after it when on and
+  **Orthographic** when off. It inverts the runtime `flat` flag; the portable Run setting is `general.perspective`.
+  The tooltip explains both modes. There is no 2D or 3D summary chip.
   `emptyLabel` is still accepted from earlier declarations and ignored: an empty multi-select shows no chip.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.

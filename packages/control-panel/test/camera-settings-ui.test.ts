@@ -13,7 +13,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
     fs.readFile(path.join(ui, 'fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'fullscreen-preview.js'), 'utf8'),
   ]);
-  // Run's own fields (Display, Input, Fullscreen, 2D, Dev server) are declared data drawn by one renderer.
+  // Run's own fields (Display, Input, Fullscreen, Camera Projection, Dev server) are declared data drawn by one renderer.
   const [declarations, page] = await Promise.all(['platform-declarations.js', 'run-page-model.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(html, /id="global-settings"/);
   assert.match(navigation, /id:'settings',label:'Settings'/);
@@ -68,7 +68,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
     'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
   assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
-  assert.match(app, /fields: dropdowns \+ \(switches \? `<div class="xrb-field-switches">\$\{switches\}<\/div>` : ''\)/, 'Fullscreen and 2D are field switches under Display and Input');
+  assert.match(app, /core \|\| !switches \? switches : `<div class="xrb-field-switches">\$\{switches\}<\/div>`/, 'only plugin switches need a grouped row');
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
@@ -82,7 +82,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /signalPreviewProjection\(p, preference\.value\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
-  assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and 2D keep their act- ids on Run');
+  assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and Camera Projection keep their act- ids on Run');
   assert.match(app, /const general = runParameterHtml\(rp\)\.fields;/, 'the remaining Run fields are Settings\' GENERAL section');
   assert.match(declarations, /id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors'/);
   assert.match(app, /settingsSection\('general', '<h2>General<\/h2>', general \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
