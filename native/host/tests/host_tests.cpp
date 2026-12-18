@@ -11,6 +11,7 @@
 
 #include "app_icon.h"
 #include "debug_topics.h"
+#include "frame_governor.h"
 #include "json_util.h"
 #include "app_scheme.h"
 #include "args.h"
@@ -64,6 +65,120 @@ static void testArgs() {
   const auto selected = hostcfg::selectRoles(nlohmann::json{{"inputs", {"tracker", "mouse", "keyboard"}}, {"display", "stereo-panel"}, {"platform", "station"}}, diagnostic);
   EXPECT(selected.input == "none" && selected.inputs.empty() && selected.display == "desktop" && selected.platform.empty());
   EXPECT(!selected.mouse && !selected.keyboard);
+  wchar_t governorOff[] = L"--frame-governor=off", governorOn[] = L"--frame-governor=on";
+  wchar_t* governorOffArgs[] = {exe, governorOff};
+  wchar_t* governorOnArgs[] = {exe, governorOn};
+  EXPECT(parseArgs(1, governorOffArgs).frameGovernor && !parseArgs(1, governorOffArgs).frameGovernorGiven);
+  EXPECT(!parseArgs(2, governorOffArgs).frameGovernor && parseArgs(2, governorOffArgs).frameGovernorGiven);
+  EXPECT(parseArgs(2, governorOnArgs).frameGovernor && parseArgs(2, governorOnArgs).frameGovernorGiven);
+}
+
+// ---- frame-rate governor. Plants use measured numbers: a windowed app 59 Hz / 8 ms and a heavy app on the 4K
+// display 27 Hz / 25-36 ms (site logs); the same 10 ms render gave 31 Hz / 30 ms at 60 fps and 59 Hz at 30 fps (bench).
+struct GovernorRun {
+  framegov::Governor governor;
+  double now = 0, next = 0;
+  std::vector<std::pair<double, framegov::Change>> changes;
+  // plant(cap, now) gives the tracker's {rate, inference ms} under the current page rate; rate 0: no results.
+  template <class Plant> void run(double seconds, Plant plant) {
+    const double end = now + seconds * 1000;
+    for (; now < end; now += 16) {
+      for (;;) {
+        const auto [hz, ms] = plant(governor.fps(), now);
+        if (hz <= 0) { next = now; break; }
+        if (next > now) break;
+        governor.inference(next, ms);
+        next += 1000.0 / hz;
+      }
+      framegov::Change c;
+      if (governor.tick(now, &c)) changes.push_back({now, c});
+    }
+  }
+};
+static void testFrameGovernor() {
+  using Plant = std::pair<double, double>;
+  // An idle GPU: 57-62 Hz with 8 ms inference for 60 s never changes the page rate.
+  {
+    GovernorRun r;
+    r.run(60, [](int, double t) { return Plant{59.5 + 2.5 * std::sin(t / 700.0), 8.0}; });
+    EXPECT(r.changes.empty() && r.governor.fps() == 60);
+  }
+  // A heavy app on a 4K display: 27 Hz with 25-36 ms whatever the page does. Steps 60, 45, 30, 20, one about every 2.5 s, then stops at 20.
+  {
+    GovernorRun r;
+    r.run(60, [](int, double t) { return Plant{27.0, 30.5 + 5.5 * std::sin(t / 300.0)}; });
+    EXPECT(r.changes.size() == 3);
+    if (r.changes.size() == 3) {
+      EXPECT(r.changes[0].second.fromFps == 60 && r.changes[0].second.toFps == 45 && r.changes[1].second.toFps == 30 && r.changes[2].second.toFps == 20);
+      EXPECT(r.changes[0].first >= 1900 && r.changes[0].first <= 2300);  // 1 s to fill the rate window, then 1 s slow
+      EXPECT(r.changes[1].first - r.changes[0].first >= 2400 && r.changes[1].first - r.changes[0].first <= 2800);  // 1.5 s settle + 1 s slow
+      EXPECT(r.changes[0].second.text.find("tracking 27 Hz") != std::string::npos);
+    }
+    EXPECT(r.governor.fps() == 20 && r.governor.describe().find("20 fps") == 0);
+  }
+  // Render load that 45 fps relieves (as 30 fps did in the bench): one step, and no step back while inference stays slow.
+  {
+    GovernorRun r;
+    r.run(40, [](int cap, double) { return cap >= 60 ? Plant{31.0, 30.0} : Plant{58.0, 14.0}; });
+    EXPECT(r.changes.size() == 1 && r.governor.fps() == 45);
+  }
+  // The load goes away: one level up per 3 s of headroom (after the 1.5 s settle), one level at a time, back to 60.
+  {
+    GovernorRun r;
+    r.run(10, [](int, double) { return Plant{27.0, 30.0}; });
+    const size_t down = r.changes.size();
+    EXPECT(down == 3 && r.governor.fps() == 20);
+    r.run(30, [](int, double) { return Plant{59.0, 8.0}; });
+    EXPECT(r.changes.size() == down + 3 && r.governor.fps() == 60);
+    if (r.changes.size() == down + 3) {
+      EXPECT(r.changes[down].second.fromFps == 20 && r.changes[down].second.toFps == 30 && r.changes[down + 1].second.toFps == 45 && r.changes[down + 2].second.toFps == 60);
+      EXPECT(r.changes[down + 1].first - r.changes[down].first >= 4400 && r.changes[down + 1].first - r.changes[down].first <= 5000);
+    }
+  }
+  // A load that returns right after a step up doubles the next hold, so the rate does not flap every few seconds.
+  // Loaded at 0-5 s and 13-21 s (it only hurts at 60 fps); the first step up comes 4.5 s after the step down, the second 7.5 s.
+  {
+    GovernorRun r;
+    r.run(40, [](int cap, double t) { return (t < 5000 || (t >= 13000 && t < 21000)) && cap >= 60 ? Plant{31.0, 30.0} : Plant{59.0, 8.0}; });
+    EXPECT(r.changes.size() == 4);
+    if (r.changes.size() == 4) {
+      EXPECT(r.changes[0].second.toFps == 45 && r.changes[1].second.toFps == 60 && r.changes[2].second.toFps == 45 && r.changes[3].second.toFps == 60);
+      const double firstHold = r.changes[1].first - r.changes[0].first, secondHold = r.changes[3].first - r.changes[2].first;
+      EXPECT(firstHold >= 4400 && firstHold <= 5600);
+      EXPECT(secondHold >= 7400 && secondHold <= 8600);
+    }
+  }
+  // After a step down the tracker is limited by a 30 fps camera, not the GPU (30 Hz, 8 ms): that is headroom too.
+  {
+    GovernorRun r;
+    r.run(10, [](int, double) { return Plant{27.0, 30.0}; });
+    EXPECT(r.governor.fps() == 20);
+    r.run(30, [](int, double) { return Plant{30.0, 8.0}; });
+    EXPECT(r.governor.fps() == 60);
+  }
+  // A 30 fps camera is slow without being GPU-bound (8 ms inference, 24% busy): never a step.
+  {
+    GovernorRun r;
+    r.run(30, [](int, double) { return Plant{30.0, 8.0}; });
+    EXPECT(r.changes.empty());
+  }
+  // A tracker that stalls (no results) is not a slow tracker; one that is gone releases the page after 3 s.
+  {
+    GovernorRun r;
+    r.run(5, [](int, double) { return Plant{27.0, 30.0}; });
+    EXPECT(r.governor.fps() < 60);
+    const size_t n = r.changes.size();
+    r.run(2, [](int, double) { return Plant{0.0, 0.0}; });
+    EXPECT(r.changes.size() == n);
+    r.run(2, [](int, double) { return Plant{0.0, 0.0}; });
+    EXPECT(r.governor.fps() == 60 && !r.changes.empty() && r.changes.back().second.text.find("tracker idle") != std::string::npos);
+  }
+  // No tracker at all: nothing to govern.
+  {
+    GovernorRun r;
+    r.run(10, [](int, double) { return Plant{0.0, 0.0}; });
+    EXPECT(r.changes.empty() && r.governor.describe() == "60 fps, no tracker");
+  }
 }
 
 static void testFaviconPixels() {
@@ -664,7 +779,7 @@ static void testDebugCoreTopics() {
   EXPECT(jsonOr(decl, "kind", "") == "record" && jsonOr(decl, "topic", "") == "core.session");
   std::vector<std::string> keys;
   for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", "") + "/" + jsonOr(f, "unit", ""));
-  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/Hz", "hands/", "eyeSize/", "latencyMs/ms"}));
+  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/Hz", "hands/", "eyeSize/", "latencyMs/ms", "pageFpsCap/fps", "frameGovernor/"}));
   const nlohmann::json cams = nlohmann::json::parse(debugtopics::camerasDeclaration(), nullptr, false);
   EXPECT(jsonOr(cams, "kind", "") == "images" && cams["fields"].is_array() && cams["fields"].empty());
 
@@ -687,7 +802,11 @@ static void testDebugCoreTopics() {
   EXPECT(std::fabs(jsonOr(v, "handsHz", 0.0) - 60.0) < 1e-9 && jsonOr(v, "hands", 0) == 2 && jsonOr(v, "handState", "") == "running");
   s.page.latencyMs = std::nan("");
   v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
-  EXPECT(v["latencyMs"].is_null());
+  EXPECT(v["latencyMs"].is_null() && v["pageFpsCap"].is_null() && v["frameGovernor"].is_null());
+  s.pageFpsCap = 45, s.governor = "45 fps, 60 -> 45 fps (tracking slow: tracking 31 Hz, inference 30.0 ms)";
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  EXPECT(jsonOr(v, "pageFpsCap", 0) == 45 && jsonOr(v, "frameGovernor", "") == s.governor);
+  EXPECT(d.accept(debugtopics::sessionData(s, 1), false).kind == channel::DebugResult::kData);
 
   using debugtopics::cameraStreamWanted;
   EXPECT(!cameraStreamWanted(false, true, true));  // never without --camera-view=on
@@ -1182,6 +1301,11 @@ int main(int argc, char** argv) {
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "argument tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
+  if (argc == 2 && std::string(argv[1]) == "frame-governor") {
+    testFrameGovernor();
+    std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
+    return g_failures ? 1 : 0;
+  }
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
     testHandTimeline();
     testHandTimelineFiles();
@@ -1213,6 +1337,7 @@ int main(int argc, char** argv) {
   testStatusReport();
   testWebSocket();
   testArgs();
+  testFrameGovernor();
   testFaviconPixels();
   testResolveAppPath();
   std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "all host tests passed", g_failures);

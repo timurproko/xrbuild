@@ -1,7 +1,8 @@
 #pragma once
 // The host's own debug topics (the channel side is channel::DebugTopics in host_channel.h):
 //   core.session  kind record, published once a second while a client watches it, from the values of
-//                 the @status line (uptime, clients, hand state, tracking rate, hand count, eye size, latency)
+//                 the @status line (uptime, clients, hand state, tracking rate, hand count, eye size, latency) and the
+//                 frame-rate governor (page rate limit and its last change)
 //   core.cameras  kind images, declared with --camera-view=on; no data messages: the images travel as
 //                 kDebugImage, and watching the topic switches the input provider's streams on
 #include <string>

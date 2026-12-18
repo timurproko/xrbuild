@@ -31,6 +31,7 @@
 #include "app_scheme.h"
 #include "args.h"
 #include "debug_topics.h"
+#include "frame_governor.h"
 #include "machine_counters_win.h"
 #include "machine_topics.h"
 #include "debug_shortcut.h"
@@ -297,6 +298,10 @@ int main() {
     }
     if (fileCfg.contains("handProfile") && !handprofile::validProfile(fileCfg["handProfile"])) throw std::runtime_error("invalid portable Hands profile");
     hostcfg::Selection sel = hostcfg::selectRoles(fileCfg, args);
+    // The frame-rate governor: on unless --frame-governor=off or the config file says "frameGovernor": false.
+    const bool governorOn = args.frameGovernorGiven ? args.frameGovernor : !(fileCfg.contains("frameGovernor") && fileCfg["frameGovernor"] == false);
+    framegov::Governor governor;
+    LOGI("[host] frame governor %s", governorOn ? "on" : "off");
     if (iconRender) {
       sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
       sel.view = args.view;
@@ -881,8 +886,14 @@ int main() {
           }
           live(frame, now, publication);
         });
-        source->handTimingActive = [&] { return timeline->active(); };
-        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) { handtimeline::providerTiming(timeline->buffer(), sourceId, event); };
+      }
+      // Providers emit timing only when asked, so the governor asks for it for every input while it is on.
+      if (timeline || governorOn) {
+        source->handTimingActive = [&] { return governorOn || (timeline && timeline->active()); };
+        source->handTiming = [&, sourceId](const XrbHandTimingV1& event) {
+          if (governorOn && event.kind == XRB_HAND_TIMING_INFERENCE && event.end_ms >= event.time_ms) governor.inference(channel::hostTimeMs(), event.end_ms - event.time_ms);
+          if (timeline && timeline->active()) handtimeline::providerTiming(timeline->buffer(), sourceId, event);
+        };
       }
       source->inputStatus = [&, i, name](int state, float hz, const std::string& text) {
         int overall = XRB_INPUT_FAILED;
@@ -997,6 +1008,13 @@ int main() {
           LOGI("[host] view switch done: %s", stereo ? "3D" : "2D");
         }
       }
+      if (governorOn) {
+        framegov::Change change;
+        if (governor.tick(channel::hostTimeMs(), &change)) {
+          if (client->browser()) client->browser()->GetHost()->SetWindowlessFrameRate(change.toFps);
+          LOGI("[host] frame governor: page %s", change.text.c_str());
+        }
+      }
       display.api->poll_eyes(display.self, &eyes);
       {
         // Eye poses go out every displayed frame. A stereo display in its 2D view sends a fixed, stale pose.
@@ -1039,6 +1057,8 @@ int main() {
         st.handsHz = handsOn ? handsHz.load() : 0;
         st.handCount = handCount;
         st.clients = chan.clientCount();
+        st.pageFpsCap = governorOn ? governor.fps() : bs.windowless_frame_rate;
+        st.governor = governorOn ? governor.describe() : "off";
         if (statusDue) {
           nextStatusMs += 1000;
           printf("@status %s\n", statusJson(st).c_str());

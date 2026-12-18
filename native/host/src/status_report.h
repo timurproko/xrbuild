@@ -40,6 +40,8 @@ struct HostStatus {
   std::string handState;        // "off", "starting", "running", ...
   int handCount = 0;
   int clients = 0;
+  int pageFpsCap = 0;           // the page's windowless frame-rate limit; 0 when not known
+  std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported
 };
 
 // One JSON object on a single line; unknown numbers are null.

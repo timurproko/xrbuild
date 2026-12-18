@@ -26,7 +26,9 @@ std::string sessionDeclaration() {
                        {"fields", json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
                                                field("handState", "Hand state", nullptr), field("handsHz", "Tracking rate", "Hz"),
                                                field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
-                                               field("latencyMs", "Hand latency", "ms")})}});
+                                               field("latencyMs", "Hand latency", "ms"),
+                                               field("pageFpsCap", "Page rate limit", "fps"),
+                                               field("frameGovernor", "Frame governor", nullptr)})}});
 }
 
 std::string camerasDeclaration() {
@@ -55,6 +57,8 @@ std::string sessionData(const HostStatus& s, double tMs) {
   else
     values["eyeSize"] = nullptr;
   values["latencyMs"] = s.pageSeen ? rounded(s.page.latencyMs, 10) : json(nullptr);
+  values["pageFpsCap"] = s.pageFpsCap > 0 ? json(s.pageFpsCap) : json(nullptr);
+  values["frameGovernor"] = s.governor.empty() ? json(nullptr) : json(s.governor);
   return dumpJson(json{{"op", "data"}, {"topic", "core.session"}, {"t", rounded(tMs, 10)}, {"values", values}});
 }
 
