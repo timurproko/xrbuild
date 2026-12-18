@@ -151,10 +151,14 @@ import { digest, plainPath } from './package-content.ts';
 // divider, Hands gear offset and APP subgroups (71 -> 79 markers: the existing .xrb-tab, .xrb-icon-button,
 // .xrb-section-label, .xrb-section-divider classes and --xrb-space-stack / --xrb-edge-icon tokens). No visible text,
 // template or native input changed.
+// Apps and Plugins: setup.mjs anchors sidebar tracks to the list (62 -> 63 markers; .xrb-sidebar-list is the
+// only added string). design-system.css shares four checked-item rules with .xrb-choice-menu (1118 -> 1122).
+// style.css adjusts slider, divider, Dev server, sort button and tab layout (79 -> 81: existing internal
+// selectors and spacing, icon and underline tokens only). No visible setup text, template or native input changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['bdbd590593f519c14524deac3da176d75e79323624697c5ac4bf45b0e2a8585b', 62, '21a3f70837bc8e137f0b02bcda2b971c13eb0a31ea3dd16c8a49b6df2d6c5472'],
-  'design-system.css': ['0f4f20c65a0e724351cf91e9377e929bd9e772dca955e7fa488cc9f5e3c012e1', 1118, '66d2ce5c6e17199025581916e984ad41d92db97ccd25da160530dbb70b80af8b'],
-  'style.css': ['221ad9f656d55938770e7e4b9aa927a3be76d5a7c571cf550d5adb5178859fab', 79, '19c7952453e765aa68a631b1821b53d0201d8fb5a5fd31f622cbab8b9e6296ce'],
+  'setup.mjs': ['8e62fc55441d008351e9298bfc20ee4911a8f9befd5e125037c3364851684701', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
+  'design-system.css': ['a5b04056833e09aaa9292efc182a3bc7fd1653d3f8e77837ec4514780f22cb96', 1122, '8200a6be8cc69c1f22dd7b0c66e2cf3a567ee132003179e8786d1a7a240d0b1e'],
+  'style.css': ['f15e8a317bf64b4bb3ffadf202cea7e06b73886ed77fdbea9be46e35175d0894', 81, '66ab6c282d1c54b9406ccad857abdc9fbf1ca3612e49c09e4287eef5e5c08dbf'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
