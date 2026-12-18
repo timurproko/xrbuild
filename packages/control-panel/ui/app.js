@@ -3586,17 +3586,7 @@ function renderModel(p) {
   return { selects: [quality, occlusion, aa, resolution] };
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
-// Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it.
-function numberSliderField(label, name, range, value, { disabled = false, title = '', error = '' } = {}) {
-  const scale = name === 'cursorScale', unit = range.unit ?? '', shown = esc(`${value}${unit}`);
-  const attrs = `min="${range.min}" max="${range.max}" step="${range.step}" value="${value}"${disabled ? ` disabled title="${esc(title)}"` : ''}`;
-  const numberLabel = scale ? 'id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label"' : `aria-label="${label} value"`;
-  const sliderLabel = scale ? 'data-cursor-scale-range aria-label="Scale slider"' : `data-xrb-range-fill data-app-setting-range="${esc(unit)}" aria-label="${label}"${unit ? ` aria-valuetext="${shown}"` : ''}`;
-  return renderField(scale ? '<span id="settings-cursor-scale-label">Scale</span>' : label, `<span class="${scale ? 'cursor-scale-row' : 'app-setting-range-row'}">
-    <input type="number" name="${name}" ${numberLabel} ${attrs} required${error ? ' aria-invalid="true"' : ''}>
-    <input type="range" class="xrb-range" ${sliderLabel} ${attrs}>
-    ${scale ? '' : `<span data-app-setting-value aria-hidden="true">${shown}</span>`}</span>`, { tag: 'div', error });
-}
+// Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it (drawn by the React blocks).
 function wireNumberSlider(slider) {
   const number = slider.parentElement.querySelector('input[type="number"]');
   slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
