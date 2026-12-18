@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-18-clarify-camera-projection-and-render-reset/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-18-clarify-camera-projection-and-render-reset/acceptance.md",
   "finalizedDate": "2026-12-18",
-  "specBaseSha": "a1b742dbec775986cc6d20d0fddaa63dd2355e83",
+  "specBaseSha": "61491f4b53fbdc93325085118d4a548c9a8dd19a",
   "acceptanceScenarios": [
     "Desktop and Browser show Fullscreen under Display and Camera Projection under Input, stacking the two in narrow General settings. Other declarations retain their grouped switches.",
     "The current mode follows the switch immediately, including live edits, refusals, reload and Stop, without changing how projection is stored or applied.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "During a run, the preset menu remains locked, Clear override still works per field and Stop restores saved choices."
   ],
   "archiveDigest": "9894e769dce416fe903636c319a035a860d5d5cddd615660813aee17a502fc1c",
-  "specDigest": "dbb6c515ce35d098cffc71d74804f3debc08eaf30d8cf330c8c36a5a08af2034",
+  "specDigest": "2de34402a2be082436b6e260238ba67e1e18b753a20b263a93f53f5701b92b50",
   "tasksDigest": "037708671ef7c307b18f300a7df9f7b06fd73bb4a47fc1756f0ddca505a82f99",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
