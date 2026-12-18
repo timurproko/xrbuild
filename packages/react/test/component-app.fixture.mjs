@@ -80,18 +80,19 @@ export async function componentApp(root, options = {}) {
   }
   const link=module=>module.link((specifier,parent)=>load(specifier,parent.identifier));
   const module=await load(`./${options.entry??'main.tsx'}`);await link(module);await module.evaluate();await settle();
-  return {...state,window,classes,location,exports:module.namespace,get app(){return app;},get handle(){return handle;},pending,
+  // Use the renderer's React queue: a fixed delay can expire during a time-sliced Fiber update.
+  async function act(work) {
+    const previous=globalThis.IS_REACT_ACT_ENVIRONMENT;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+    try { await React.act(async()=>{ await work(); }); }
+    finally { if(previous===undefined)delete globalThis.IS_REACT_ACT_ENVIRONMENT;else globalThis.IS_REACT_ACT_ENVIRONMENT=previous; }
+  }
+  return {...state,window,classes,location,exports:module.namespace,get app(){return app;},get handle(){return handle;},pending,act,
     async importEntry(entry='index.ts'){const imported=await load(`./${entry}`);if(imported.status==='unlinked')await link(imported);if(imported.status!=='evaluated')await imported.evaluate();return imported.namespace;},
     clock(value){now=value;},async fire(delay){
-      const previous=globalThis.IS_REACT_ACT_ENVIRONMENT;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
-      try{
-        // A fixed sleep can expire while Fiber is still rendering a time-sliced update.
-        // Flush the renderer's React queue before tests inspect timer-driven scene changes.
-        await React.act(async()=>{
-          for(const [id,timer]of [...pending])if(timer.delay===delay){if(!timer.repeat)pending.delete(id);timer.fn();}
-          await settle();
-        });
-      }finally{if(previous===undefined)delete globalThis.IS_REACT_ACT_ENVIRONMENT;else globalThis.IS_REACT_ACT_ENVIRONMENT=previous;}
+      await act(async()=>{
+        for(const [id,timer]of [...pending])if(timer.delay===delay){if(!timer.repeat)pending.delete(id);timer.fn();}
+        await settle();
+      });
     },
     async dispose(){await handle?.dispose();app?.dispose();},
   };

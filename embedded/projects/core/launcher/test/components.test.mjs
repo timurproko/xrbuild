@@ -26,7 +26,7 @@ test('Launcher declares transparent composition without freezing theme-owned opa
   const {LauncherScene}=await state.importEntry();for(let n=0;n<60;n++)state.tick(n*16);
   const button=controls(state).find(c=>c.title.text==='Open Scene 1');assert.ok(button);
   for(const selected of [theme,defaultTheme,theme]){
-   state.handle.update(React.createElement(LauncherScene,{theme:selected}));await new Promise(r=>setTimeout(r,35));
+   await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme:selected})));
    assert.equal(controls(state).find(c=>c.title.text==='Open Scene 1'),button);
    const meshes=objects(state,o=>o.geometry&&o.material&&!o.userData.keepLook&&button.getObjectById(o.id));
    assert.ok(meshes.length>=3,'cap, well and label are included');
@@ -53,7 +53,7 @@ test('virtual release timers wait for a time-sliced React commit, not a wall-clo
 for(const theme of ['default','accent'])for(const mode of ['perspective','orthographic','stereo'])for(const input of ['mouse','hand'])test(`Launcher ${theme} paging/release/cancellation: ${mode}, ${input}`,async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
-  const {LauncherScene}=await state.importEntry();state.handle.update(React.createElement(LauncherScene,{theme}));await new Promise(r=>setTimeout(r,35));
+  const {LauncherScene}=await state.importEntry();await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme})));
   state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);
   for(let n=0;n<=60;n++)state.tick(n*1000/60);
   assert.equal(cards(state).length,3);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 1','Scene 2','Scene 3']);
@@ -81,11 +81,12 @@ test('native swipe, right-button tilt/reset and explicit XR entry retain authore
  const state=await componentApp(root,{href,fetch:fetchCatalog});state.canvas.clientWidth=800;
  try{
   for(let n=0;n<=60;n++)state.tick(n*1000/60);
-  native(state,'pointerdown',400,30);native(state,'pointermove',100,30);native(state,'pointerup',100,30);await new Promise(r=>setTimeout(r,35));assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
+  await state.act(()=>{native(state,'pointerdown',400,30);native(state,'pointermove',100,30);native(state,'pointerup',100,30);});
+  assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
   const interfaceRoot=cards(state)[0].parent.parent;
   native(state,'pointerdown',400,30,2);native(state,'pointermove',450,50,2);state.tick(1100);assert.ok(interfaceRoot.rotation.y>0);const before=interfaceRoot.rotation.y;
   native(state,'pointerup',450,50,2);state.tick(1200);assert.ok(interfaceRoot.rotation.y<before);
-  let entries=0;Object.defineProperty(state.app.runtime,'xrMode',{get:()=>true});state.app.runtime.enterXR=async()=>{entries++;};state.tick(1300);await new Promise(r=>setTimeout(r,35));
+  let entries=0;Object.defineProperty(state.app.runtime,'xrMode',{get:()=>true});state.app.runtime.enterXR=async()=>{entries++;};await state.act(()=>state.tick(1300));
   const enter=controls(state).find(c=>c.title.text==='Enter XR');assert.ok(enter.enabled);mousePress(state,enter);assert.equal(entries,1);
   await state.exports.dispose();assert.equal(state.pending.size,0);
  }finally{await state.dispose();}
@@ -95,12 +96,12 @@ for(const theme of ['default','accent'])for(const refresh of ['description','ico
  let description='original',revision=1,available=true,present=true;
  const state=await componentApp(root,{href,fetch:async()=>available?Response.json({projects:present?[{id:'scene-1',entryExists:true,icon:{mtimeMs:revision},manifest:{kind:'app',name:'Scene 1',description}}]:[]}):new Response('',{status:503})});
  try{
-  const {LauncherScene}=await state.importEntry();state.handle.update(React.createElement(LauncherScene,{theme}));await new Promise(r=>setTimeout(r,35));
+  const {LauncherScene}=await state.importEntry();await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme})));
   state.app.setProjection('orthographic');for(let n=0;n<=60;n++)state.tick(n*1000/60);
   const original=cards(state)[0],button=controls(state).find(c=>c.title.text==='Open Scene 1');
   mousePress(state,button);await state.fire(60);
   const accepted=[...state.pending].find(([,timer])=>timer.delay===1150);assert.ok(accepted,'release accepts one navigation');
-  state.handle.update(React.createElement(LauncherScene,{theme:theme==='default'?'accent':'default'}));await new Promise(r=>setTimeout(r,35));
+  await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme:theme==='default'?'accent':'default'})));
   assert.ok(cards(state).includes(original),'theme replacement retains the launching card');assert.equal(state.pending.get(accepted[0]),accepted[1],'theme replacement keeps the accepted deadline');
   if(refresh==='description')description='changed during navigation';
   if(refresh==='icon revision')revision++;
@@ -139,7 +140,7 @@ for(const mode of ['perspective','orthographic','stereo'])for(const input of ['m
    sampled(.06);state.tick(1100);sampled(-target.travel*.8);state.tick(1116);
   }
   const held=state.app.runtime.interaction.captured(input==='mouse'?-1:7);assert.ok(held);
-  state.handle.update(React.createElement(LauncherScene,{theme:'default'}));await new Promise(r=>setTimeout(r,35));
+  await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme:'default'})));
   assert.equal(controls(state).find(c=>c.title.text==='Next page'),next);assert.equal(next.themeId,'default');assert.equal(state.app.runtime.interaction.captured(input==='mouse'?-1:7),held);
   if(input==='mouse'){const[x,y]=point(state,next);native(state,'pointerup',x,y);}else{sampled(.06);state.tick(1132);}
   await state.fire(60);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
