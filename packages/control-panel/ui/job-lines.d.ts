@@ -1,5 +1,6 @@
 export type PipelineStage = 'resolve' | 'stage' | 'verify' | 'target';
 export interface JobProgress { phase: PipelineStage; activity: string; at: number; total: number | null }
+export function isMaintenanceAttempt(job: { kind?: string; title?: string }): boolean;
 export const MAX_JOB_LINES: number;
 export function keptJobLine(text: unknown): boolean;
 export function trimJobLines(lines: string[], max?: number): string[];

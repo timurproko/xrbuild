@@ -2,7 +2,7 @@
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { appendJobLine, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
+import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -268,6 +268,7 @@ export class JobRunner extends EventEmitter {
   /** Optional admission barrier: reserve the job now, but drain passive work before running its body. */
   beforeStart: () => Promise<void> | void = () => {};
   private readonly jobs: Job[] = [];
+  private maintenance: Pick<Job, 'id' | 'kind' | 'state'> | null = null;
   private readonly work = new Map<number, JobWork>();
   private nextId = 1;
   private readonly keep: number;
@@ -282,6 +283,14 @@ export class JobRunner extends EventEmitter {
 
   list(): Job[] {
     return this.jobs.map((j) => ({ ...j, lines: j.lines.slice(-200) }));
+  }
+
+  /** The latest attempt survives history retention and Clear, without retaining its logs or results. */
+  latestMaintenance() { return this.maintenance; }
+
+  private recordMaintenance(job: Job): void {
+    if (!isMaintenanceAttempt(job) || (this.maintenance && job.id < this.maintenance.id)) return;
+    this.maintenance = { id: job.id, kind: job.kind, state: job.state };
   }
 
   get(id: number): Job | undefined {
@@ -322,6 +331,7 @@ export class JobRunner extends EventEmitter {
     job.startedMs = Date.now();
     job.waitingFor = null;
     publishCancelState(job);
+    this.recordMaintenance(job);
     this.emit('change', job);
     if (waited) work.ctx.line(job.kind === 'publication' ? 'Starting queued publication job.' : 'Starting: the job it waited for has ended.');
     void (async () => {
@@ -342,6 +352,7 @@ export class JobRunner extends EventEmitter {
       }
       job.endedMs = Date.now();
       this.work.delete(job.id);
+      this.recordMaintenance(job);
       this.emit('change', job);
       this.emit('end', job);
       if (job.state !== 'done') this.failDependents(job);
@@ -357,6 +368,7 @@ export class JobRunner extends EventEmitter {
     work?.ctx.line(`${state === 'cancelled' ? 'CANCELLED' : 'FAILED'}: ${error}`);
     this.work.delete(job.id);
     publishCancelState(job);
+    this.recordMaintenance(job);
     this.emit('change', job);
     this.emit('end', job);
     if (state === 'failed') this.failDependents(job);
@@ -448,6 +460,7 @@ export class JobRunner extends EventEmitter {
     };
     publishCancelState(job);
     this.jobs.push(job);
+    this.recordMaintenance(job);
     const work: JobWork = { body, ctx, ready: !admission, abort, key };
     this.work.set(job.id, work);
     while (this.jobs.length > this.keep) {

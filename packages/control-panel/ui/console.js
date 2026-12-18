@@ -10,7 +10,16 @@ import { iconSvg } from './design-system.js';
 import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { applyTabOrder } from './tab-reorder.js';
-import { MAX_JOB_LINES, appendJobLine, pipelineStage, queuedJobText } from './job-lines.js';
+import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, pipelineStage, queuedJobText } from './job-lines.js';
+
+// A list/clear reply can arrive after a newer stream event, including a later state of the same job.
+const maintenanceRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
+const newerMaintenance = (current, candidate) => candidate && (!current || candidate.id > current.id ||
+  candidate.id === current.id && maintenanceRank(candidate.state) > maintenanceRank(current.state)) ? candidate : current;
+const snapshotJob = (snapshot, live) => ({
+  ...(live?.kind && maintenanceRank(live.state) > maintenanceRank(snapshot.state) ? live : snapshot),
+  lines: live?.lines?.length ? live.lines : snapshot.lines ?? [],
+});
 
 /**
  * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
@@ -491,13 +500,17 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   let jobsFrame = 0;
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
+  let maintenance = null, clearGeneration = 0;
+  const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
   $('#jobs-clear').addEventListener('click', async (e) => {
     e.preventDefault();
     if (e.currentTarget.disabled) return;
     try {
       const r = await post('/api/jobs/clear');
+      clearGeneration++;
+      rememberMaintenance(r.latestMaintenance);
       // The store is shared with the page: replace its contents, never the Map itself.
-      const keep = new Map(r.jobs.map((j) => [j.id, { ...j, lines: jobs.get(j.id)?.lines ?? j.lines }]));
+      const keep = new Map(r.jobs.map(j => [j.id, snapshotJob(j, jobs.get(j.id))]));
       jobs.clear(); for (const [id, job] of keep) jobs.set(id, job);
       renderJobs(); renderLogs();
     } catch (error) { report(error); }
@@ -594,8 +607,13 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function report(error) { hooks.report ? hooks.report(error) : console.warn(error); }
   const pageReady = whenPageReady(doc);
-  const jobsReady = pageReady.then(() => get('/api/jobs')).then(({ jobs: list }) => {
-    for (const j of list) jobs.set(j.id, { ...j, lines: jobs.get(j.id)?.lines?.length ? jobs.get(j.id).lines : j.lines ?? [] });
+  const jobsReady = pageReady.then(async () => {
+    const generation = clearGeneration;
+    const { jobs: list, latestMaintenance } = await get('/api/jobs');
+    // Clear removed the terminal rows against which a stale running snapshot would otherwise be compared.
+    if (clearGeneration !== generation) return;
+    rememberMaintenance(latestMaintenance);
+    for (const j of list) jobs.set(j.id, snapshotJob(j, jobs.get(j.id)));
     renderJobs(); renderLogs();
   });
   jobsReady.catch(() => {});
@@ -619,6 +637,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     const ctl = new AbortController();
     const on = (type, fn) => es.addEventListener(type, (e) => { try { fn(JSON.parse(e.data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
     on('job', (j) => {
+      if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const prev = jobs.get(j.id);
       jobs.set(j.id, { ...j, lines: prev?.lines ?? [] });
       if (j.state === 'failed' && prev?.state !== 'failed') alertError();
@@ -712,6 +731,12 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     },
     /** The jobs store, shared with the page that passed it. */
     jobs,
+    get latestMaintenance() {
+      // Apps also inserts job status directly from action responses, sometimes before its stream connects.
+      let latest = maintenance;
+      for (const j of jobs.values()) if (isMaintenanceAttempt(j)) latest = newerMaintenance(latest, j);
+      return latest;
+    },
     jobsReady, runReady, activityReady,
     debug,
     get open() { return open; },

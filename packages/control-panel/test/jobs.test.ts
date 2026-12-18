@@ -215,6 +215,22 @@ test('clearing forgets finished jobs and keeps running ones', async () => {
   await jobs.wait(running);
 });
 
+test('clearing job history keeps only the latest maintenance attempt for recovery', async () => {
+  const jobs = new JobRunner();
+  const rebuild = await jobs.wait(jobs.start('web-build', 'apps/a', 'rebuild: A', async () => { throw new Error('x'); }));
+  await jobs.wait(jobs.start('web-build', 'apps/a', 'build: A', async () => {}));
+  let release!: () => void;
+  const active = jobs.start('package', 'apps/a', 'package: A', () => new Promise<void>(r => { release = r; }));
+  assert.equal(jobs.clearFinished(), 2);
+  assert.equal(jobs.get(rebuild.id), undefined);
+  assert.deepEqual(jobs.active().map(j => j.id), [active.id]);
+  assert.deepEqual(jobs.latestMaintenance(), { id: rebuild.id, kind: 'web-build', state: 'failed' });
+  release(); await jobs.wait(active);
+  const update = await jobs.wait(jobs.start('update', null, 'Update', async () => { throw new Error('y'); }));
+  jobs.clearFinished();
+  assert.deepEqual(jobs.latestMaintenance(), { id: update.id, kind: 'update', state: 'failed' });
+});
+
 test('keeps at most MAX_LINES lines per job', async () => {
   const jobs = new JobRunner();
   const done = await jobs.wait(jobs.start('web-build', null, 'many', async (ctx) => {

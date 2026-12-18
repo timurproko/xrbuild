@@ -7,6 +7,7 @@ export interface PageRunSettings {
   reloadAll(options?: { forReceipt?: boolean }): Promise<unknown>;
   problem(id: string): Error | null; saving(id: string): boolean; changing(id: string): boolean; view(id: string): any;
   resetReplaced(id: string): Promise<any>;
+  resetKept(id: string): ReadonlyArray<{ document: string; reason: string }>;
   edit(id: string, change: (view: any) => any): Promise<any>; clear(id: string): Promise<any>; apply(id: string, presetId: string, revision?: string, working?: string): Promise<any>;
   monitor(id: string, handle: string): Promise<any>; overlay(id: string, enabled: boolean): Promise<any>; platform(id: string, platform: string): Promise<any>;
   library(id: string, edit: object, revision?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string }>;

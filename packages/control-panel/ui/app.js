@@ -36,7 +36,7 @@ import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status
 import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
 import {setHeaderRunStatus as setRunStatus} from './run-status.js';
-import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
+import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress,reserveJobProgress} from './rebuild-dialog.js';
 import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
@@ -200,7 +200,7 @@ const settingsWriter = new SettingsWriter({
 const shownRunSettings = new Map();
 discardRetiredRunChoices();
 const runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: (id) => {
-  const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null]);
+  const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
@@ -213,11 +213,15 @@ const ensureRunSettings = (p) => { if (p?.manifest?.kind === 'app' && !runSettin
  * Run settings a former folder of this app's name left (the panel refuses them as `app-replaced`): the reason, which names the
  * document, and Reset Run settings, which removes only those documents. Locked while the app runs.
  */
-function replacedRunSettingsHtml(p) {
-  const problem = runSettings.problem(p.id);
-  if (problem?.data?.details?.reason !== 'app-replaced') return '';
-  const running = projectRunning(p);
-  return `<div class="run-settings-replaced xrb-stack" role="alert"><p class="field-error">${esc(problem.message)}</p><div><button type="button" class="small" data-run-settings-reset ${running ? 'disabled data-tooltip="Stop the app to reset its Run settings"' : ''}>Reset Run settings</button></div></div>`;
+function runSettingsRecoveryHtml(p) {
+  const problem = runSettings.problem(p.id), kept = runSettings.resetKept(p.id);
+  const replaced = problem?.data?.details?.reason === 'app-replaced';
+  const reset = replaced ? `<div class="run-settings-replaced xrb-stack" role="alert"><p class="field-error">${esc(problem.message)}</p><div><button type="button" class="small" data-run-settings-reset ${projectRunning(p) ? 'disabled data-tooltip="Stop the app to reset its Run settings"' : ''}>Reset Run settings</button></div></div>` : '';
+  if (!kept.length) return reset;
+  const refreshError = problem && !replaced && !kept.some(entry => entry.reason === problem.message)
+    ? `<p class="field-error">${esc(problem.message)}</p>` : '';
+  const files = kept.map(({ document: file, reason }) => `<li><code>${esc(file)}</code>: <span>${esc(reason)}</span></li>`).join('');
+  return `${reset}<div class="xrb-stack" data-run-settings-kept role="status"><p>Reset kept these files. Review each one:</p><ul class="errors">${files}</ul>${refreshError}</div>`;
 }
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-run-settings-reset]'), p = selected();
@@ -3851,6 +3855,7 @@ function signalPreviewProjection(p, flat) {
 }
 
 async function startManagedRun(p, mode, flat, request) {
+  const progress = reserveJobProgress();
   while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
   if (settingsWriter.entry(p.id)?.error) { renderSettingsStatus(); return; }
   const previousRun = state.run;
@@ -3861,6 +3866,7 @@ async function startManagedRun(p, mode, flat, request) {
     const started = await request();
     if (started?.kind === 'run' || started?.kind === 'preview-run') {
       const done = await followStartedJobInPlace(location.origin, started, {
+        progress,
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) { state.jobs.set(job.id, job); renderJobsSoon(); },
       });
@@ -3874,6 +3880,10 @@ async function startManagedRun(p, mode, flat, request) {
     state.run = previousRun;
     renderRun();
     renderDetail();
+    if (progress.hasOtherProgress && !isRestartingResponse(error) && !isPanelNetworkError(error)) {
+      toast({ id: 'run-start-failed', title: 'Run could not start', message: error?.message ?? String(error), tone: 'warn' });
+      return;
+    }
     throw error;
   }
 }
@@ -3987,7 +3997,7 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? runParameters.row
     : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const collapsed = settingsCollapsed();
-  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${replacedRunSettingsHtml(p)}${lower}</form></section>` : '';
+  const settingsCard = lower ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" data-settings-owner="${esc(rp.id)}" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2><span class="run-presets" data-run-presets></span>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" data-dropdown-scope="${esc(`${rp.id}:${platformChoiceOf(rm)}`)}">${runSettingsRecoveryHtml(p)}${lower}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>

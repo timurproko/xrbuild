@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -69,5 +70,182 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[data-xrb-rebuild-dialog][open] [data-xrb-rebuild-title]')?.textContent === 'Updated successfully'`); i++) await sleep(30);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-rebuild-dialog][open] [data-xrb-rebuild-title]')?.textContent`), 'Updated successfully');
     assert.equal(await evaluate('__updatePosts'), 3, 'one Retry, no duplicate start');
+  });
+});
+
+for (const holdStart of [false, true]) test(`dismissing Update Retry during a stalled ${holdStart ? 'start response' : 'status read'} releases queued errors`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'update-retry-queue' });
+  const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
+  onTeardown(t, () => app.close());
+  const progress = '[data-xrb-rebuild-dialog][open]';
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(app.url, '!!document.xrbStatusBar');
+    const until = async (condition: string, label: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
+      assert.fail(label);
+    };
+    await evaluate(`{
+      const realFetch=window.fetch;
+      window.updatePosts=0; window.cancelPosts=0;
+      window.fetch=(url,init)=>{
+        const route=new URL(url,location.href).pathname;
+        if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
+        if(route==='/api/update'&&init?.method==='POST'){
+          const response=Response.json({id:900+(++updatePosts),kind:'update',state:'running',lines:[]},{status:202});
+          if(updatePosts===2&&${holdStart})return new Promise(resolve=>{window.acknowledgeRetry=()=>resolve(response);});
+          return Promise.resolve(response);
+        }
+        if(route==='/api/jobs'&&updatePosts===1)return Promise.resolve(Response.json({jobs:[{id:901,...${JSON.stringify(failed)}}]}));
+        if(route==='/api/jobs'&&updatePosts===2)return new Promise(resolve=>{window.finishRetry=()=>resolve(Response.json({jobs:[{id:902,kind:'update',state:'done',lines:[],result:{title:'Updated',restartRequired:false}}]}));});
+        if(route==='/api/jobs/902/cancel'){++cancelPosts;return Promise.resolve(Response.json({}));}
+        return realFetch(url,init);
+      };
+    }`);
+    await evaluate(`import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin))`);
+    await evaluate(`import('/error-dialog.js').then(({showErrorDialog})=>{showErrorDialog({title:'Apps could not refresh',message:'Try again later.',details:'HTTP 500: project inventory'});})`);
+    await evaluate(`document.querySelector('${dialog} [data-error-retry]').click()`);
+    const stalled = holdStart ? 'window.acknowledgeRetry' : 'window.finishRetry';
+    await until(`!!${stalled} && !!document.querySelector('${progress}')`, 'Retry progress opens before the held response');
+    assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false, 'the queued error does not cover progress');
+    await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+    await until(`document.querySelector('${dialog} [data-error-title]')?.textContent==='Apps could not refresh'`, 'the Apps notice opens while the Retry read is held');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`), 'HTTP 500: project inventory');
+    if (holdStart) {
+      await evaluate('window.acknowledgeRetry()');
+      await until('!!window.finishRetry', 'the job is followed after the start is acknowledged');
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'a late acknowledgement does not reopen progress');
+      assert.equal(await evaluate(`document.activeElement.matches('${dialog} [data-error-close]')`), true, 'the Apps notice retains focus');
+    }
+    await evaluate('window.finishRetry()');
+    await until(`document.querySelector('[data-xrb-rebuild-title]').textContent==='Updated successfully'`, 'the job can finish after progress is dismissed');
+    assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]').textContent`), 'Apps could not refresh', 'the late job status does not replace the current notice');
+    assert.deepEqual(await evaluate('[updatePosts,cancelPosts]'), [2, 0]);
+  });
+});
+
+for (const outcome of ['job failed', 'start refused', 'dismissed before refusal', 'Run owns progress', 'Update owns progress during Run refusal', 'Update owns progress during Run status refusal'] as const) test(`Update after desktop setup: ${outcome}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'update-after-setup' }), workspace = path.join(root, 'workspace');
+  const runAfterUpdate = outcome === 'Run owns progress';
+  const runBeforeUpdate = outcome.startsWith('Update owns');
+  const refuseRunStart = outcome === 'Update owns progress during Run refusal';
+  const withRun = runAfterUpdate || runBeforeUpdate;
+  if (withRun) {
+    const project = path.join(workspace, 'projects/Apps/fixture-app');
+    await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Fixture app', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+    await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Fixture app</title>');
+  }
+  const app = createServer({ repo: withRun ? path.resolve(import.meta.dirname, '../../..') : path.join(root, 'core'), workspace, port: await freePort() });
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
+  onTeardown(t, () => app.close());
+  const checklist = '[data-desktop-setup][open]', progress = '[data-xrb-rebuild-dialog][open]';
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(app.url, '!!document.xrbStatusBar');
+    const until = async (condition: string, label: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
+      assert.fail(label);
+    };
+    const start = '#run-dock button.xrb-run-button';
+    if (withRun) {
+      await evaluate(`document.querySelector('[data-id="fixture-app"]').click()`);
+      await until(`document.querySelector('${start}')?.disabled===false`, 'the Apps Run button is enabled');
+    }
+    const refusal = 'Another job is already running';
+    const runRefusal = 'Run refused by fixture';
+    const admit = outcome === 'job failed' || runBeforeUpdate;
+    await evaluate(`{
+      const realFetch=window.fetch;
+      window.setupPosts=0; window.updatePosts=0; window.runPosts=0; window.installed=false;
+      let updateAdmitted=false;
+      const setupJob={id:950,kind:'desktop-setup',title:'Install native libraries',state:'running',lines:[]};
+      const runJob={id:952,kind:'run',projectId:'fixture-app',state:'running',lines:[],cancellable:true};
+      window.fetch=(url,init)=>{
+        const route=new URL(url,location.href).pathname;
+        if(route==='/api/host/setup') {
+          if(init?.method==='POST') { ++setupPosts; return Promise.resolve(Response.json(setupJob,{status:202})); }
+          return Promise.resolve(Response.json({canBuild:installed,busy:false,revision:'setup',steps:[{id:'native-deps',label:'Native libraries',state:installed?'ready':'missing',action:'native-deps'}]}));
+        }
+        if(route.endsWith('/fixture-app/run')&&init?.method==='POST') {
+          ++runPosts;
+          if (${refuseRunStart}) return new Promise(resolve=>{window.refuseRun=()=>resolve(Response.json({error:${JSON.stringify(runRefusal)}},{status:409}));});
+          return Promise.resolve(Response.json(runJob,{status:202}));
+        }
+        if(route==='/api/update'&&init?.method==='POST') {
+          ++updatePosts;
+          return new Promise(resolve=>{window.answerStart=()=>{
+            updateAdmitted=${admit};
+            resolve(updateAdmitted ? Response.json({id:951,kind:'update',state:'running',lines:[]},{status:202})
+              : Response.json({error:${JSON.stringify(refusal)}},{status:409}));
+          };});
+        }
+        if(route==='/api/jobs'&&runPosts&&!${refuseRunStart}&&!window.answerRunStatus) return new Promise(resolve=>{
+          window.answerRunStatus=()=>resolve(${runAfterUpdate} ? Response.json({jobs:[{...runJob,state:'done'}]})
+            : Response.json({error:${JSON.stringify(runRefusal)}},{status:409}));
+        });
+        if(route==='/api/jobs'&&updateAdmitted) return new Promise(resolve=>{window.failUpdate=()=>resolve(Response.json({jobs:[{id:951,...${JSON.stringify(failed)}}]}));});
+        if(route==='/api/jobs'&&setupPosts) { installed=true; return Promise.resolve(Response.json({jobs:[{...setupJob,state:'done'}]})); }
+        return realFetch(url,init);
+      };
+    }`);
+    const progressTitle = `document.querySelector('${progress} [data-xrb-rebuild-title]')?.textContent`;
+    if (runBeforeUpdate) {
+      await evaluate(`document.querySelector('${start}').click()`);
+      if (refuseRunStart) await until('!!window.refuseRun', 'the Run POST is held');
+      else {
+        await until(`!!window.answerRunStatus && ${progressTitle}==='Preparing to run'`, 'Run progress is visible and its status request is held');
+        await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+      }
+    }
+    await evaluate(`void (window.updateWork=import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
+    await until(`!!document.querySelector('${checklist} [data-desktop-install="native-deps"]')`, 'the missing prerequisite checklist appears');
+    assert.equal(await evaluate(`document.querySelector('${checklist} [data-desktop-build]').disabled`), true);
+    await evaluate(`document.querySelector('${checklist} [data-desktop-install="native-deps"]').click()`);
+    await until(`document.querySelector('${checklist} [data-desktop-build]')?.disabled===false`, 'install finishes and the checklist offers Update');
+    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'the installer closed its own progress');
+    assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 0]);
+    await evaluate(`document.querySelector('${checklist} [data-desktop-build]').click()`);
+    await until('!!window.answerStart', 'the newly confirmed Update sends its start request');
+    assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true, 'confirmation opens fresh progress');
+    const dismissed = outcome === 'dismissed before refusal' || runAfterUpdate;
+    if (dismissed) {
+      await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false);
+      if (runAfterUpdate) {
+        await evaluate(`document.querySelector('${start}').click()`);
+        await until(`!!window.answerRunStatus && ${progressTitle}==='Preparing to run'`, 'the real Run opens its own progress');
+      }
+    }
+    if (runBeforeUpdate) {
+      const updateTitle = await evaluate(progressTitle);
+      assert.match(updateTitle, /^Updating\b/);
+      await evaluate(refuseRunStart ? 'window.refuseRun()' : 'window.answerRunStatus()');
+      const runToast = refuseRunStart ? 'run-start-failed' : 'maintenance-progress-failed';
+      await until(`document.querySelector('[data-toast-id="${runToast}"]')?.textContent.includes(${JSON.stringify(runRefusal)})`, 'the older Run reports its refusal non-modally');
+      assert.equal(await evaluate(progressTitle), updateTitle, 'the Run refusal leaves Update progress visible and unchanged');
+      assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false);
+    }
+    await evaluate('window.answerStart()');
+    if (admit) {
+      await until('!!window.failUpdate', 'the accepted Update is followed');
+      assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true);
+      await evaluate('window.failUpdate()');
+    }
+    await evaluate('window.updateWork.then(()=>true)');
+    if (dismissed) {
+      assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false, 'a late refusal does not open an error modal');
+      assert.equal(await evaluate(progressTitle), runAfterUpdate ? 'Preparing to run' : undefined, 'the refusal leaves the new owner or dismissed state untouched');
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="maintenance-start-failed"]')?.textContent ?? ''`), /Another job is already running/);
+      if (runAfterUpdate) {
+        await evaluate('window.answerRunStatus()');
+        await until(`document.querySelector('${start}')?.getAttribute('aria-label')==='Start'`, 'the mocked Run finishes following its own job');
+      }
+    } else {
+      assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]')?.textContent`), 'Update needs attention');
+      assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false);
+    }
+    assert.deepEqual(await evaluate('[setupPosts,updatePosts]'), [1, 1]);
   });
 });

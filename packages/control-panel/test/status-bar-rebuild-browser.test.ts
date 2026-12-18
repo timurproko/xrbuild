@@ -53,14 +53,12 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       await until(`(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden && b.dataset.needed === 'true'; })()`, 'the status bar shows Rebuild');
       assert.match(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`), /Components changed|Stop the running app/);
 
-      // Changed page files want a Restart too: with both pending the badge reads Rebuild (it restarts the panel), and
-      // Restart shows only once the rebuild is done and a restart is still needed.
+      // Pending unswapped browser assets give Restart priority over a simultaneously needed Rebuild.
       const shown = `[...document.querySelectorAll('[data-status-item]')].filter(b => !b.hidden && b.dataset.needed === 'true').map(b => b.dataset.statusItem)`;
       await evaluate(`document.xrbPanelAssetsChanged = true; document.xrbStatusBar.syncBlocked()`);
-      await sleep(200);
-      assert.deepEqual(await evaluate(shown), ['rebuild'], 'Rebuild, not Restart, while both are pending');
-      await evaluate(`document.xrbStatusBar.set('rebuild', { needed: false, reason: '' })`);
-      await until(`JSON.stringify(${shown}) === '["restart"]'`, 'Restart once the rebuild is done and a restart is still needed');
+      assert.deepEqual(await evaluate(shown), ['restart'], 'Restart has priority while both are pending');
+      await evaluate(`document.xrbPanelAssetsChanged = false; document.xrbStatusBar.syncBlocked()`);
+      assert.deepEqual(await evaluate(shown), ['rebuild'], 'Rebuild remains once the Restart need clears');
     });
     assert.equal(settled.componentsNeedRebuild, false, 'settled services need no rebuild');
   } finally { pending(false); await server.close(); }
@@ -101,6 +99,69 @@ test('the status bar hides Rebuild as soon as the app Rebuild that cleared it en
       assert.doesNotMatch(await evaluate(`${rebuild}.dataset.tooltip`), /Apps out of date/);
     });
   } finally { await app.close(); }
+});
+
+for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update recovery with an older job snapshot ${clearBeforeReply ? 'after' : 'before'} Clear`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'jobs-clear-recovery' });
+  const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
+  onTeardown(t, () => server.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const realFetch=window.fetch;
+      window.fetch=async (url,init)=>{
+        const route=new URL(url,location.href).pathname;
+        if(route==='/api/host')return Response.json({exists:true,outdated:true});
+        if(route==='/api/update/available')return Response.json({available:true});
+        if(route==='/api/jobs' && !sessionStorage.jobsSnapshotReleased) {
+          await new Promise(resolve=>{window.captureJobsSnapshot=resolve;});
+          const response=await realFetch(url,init);
+          window.capturedJobsSnapshot=(await response.clone().json()).latestMaintenance;
+          await new Promise(resolve=>{window.releaseJobsSnapshot=()=>{sessionStorage.jobsSnapshotReleased='1';resolve();};});
+          return response;
+        }
+        const response=await realFetch(url,init);
+        if(route==='/api/panel' && response.ok)return Response.json({...await response.json(),outdated:false});
+        return response;
+      };
+    }` });
+    const chip = `[...document.querySelectorAll('[data-status-item]:not([hidden])')].map(b=>b.dataset.statusItem).join()`;
+    const until = async (condition: string, label: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
+      assert.fail(label);
+    };
+    const ready = `document.xrbConsole?.events?.readyState===1`;
+    const page = new URL('/calibration/', server.url).href;
+    await navigate(page, '!!document.xrbConsole', { loading: true });
+    await until('!!window.captureJobsSnapshot', 'the jobs read is waiting to take a snapshot');
+    await until(ready, 'the job event stream is open');
+    let failRebuild!: (error: Error) => void;
+    server.panel.jobs.beforeStart = () => {};
+    const rebuild = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise((_, reject) => { failRebuild = reject; }));
+    try {
+      await evaluate(`window.captureJobsSnapshot()`);
+      await until(`!!window.releaseJobsSnapshot`, 'the running GET response is held');
+      assert.deepEqual(await evaluate('window.capturedJobsSnapshot'), { id: rebuild.id, kind: 'host-rebuild', state: 'running' });
+    } finally { failRebuild(new Error('test rebuild failed')); }
+    await server.panel.jobs.wait(rebuild);
+    await until(`document.xrbConsole.jobs.get(${rebuild.id})?.state==='failed' && (${chip})==='update'`, 'the failed live event offers Update before the older GET returns');
+    const releaseSnapshot = async (expectedState: string | null) => {
+      await evaluate(`window.releaseJobsSnapshot(); document.xrbConsole.jobsReady.then(()=>true)`);
+      assert.equal(await evaluate(chip), 'update', 'a delayed running snapshot cannot displace Update');
+      assert.equal(await evaluate(`document.xrbConsole.jobs.get(${rebuild.id})?.state ?? null`), expectedState);
+    };
+    if (!clearBeforeReply) await releaseSnapshot('failed');
+    await evaluate(`document.xrbConsole.show('jobs'); document.querySelector('#jobs-clear').click()`);
+    await until(`!document.xrbConsole.jobs.has(${rebuild.id})`, 'the clear response removes the failed job');
+    assert.equal(server.panel.jobs.get(rebuild.id), undefined);
+    assert.equal(await evaluate(chip), 'update', 'clear does not change the chip');
+    if (clearBeforeReply) await releaseSnapshot(null);
+    await navigate(page, `${ready} && (${chip})==='update'`, { loading: true });
+    assert.equal(await evaluate(`document.xrbConsole.jobs.has(${rebuild.id})`), false);
+    await server.panel.jobs.wait(server.panel.jobs.start('update', null, 'Update', async () => { throw new Error('test update failed'); }));
+    await until(`(${chip})==='rebuild'`, 'a newer failed Update restores normal priority');
+  });
 });
 
 test('item 25: Rebuild hides while a rebuild runs and returns only if the need remains when it ends', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

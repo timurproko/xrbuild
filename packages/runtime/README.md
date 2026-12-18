@@ -22,6 +22,17 @@ The × uses a 48×48 device-pixel hit area and 20 device-pixel painted insets at
 
 The centred confirmation uses a real Kit `Dialog` and grey/blue 3D `Button`s. The sheet floats in front of the screen with stereo disparity and frosts each eye's own view; the small × stays at screen depth. Mono also uses the scene dialog when a renderer is available. App UI is suspended without clearing the world. The Kit's opening and dismissal motion respects reduced motion; the × stays visible, and the app stays blocked through dismissal and release of any owned gesture. Windowed runs, browser previews and icon renders do not add the ×. Apps opened from a launcher keep their existing 3D return control instead.
 
+When the confirmation takes over, the runtime releases held keys to targets visible from document capture. For a canvas inside a **closed shadow root**, the visible target is its host, so the canvas does not receive that synthetic release. Use the public cancellation hook to clear your own held keys, drag state, or other transient input without triggering an action:
+
+```js
+import { registerInputCancellation } from '@app/runtime';
+
+const unregister = registerInputCancellation(() => heldKeys.clear());
+// Call unregister() when the input controller is disposed.
+```
+
+The callback runs synchronously once per confirmation opening, after the runtime's synthetic key releases and before focus moves to Cancel. It is scoped to the current document (or the document passed as the second argument). It does not replace the runtime's input guard or run on dismissal.
+
 Kit panels and their attached or composed content are detected automatically. Register non-Kit HUD roots, custom charts, portal layers or DOM overlays that don't use a Kit surface with `runtime.registerUiLayer(root)`. The returned function unregisters the layer. Suspension hides the root without removing it or replacing its state.
 
 A headset build declares what its immersive session takes as input in the page (`__APP_XR_INPUTS__`, stamped with the hand policy): `{ hands, controllers, handRay, controllerModels }`: hands and controllers on unless the app's `headset` setting turns one off, `handRay` off unless the setting is `true`, and `controllerModels` (`realistic`, `simple` or `off`; `simple` when the page has no declaration). `runtime.xrInputs` gives the result. The session asks for the optional `hand-tracking` feature only when `xrInputs.hands` is on. A page without the declaration (any other target) keeps its hand policy, with controllers on. When `xrInputs.controllers` is off, the runtime neither reads nor draws tracked controllers (see below). `xrInputs.handRay` is on only with hands on and a declared `true` (see Hand ray below).
