@@ -36,7 +36,7 @@ test('Hands fullscreen: the top-right sidebar button shows and hides the side pa
     };
     const state = () => evaluate(`(() => {
       const side = document.querySelector('#hands-panel'), button = document.querySelector('#hands-sidebar-toggle'), view = document.querySelector('#hands-canvas');
-      const box = element => { const r = element.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) }; };
+      const box = element => { const r = element.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
       return { fullscreen: document.fullscreenElement?.id ?? null, button: button.getClientRects().length > 0, label: button.getAttribute('aria-label'),
         expanded: button.getAttribute('aria-expanded'), side: side.getClientRects().length > 0, sideBox: box(side), buttonBox: box(button), viewBox: box(view) };
     })()`);
@@ -55,8 +55,9 @@ test('Hands fullscreen: the top-right sidebar button shows and hides the side pa
     await click('#hands-sidebar-toggle');
     now = await state();
     assert.deepEqual([now.label, now.expanded, now.side], ['Hide sidebar', 'true', true], 'the button shows the side panel');
-    assert.ok(now.sideBox.right <= 1600 && now.sideBox.right >= 1600 - 24, `the side panel docks at the right edge: ${JSON.stringify(now.sideBox)}`);
-    assert.ok(now.viewBox.right <= now.sideBox.left, `the 3D view ends where the side panel starts: ${JSON.stringify(now)}`);
+    assert.ok(now.sideBox.right <= 1600 && now.sideBox.right >= 1600 - 24, `the side panel sits at the right edge: ${JSON.stringify(now.sideBox)}`);
+    assert.ok(now.sideBox.top > now.buttonBox.top && now.sideBox.bottom < 900, `the side panel floats as a panel, not a full-height sidebar: ${JSON.stringify(now.sideBox)}`);
+    assert.deepEqual([now.viewBox.left, now.viewBox.right], [0, 1600], 'the 3D view stays full screen beneath the panel');
 
     // A parameter changes from the side panel without leaving fullscreen: its dropdown list opens on screen there.
     await click('#hands-setup .dropdown:has(#hands-object) .dropdown-btn');
