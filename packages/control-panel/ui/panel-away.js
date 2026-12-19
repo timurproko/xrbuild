@@ -8,6 +8,8 @@ export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
 export const SENDING_CONTROLS = [
   '.action-button', '.xrb-run-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',
   '[data-preset-store]', '[data-setup-install]', '[data-run-settings-reset]',
+  // The Hands layer editor (the page's and the Apps dialog's): every control in it but Use saved ends in a write.
+  '.hands-postprocessing button:not([data-mesh-discard]):not([data-correction-discard])', '.hands-postprocessing input', '#hands-layer-picker .dropdown-btn',
 ].join(',');
 /** A button that only closes or cancels a dialog, or acts on the page alone (choosing a local file), never reaches the panel. */
 const LOCAL_ONLY = 'form[method="dialog"] button:not([type="submit"]), [data-away-safe], [data-setup-choose]';

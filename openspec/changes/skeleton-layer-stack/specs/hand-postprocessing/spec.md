@@ -10,7 +10,7 @@ Each hand preset SHALL store Off by default or an ordered list of skeleton layer
 
 #### Scenario: Unrelated fields and missing modules
 - **WHEN** correction is edited, or a saved module is missing or disabled
-- **THEN** source, adjustments, unrelated fields and unselected settings are preserved and nothing is substituted for the missing module
+- **THEN** source, adjustments, unrelated fields and unselected settings are preserved, the missing or disabled selection itself stays saved, and nothing is substituted for the missing module
 
 #### Scenario: Version 1 preset
 - **WHEN** a preset saved with one correction choice at version 1 is read

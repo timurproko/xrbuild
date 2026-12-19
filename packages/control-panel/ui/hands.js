@@ -31,6 +31,7 @@ function message(text = '') {
 }
 const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
+  if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
   // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
   const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }

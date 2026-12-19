@@ -1868,6 +1868,7 @@ async function openHandsAdjust(presetId, presetName) {
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
+    if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
     // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
     const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });

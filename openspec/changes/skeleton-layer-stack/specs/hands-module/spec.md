@@ -6,7 +6,15 @@ The Layers tab SHALL follow Display and offer one Add layer picker with a Skelet
 
 #### Scenario: Skeleton layers beside each other
 - **WHEN** Smoothing is added and Constraints is picked
-- **THEN** Constraints is added as a second card, at most one per place, while a hand mesh layer runs one at a time
+- **THEN** Constraints is added as a second card, at most one per place
+
+#### Scenario: One hand mesh layer
+- **WHEN** a hand mesh layer is chosen, whether or not any skeleton layer is selected
+- **THEN** only one hand mesh layer runs at a time, and the picker names plugins without repeating "hand mesh"
+
+#### Scenario: Card status
+- **WHEN** a layer's card is shown
+- **THEN** it carries a live status badge beside its on/off switch and remove action
 
 #### Scenario: Missing runtime
 - **WHEN** a chosen layer has no installed runtime
