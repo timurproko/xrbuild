@@ -40,6 +40,10 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await sleep(200);
     const before = JSON.stringify((await readHandsState(core, workspace)).raw.correction);
     assert.equal(await layers(), 1);
+    // A write Retry on an alert shows the wait tooltip and a press leaves the alert in place without sending.
+    await evaluate(`import('/toast.js').then(m => m.toast({ title: 'Mesh', message: 'Could not save', tone: 'err', id: 'away-retry', actions: [{ label: 'Retry', sendsToPanel: true, onClick: () => { window.retried = true; } }] }))`);
+    await sleep(200);
+    assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('[data-toast-id="away-retry"] button[data-sends-to-panel]');b.click();return [b.getAttribute('data-tooltip'), !!document.querySelector('[data-toast-id="away-retry"]'), window.retried===true]})()`), ['Waiting for the panel to reload', true, false]);
     await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
     await sleep(3000);
     assert.equal(JSON.stringify((await readHandsState(core, workspace)).raw.correction), before);

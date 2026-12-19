@@ -45,6 +45,8 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
     const row = doc.createElement('div'); row.className = 'xrb-toast-actions';
     for (const action of valid) {
       const button = doc.createElement('button'); button.type = 'button'; button.className = 'small'; button.textContent = action.label.slice(0, 32);
+      // An action that writes to the panel joins panel-away.js's pause (tooltip, no press) instead of closing the alert.
+      if (action.sendsToPanel) button.setAttribute('data-sends-to-panel', '');
       button.addEventListener('click', () => { handle.close(); if (action.onClick) action.onClick(); else doc.defaultView.location.assign(action.href); });
       row.append(button);
     }

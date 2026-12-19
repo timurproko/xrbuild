@@ -72,7 +72,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       shownProblem = key;
       if (!problem) closeToast(toastId);
       else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
-        { label: 'Retry', onClick: () => { if (away()) queueMicrotask(() => { shownProblem = ''; buttons(); }); else retryButton.click(); } }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
+        { label: 'Retry', sendsToPanel: true, onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
     }
     discard.hidden = !conflict; discard.disabled = busy;
     renderRuntime();
