@@ -1199,8 +1199,19 @@ export function findStaleShortcutPanel(port: number, marker: ShortcutLaunch, ser
   });
 }
 
-function stopStaleShortcutPanel(pid: number): Promise<void> {
-  return new Promise((resolve, reject) => execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, error => error ? reject(error) : resolve()));
+function stopStaleShortcutPanel(pid: number, port: number, marker: ShortcutLaunch, serverPath: string): Promise<void> {
+  const patterns = shortcutRecoveryPatterns(marker);
+  const script = [
+    "$ErrorActionPreference='Stop';",
+    `$listener = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue); if ($listener.Count -ne 1 -or $listener[0].OwningProcess -ne ${pid}) { exit 3 };`,
+    `$process = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; $server = ${powerShellString(serverPath)}; $marker = ${powerShellString(patterns.marker)}; $legacy = ${powerShellString(patterns.legacy ?? '')};`,
+    'if (!$process.CommandLine -or !$process.CommandLine.Contains($server) -or !([regex]::IsMatch($process.CommandLine, $marker) -or ($legacy -and [regex]::IsMatch($process.CommandLine, $legacy)))) { exit 3 };',
+    `$workers = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${pid}' | Where-Object { $_.Name -ieq 'node.exe' -and $_.CommandLine -match '(?i)(?:^|[\\s"\\\\/])panel-worker\\.ts(?:["\\s]|$)' });`,
+    '$owned = @($workers | ForEach-Object { try { [Diagnostics.Process]::GetProcessById($_.ProcessId) } catch {} });',
+    `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue;`,
+    'foreach ($worker in $owned) { try { if (!$worker.HasExited) { $worker.Kill() }; if (!$worker.WaitForExit(5000)) { exit 4 } } catch { if (!$worker.HasExited) { exit 4 } } }; exit 0',
+  ].join(' ');
+  return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, error => error ? reject(error) : resolve()));
 }
 
 /** Stops a verified stale shortcut panel and waits until its loopback port is free. */
@@ -1208,7 +1219,7 @@ export async function recoverStaleShortcutPanel(port: number, options: ShortcutR
   const serverPath = options.serverPath ?? path.resolve(process.argv[1] ?? '');
   const pid = await (options.find ?? findStaleShortcutPanel)(port, options.marker, serverPath);
   if (!pid) return false;
-  try { await (options.stop ?? stopStaleShortcutPanel)(pid); } catch { return false; }
+  try { if (options.stop) await options.stop(pid); else await stopStaleShortcutPanel(pid, port, options.marker, serverPath); } catch { return false; }
   const inspect = options.probe ?? probePanel;
   const until = Date.now() + (options.timeoutMs ?? 5_000);
   while (Date.now() < until) {
