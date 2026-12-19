@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "Constraints appears in the picker with its six settings and works alone, and a saved Smoothing version 1 choice loads at version 2 with its other values intact.",
     "A hand with no reported side, a failing module or a slow module is shown as tracked."
   ],
-  "archiveDigest": "29ccc5d4e590b62167d5fa118f747154bb4a5e0be53c8928e1b974d31caaaa59",
-  "specDigest": "57bfae15ee071724a7755e84ae15671c1faa21d33d454cd8f13e2b6cad2f2bed",
+  "archiveDigest": "a2ab7a76abce62dfa7e5c49262d82462f5d60f40f3feb28e827c7df2d27ac2a6",
+  "specDigest": "5a1c1f93329a3624c21a71c366303ec79b7d9b529a36c564322b6c41aa105594",
   "tasksDigest": "492578ae28d1aab7108fbb30e29540015506ea8958a3e9b32f046c221fb9f095",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
