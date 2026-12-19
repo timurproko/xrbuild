@@ -24,18 +24,23 @@ async function stop() {
 process.on('disconnect', () => { void stop(); });
 process.on('message', message => {
   void (async () => {
-    const command = message as { type: string; options?: ServerOptions; message?: string };
+    const command = message as { type: string; options?: ServerOptions; message?: string; recoverInitial?: boolean };
     if (command.type === 'prepare' && state === 'empty' && command.options) {
       state = 'preparing';
       panel = createServer(command.options);
       panel.panel.warmRestartEnabled = true;
       Object.assign(process.env, pluginEnvironment(panel.panel.repo));
-      await panel.panel.prepareInitialServices();
+      await panel.panel.prepareInitialServices().catch(error => {
+        if (!command.recoverInitial) throw error;
+        log(`[panel] Initial plugin discovery needs recovery: ${(error as Error).message}`);
+      });
       state = 'prepared';
       send({ type: 'prepared' });
     } else if (command.type === 'activate' && state === 'prepared' && panel) {
       state = 'activating';
-      useDevelopmentIdentityStore(await issueDevelopmentIdentityStore(process.env));
+      const identityStore = await issueDevelopmentIdentityStore(process.env);
+      if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
+      useDevelopmentIdentityStore(identityStore);
       await panel.panel.rememberUpdateStartup();
       await panel.panel.loadInitialServices();
       await panel.managedTools.prepareConfigured();

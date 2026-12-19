@@ -66,7 +66,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     stopping.set(child, work);
     return work;
   }
-  async function prepare(child: ChildProcess) { await request(child, { type: 'prepare', options: { ...options, frontPid: process.pid } }, ['prepared']); }
+  async function prepare(child: ChildProcess, recoverInitial = false) { await request(child, { type: 'prepare', options: { ...options, frontPid: process.pid }, recoverInitial }, ['prepared']); }
   async function activate(child: ChildProcess): Promise<number> {
     const result = await request(child, { type: 'activate' }, ['active']);
     if (!Number.isInteger(result.port) || !result.port) throw new Error('The replacement panel did not report its port');
@@ -78,7 +78,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     await front.listen();
     const child = spawnWorker();
     try {
-      await prepare(child);
+      await prepare(child, true);
       activePort = await activate(child);
       active = child;
       front.select(activePort);
