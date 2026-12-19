@@ -1,0 +1,129 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { createPanelFront } from './panel-front.ts';
+import type { ServerOptions } from './server.ts';
+
+type Message = { type: string; port?: number; message?: string; instanceId?: string };
+
+function request(child: ChildProcess, command: object, accepted: string[]): Promise<Message> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error('The panel worker did not respond')), 30_000);
+    const finish = (error?: Error, message?: Message) => {
+      clearTimeout(timer);
+      child.off('message', onMessage); child.off('exit', onExit); child.off('error', onError);
+      if (error) reject(error); else resolve(message!);
+    };
+    const onMessage = (value: unknown) => {
+      const message = value as Message;
+      if (message.type === 'failed') finish(new Error(message.message || 'Panel preparation failed'));
+      else if (accepted.includes(message.type)) finish(undefined, message);
+    };
+    const onExit = (code: number | null) => finish(new Error(`Panel worker exited before responding (${code})`));
+    const onError = (error: Error) => finish(error);
+    child.on('message', onMessage); child.once('exit', onExit); child.once('error', onError);
+    child.send(command, error => { if (error) finish(error); });
+  });
+}
+
+export function createHandoffSupervisor(options: ServerOptions & { port: number }) {
+  const front = createPanelFront(options.port), events = new EventEmitter();
+  const children = new Set<ChildProcess>();
+  const stopping = new Map<ChildProcess, Promise<void>>();
+  let active: ChildProcess | null = null, activePort = 0, started = false, closing = false;
+  let switching: Promise<void> | null = null, closingWork: Promise<void> | null = null;
+
+  function spawnWorker() {
+    const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], {
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, XRB_PANEL_PUBLIC_PID: String(process.pid) },
+    });
+    children.add(child);
+    child.once('exit', () => { children.delete(child); });
+    child.on('message', value => {
+      const message = value as Message;
+      if (child !== active || closing) return;
+      if (message.type === 'restart') void restart();
+      if (message.type === 'quit') void close();
+    });
+    return child;
+  }
+  function stopWorker(child: ChildProcess): Promise<void> {
+    const existing = stopping.get(child);
+    if (existing) return existing;
+    if (child.exitCode !== null || child.signalCode !== null)
+      return child.exitCode === 0 ? Promise.resolve() : Promise.reject(new Error('Panel worker exited without releasing its services'));
+    const work = new Promise<void>((resolve, reject) => {
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error('Panel worker did not release its services')));
+      child.send({ type: 'shutdown' }, error => { if (error) reject(error); });
+    });
+    stopping.set(child, work);
+    return work;
+  }
+  async function prepare(child: ChildProcess) { await request(child, { type: 'prepare', options: { ...options, frontPid: process.pid } }, ['prepared']); }
+  async function activate(child: ChildProcess): Promise<number> {
+    const result = await request(child, { type: 'activate' }, ['active']);
+    if (!Number.isInteger(result.port) || !result.port) throw new Error('The replacement panel did not report its port');
+    return result.port;
+  }
+  async function start() {
+    if (started) throw new Error('Panel front is already started');
+    started = true;
+    await front.listen();
+    const child = spawnWorker();
+    try {
+      await prepare(child);
+      activePort = await activate(child);
+      active = child;
+      front.select(activePort);
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+  function restart() {
+    return switching ??= (async () => {
+      const old = active;
+      if (!old || closing) return;
+      let replacement: ChildProcess | null = spawnWorker(), locked = false;
+      try {
+        await prepare(replacement);
+        while (!closing) {
+          front.select(null);
+          const result = await request(old, { type: 'transfer' }, ['transfer-ready', 'transfer-busy']);
+          if (result.type === 'transfer-ready') { locked = true; break; }
+          front.select(activePort);
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        if (closing) return;
+        active = null;
+        await stopWorker(old);
+        const port = await activate(replacement);
+        active = replacement; replacement = null;
+        activePort = port;
+        front.select(port);
+        events.emit('switched');
+      } catch (error) {
+        const message = (error as Error).message;
+        if (!locked && !closing) {
+          front.select(activePort);
+          if (old.connected) old.send({ type: 'preparation-failed', message });
+          events.emit('preparation-failed', message);
+        } else if (!closing) {
+          events.emit('fatal', message);
+          void close();
+        }
+      } finally {
+        if (replacement) await stopWorker(replacement).catch(() => {});
+      }
+    })().finally(() => { switching = null; });
+  }
+  function close() {
+    return closingWork ??= (async () => {
+      closing = true;
+      if (started) await front.close();
+      await Promise.all([...children].map(child => stopWorker(child).catch(() => {})));
+      events.emit('closed');
+    })();
+  }
+  return { events, start, restart, close };
+}
