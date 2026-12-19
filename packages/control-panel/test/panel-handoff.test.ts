@@ -10,6 +10,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('approved warm handoff preserves requests and transfers a single plugin service', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'panel-handoff' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
   const lock = path.join(root, 'service-lock'), lifecycle = path.join(root, 'service-lifecycle');
   await fs.mkdir(plugin, { recursive: true });
@@ -40,6 +41,7 @@ test('approved warm handoff preserves requests and transfers a single plugin ser
 
 test('approved warm handoff never activates a replacement when the old service refuses to close', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-close' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
   const lifecycle = path.join(root, 'service-lifecycle');
   await fs.mkdir(plugin, { recursive: true });
@@ -59,6 +61,7 @@ test('approved warm handoff never activates a replacement when the old service r
 
 test('approved warm handoff preserves startup recovery when plugin discovery fails', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-start' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
@@ -76,6 +79,7 @@ test('approved warm handoff preserves startup recovery when plugin discovery fai
 
 test('approved warm handoff reports preparation failure while the old panel stays available', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-failure' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
@@ -100,4 +104,28 @@ test('approved warm handoff reports preparation failure while the old panel stay
   assert.match(outcome.message!, /hard link/i);
   const after = await fetch(`${origin}/api/ping`).then(response => response.json());
   assert.equal(after.instanceId, before.instanceId);
+});
+
+test('approved warm handoff does not claim the public port before initial activation', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-startup-port' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  const entered = path.join(root, 'activation-entered'), release = path.join(root, 'release-activation');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { writeFile, access } from 'node:fs/promises'; export async function createPackager() { await writeFile(${JSON.stringify(entered)}, 'entered'); while (!(await access(${JSON.stringify(release)}).then(() => true, () => false))) await new Promise(resolve => setTimeout(resolve, 20)); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
+  onTeardown(t, async () => { await fs.writeFile(release, 'release'); await supervisor.close(); });
+  const start = supervisor.start();
+  const deadline = Date.now() + 10000;
+  while (!(await fs.access(entered).then(() => true, () => false))) {
+    if (Date.now() > deadline) throw new Error('The initial service did not begin activating');
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  await assert.rejects(fetch(`${origin}/api/ping`, { signal: AbortSignal.timeout(1000) }), error => (error as Error & { cause?: NodeJS.ErrnoException }).cause?.code === 'ECONNREFUSED');
+  await fs.writeFile(release, 'release');
+  await start;
+  assert.equal((await fetch(`${origin}/api/ping`)).status, 200);
 });

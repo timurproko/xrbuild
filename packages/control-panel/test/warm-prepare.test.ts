@@ -38,6 +38,10 @@ test('approved warm handoff keeps the old panel answering while replacement prep
   const panel = await fetch(`${origin}/api/panel`);
   assert.equal(panel.status, 200);
   assert.equal((await fetch(`${origin}/api/ping`).then(response => response.json())).instanceId, server.panel.instanceId);
+  for (const route of ['/api/update', '/api/host/rebuild']) {
+    const response = await fetch(`${origin}${route}`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(response.status, 409, route);
+  }
   let finish!: () => void;
   const work = new Promise<null>(resolve => { finish = () => resolve(null); });
   server.panel.jobs.start('web-build', null, 'Application build', async () => work);

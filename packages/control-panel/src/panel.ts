@@ -1256,7 +1256,7 @@ export class Panel {
   /** Starts a job that first prepares what `preparation` needs in its own log (startJob uses the kind's usual one). */
   private startPreparedJob(preparation: PanelPreparationRequest | null, ...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
-    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
+    if (this.restartPending || this.restartPreparing) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
     if (kind === 'publication' && this.quitPending) throw new HttpError(409, 'The panel is quitting');
     if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
@@ -4321,7 +4321,7 @@ ${target.identity.slug}`;
           throw new HttpError(409, 'The panel instance has changed');
         if (ifIdle && confirm !== false) throw new HttpError(409, 'Automatic restart cannot force active work');
         // A person can retry a timed-out Update restart only on the still-serving, idle originating instance.
-        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !this.restartPending || Date.now() - this.restartRequestedMs < 30_000))
+        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !(this.restartPending || this.restartPreparing || this.warmRestartFailure) || (!this.warmRestartFailure && Date.now() - this.restartRequestedMs < 30_000)))
           throw new HttpError(409, 'The previous Update restart has not timed out.');
         const busy = this.maintenanceActivity();
         const appRun = this.runner.busy ? this.runner.state().startedMs : null;

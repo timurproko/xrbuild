@@ -17,7 +17,7 @@ test('approved warm handoff prepares a replacement process before creating its p
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
   await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
   await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { writeFile } from 'node:fs/promises'; export async function createPackager() { await writeFile(${JSON.stringify(marker)}, 'started'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
-  const worker = fork(fileURLToPath(new URL('../src/panel-worker.ts', import.meta.url)), [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, XRB_HOME: workspace } });
+  const worker = fork(fileURLToPath(new URL('../src/panel-worker.ts', import.meta.url)), [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, XRB_HOME: workspace, LOCALAPPDATA: root } });
   onTeardown(t, async () => { if (worker.exitCode === null && worker.signalCode === null) { worker.kill(); await once(worker, 'exit'); } });
   const readMessage = () => Promise.race([once(worker, 'message'), once(worker, 'exit').then(([code]) => { throw new Error(`Worker exited before replying: ${code}`); })]);
   const prepared = readMessage();
