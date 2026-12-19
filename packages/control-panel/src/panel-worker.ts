@@ -2,6 +2,9 @@ import { createServer, type PanelServer, type ServerOptions } from './server.ts'
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { useDevelopmentIdentityStore } from './plugin-service.ts';
+import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
+import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
+import { log } from './env.ts';
 
 let panel: PanelServer | null = null;
 let state: 'empty' | 'preparing' | 'prepared' | 'activating' | 'active' | 'stopping' = 'empty';
@@ -36,7 +39,7 @@ process.on('message', message => {
       await panel.panel.rememberUpdateStartup();
       await panel.panel.loadInitialServices();
       await panel.managedTools.prepareConfigured();
-      await panel.panel.resumeActivatedWorkspace();
+      await panel.panel.resumeActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`));
       await new Promise<void>((resolve, reject) => {
         panel!.server.once('error', reject);
         panel!.server.listen(0, '127.0.0.1', () => resolve());
@@ -46,6 +49,9 @@ process.on('message', message => {
       panel.panel.onRestart = () => send({ type: 'restart' });
       panel.panel.onQuit = () => { send({ type: 'quit' }); void stop(); };
       state = 'active';
+      configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: panel.panel.repo, workspace: panel.panel.workspace, projects: panel.panel.projects, log });
+      void scheduleOutputRetention({ kind: 'startup-idle' });
+      void panel.panel.refreshEmbeddedWorkingCopies('after start');
       send({ type: 'active', port: address.port, instanceId: panel.panel.instanceId });
     } else if (command.type === 'transfer' && state === 'active' && panel) {
       send({ type: panel.panel.tryWarmTransfer() ? 'transfer-ready' : 'transfer-busy' });
@@ -59,7 +65,7 @@ process.on('message', message => {
   })().catch(error => {
     const failure = { type: 'failed', message: (error as Error).message };
     if (state === 'stopping') {
-      if (process.connected) process.send?.(failure, () => process.exit(1));
+      if (process.connected) process.send?.(failure, undefined, undefined, () => process.exit(1));
       else process.exit(1);
     } else {
       send(failure);
