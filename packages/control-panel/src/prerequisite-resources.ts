@@ -175,11 +175,15 @@ import { digest, plainPath } from './package-content.ts';
 // `#hands-app { display: contents; }` for the element React draws the Hands page into, and one loading rule for the
 // header inside it; the rule's two selectors (.xrb-app-bar, .xrb-brand) are the only added markers (46 -> 48), none visible.
 // setup.mjs bundles workspace-layout.js, which also finds the header inside #hands-app; the bytes change, the markers do not (63).
+// setup.mjs bundles design-system.js, whose icon table adds the sidebar and sidebar-open icons; the setup view draws
+// neither, so the bytes change and the markers do not (63). hands.css adds the fullscreen Hands workspace layout under
+// `#hands-workspace:fullscreen`, which the setup view never has; its spacing and width tokens are the 7 added markers
+// (48 -> 55), none visible.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['40376deeb11689004842022b40f0145cccd7529ae6ae8546076c448363aa5583', 63, '3f84eb276085f1feb62f91da8855eb974669d2f369c0fda9cafae966b191f377'],
+  'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['d5077d2d2723ed8b3e2be7a6f559aab9e2012bcf045c4370b46c378e6a09fc1e', 1132, '20e13658e0b8de9aff35ad9d87270d4a2a77b89b7f006fbc3516f3be89cd2b62'],
   'style.css': ['da7b6a5423769214744446bc117f3ccfd826cb88811ff50d534ffab0637598e3', 87, '046f130d638ef67b41ea26c65fbbbfe68577351d961fd34b0b56d4c3d83379e4'],
-  'hands.css': ['6640066b92b0be49825e4f0952e5dd318ae4e9f2d1b4e46a602c8dc2cb3ae38e', 48, '42712e07e753cd823e48a11e1b5cd674e14d4103463e0f9f1bcceda26cc0e0ba'],
+  'hands.css': ['b53d4e670c5844875a997025d124e73cf959b77e7af28b6ba5473c88352b0100', 55, 'c52ff3a08d9f4d1193b331e45c241e6496e57c14f68d40fac76b8eae25fbeae0'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
