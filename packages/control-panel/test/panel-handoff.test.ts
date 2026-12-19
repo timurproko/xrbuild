@@ -57,6 +57,23 @@ test('approved warm handoff never activates a replacement when the old service r
   assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\n');
 });
 
+test('approved warm handoff preserves startup recovery when plugin discovery fails', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-start' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+  await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  const ping = await fetch(`${origin}/api/ping`);
+  assert.equal(ping.status, 200);
+  assert.equal((await ping.json()).app, 'xrb-control-panel');
+});
+
 test('approved warm handoff reports preparation failure while the old panel stays available', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-failure' });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
