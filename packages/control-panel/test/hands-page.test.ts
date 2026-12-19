@@ -113,6 +113,30 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
   }
 });
 
+// Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) put back the default choices, so an
+// unchecked Skeleton showed checked again while the skeleton stayed hidden, and pressing it to show it hid it.
+test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-display' });
+  const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-display-choices input')`);
+      const skeleton = `document.querySelector('#hands-display-choices input')`;
+      const refold = `document.querySelector('#hands-display-toggle').click(); document.querySelector('#hands-display-toggle').click();`;
+      assert.equal(await evaluate(`${skeleton}.checked`), true);
+      await evaluate(`${skeleton}.click(); ${refold}`);
+      assert.equal(await evaluate(`${skeleton}.checked`), false, 'Skeleton stays unchecked after the box redraws');
+      await evaluate(`${skeleton}.click(); ${refold}`);
+      assert.equal(await evaluate(`${skeleton}.checked`), true, 'pressing it again shows it');
+      assert.deepEqual(JSON.parse(await evaluate(`localStorage.getItem('xrb.hands.display')`)), ['mesh', 'skeleton']);
+    });
+  } finally {
+    await panel.close();
+  }
+});
+
 test('adjustment groups are direct standard sections, retain controls without hint text', async () => {
   const form = await renderHands('adjustments.tsx', 'AdjustmentsForm', { prefix: 'hands', setup: true });
   assert.equal((form.match(/<section class="xrb-sidebar-section"/g) ?? []).length, 2);

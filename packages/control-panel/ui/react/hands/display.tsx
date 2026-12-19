@@ -58,7 +58,9 @@ export function DisplayWidget() {
           <span className="card-chevron" aria-hidden="true" />
         </button>
       </div>
-      <input id="hands-display-options" type="hidden" defaultValue='["skeleton","mesh"]' />
+      {/* No defaultValue: React writes it back into a hidden input's value on every redraw, which would undo the
+          page's latest choice. The page owns this value and reads an empty field as the default, skeleton and mesh. */}
+      <input id="hands-display-options" type="hidden" />
       <div id="hands-display-choices" className="hands-display-choices"><DisplayChoices model={model} /></div>
     </div>
   );
