@@ -51,6 +51,8 @@ process.stdin.on('data', chunk => {
     if (m.type !== 'frame') process.exit(2);
     if (settings.mode === 'crash') process.exit(7);
     if (start?.version === 2 && !start.capabilities.includes('final-pose-observations-v1') && m.hands.some(h => h.observations !== undefined)) process.exit(8);
+    // A processor that did not declare joint-frames-v1 must never be sent them.
+    if (start?.version === 2 && !start.capabilities.includes('joint-frames-v1') && m.hands.some(h => h.jointFrames !== undefined)) process.exit(9);
     const values = { ...settings }; // Work snapshots never relabel old frames after configuration.
     setTimeout(() => {
       const count = values.vertices ?? 3;
@@ -59,7 +61,7 @@ process.stdin.on('data', chunk => {
         for (let i = 0; i < count; i++) { positions.set(h.keypoints[i % 21], i * 3); normals[i * 3 + 2] = 1; }
         const triangles = count === 2859 ? 5692 : 1;
         const indices = new Uint32Array(triangles * 3); for (let i = 0; i < indices.length; i++) indices[i] = i % count;
-        return { id: h.id, topology: `fixture-${count}`, positions, normals, indices };
+        return { id: h.id, topology: h.jointFrames ? `fixture-${count}-frames` : `fixture-${count}`, positions, normals, indices };
       });
       const result = { type: 'result', epoch: m.epoch, sequence: m.sequence, revision: m.revision, meshes,
         ...(m.version === 2 ? { version: 2, runId: m.runId, settingsGeneration: m.settingsGeneration } : {}) };

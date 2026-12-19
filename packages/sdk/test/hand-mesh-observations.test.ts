@@ -4,7 +4,7 @@ import { HandInput } from '../src/hands.ts';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
 import { handsMessage } from './fixtures.ts';
 import { HandMeshClient } from '../src/hand-mesh-client.ts';
-import { MESH_CAPABILITIES, validMeshFrame, unknownMeshObservations, encodeMeshResult, decodeMeshResult } from '../src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, MESH_OPTIONAL_CAPABILITIES, validMeshFrame, unknownMeshObservations, encodeMeshResult, decodeMeshResult } from '../src/hand-mesh-protocol.ts';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 function observation(time: number) { return decodeMessage(handsMessage([{ id: 1 }], time)) as HandsMessage; }
 
@@ -45,7 +45,7 @@ test('modern SDK negotiates observations; custom legacy hands remain explicitly 
     await tick(); const input = new HandInput(); input.push(observation(0), 0);
     const hands = input.sample(1); delete hands[0].observations;
     client.update(hands, 1); await tick();
-    assert.deepEqual(sent[0].capabilities, MESH_CAPABILITIES);
+    assert.deepEqual(sent[0].capabilities, [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES]);
     assert.deepEqual(sent[1].hands[0].observations, unknownMeshObservations());
     assert.equal(sent[1].version, 2);
   } finally { client.close(); }

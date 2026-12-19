@@ -74,6 +74,8 @@ export class HandFrameIngress {
   get correctionStage() { return this.correction; }
   /** The post-filter layer's stage, whose joint rotations and state are read from here. */
   get constraintsStage() { return this.constraints; }
+  /** The hand's 21 joint quaternions while the post-filter layer runs; undefined when it is off, latched or left the hand as measured. */
+  readonly jointFrames = (id: number) => this.constraints?.jointRotations(id);
   /**
    * Chooses the one correction a picker offers. A post-filter module runs as the constraints layer on its own; any
    * other module replaces both layers, as selecting it always has.

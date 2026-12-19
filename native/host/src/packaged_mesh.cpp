@@ -176,6 +176,15 @@ bool validFrame(const json& f) {
     if (side != "left" && side != "right" && side != "unknown") return false;
     const auto& points = hand.at("keypoints"); if (!points.is_array() || points.size() != 21) return false;
     for (const auto& point : points) { if (!point.is_array() || point.size() != 3) return false; for (const auto& n : point) if (!n.is_number() || !std::isfinite(n.get<double>())) return false; }
+    if (hand.contains("jointFrames")) {
+      const auto& frames = hand["jointFrames"]; if (!frames.is_array() || frames.size() != 21) return false;
+      for (const auto& q : frames) {
+        if (!q.is_array() || q.size() != 4) return false;
+        double sum = 0;
+        for (const auto& n : q) { if (!n.is_number() || !std::isfinite(n.get<double>())) return false; sum += n.get<double>() * n.get<double>(); }
+        if (std::abs(std::sqrt(sum) - 1.0) > 1e-3) return false;
+      }
+    }
     if (hand.contains("observations")) for (const auto key : {"confidence", "supported", "ageMs"}) {
       const auto& values = hand["observations"].at(key); if (!values.is_array() || values.size() != 21) return false;
       for (const auto& n : values) if (!n.is_null() && (std::string(key) == "supported" ? !n.is_boolean() : !n.is_number() || !std::isfinite(n.get<double>()) || n.get<double>() < 0 || std::string(key) == "confidence" && n.get<double>() > 1)) return false;
@@ -213,7 +222,7 @@ bool sha256(const json& value) {
   return text(value, 64) && value.get_ref<const std::string&>().size() == 64
     && value.get_ref<const std::string&>().find_first_not_of("0123456789abcdef") == std::string::npos;
 }
-struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false, progress = false, archive = false; };
+struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false, progress = false, jointFrames = false, archive = false; };
 ManifestMetadata manifestMetadata(const json& m) {
   // Validate every consumed field before creating a thread. at() reports missing fields by
   // exception, unlike const operator[] whose assertion could terminate the owning host.
@@ -243,14 +252,15 @@ ManifestMetadata manifestMetadata(const json& m) {
     metadata.preparationMs = timeout.get<int>();
   }
   const auto& capabilities = m.at("capabilities");
-  if (!capabilities.is_array() || capabilities.size() > 3 || metadata.protocol == 1 && !capabilities.empty()) invalid();
+  if (!capabilities.is_array() || capabilities.size() > 4 || metadata.protocol == 1 && !capabilities.empty()) invalid();
   std::set<std::string> seen;
   for (const auto& value : capabilities) {
     if (!text(value, 64)) invalid();
     const auto capability = value.get<std::string>();
-    if (!seen.insert(capability).second || (capability != "final-pose-observations-v1" && capability != "live-configure-v1" && capability != "preparation-progress-v1")) invalid();
+    if (!seen.insert(capability).second || (capability != "final-pose-observations-v1" && capability != "live-configure-v1" && capability != "preparation-progress-v1" && capability != "joint-frames-v1")) invalid();
     if (capability == "final-pose-observations-v1") metadata.observations = true;
     if (capability == "preparation-progress-v1") metadata.progress = true;
+    if (capability == "joint-frames-v1") metadata.jointFrames = true;
   }
   const auto& files = m.at("files");
   if (!files.is_array() || files.empty() || files.size() > 32768) invalid();
@@ -348,6 +358,8 @@ struct PackagedMesh::Impl {
   uint64_t launchGeneration = 0, supervisorLaunchMs = 0;
   json failureMeasurements;
   bool verificationState = false;
+  // The page offered joint-frames-v1 on its last connect; the processor only sees joint frames when it also declared them.
+  bool jointFramesConsumer = false;
   std::string visiblePhase() const { return phase == "AwaitingPrerequisite" ? "Stopped" : phase == "Verifying" && !verificationState ? "Preparing" : phase; }
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
@@ -527,10 +539,16 @@ struct PackagedMesh::Impl {
       }
       if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
       verificationState = modern() && reportVerification;
+      jointFramesConsumer = false;
+      if (modern() && request.contains("capabilities") && request["capabilities"].is_array())
+        for (const auto& offered : request["capabilities"]) if (offered.is_string() && offered.get<std::string>() == "joint-frames-v1") jointFramesConsumer = true;
       epoch = nextEpoch; connected = true; sequence = -1; lastRequest = now();
       result.clear(); deliveredAt = 0;
       if (modern()) {
-        const json hello{{"protocolVersion", 2}, {"capabilities", manifest["capabilities"]}, {"runId", runId}, {"settingsGeneration", 1}, {"stateCapabilities", verificationState ? json::array({"verification-phase-v1"}) : json::array()}, {"state", state()}};
+        // An older page does not know joint-frames-v1 and would reject the whole negotiation if it were answered.
+        json answered = json::array();
+        for (const auto& capability : manifest["capabilities"]) if (capability != "joint-frames-v1" || jointFramesConsumer) answered.push_back(capability);
+        const json hello{{"protocolVersion", 2}, {"capabilities", answered}, {"runId", runId}, {"settingsGeneration", 1}, {"stateCapabilities", verificationState ? json::array({"verification-phase-v1"}) : json::array()}, {"state", state()}};
         const auto text = hello.dump(); return {200, "", "", std::vector<char>(text.begin(), text.end())};
       }
       return {204};
@@ -545,6 +563,7 @@ struct PackagedMesh::Impl {
     if (ready && !executing && !request["hands"].empty()) {
       frame = request; frame.erase("drawingStatus"); frame.erase("drawingGeneration"); frame.erase("maxAgeMs");
       if (!metadata.observations) for (auto& hand : frame["hands"]) hand.erase("observations");
+      if (!metadata.jointFrames || !jointFramesConsumer) for (auto& hand : frame["hands"]) hand.erase("jointFrames");
       executing = true; executingMaxAgeMs = allowanceMs; dispatched = now(); lock.unlock();
       const bool sent = sendPacket(frame); lock.lock();
       if (!sent) { lock.unlock(); fail("Mesh processor unavailable"); lock.lock(); }
