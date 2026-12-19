@@ -133,6 +133,7 @@ export interface ServerOptions {
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
   port?: number;
+  frontPid?: number;
   workspaceKind?: WorkspaceKind;
   /** Expose developer-only navigation for this process's explicit launch mode. */
   developerMode?: boolean;
@@ -675,7 +676,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation(),
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
       ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
