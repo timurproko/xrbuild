@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createHandoffSupervisor } from '../src/panel-handoff.ts';
+import { waitForRestart } from '../ui/restart-wait.js';
+import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+test('approved warm handoff preserves requests and transfers a single plugin service', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'panel-handoff' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  const lock = path.join(root, 'service-lock'), lifecycle = path.join(root, 'service-lifecycle');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { open, appendFile, unlink } from 'node:fs/promises'; export async function createPackager() { const file=await open(${JSON.stringify(lock)},'wx'); await file.close(); await appendFile(${JSON.stringify(lifecycle)},'start\\n'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}), async close() { await appendFile(${JSON.stringify(lifecycle)},'stop\\n'); await unlink(${JSON.stringify(lock)}); } }; }`);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+  const switched = once(supervisor.events, 'switched');
+  const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(restart.status, 200);
+  const observations: Array<number | string> = [];
+  const pending = new Set<Promise<void>>();
+  const timer = setInterval(() => {
+    const request = fetch(`${origin}/api/ping`).then(response => { observations.push(response.status); }, error => { observations.push(String(error)); }).finally(() => pending.delete(request));
+    pending.add(request);
+  }, 20);
+  try { await switched; } finally { clearInterval(timer); await Promise.all(pending); }
+  const after = await fetch(`${origin}/api/ping`).then(response => response.json());
+  assert.notEqual(after.instanceId, before.instanceId);
+  assert.ok(observations.length > 0);
+  assert.ok(observations.every(status => status === 200), JSON.stringify(observations));
+  assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\nstop\nstart\n');
+});
+
+test('approved warm handoff never activates a replacement when the old service refuses to close', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-close' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  const lifecycle = path.join(root, 'service-lifecycle');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { appendFile } from 'node:fs/promises'; export async function createPackager() { await appendFile(${JSON.stringify(lifecycle)},'start\\n'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}), async close() { throw new Error('Cannot release service'); } }; }`);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  const outcome = Promise.race([once(supervisor.events, 'fatal').then(() => 'fatal'), once(supervisor.events, 'switched').then(() => 'switched')]);
+  const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(restart.status, 200);
+  assert.equal(await outcome, 'fatal');
+  assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\n');
+});
+
+test('approved warm handoff reports preparation failure while the old panel stays available', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-failure' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+  await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
+  const failed = once(supervisor.events, 'preparation-failed');
+  const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(restart.status, 200);
+  await failed;
+  let time = 0;
+  const outcome = await waitForRestart(origin, before, {
+    now: () => time, pause: async () => { time += 1000; },
+    read: async route => fetch(new URL(route, origin)).then(response => response.ok ? response.json() : null),
+  });
+  assert.equal(outcome.state, 'failed');
+  assert.match(outcome.message!, /hard link/i);
+  const after = await fetch(`${origin}/api/ping`).then(response => response.json());
+  assert.equal(after.instanceId, before.instanceId);
+});

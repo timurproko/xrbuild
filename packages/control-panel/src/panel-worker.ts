@@ -21,7 +21,7 @@ async function stop() {
 process.on('disconnect', () => { void stop(); });
 process.on('message', message => {
   void (async () => {
-    const command = message as { type: string; options?: ServerOptions };
+    const command = message as { type: string; options?: ServerOptions; message?: string };
     if (command.type === 'prepare' && state === 'empty' && command.options) {
       state = 'preparing';
       panel = createServer(command.options);
@@ -49,10 +49,21 @@ process.on('message', message => {
       send({ type: 'active', port: address.port, instanceId: panel.panel.instanceId });
     } else if (command.type === 'transfer' && state === 'active' && panel) {
       send({ type: panel.panel.tryWarmTransfer() ? 'transfer-ready' : 'transfer-busy' });
+    } else if (command.type === 'preparation-failed' && state === 'active' && panel) {
+      panel.panel.failWarmPreparation(command.message || 'The replacement panel could not prepare');
     } else if (command.type === 'shutdown') {
       await stop();
     } else {
       throw new Error(`Unexpected worker command ${command.type} in ${state}`);
     }
-  })().catch(error => { send({ type: 'failed', message: (error as Error).message }); void stop(); });
+  })().catch(error => {
+    const failure = { type: 'failed', message: (error as Error).message };
+    if (state === 'stopping') {
+      if (process.connected) process.send?.(failure, () => process.exit(1));
+      else process.exit(1);
+    } else {
+      send(failure);
+      void stop().catch(() => process.exit(1));
+    }
+  });
 });

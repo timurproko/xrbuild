@@ -4378,5 +4378,8 @@ ${target.identity.slug}`;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     await Promise.all([hands, mesh, extensions, recorded]);
+    const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
+    if (closeFailure) throw new Error(closeFailure);
+    this.retainedServices.clear();
   }
 }
