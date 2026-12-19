@@ -384,7 +384,7 @@ Capture-output validation SHALL require matching source/generation tokens, hand 
 
 ### Requirement: Correction temporal ownership interface
 
-Correction modules SHALL declare `owns-smoothing` or `pre-filter`. The former SHALL supply constrained capture smoothing and display prediction, with SDK axis smoothing/prediction skipped. The latter SHALL clean capture joints before SDK filtering/prediction, followed by fixed-length restoration. The soft callback-plus-validation allowance SHALL remain 2 ms and SHALL NOT be described as preemptive.
+Correction modules SHALL declare `owns-smoothing`, `pre-filter` or, for core modules only, `post-filter`. The first SHALL supply constrained capture smoothing and display prediction, with SDK axis smoothing/prediction skipped. The second SHALL clean capture joints before SDK filtering/prediction, followed by fixed-length restoration. The third runs on the final joints. The soft callback-plus-validation allowance SHALL remain 2 ms and SHALL NOT be described as preemptive.
 
 #### Scenario: Plugin owns temporal behavior
 - **WHEN** an explicitly selected owns-smoothing module processes a capture and is sampled for display
