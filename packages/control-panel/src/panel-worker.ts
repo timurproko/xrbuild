@@ -47,6 +47,8 @@ process.on('message', message => {
       panel.panel.onQuit = () => { send({ type: 'quit' }); void stop(); };
       state = 'active';
       send({ type: 'active', port: address.port, instanceId: panel.panel.instanceId });
+    } else if (command.type === 'transfer' && state === 'active' && panel) {
+      send({ type: panel.panel.tryWarmTransfer() ? 'transfer-ready' : 'transfer-busy' });
     } else if (command.type === 'shutdown') {
       await stop();
     } else {

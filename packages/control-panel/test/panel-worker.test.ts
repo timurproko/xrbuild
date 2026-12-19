@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -20,7 +21,8 @@ test('approved warm handoff prepares a replacement process before creating its p
   onTeardown(t, async () => { if (worker.exitCode === null && worker.signalCode === null) { worker.kill(); await once(worker, 'exit'); } });
   const readMessage = () => Promise.race([once(worker, 'message'), once(worker, 'exit').then(([code]) => { throw new Error(`Worker exited before replying: ${code}`); })]);
   const prepared = readMessage();
-  worker.send({ type: 'prepare', options: { repo: path.join(root, 'core'), workspace, projects: workspace, port: await freePort() } });
+  const publicPort = await freePort();
+  worker.send({ type: 'prepare', options: { repo: path.join(root, 'core'), workspace, projects: workspace, port: publicPort } });
   assert.equal((await prepared)[0].type, 'prepared');
   await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
   const activated = readMessage();
@@ -28,6 +30,18 @@ test('approved warm handoff prepares a replacement process before creating its p
   const [message] = await activated;
   assert.equal(message.type, 'active');
   assert.equal(await fs.readFile(marker, 'utf8'), 'started');
+  const restarting = readMessage();
+  const origin = `http://127.0.0.1:${publicPort}`;
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port: message.port, path: '/api/restart', method: 'POST', headers: { host: `127.0.0.1:${publicPort}`, origin, 'content-type': 'application/json' } }, response => { response.resume(); resolve(response.statusCode); });
+    request.once('error', reject);
+    request.end('{}');
+  });
+  assert.equal(status, 200);
+  assert.equal((await restarting)[0].type, 'restart');
+  const transferred = readMessage();
+  worker.send({ type: 'transfer' });
+  assert.equal((await transferred)[0].type, 'transfer-ready');
   const stopped = once(worker, 'exit');
   worker.send({ type: 'shutdown' });
   assert.equal((await stopped)[0], 0);
