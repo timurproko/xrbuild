@@ -53,3 +53,30 @@ test('approved warm handoff keeps the old panel answering while replacement prep
   assert.equal(server.panel.tryWarmTransfer(), true);
   assert.equal(server.panel.restartPending, true);
 });
+
+test('approved warm handoff asks before stopping a running app', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'warm-running-app' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port });
+  onTeardown(t, async () => { await server.panel.runner.stop(100); await server.close(); });
+  await fs.writeFile(path.join(root, 'index.html'), '<!doctype html><title>Running app</title>');
+  const app = path.join(root, 'app.mjs');
+  await fs.writeFile(app, 'setInterval(() => {}, 1000);');
+  await server.panel.runner.start({ projectId: 'running-app', mode: 'built', hostExe: process.execPath, hostArgs: [app], projectDir: root, entryDir: root });
+  assert.equal(server.panel.runner.busy, true);
+  server.panel.warmRestartEnabled = true;
+  const requested = new Promise<void>(resolve => { server.panel.onRestart = resolve; });
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  const restart = (confirm: boolean) => fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ confirm }) });
+  const refusal = await restart(false);
+  assert.equal(refusal.status, 409);
+  assert.equal((await refusal.json()).details.needsConfirm, 'restart');
+  assert.equal(server.panel.runner.busy, true);
+  assert.equal(server.panel.restartPreparing, false);
+  assert.equal((await restart(true)).status, 200);
+  await requested;
+  assert.equal(server.panel.runner.busy, true);
+  assert.equal(server.panel.tryWarmTransfer(), true);
+  await server.panel.runner.stop(100);
+  assert.equal(server.panel.runner.busy, false);
+});
