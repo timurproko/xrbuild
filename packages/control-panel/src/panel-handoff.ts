@@ -96,6 +96,8 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
         await prepare(replacement);
         while (!closing) {
           front.select(null);
+          await front.drain();
+          if (closing) return;
           const result = await request(old, { type: 'transfer' }, ['transfer-ready', 'transfer-busy']);
           if (result.type === 'transfer-ready') { locked = true; break; }
           front.select(activePort);
