@@ -13,7 +13,7 @@ export const KP = {
 } as const;
 
 export interface HandInputOptions {
-  /** One-Euro per keypoint axis, in metres (beta per m/s) */
+  /** One-Euro in metres (beta per m/s): per keypoint axis with `rigid: false`, otherwise one cutoff for the whole hand in the palm frame */
   smoothing?: OneEuroParams | false;
   /** predict keypoints forward to display time, capped at `maxPredictionMs` */
   prediction?: boolean;

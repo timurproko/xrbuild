@@ -16,7 +16,8 @@ const PALM_FRAME_JOINTS = [0, 5, 9, 13, 17] as const;
 const FINGER_PREDICTION = 0.6;
 /**
  * The whole hand's speed is the mean over its joints, below the fingertip speed the per-coordinate filter opened its
- * cutoff with, so beta is doubled to open it as far at speed. Jitter at rest is unchanged: it sets minCutoff only.
+ * cutoff with, so beta is doubled to open it as far at speed. The factor was tuned on the rig recording; at rest, tracking noise
+ * still opens the cutoff a little, and still jitter stays below the raw stream's (hand-signal.test.ts).
  */
 const HAND_BETA_GAIN = 2;
 
