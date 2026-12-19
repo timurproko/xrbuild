@@ -171,6 +171,8 @@ export function installTabs(root=document){
  const captureHeight=event=>{
   if(event.type==='keydown'&&!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
   const tab=event.target.closest?.('[role="tab"]'),list=tab?.closest('[role="tablist"]');if(!list||!mounted.has(list)||tab.disabled)return;
+  // A strip whose owner eases the card itself (the app's workflow card, redrawn from its model) opts out, so the card is not eased twice.
+  if(list.hasAttribute('data-panel-height-managed'))return;
   const card=list.closest('.xrb-card,.card,.xrb-workspace-sidebar');if(!card||pendingHeights.has(card))return;
   const beforeHeight=card.getBoundingClientRect().height;
   // A frame callback runs after native event dispatch, unlike a microtask between capture/target listeners.

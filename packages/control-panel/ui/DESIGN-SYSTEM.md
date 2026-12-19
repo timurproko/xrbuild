@@ -98,4 +98,4 @@ classes and data attributes as the plain components above, so the stylesheet and
 version. A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`,
 `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip
 asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **React blocks** and
-**Runtime and Application cards (React)** show each block and each state of the Runtime and Application cards.
+**Runtime and Application cards (React)** and **Workflow card (React)** show each block and each Runtime, Application and workflow state.

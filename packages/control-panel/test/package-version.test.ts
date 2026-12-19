@@ -21,11 +21,9 @@ test('the package version field opens the shared increment menu and saves what i
   const app = readFileSync(new URL('app.js', ui), 'utf8');
   assert.match(html, /id="version-menu" class="menu xrb-menu"[\s\S]*data-version-bump="patch"[\s\S]*data-version-bump="minor"[\s\S]*data-version-bump="major"/);
   assert.match(app, /function wireVersionField\(input\) \{[\s\S]*wireVersionMenu\(input, 'change'\);[\s\S]*event\.key === 'Enter'/, 'one shared version field: the shared menu from its context menu, its choice saves, and Enter saves');
-  assert.match(app, /wireVersionField\(\$\('#act-version'\)\);[\s\S]*wireVersionField\(\$\('#build-settings \[name="publication\.version"\]'\)\);/, 'Package version and Next version are the same field');
   assert.match(app, /function wireVersionMenu\(input, commit\)[\s\S]*if \(event\.button === 2\) event\.preventDefault\(\);[\s\S]*addEventListener\('contextmenu'[\s\S]*openVersionMenu\(input, commit/, 'a right-click opens the menu without focusing the field first');
   assert.match(app, /function openVersionMenu\(input, commit, at\)[\s\S]*bumpPackageVersion\(input\.value, 'patch'\)[\s\S]*versionMenuTarget = \{ input, commit \}/, 'one shared menu serves every version input');
   assert.match(app, /input\.value = version;\s*input\.dispatchEvent\(new Event\('input'/);
-  assert.match(app, /id="act-version" name="plugins\.\$\{esc\(bp\.packaging\.platform\)\}\.version"/, 'a version set by hand is saved for its platform, so a redraw keeps it');
 });
 
 // One rule for both version fields: Build's Package version and Publish's Next version.

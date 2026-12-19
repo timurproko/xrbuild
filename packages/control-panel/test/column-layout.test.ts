@@ -51,7 +51,7 @@ test('column headings share responsive sticky offsets and section-label alignmen
 });
 
 test('folder actions live in Project tools, preserve surface targets and remain available without a manifest', () => {
-  const source = app.slice(app.indexOf('function projectFolderAction(p)'), app.indexOf('function mountProjectTools'));
+  const source = app.slice(app.indexOf('function projectFolderAction(p)'), app.indexOf('/** The tools menu stays open across a redraw'));
   const calls: unknown[] = [];
   const action = new Function('p', 'surface', 'api', 'projectUrl', `const projectSurface=()=>surface;${source};return projectFolderAction(p);`);
   const get = (surface: string, available: boolean, manifest: unknown = { kind: 'app' }) => action({ id: 'sample', manifest, packaging: { available, channel: 'desktop' } }, surface, (...args: unknown[]) => calls.push(args), (id: string) => `/api/projects/${id}`);
@@ -65,5 +65,4 @@ test('folder actions live in Project tools, preserve surface targets and remain 
     assert.deepEqual(calls.pop(), available ? ['POST', '/api/packages/open-folder', { channel: 'desktop' }] : ['POST', '/api/projects/sample/open-folder']);
     assert.equal(get('publish', available, null).id, 'open-dir', 'a manifest-less project still offers its folder');
   }
-  assert.match(app, /const projectActions = manifestButton;/, 'the header contains no standalone folder action');
 });

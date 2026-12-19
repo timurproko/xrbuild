@@ -36,12 +36,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
-  assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
-  assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
-  assert.match(app, /const displayOptions = displaySurface \? runRowHtml\(rp\)/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
   assert.doesNotMatch(app, /runParameterHtml\(p, \{ dialog: true \}\)/, 'no Run adjust dialog: Settings holds these fields');
-  assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   // Opening a tab goes through the platform flow, before any per-surface form handling, and saves no platform.
   const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('/** Dev server is how this browser'));
@@ -49,25 +45,14 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(selectSurface, /choosePlatform\(|runSettings\./, 'opening Publish from a Headset app replaces no saved platform');
   assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);
   assert.doesNotMatch(selectSurface, /writePlatformChoice\(|rebasePlatformChoice\(|selectPlatform\(|settingsWriter\.enqueue\(/, 'surface selection cannot bypass the platform flow');
-  assert.match(app, /const renderPlatformChange = \(id, animate\) => \{[^\n]*animateDetailHeights\(\(\) => renderDetail\(true\)\)/);
   assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
   // Item 31: a live view switch is temporary like any run-time change, so it never saves the camera choice.
   assert.match(app, /if \(effects\.live\) \{[\s\S]*?followRunningView\(p, edit\.preference, input\);\s*after\(\);\s*return;/);
-  assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
-  assert.match(app, /const manifestButton = `[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('more-vertical'\)/);
   assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
-  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Project tools stays at the identity row\'s right edge');
-  assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
-  assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span><div class="hero-actions">__PROJECT_ACTIONS__<\/div>/, 'the tabs row ends with the project actions');
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
-  assert.match(app, /const projectActions = manifestButton;/);
   assert.match(app, /function projectFolderAction[\s\S]*id: 'out-path'[\s\S]*id: 'open-dir'/);
-  assert.match(app, /const lock = lockedByRun \? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';/);
-  assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
-    'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
-  assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
   const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
   assert.match(general, /\{groupSwitches && rows\.length \? <div className="xrb-field-switches">\{rows\}<\/div> : rows\}/, 'only plugin switches need a grouped row');
   assert.match(app, /groupSwitches: !core/);

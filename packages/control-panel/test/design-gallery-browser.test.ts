@@ -324,7 +324,7 @@ test('Design system offers dependency cases on the normal page background with s
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Install dependencies','React blocks','Runtime and Application cards (React)']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Install dependencies','React blocks','Runtime and Application cards (React)','Workflow card (React)']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -557,6 +557,16 @@ test('React cases draw the Settings card sections and the building blocks with w
     assert.equal(await frame(`doc.querySelector('#settings-tab-hands').dataset.dot`),'warning','a Hands preset needing a prerequisite marks its tab');
     await open('react-settings','minimal');
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['General']);
+    await open('react-workflow','run');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Run','Publish','Build']);
+    await open('react-workflow','locked-run');
+    assert.equal(await frame(`!!doc.querySelector('[data-locked-by-run]')`),true,'a running app locks the card');
+    await open('react-workflow','locked-rebuild');
+    assert.equal(await frame(`!!doc.querySelector('[data-locked-by-rebuild]')`),true,'a pending rebuild replaces the fields');
+    await open('react-workflow','publish-warning');
+    assert.equal(await frame(`doc.querySelector('.publication-result.warn .publication-result-head').textContent.trim()`),'Publisher not configured');
+    await open('react-workflow','build-error');
+    assert.equal(await frame(`doc.querySelector('#act-version').getAttribute('aria-invalid')`),'true');
     await open('react-blocks','fields');
     assert.equal(await frame(`doc.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`),'Two','the dropdown button is drawn from its value');
     await frame(`doc.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);

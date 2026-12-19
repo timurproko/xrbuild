@@ -8,7 +8,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 
 const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
 test('silent folder opening propagates errors while the default plugin-folder feedback remains unchanged', async () => {
-  const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** Puts Build\'s enabled state'));
+  const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** This app\'s package build is queued'));
   const calls: unknown[][] = [];
   const open = new Function('showActionStatus', 'performance', 'OPENING_HOLD_MS', `${source};return openWithStatus;`)((...args: unknown[]) => calls.push(args), { now: () => 1 }, 3000);
   await open({}, async () => {}, { silent: true }); assert.deepEqual(calls, []);

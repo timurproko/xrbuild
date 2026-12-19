@@ -35,7 +35,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     const show = async (surface: 'display' | 'publish' | 'build', locked = false) => {
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
-      if (surface !== 'display') await until(`${locked ? '' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
+      if (surface !== 'display') await until(`${locked ? '!!' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
       await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn even without a platform declaration');
       await sleep(250);
       return sections();

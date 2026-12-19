@@ -59,6 +59,10 @@ const cases = {
     title: 'Runtime and Application cards (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
     groups: [['Cards', [['full', 'All sections'], ['compact', 'Compact tabs'], ['attention', 'Tab needing attention'], ['minimal', 'Fewest sections']]]],
   },
+  'react-workflow': {
+    title: 'Workflow card (React)', preview: '/design-system/react-workflow.html', defaultState: 'run',
+    groups: [['Workflow card', [['run', 'Run'], ['build', 'Build'], ['build-error', 'Build with a field error'], ['publish', 'Publish'], ['publish-warning', 'Publish with a warning'], ['locked-run', 'Locked by a running app'], ['locked-rebuild', 'Locked until rebuild'], ['manifest-errors', 'Manifest with errors']]]],
+  },
 };
 const query = new URLSearchParams(location.search), picker = document.querySelector('#case');
 const origin = panelOrigin(query.get('xrbuildPanel')) ?? location.origin;
