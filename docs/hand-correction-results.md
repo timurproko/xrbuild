@@ -128,10 +128,11 @@ Bone lengths are preserved to rounding. A left hand gives the mirror image of th
 - **Thumb axis step while straight** is 6.3° after Off and 5.8° after Smoothing against 5°; the unconstrained thumb steps
   60.6° and 39.5°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
   axis of two near-parallel bones flips. The bench asserts at most a quarter of the input's step.
-- **Cost** per hand per call through the stage is 0.048 ms mean at capture and 0.048 ms at display (p95 0.074 ms), which
-  meets 0.05 ms for one call. After Off a hand makes three calls per frame (the raw and the filtered joints at capture,
-  and the shown joints at display; after Smoothing the capture call runs once), so about 0.14 ms per hand per frame. The solver alone takes 0.017 to 0.025 ms; the rest is the
-  contract's input validation.
+- **Cost** per hand per call through the stage is 0.048 to 0.054 ms mean across repeated runs on this PC (p95 0.07 to
+  0.09 ms), so it sits at the plan's 0.05 ms for one call and passes or misses it with run-to-run noise. After Off a hand
+  makes three calls per frame (the raw and the filtered joints at capture, and the shown joints at display; after
+  Smoothing the capture call runs once), so about 0.14 to 0.16 ms per hand per frame after Off. The solver alone takes
+  0.017 to 0.025 ms; the rest is the contract's input validation.
 
 ### Differences from the plan this was built on
 
