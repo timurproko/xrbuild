@@ -113,8 +113,8 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
   }
 });
 
-// Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) put back the default choices, so an
-// unchecked Skeleton showed checked again while the skeleton stayed hidden, and pressing it to show it hid it.
+// Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) must keep the person's choices; putting
+// back the defaults showed an unchecked Skeleton as checked while the skeleton stayed hidden.
 test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-display' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
