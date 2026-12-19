@@ -18,12 +18,14 @@ test('a tab action added or grown after mount makes the tabs compact instead of 
       await navigate(server.url, `document.querySelectorAll('.nav-tabs .xrb-tab').length >= 2`);
       const until = async (expression: string) => { for (let i = 0; i < 50; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
       // Four labelled tabs exactly fill the bar; the action arrives after mount, as the preset menu does.
-      await evaluate(`import('/hands-layout.js').then(({ mountTabOverflow }) => {
-        const bar = document.createElement('div'); bar.id = 'proof-bar'; bar.className = 'xrb-tabs'; bar.setAttribute('role', 'tablist');
-        bar.style.cssText = 'position:fixed;left:20px;top:200px;margin:0;z-index:1000;box-sizing:border-box';
-        bar.innerHTML = ['setup', 'geometry', 'appearance', 'post'].map((id, i) => '<button type="button" class="xrb-tab" role="tab" data-tab="' + id + '" aria-selected="' + (i === 3) + '">' + ['Setup', 'Transform', 'Display', 'Layers'][i] + '</button>').join('');
-        document.body.append(bar);
-        bar.style.width = Math.ceil(bar.scrollWidth) + 'px';
+      // The bar is the one the page draws: the Hands tab strip component, not a hand-built stand-in.
+      await evaluate(`Promise.all([import('/hands-layout.js'), import('/react/hands/tabs.tsx'), import('/react/draw.tsx'), import('react')]).then(([{ mountTabOverflow }, { HandsTabs }, { drawInto }, { createElement }]) => {
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:20px;top:200px;margin:0;z-index:1000;box-sizing:border-box';
+        document.body.append(host);
+        drawInto(host, createElement(HandsTabs, { selected: 'post' }));
+        const bar = host.querySelector('.hands-adjustment-tabs'); bar.id = 'proof-bar'; bar.style.margin = '0';
+        host.style.width = Math.ceil(bar.scrollWidth) + 'px';
         mountTabOverflow(bar);
       })`);
       const state = `(() => { const bar = document.querySelector('#proof-bar'), b = bar.getBoundingClientRect(), a = bar.querySelector('.hands-tab-action')?.getBoundingClientRect();

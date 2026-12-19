@@ -11,17 +11,9 @@ export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
 import { handsRuntimeRequests } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
+import { publishDisplay, mountDisplayToggles } from './react/hands/display.tsx';
+import { recorderActions } from './react/hands/recorder.tsx';
 const $ = id => document.getElementById(id), key = p => p ? `${p.owner}/${p.id}` : '';
-// Same key as HANDS_TAB_KEY in hands-adjustments.js (loaded later): show the remembered tab from the first paint.
-try {
-  const saved = localStorage.getItem('xrb.hands.tab');
-  if (saved && saved !== 'setup' && document.querySelector(`.hands-adjustment-tabs [data-tab="${saved}"]`)) {
-    for (const tab of document.querySelectorAll('.hands-adjustment-tabs [data-tab]')) { const on = tab.dataset.tab === saved; tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1; }
-    $('hands-setup').hidden = true;
-    const panel = document.querySelector(`[data-tab-panel="${saved}"]`); if (panel) panel.hidden = false;
-    const action = document.querySelector(`[data-tab-action="${saved}"]`); if (action) action.hidden = false;
-  }
-} catch { /* Storage may be blocked; Setup stays first. */ }
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
 mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
 let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
@@ -105,11 +97,7 @@ async function mountAdjustments(data) {
   // The Display tab starts with what is drawn at all (the skeleton and the hand mesh), the same switches as the
   // viewport's Display widget and kept in step with it.
   const appearance = $('hands-adjustments-root').querySelector('[id$="-panel-appearance"]');
-  if (appearance && !$('hands-display-show')) {
-    const field = document.createElement('div'); field.className = 'xrb-field-label';
-    field.innerHTML = '<div id="hands-display-show" class="hands-display-toggles" role="group" aria-label="Display"></div>';  // the tab is named Display
-    appearance.prepend(field);
-  }
+  if (appearance && !$('hands-display-show')) mountDisplayToggles(appearance);  // the tab is named Display
   renderDisplayChoices();
 }
 async function load(discard = false) {
@@ -309,10 +297,17 @@ try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array
 const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
 let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
-/** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
 const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
+const toggleDisplay = (choice, on) => {
+  const next = displayValue().filter(item => item !== choice); if (on) next.push(choice);
+  $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
+};
+// Collapsing the Display card is remembered per browser.
+let displayCollapsed = stored('xrb.hands.displayCollapsed') === '1';
+const setDisplayCollapsed = collapsed => { displayCollapsed = collapsed; store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); renderDisplayChoices(); };
+/** What the Display widget and the Display tab's checkboxes show (react/hands/display.tsx draws it). */
 const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
@@ -321,60 +316,15 @@ const renderDisplayChoices = () => {
   const tracking = snapshot?.runtime ? (snapshot.handState === 'running' ? { text: 'Running', tone: 'ok' } : null) : displayTracking;
   // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
   // its corrected skeleton under the filter's name.
-  const skeletons = displayCorrection ? [['raw', skeletonName(), true], ['skeleton', displayCorrection.label ?? 'Corrected skeleton', true]] : [['skeleton', skeletonName(), true]];
-  const groups = [['Skeleton', skeletons], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
-  const root = $('hands-display-choices'); root.replaceChildren();
-  let shown = 0, on = 0;
-  for (const [heading, choices] of groups) {
-    const title = document.createElement('span'); title.className = 'hands-display-group'; title.textContent = heading; root.append(title);
-    for (const [choice, label, ready, fullName = label] of choices) {
-      shown++; if (ready && value.includes(choice)) on++;
-      const pill = document.createElement('label'); pill.className = 'hands-display-check';
-      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
-      pill.dataset.tooltip = ready ? fullName : `Install ${fullName}'s prerequisites in the Layers tab first`;
-      box.addEventListener('change', () => {
-        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
-        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
-      });
-      const name = document.createElement('span'); name.className = 'hands-display-name'; name.textContent = label;
-      pill.append(box, name);
-      // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
-      // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : choice === (displayCorrection ? 'raw' : 'skeleton') ? tracking : null;
-      { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
-      root.append(pill);
-    }
-  }
-  $('hands-display-count').textContent = `${on} of ${shown}`;
+  const choice = (key, label, ready, badge, fullName = label) => ({ key, label, ready, fullName, badge });
+  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), choice('skeleton', displayCorrection.label ?? 'Corrected skeleton', true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
+  const groups = [{ heading: 'Skeleton', choices: skeletons },
+    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
+  publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
   { const group = $('hands-adjustments-root').querySelector('[data-skeleton-group]');
     if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); } }
-  // Display tab: the same choices as plain checkboxes (skeleton by provider name, mesh by layer name).
-  const show = $('hands-display-show');
-  if (show) {
-    show.replaceChildren();
-    for (const [, choices] of groups) for (const [choice, label, ready, fullName = label] of choices) {
-      const toggle = document.createElement('label'); toggle.className = 'toggle';
-      if (!ready) toggle.dataset.tooltip = `Install ${fullName}'s prerequisites in the Layers tab first`;
-      const box = document.createElement('input'); box.type = 'checkbox'; box.dataset.showChoice = choice;
-      box.checked = ready && value.includes(choice); box.disabled = !ready;
-      box.addEventListener('change', () => {
-        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
-        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
-      });
-      toggle.append(box, ` ${label}`);
-      show.append(toggle);
-    }
-  }
 };
-// Collapsing the Display card is remembered per browser.
-{ const widget = $('hands-display'), toggle = $('hands-display-toggle');
-  const setCollapsed = collapsed => {
-    widget.toggleAttribute('data-collapsed', collapsed); toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.dataset.tooltip = collapsed ? 'Show' : 'Hide'; toggle.setAttribute('aria-label', `${collapsed ? 'Show' : 'Hide'} display options`);
-  };
-  setCollapsed(stored('xrb.hands.displayCollapsed') === '1');
-  toggle.addEventListener('click', () => { const collapsed = !widget.hasAttribute('data-collapsed'); setCollapsed(collapsed); store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); }); }
 const showLayer = layer => {
   if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
   renderDisplayChoices();
@@ -452,7 +402,7 @@ try {
   mountViewPreferences();
 } catch (error) { $('hands-view-error').hidden = false; $('hands-view-error').textContent = `3D view unavailable: ${error.message}`; }
 // Retained integration API only: no recorder nodes or legacy tools enter the simplified page.
-const recorder = mountProviderRecorder({ actions: document.createElement('div'), status: document.createElement('p'), view,
+const recorder = mountProviderRecorder({ actions: recorderActions(), status: document.createElement('p'), view,
   restoreProfile: async () => { profileKey = ''; const generation = profileGeneration; try { await applyViewProfile(await request('GET'), generation); } catch (error) { message(error.message); } } });
 const { createHandsSession } = await import('./hands-session.js');
 const { createProviderFormat } = await import('./hands-provider-format.js');

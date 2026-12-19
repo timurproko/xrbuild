@@ -9,7 +9,7 @@ test('recorder preserves its loss warning after export and owns asynchronous rep
   t.after(() => { for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); } });
   const nodes = new Map<string, EventTarget & { hidden: boolean; disabled: boolean; textContent: string }>();
   for (const name of ['record', 'save', 'replay', 'import', 'file']) nodes.set(`[data-${name}]`, Object.assign(new EventTarget(), { hidden: false, disabled: false, textContent: '' }));
-  const actions = { innerHTML: '', hidden: false, querySelector: (key: string) => nodes.get(key), replaceChildren() {}, ownerDocument: { createElement: () => ({ href: '', download: '', click() { downloads++; } }) } };
+  const actions = { hidden: false, querySelector: (key: string) => nodes.get(key), replaceChildren() {}, ownerDocument: { createElement: () => ({ href: '', download: '', click() { downloads++; } }) } };
   const click = (name: string) => nodes.get(`[data-${name}]`)!.dispatchEvent(new Event('click'));
   const warn = () => { const event = new Event('beforeunload', { cancelable: true }); Object.defineProperty(event, 'returnValue', { value: '', writable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
   let raw = (_: unknown) => {}, release = () => {};

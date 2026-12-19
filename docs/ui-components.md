@@ -83,7 +83,7 @@ Preset rows are draggable, support Alt+Up/Down, and use the first row as the imp
 The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
 are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
 the server's `/vendor/` route through the import map in `ui/index.html`. Import another module with its extension
-(`./blocks.tsx`, `../design-system.js`). The first page to draw with React is the app's lower Runtime and Application cards (`ui/react/`).
+(`./blocks.tsx`, `../design-system.js`). The app's lower Runtime and Application cards and the Hands page draw with React (`ui/react/`).
 
 How React and the existing scripts share a page:
 
@@ -99,6 +99,25 @@ How React and the existing scripts share a page:
   keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
+
+### The Hands page
+
+`hands.html` holds the head, the import map and an empty `#hands-app`; `ui/react/hands/boot.tsx` draws the page into it before
+`hands.js` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
+
+- The page is **not** a `data-react-root`. Its selects, number fields and ranges are still enhanced by the design system, and the
+  controllers read them as native form controls (`#hands-provider`, `change` events, `.options`). A tree drawn with `drawInto`
+  (`ui/react/draw.tsx`: createRoot and flushSync) is rendered once and never again, so what an enhancer or a controller changes
+  in it (hidden, values, `aria-selected`) is not overwritten.
+- The controllers (`hands.js`, `hands-adjustments.js`, `hands-postprocessing.js`, `hands-layers.js`, `hands-layout.js`) adopt the
+  drawn nodes by id and data attribute. Their forms come from `drawAdjustmentsForm`, `drawPostprocessingForm`, `drawLayersFrame`
+  and the other `draw*` helpers in `ui/react/hands/`; none builds markup from a string.
+- Parts whose shape changes with state are store-driven: the Display widget and the Display tab's switches (`publishDisplay`),
+  the More tabs menu (`overflowStore`, published by `hands-layout.js`) and the declared setting fields of a post-processing plugin.
+- A `.js` module that a Node test imports cannot import a `.tsx` file; let its caller draw the markup, or import it dynamically.
+- Test the drawn markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A fixture
+  server that serves `ui/` files uses `serveUiFile` (`test/helpers/ui-files.ts`) so `.tsx` files and React load as in the panel.
+- The prerequisite setup view (`mesh-setup-view.js`) keeps its own markup: it is bundled for the packaged setup with pinned bytes.
 
 ### Add a component
 
