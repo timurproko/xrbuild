@@ -8,6 +8,17 @@ export function createPanelFront(port: number) {
   const waiting = new Set<(port: number) => void>();
   const upgrades = new Set<Duplex>();
   const events = new EventEmitter();
+  let inFlight = 0;
+  const drained = new Set<() => void>();
+  function track() {
+    inFlight++;
+    let complete = false;
+    return () => {
+      if (complete) return;
+      complete = true;
+      if (--inFlight === 0) { for (const resolve of drained) resolve(); drained.clear(); }
+    };
+  }
   function dispatch(run: (port: number) => void, closed: (remove: () => void) => void) {
     if (closing) return;
     if (backend !== null) return run(backend);
@@ -18,7 +29,11 @@ export function createPanelFront(port: number) {
   const server = http.createServer((req, res) => {
     dispatch(target => {
       if (res.destroyed) return;
+      const done = track();
+      const eventsStream = /^\/api\/events(?:\?|$)/.test(req.url ?? '');
+      res.once('close', done);
       const upstream = http.request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: req.headers, agent: false }, response => {
+        if (eventsStream) done();
         res.writeHead(response.statusCode ?? 502, response.headers);
         response.on('error', () => res.destroy());
         response.pipe(res);
@@ -33,6 +48,8 @@ export function createPanelFront(port: number) {
     socket.once('close', () => upgrades.delete(socket));
     dispatch(target => {
       if (socket.destroyed) return;
+      const done = track();
+      socket.once('close', done);
       const upstream = net.connect(target, '127.0.0.1', () => {
         const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
         for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
@@ -40,6 +57,8 @@ export function createPanelFront(port: number) {
         if (head.length) upstream.write(head);
         socket.pipe(upstream).pipe(socket);
       });
+      upstream.once('data', done);
+      upstream.once('close', done);
       upstream.on('error', () => socket.destroy());
       socket.on('error', () => upstream.destroy());
       socket.on('close', () => upstream.destroy());
@@ -47,6 +66,7 @@ export function createPanelFront(port: number) {
   });
   return {
     events,
+    drain: () => inFlight === 0 ? Promise.resolve() : new Promise<void>(resolve => drained.add(resolve)),
     listen: () => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); }),
     select(target: number | null) {
       backend = target;
