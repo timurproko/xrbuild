@@ -18,7 +18,7 @@ export class HandCorrectionStage {
   private owner = '';
   private epoch = '';
   private sides = new Map<number, number>();
-  /** Post-filter only: the newest joint rotations per hand, from the newest capture constrained. */
+  /** Post-filter only: the newest joint rotations per hand, refreshed by every capture constrained and every shown sample. */
   private rotations = new Map<number, readonly CorrectionQuaternion[]>();
   /** Post-filter only: each hand's newest constrained capture joints, which the viewer's comparison draws as the corrected skeleton. */
   private constrained = new Map<number, { keypoints: Vec3[]; provenance: CheckedCorrectionCapture['hands'][number]['provenance'] }>();

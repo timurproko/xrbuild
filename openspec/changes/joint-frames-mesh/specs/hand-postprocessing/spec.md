@@ -13,7 +13,7 @@ A v2 mesh processor MAY declare the capability `joint-frames-v1` to receive, per
 - **THEN** the negotiation answer omits it and no frame relayed to the processor carries `jointFrames`
 
 #### Scenario: Constraints off or hand left as measured
-- **WHEN** Constraints is off, latched off, or left a hand as measured
+- **WHEN** Constraints is off, latched off, or left a hand as measured (unknown side or unmeasured palm)
 - **THEN** that hand's frame carries no `jointFrames`, no identity quaternions are invented, and a declaring processor still fits the hand from keypoints without a fallback
 
 #### Scenario: Malformed joint frames

@@ -235,7 +235,10 @@ export class HandConstraintSolver {
     sub(x, this.loadTo(this.point, k[5]), this.loadTo(this.point2, k[17]));
     comb(x, x, 1, y, -dot(x, y)); if (!normalize(x)) return null;
     cross(n, x, y); if (!right) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
-    cross(this.z, x, y); basisQuaternion(result.rotations, 0, x, y, this.z);
+    // A left hand's finger hinges come from the negated normal, so its palm frame turns X around too: (-x, y, n). Both hands
+    // then agree with a straight finger's frame, which is the palm frame.
+    if (right) { cross(this.z, x, y); basisQuaternion(result.rotations, 0, x, y, this.z); }
+    else { this.tmp2[0] = -x[0]; this.tmp2[1] = -x[1]; this.tmp2[2] = -x[2]; basisQuaternion(result.rotations, 0, this.tmp2, y, n); }
     for (let j = 1; j < 21; j++) result.rotations.copyWithin(j * 4, 0, 4);
     const hold = clamp(s.fingertipHold, 0, 1), tipWeight = .5 + 9.5 * hold;
     const penalties: ChainPenalties = {

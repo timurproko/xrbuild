@@ -90,3 +90,20 @@ test('settings are clamped to their declared limits and the declarations repeat 
   assert.deepEqual(Object.fromEntries(CONSTRAINTS_SETTING_DECLARATIONS.map(d => [d.key, d.default])), { ...CONSTRAINTS_DEFAULTS });
   for (const d of CONSTRAINTS_SETTING_DECLARATIONS) if (d.type === 'number') assert.deepEqual([d.min, d.max], (CONSTRAINTS_LIMITS as Record<string, readonly number[]>)[d.key]);
 });
+
+// Intent: every joint frame is expressed against the same palm, so a straight finger's knuckle frame is the wrist's frame on both hands (q and -q are one rotation).
+test('a straight finger\'s knuckle frame matches the wrist frame on a right and a left hand', () => {
+  const flat = (): V3[] => {
+    const k: V3[] = Array.from({ length: 21 }, () => [.01, 0, 0]);
+    [[5, .03], [9, .01], [13, -.01], [17, -.03]].forEach(([b, x]) => { for (let i = 0; i < 4; i++) k[b + i] = [x, .09 + .035 * i, 0]; });
+    [1, 2, 3, 4].forEach(j => { k[j] = [.03 + .02 * j, .02 * j, 0]; });
+    return k;
+  };
+  for (const right of [true, false]) {
+    const k = flat().map(p => (right ? p : [-p[0], p[1], p[2]]) as V3), r = solver.solve(k, right, Array(21).fill(true), settings)!;
+    for (const j of [9, 10, 11, 12]) {
+      const q = Array.from(r.rotations.slice(4 * j, 4 * j + 4)), w = Array.from(r.rotations.slice(0, 4));
+      assert.ok(Math.abs(q[0] * w[0] + q[1] * w[1] + q[2] * w[2] + q[3] * w[3]) > .999, `${right ? 'right' : 'left'} joint ${j}`);
+    }
+  }
+});
