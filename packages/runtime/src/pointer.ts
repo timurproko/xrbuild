@@ -119,8 +119,14 @@ export class PointerEmulation {
     const inside = !!hit && hit.u >= 0 && hit.u <= 1 && hit.v >= 0 && hit.v <= 1;
     const armed = !this.recordedBarrier || !!hand && (this.state.down || this.rearm.get(hand.id)?.neutral === true && fresh.has(hand.id));
     // A pinch that opened and closed between two frames still presses once; the next frame releases it.
-    const pressed = !!hand && (hand.pinching || !this.state.down && edges.get(hand.id)!.pinchStart > 0);
+    const cursor = hand ? this.edgeCursors.get(hand.id)! : undefined;
+    const wasDown = this.state.down;
+    const pressed = !!hand && (hand.pinching || !wasDown && edges.get(hand.id)!.pinchStart > 0);
     const wantDown = pressed && armed && (inside || this.state.down);
+    // Pinches that closed before this frame wait for a later press only while the pointer is down or has just pressed
+    // for one of them; a pinch the pointer could not press for is dropped, never replayed later.
+    const spent = !wasDown && wantDown && !!hand && !hand.pinching ? 1 : 0;
+    if (cursor && hand && !hand.pinching && (wasDown || spent)) cursor.keepQueuedPinches(cursor.queued - spent);
 
     if (!hand || !hit) {
       if (this.state.down) this.release(false);

@@ -276,9 +276,11 @@ export class Interactor {
       const edges = mem.edges.take(h.hand);
       const pinchEdge = edges.pinchStart > 0;
       const grabEdge = edges.grabStart > 0;
+      // Pinches that closed while the hand held a target wait for it to let go; any other pinch it could not take is dropped.
+      if (this.captures.has(id) && !h.hand.pinching) mem.edges.keepQueuedPinches(mem.edges.queued);
       if (this.directPaused.has(id)) { mem.hovered = new Set(); continue; }
       if (this.captures.has(id) || h.hand.coasting) continue;
-      let best: Candidate | null = null, engaging: Candidate | null = null;
+      let best: Candidate | null = null, engaging: Candidate | null = null, engagedNow = false;
       for (const t of this.targets) {
         if (!t.enabled || this.holderOf(t) !== null || !this.inModal(t)) continue;
         const c = this.candidate(t, h, mem, pinchEdge, grabEdge);
@@ -295,8 +297,12 @@ export class Interactor {
         keep.add(best.target);
         const prev = hoverNow.get(best.target);
         if (!prev || best.proximity > prev.proximity) hoverNow.set(best.target, { proximity: best.proximity, cursor: best.local, depth: best.depth });
-        if (best.engage) this.begin(id, h, best);
+        if (best.engage) {
+          this.begin(id, h, best);
+          engagedNow = true;
+        }
       }
+      if (engagedNow && !h.hand.pinching) mem.edges.keepQueuedPinches(mem.edges.queued - 1);
       mem.hovered = keep;
     }
     for (const id of [...this.memory.keys()]) if (!present.has(id) && id !== MOUSE_ID) this.memory.delete(id);

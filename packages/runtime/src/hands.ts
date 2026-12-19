@@ -118,28 +118,61 @@ export type HandEdges = { pinchStart: number; pinchEnd: number; grabStart: numbe
 /**
  * One reader's place in a hand's edge counts. Each render-frame reader (Interactor, pointer) owns a cursor, so
  * several hand samples between its frames still show up as the exact number of starts and ends it missed.
+ *
+ * A cursor's first read starts from the hand's counts at that moment: edges that happened before the reader
+ * first saw the hand (an id reused after a loss, a pinch replayed during a seek's warm-up) are history, and only
+ * a pinch still held counts as a start.
  */
 export class HandEdgeCursor {
-  private seen: HandEdgeCounts = { pinchStarts: 0, pinchEnds: 0, grabStarts: 0, grabEnds: 0 };
+  private seen: HandEdgeCounts | null = null;
   private pinching = false;
   private grabbing = false;
+  /** Completed pinches among the starts the last `take` returned. */
+  private queuedPinches = 0;
+  /** What the reader chose to carry into its next `take`; nothing unless it calls `keepQueuedPinches`. */
+  private keptPinches = 0;
 
-  /** Edges since the previous call. Hands without counts fall back to comparing the flag with the last call's. */
+  /**
+   * Edges since the previous call. Hands without counts fall back to comparing the flag with the last call's.
+   * `pinchStart` also includes the completed pinches the reader carried over with `keepQueuedPinches`.
+   */
   take(hand: Hand): HandEdges {
     const e = hand.edges;
-    const out: HandEdges = e
-      ? { pinchStart: this.delta(e.pinchStarts, 'pinchStarts'), pinchEnd: this.delta(e.pinchEnds, 'pinchEnds'), grabStart: this.delta(e.grabStarts, 'grabStarts'), grabEnd: this.delta(e.grabEnds, 'grabEnds') }
-      : { pinchStart: hand.pinching && !this.pinching ? 1 : 0, pinchEnd: !hand.pinching && this.pinching ? 1 : 0, grabStart: hand.grabbing && !this.grabbing ? 1 : 0, grabEnd: !hand.grabbing && this.grabbing ? 1 : 0 };
+    let out: HandEdges;
+    if (e) {
+      const first = this.seen === null;
+      // A held pinch or grab is one start that the baseline leaves unseen, so the hand's current state still reads as a start.
+      const seen = this.seen ??= {
+        pinchStarts: Math.max(0, e.pinchStarts - (hand.pinching ? 1 : 0)), pinchEnds: e.pinchEnds,
+        grabStarts: Math.max(0, e.grabStarts - (hand.grabbing ? 1 : 0)), grabEnds: e.grabEnds,
+      };
+      out = {
+        pinchStart: this.delta(seen, e.pinchStarts, 'pinchStarts', first), pinchEnd: this.delta(seen, e.pinchEnds, 'pinchEnds', first),
+        grabStart: this.delta(seen, e.grabStarts, 'grabStarts', first), grabEnd: this.delta(seen, e.grabEnds, 'grabEnds', first),
+      };
+    } else {
+      out = { pinchStart: hand.pinching && !this.pinching ? 1 : 0, pinchEnd: !hand.pinching && this.pinching ? 1 : 0, grabStart: hand.grabbing && !this.grabbing ? 1 : 0, grabEnd: !hand.grabbing && this.grabbing ? 1 : 0 };
+    }
+    out.pinchStart += this.keptPinches;
+    this.keptPinches = 0;
+    // The pinch still held is read through hand.pinching, so only the ones that already closed wait for a press.
+    this.queuedPinches = Math.max(0, out.pinchStart - (hand.pinching ? 1 : 0));
     this.pinching = hand.pinching;
     this.grabbing = hand.grabbing;
     return out;
   }
 
+  /** Completed pinches still waiting for a press after the last `take`. */
+  get queued(): number { return this.queuedPinches; }
+
+  /** Carries at most `count` of those completed pinches into the next `take` as starts; a reader that cannot press for them now never calls this. */
+  keepQueuedPinches(count: number): void { this.keptPinches = Math.min(this.queuedPinches, Math.max(0, count)); }
+
   // A lower count means another HandInput feeds this reader: count from zero.
-  private delta(now: number, key: keyof HandEdgeCounts): number {
-    const before = this.seen[key];
-    this.seen[key] = now;
-    return now >= before ? now - before : now;
+  private delta(seen: HandEdgeCounts, now: number, key: keyof HandEdgeCounts, first: boolean): number {
+    const before = seen[key];
+    seen[key] = now;
+    return first || now >= before ? now - before : now;
   }
 }
 
