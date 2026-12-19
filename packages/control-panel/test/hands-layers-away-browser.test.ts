@@ -30,6 +30,19 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
     await sleep(500);
     assert.equal(await layers(), 1);
+    // A slow read ahead of every write keeps a queued write alive until after the panel is back, as a preceding save would.
+    await evaluate(`(()=>{const f=window.fetch.bind(window);window.fetch=(u,o)=>String(u).includes('/api/hands/correction')&&(!o||o.method==='GET')?new Promise(r=>setTimeout(r,1000)).then(()=>f(u,o)):f(u,o)})()`);
+    // Keyboard, native change and an already-open picker are not clicks: none may queue a write, and resuming alone sends nothing.
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-corrective-swatch]').hasAttribute('data-away-disabled')`), false);
+    await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]');f.value='33';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}));const p=document.querySelector('#hands-layer-value');p.value='core/constraints';p.dispatchEvent(new Event('change',{bubbles:true}));const e=document.querySelector('#hands-correction-root [data-correction-layer-enabled]');e.checked=!e.checked;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await sleep(200);
+    const before = JSON.stringify((await readHandsState(core, workspace)).raw.correction);
+    assert.equal(await layers(), 1);
+    await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
+    await sleep(3000);
+    assert.equal(JSON.stringify((await readHandsState(core, workspace)).raw.correction), before);
+    await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);
+    await sleep(100);
     await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
     for (let i = 0; i < 100 && (await layers()) !== 0; i++) await sleep(50);

@@ -25,12 +25,15 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   const retryButton = find('[data-mesh-retry]'), discard = find('[data-mesh-discard]');
   const layers = find('[data-mesh-layers]'), layerValue = find('[data-mesh-layer-value]'), layer = find('[data-mesh-layer]');
   const ready = find('[data-mesh-ready]'), install = find('[data-mesh-install]'), layerOn = find('[data-mesh-layer-enabled]');
+  // While the panel reloads nothing is queued: each entry point to a write returns here, so resuming sends nothing (panel-away.js).
+  const away = () => !!root.ownerDocument.xrbPanelRestarting;
   let shownProblem = '';
   // The layer switch moves and locks on click, the badge follows the request, and it unlocks once the saved state matches.
   const layerSwitch = pendingSwitch(layerOn, {
     onPending: () => { if (!disposed) render(); },
     onError: error => { if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); } },
     commit: next => {
+      if (away()) throw new Error('The panel is restarting');
       const presetId = snapshot?.presetId;
       epoch++; // Capture the originating preset before waiting for another editor's write.
       return serialize(async () => {
@@ -224,6 +227,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     finally { reading = false; }
   }
   function editField(field, committed = false) {
+    if (away()) { render(); return; }
     if (!snapshot || snapshot.problem || !(plugin()?.available || plugin()?.needsSetup)) return;
     const id = selected, name = field.dataset.meshField ?? field.dataset.meshRange;
     const f = plugin().declaration.settings.find(f => f.key === name); if (!f) return;
@@ -244,6 +248,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   }
   function choose() {
     if (!snapshot || select.disabled || disposed) return;
+    if (away()) { select.value = selected ?? ''; render(); return; }
     const next = select.value, previous = edits.get('$selection');
     if (next === selected) return;
     selected = next;
@@ -263,7 +268,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     return flushing;
   }
   async function flushNow() {
-    if (disposed || busy || conflict || !snapshot || snapshot.problem) return;
+    if (disposed || busy || conflict || !snapshot || snapshot.problem || away()) return;
     // A settings PUT also selects its plugin. Drain completed settings before the final queued selection,
     // keeping that selection intention separate so None/another plugin cannot strand an earlier commit.
     const target = [...edits.values()].find(edit => edit.committed && edit.id)?.id ?? selected;
@@ -331,7 +336,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     return success;
   }
   function retrySave() {
-    if (busy || disposed) return;
+    if (busy || disposed || away()) return;
     if (conflict) {
       for (const name of conflict.keys) {
         const edit = edits.get(name); if (!edit) continue;
@@ -348,7 +353,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     if (snapshot && [...edits.values()].some(edit => edit.committed)) void flush(); else void read();
   }
   async function retryDelivery() {
-    if (busy || retrying || disposed || !snapshot || !delivery || deliveryRetry.disabled) return;
+    if (busy || retrying || disposed || away() || !snapshot || !delivery || deliveryRetry.disabled) return;
     const expected = { runId: delivery.runId, revision: snapshot.revision, generation: delivery.requestedGeneration };
     const token = ++epoch; retrying = true; deliveryFailure = null; buttons();
     try {
@@ -398,7 +403,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   on(retryButton, 'click', retrySave);
   on(deliveryRetry, 'click', () => { void retryDelivery(); });
   on(discard, 'click', () => {
-    if (!conflict || busy) return;
+    if (!conflict || busy || away()) return;
     const current = conflict.current;
     for (const name of conflict.keys) edits.delete(name);
     failure = conflict = null; incorporate(current); void flush();

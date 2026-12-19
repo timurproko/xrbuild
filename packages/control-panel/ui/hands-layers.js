@@ -75,6 +75,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   for (const section of sections) observer.observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels', 'data-prerequisite'] });
   const pick = () => {
     const key = pickerValue.value; if (!key) return;
+    if (picker.ownerDocument.xrbPanelRestarting) { pickerValue.value = ''; return; }
     for (const section of sections) {
       const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
       if (!value || !layers?.dataset.options.split('|').includes(key)) continue;
