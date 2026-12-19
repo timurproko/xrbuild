@@ -3,25 +3,10 @@
 import { refreshDropdown } from './design-system.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
 import { drawLayersFrame } from './react/hands/layers.tsx';
+import { projectSlot, keyOf, slotOf, SLOT_DEFAULT } from './hands-layer-slots.js';
+export { projectSlot };
 
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
-const CONSTRAINTS = 'core/constraints';
-const keyOf = p => p ? `${p.owner}/${p.id}` : '';
-/** A skeleton layer's place: the Constraints layer after the filters. A card edits the layer of its own place. */
-const slotOf = key => key === CONSTRAINTS ? 'constraints' : 'smoothing';
-const SLOT_DEFAULT = { smoothing: { owner: 'core', id: 'experimental-refiner' }, constraints: { owner: 'core', id: 'constraints' } };
-
-/**
- * The saved stack (an ordered list of layers) seen as the one-module choice a card edits: the layer of this place, and the
- * modules that can take it. Delivery names the layers the run was told to apply, so a card is "applied" by its own entry.
- */
-export function projectSlot(data, slot) {
-  const layer = data.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot) ?? null;
-  const delivery = data.delivery && { ...data.delivery, owner: null, id: null, ...(layer && data.delivery.layers?.includes(keyOf(layer.key)) ? { owner: layer.key.owner, id: layer.key.id } : {}) };
-  return { ...data, plugins: data.plugins.filter(p => slotOf(keyOf(p)) === slot),
-    choice: { version: 1, selected: layer?.key ?? null, ...(layer ? { enabled: layer.enabled } : {}), settings: { ...data.choice?.stored, ...(layer?.settings ? { [keyOf(layer.key)]: layer.settings } : {}) } }, delivery };
-}
-
 /**
  * Mounts the three sections and the shared picker in `container` (the frame is drawn when the container does not hold it yet).
  * `correction` and `mesh` are the options of the skeleton cards' editors and of the mesh editor: load, save, retry, serialize, onLayer, onActivity.

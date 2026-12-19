@@ -4,7 +4,7 @@ Before this change a preset held one correction choice. Smoothing (a pre-filter 
 
 ## Decisions
 
-- A correction is `{ version: 2, layers: [{ key, enabled, settings }] }`. There is at most one layer per place: Smoothing's place takes any non-post-filter module, Constraints' place takes `core/constraints`. The list is stored with Smoothing first, so its order is the run order.
+- A correction is `{ version: 2, layers: [{ key, enabled, settings }], stored? }`, where `stored` keeps the settings of modules no layer uses now, so removing or replacing a layer never loses its values. There is at most one layer per place: Smoothing's place takes any non-post-filter module, Constraints' place takes `core/constraints`. The list is stored with Smoothing first, so its order is the run order.
 - A version 1 choice is read as a list of one layer and is rewritten as version 2 only when the person edits correction.
 - The live descriptor is a stack whose key joins its layers' keys; the runtime acknowledges that key. A version 1 descriptor parses as a stack of one.
 - Each frame's stages share one `CorrectionBudget` that resets at the start of every capture push and display sample. A layer that overruns the shared 2 ms allowance is bypassed with the existing failure state.

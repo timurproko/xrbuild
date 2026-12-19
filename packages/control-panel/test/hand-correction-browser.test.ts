@@ -90,11 +90,11 @@ test('checked correction drives the same app/Hands pose and the existing raw che
       for(let seq=1;seq<=18;seq++){const at=performance.now();frame.seq=seq;frame.captureTimeMs=at;frame.hostTimeMs=at+1;view.pushFrame({epoch:'comparison',sequence:seq,frame,capturePageMs:at});appIngress.push('native',frame,at,appIngress.generation,{provider:'core/test',epoch:'comparison',sequence:seq});await new Promise(requestAnimationFrame);}
       const pair=view.rawComparison, hands=structuredClone(view.currentHands), appHands=appIngress.sample(performance.now());
       const state={status:view.correctionState.state,visible:view.rawComparisonVisible,pair:pair?structuredClone(pair):null,hands,appHands};
-      toggleRaw();for(let i=0;i<30&&view.rawComparisonVisible;i++)await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
+      toggleRaw();await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
       toggleRaw();window.comparisonFixture={view,appIngress,loader};return state;
     })()`);
     assert.equal(result.status, 'active'); assert.equal(result.visible, true); assert.equal(result.hidden, true);
-    assert.deepEqual(result.hands[0].keypoints, result.appHands[0].keypoints);
+        assert.deepEqual(result.hands[0].keypoints, result.appHands[0].keypoints);
     assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
     assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < 1e-12);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);

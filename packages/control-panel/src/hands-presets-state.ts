@@ -143,7 +143,7 @@ export async function writeHandPresetState(core: string, workspace: string, id: 
     const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing, correction: preset.correction };
     const next = { ...raw, ...update({ exists: preset.provider !== null, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
     if (next.provider !== null && !validHandProviderKey(next.provider)) throw new HttpError(400, 'Invalid hand provider');
-    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing); preset.correction = correctionChoice(next.correction);
+    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing); preset.correction = validatedCorrection(next.correction);
   });
   const preset = store.presets.find(p => p.id === id)!;
   return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing, correction: preset.correction } };

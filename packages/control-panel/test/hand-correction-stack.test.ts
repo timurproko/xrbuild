@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
-import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
+import { mutateHandPresets, readHandPresetsState, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { correctionChoice } from '../src/hand-correction-state.ts';
 import { HandCorrectionArtifacts } from '../src/hand-correction-artifacts.ts';
 import { portableCorrectionWarning } from '../src/hand-package-support.ts';
@@ -118,4 +118,26 @@ test('renaming a preset leaves a format 1 correction in the file untouched', asy
   const saved = JSON.parse(await fs.readFile(file, 'utf8')).presets[0];
   assert.equal(saved.name, 'Renamed');
   assert.deepEqual(saved.correction, correction);
+});
+
+// Intent: editing a named preset's source, adjustments or mesh leaves its stored correction as it was.
+test('editing a preset\'s adjustments leaves a format 1 correction in the file untouched', async t => {
+  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } };
+  const s = await serve(t, v1({ correction }));
+  const { revision } = await readHandPresetsState(s.core, s.workspace);
+  await writeHandPresetState(s.core, s.workspace, 'p-old', revision, state => ({ ...state.raw, sizeFactor: 0.9 }));
+  const saved = JSON.parse(await fs.readFile(path.join(s.workspace, 'config/hands/presets.json'), 'utf8')).presets[0];
+  assert.equal(saved.profile.sizeFactor, 0.9);
+  assert.deepEqual(saved.correction, correction);
+});
+
+// Intent: a layer taken out and added again shows its old values, because the card reads the stored ones.
+test('the card of a re-added layer is offered the values that layer had saved', async () => {
+  const { projectSlot } = await import('../ui/hands-layer-slots.js');
+  const stored = { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } };
+  const data = { plugins: [{ owner: 'core', id: 'experimental-refiner' }, { owner: 'core', id: 'constraints' }], choice: { version: 2, layers: [{ key: constraints, enabled: true, settings: { version: 1, values: { spreadLimitDeg: 11 } } }], stored }, delivery: null };
+  const smoothingView = projectSlot(data, 'smoothing');
+  assert.equal(smoothingView.choice.selected, null);
+  assert.deepEqual(smoothingView.choice.settings, stored, 'the stored values reach the card of the layer that is not in the stack');
+  assert.deepEqual(projectSlot(data, 'constraints').choice.settings, { 'core/experimental-refiner': stored['core/experimental-refiner'], 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } });
 });
