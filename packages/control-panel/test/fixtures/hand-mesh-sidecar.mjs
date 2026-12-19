@@ -57,10 +57,11 @@ process.stdin.on('data', chunk => {
     setTimeout(() => {
       const count = values.vertices ?? 3;
       const meshes = m.hands.map(h => {
-        const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) { positions.set(h.keypoints[i % 21], i * 3); normals[i * 3 + 2] = 1; }
+        // Frames make the mesh three vertices longer so a page can see them arrive without reading the wire.
+        const n = h.jointFrames ? count + 3 : count, positions = new Float32Array(n * 3), normals = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { positions.set(h.keypoints[i % 21], i * 3); normals[i * 3 + 2] = 1; }
         const triangles = count === 2859 ? 5692 : 1;
-        const indices = new Uint32Array(triangles * 3); for (let i = 0; i < indices.length; i++) indices[i] = i % count;
+        const indices = new Uint32Array(triangles * 3); for (let i = 0; i < indices.length; i++) indices[i] = i % n;
         return { id: h.id, topology: h.jointFrames ? `fixture-${count}-frames` : `fixture-${count}`, positions, normals, indices };
       });
       const result = { type: 'result', epoch: m.epoch, sequence: m.sequence, revision: m.revision, meshes,
