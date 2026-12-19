@@ -60,6 +60,8 @@ process.on('message', message => {
       void scheduleOutputRetention({ kind: 'startup-idle' });
       void panel.panel.refreshEmbeddedWorkingCopies('after start');
       send({ type: 'active', port: address.port, instanceId: panel.panel.instanceId });
+    } else if (command.type === 'transfer-check' && state === 'active' && panel) {
+      send({ type: panel.panel.canWarmTransfer() ? 'transfer-idle' : 'transfer-busy' });
     } else if (command.type === 'transfer' && state === 'active' && panel) {
       send({ type: panel.panel.tryWarmTransfer() ? 'transfer-ready' : 'transfer-busy' });
     } else if (command.type === 'preparation-failed' && state === 'active' && panel) {

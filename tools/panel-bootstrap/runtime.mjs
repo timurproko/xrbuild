@@ -237,23 +237,23 @@ export async function stopPortHolder(port, expected) {
       || typeof expected.started !== 'string' || !/^[\dT:.+Z-]+$/.test(expected.started)) throw Error('Cannot verify the port holder. No process was stopped.');
   if (process.platform !== 'win32') throw Error('Stopping a port holder is only supported on Windows.');
   // Recheck ownership AND process creation time in the same OS invocation that stops it.
-  const script = `$ErrorActionPreference='Stop'; ${windowsListenerQuery(port)}if ($ids.Count -ne 1 -or $ids[0] -ne ${expected.pid}) { exit 3 }; $p=[Diagnostics.Process]::GetProcessById(${expected.pid}); if ($p.HasExited -or $p.StartTime.ToUniversalTime().ToString('o') -ne '${expected.started}') { exit 3 }; Stop-Process -Id ${expected.pid} -Force`;
+  const script = `$ErrorActionPreference='Stop'; ${windowsListenerQuery(port)}if ($ids.Count -ne 1 -or $ids[0] -ne ${expected.pid}) { exit 3 }; $p=[Diagnostics.Process]::GetProcessById(${expected.pid}); if ($p.HasExited -or $p.StartTime.ToUniversalTime().ToString('o') -ne '${expected.started}') { exit 3 }; & taskkill.exe /PID ${expected.pid} /T /F | Out-Null; if ($LASTEXITCODE -ne 0) { exit 4 }`;
   await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, error => {
     if (error) reject(Error('The port holder changed or could not be stopped. No replacement panel was started; Retry to check again.'));
     else resolve();
   }));
 }
 export async function coreInUse(root) {
-  const server = path.join(root, 'packages/control-panel/src/server.ts'), child = path.join(root, 'tools/panel-bootstrap/child.mjs');
+  const server = path.join(root, 'packages/control-panel/src/server.ts'), worker = path.join(root, 'packages/control-panel/src/panel-worker.ts'), child = path.join(root, 'tools/panel-bootstrap/child.mjs');
   if (process.platform === 'win32') {
     const quote = v => `'${v.replace(/'/g,"''")}'`;
-    const script = `$ErrorActionPreference='Stop'; $found=Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.Contains(${quote(server)}) -or $_.CommandLine.Contains(${quote(child)})) }; if ($found) { 'busy' } else { 'free' }`;
+    const script = `$ErrorActionPreference='Stop'; $found=Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.Contains(${quote(server)}) -or $_.CommandLine.Contains(${quote(worker)}) -or $_.CommandLine.Contains(${quote(child)})) }; if ($found) { 'busy' } else { 'free' }`;
     return new Promise((resolve,reject)=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:10000},(error,stdout)=>error?reject(Error('Cannot verify whether this core is in use; automatic repair is blocked.')):resolve(stdout.trim() === 'busy')));
   }
   try {
     for (const pid of fs.readdirSync('/proc').filter(p=>/^\d+$/.test(p))) {
       let argv; try { argv=fs.readFileSync(`/proc/${pid}/cmdline`,'utf8').split('\0'); } catch { continue; }
-      if(argv.includes(server)||argv.includes(child)) return true;
+      if(argv.includes(server)||argv.includes(worker)||argv.includes(child)) return true;
     }
     return false;
   } catch { throw Error('Cannot verify whether this core is in use; automatic repair is blocked.'); }

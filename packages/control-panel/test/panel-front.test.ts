@@ -46,7 +46,10 @@ test('approved warm handoff drains requests admitted before routing pauses', asy
   });
   let admitted!: () => void;
   const waiting = new Promise<void>(resolve => { admitted = resolve; });
-  const backend = http.createServer((_request, response) => { admitted(); void received.then(() => response.end('complete')); });
+  const backend = http.createServer((request, response) => {
+    if (request.url === '/fast') { response.end('available'); return; }
+    admitted(); void received.then(() => response.end('complete'));
+  });
   await new Promise<void>(resolve => backend.listen(0, '127.0.0.1', resolve));
   const address = backend.address();
   if (!address || typeof address === 'string') throw new Error('Missing backend listener');
@@ -57,6 +60,11 @@ test('approved warm handoff drains requests admitted before routing pauses', asy
   const response = fetch(`http://127.0.0.1:${port}/`).then(result => result.text());
   void response.catch(() => {});
   await waiting;
+  front.select(null);
+  const bounded = await Promise.race([front.drain(50), new Promise(resolve => setTimeout(() => resolve('unbounded'), 250))]);
+  assert.equal(bounded, false);
+  front.select(address.port);
+  assert.equal(await fetch(`http://127.0.0.1:${port}/fast`).then(result => result.text()), 'available');
   front.select(null);
   let drained = false;
   const drain = front.drain().then(() => { drained = true; });
