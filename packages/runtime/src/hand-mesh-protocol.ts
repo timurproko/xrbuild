@@ -9,7 +9,19 @@ export const MESH_HOLD_LIMIT_MS = 2000;
 export const meshMaxAge = (frame: { maxAgeMs?: number }) => frame.maxAgeMs ?? MESH_MAX_SOURCE_AGE_MS;
 export const MESH_PROTOCOL_VERSION = 2;
 export const MESH_CAPABILITIES = ['final-pose-observations-v1', 'live-configure-v1', 'preparation-progress-v1'] as const;
-export type MeshCapability = typeof MESH_CAPABILITIES[number];
+/**
+ * Capabilities a consumer must offer and a gateway must answer for a connection to be modern at all are the three above.
+ * An optional one never makes a consumer legacy: an older consumer that does not offer it still negotiates, and an older
+ * gateway that does not answer it leaves the newer consumer without it.
+ */
+export const MESH_OPTIONAL_CAPABILITIES = ['joint-frames-v1'] as const;
+export type MeshCapability = typeof MESH_CAPABILITIES[number] | typeof MESH_OPTIONAL_CAPABILITIES[number];
+const ALL_MESH_CAPABILITIES: readonly string[] = [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES];
+/** What a gateway answers: the base set, plus each optional capability the consumer offered. */
+export function negotiatedMeshCapabilities(offered: unknown): MeshCapability[] {
+  const extra = Array.isArray(offered) ? MESH_OPTIONAL_CAPABILITIES.filter(c => offered.includes(c)) : [];
+  return [...MESH_CAPABILITIES, ...extra];
+}
 /** Host-to-consumer states, deliberately not processor capabilities. */
 export const MESH_STATE_CAPABILITIES = ['verification-phase-v1'] as const;
 export type MeshStateCapability = typeof MESH_STATE_CAPABILITIES[number];
@@ -17,8 +29,8 @@ export function validMeshStateCapabilities(v: unknown): v is MeshStateCapability
   return Array.isArray(v) && v.length <= 1 && v.every(c => MESH_STATE_CAPABILITIES.includes(c));
 }
 export function validMeshCapabilities(v: unknown): v is MeshCapability[] {
-  return Array.isArray(v) && v.length <= MESH_CAPABILITIES.length && new Set(v).size === v.length
-    && v.every(c => MESH_CAPABILITIES.includes(c));
+  return Array.isArray(v) && v.length <= ALL_MESH_CAPABILITIES.length && new Set(v).size === v.length
+    && v.every(c => ALL_MESH_CAPABILITIES.includes(c));
 }
 export function unknownMeshObservations(): HandObservations {
   return { confidence: Array(21).fill(null), supported: Array(21).fill(null), ageMs: Array(21).fill(null) };
@@ -31,8 +43,19 @@ export function validMeshObservations(v: unknown): v is HandObservations {
     && array(v.ageMs, n => typeof n === 'number' && Number.isFinite(n) && n >= 0);
 }
 
+/** A unit quaternion (x, y, z, w). */
+export type MeshQuaternion = [number, number, number, number];
+/** Joint frames are 21 unit quaternions, one per keypoint, in the keypoints' space. The tolerance absorbs rounding on the wire. */
+export const MESH_QUATERNION_TOLERANCE = 1e-3;
+export function validMeshJointFrames(v: unknown): v is MeshQuaternion[] {
+  return Array.isArray(v) && v.length === 21 && v.every(q => Array.isArray(q) && q.length === 4 && q.every(n => typeof n === 'number' && Number.isFinite(n))
+    && Math.abs(Math.hypot(q[0], q[1], q[2], q[3]) - 1) <= MESH_QUATERNION_TOLERANCE);
+}
+
 export const MESH_MAX_BYTES = 2 * 1024 * 1024, MESH_MAX_VERTICES = 16384, MESH_MAX_INDICES = 32768 * 3;
-export interface MeshPose { id: number; handedness: string; keypoints: Vec3[]; observations?: HandObservations }
+export interface MeshPose { id: number; handedness: string; keypoints: Vec3[]; observations?: HandObservations;
+  /** Only with the negotiated `joint-frames-v1`, and only when the layer chain's final output has them: absent otherwise, never fabricated. */
+  jointFrames?: MeshQuaternion[] }
 export interface MeshFrame { type: 'frame'; epoch: string; sequence: number; revision: number; sentMs: number; sampleMs: number; hands: MeshPose[]; drawingStatus?: string;
   version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; stateCapabilities?: MeshStateCapability[]; maxAgeMs?: number }
 export const MESH_PREPARATION_STEPS = ['runtime', 'assets', 'models', 'device', 'warming'] as const;
@@ -79,6 +102,7 @@ export function validMeshFrame(v: unknown): v is MeshFrame {
     && new Set(v.hands.map(h => object(h) ? h.id : null)).size === v.hands.length
     && v.hands.every(h => object(h) && integer(h.id) && ['left', 'right', 'unknown'].includes(h.handedness as string)
       && (h.observations === undefined || validMeshObservations(h.observations))
+      && (h.jointFrames === undefined || validMeshJointFrames(h.jointFrames))
       && Array.isArray(h.keypoints) && h.keypoints.length === 21 && h.keypoints.every(p => Array.isArray(p) && p.length === 3 && p.every(n => typeof n === 'number' && Number.isFinite(n))));
 }
 /** 12-byte little-endian header: magic 0x314d5258, JSON bytes, binary bytes. */

@@ -18,7 +18,7 @@ export class HandCorrectionStage {
   private owner = '';
   private epoch = '';
   private sides = new Map<number, number>();
-  /** Post-filter only: the newest joint rotations per hand, from the newest capture constrained. */
+  /** Post-filter only: the newest joint rotations per hand, refreshed by every capture constrained and every shown sample. */
   private rotations = new Map<number, readonly CorrectionQuaternion[]>();
   /** Post-filter only: each hand's newest constrained capture joints, which the viewer's comparison draws as the corrected skeleton. */
   private constrained = new Map<number, { keypoints: Vec3[]; provenance: CheckedCorrectionCapture['hands'][number]['provenance'] }>();
@@ -139,7 +139,8 @@ export class HandCorrectionStage {
       if ('available' in result) return null;
       if (result.hands[0].provenance.some(p => p.kind === 'held')) throw new Error('Invalid held reference');
       this.failures = 0; this.state = { state: 'active', reason: '', failures: 0, status: result.status, durationMs };
-      if (result.hands[0].rotations) this.rotations.set(hand.id, result.hands[0].rotations);
+      // A hand the layer leaves as measured (side unknown, palm unmeasured) must not keep an older capture's frames.
+      if (result.hands[0].rotations) this.rotations.set(hand.id, result.hands[0].rotations); else this.rotations.delete(hand.id);
       const keypoints = result.hands[0].keypoints.map(p => [...p] as Vec3);
       this.constrained.set(hand.id, { keypoints, provenance: result.hands[0].provenance });
       return keypoints;
@@ -159,6 +160,7 @@ export class HandCorrectionStage {
       if (this.now() - start > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
       if (result.hands.some(h => h.provenance.some(p => p.kind === 'held'))) throw new Error('Invalid held reference');
       this.failures = 0; this.state = { ...this.state, state: 'active', failures: 0 };
+      for (const h of result.hands) { if (h.rotations) this.rotations.set(h.id, h.rotations); else this.rotations.delete(h.id); }
       return new Map(result.hands.map(h => [h.id, h.keypoints.map(p => [...p] as Vec3)]));
     } catch { this.fail(); return null; }
   }

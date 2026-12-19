@@ -22,7 +22,7 @@ A module declares `filteringPolicy`, never a user smoothing option:
   then restores accepted capture bone lengths along the filtered directions, preserving the sampled wrist.
 - `post-filter`: core only (a plugin declaration with it is refused). The module runs on the final joints, after the SDK
   filter or after Smoothing, at capture and on every shown frame's predicted joints; it may also return 21 joint rotations
-  per hand, which the runtime keeps. It never owns smoothing and a selected Smoothing module keeps its own policy. The
+  per hand, which the runtime keeps and sends to hand mesh plugins that declare `joint-frames-v1` (see the [mesh protocol](hand-mesh-protocol.md#optional-joint-frames-joint-frames-v1)). It never owns smoothing and a selected Smoothing module keeps its own policy. The
   **Constraints** layer (id `constraints`) is the only post-filter module; see [measured results](hand-correction-results.md#constraints-measured-results).
 
 Computed gestures use corrected capture joints and capture-count debounce; sampling never advances debounce.

@@ -92,7 +92,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
     sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); tests.setActive(true);
     interaction.update(sceneHands, 1, { sequence: recordedSource.visibleCapture, visible: recordedSource.visibleCapture !== null });
-    if (meshClient) visual.updateMeshes(meshClient.update(currentHands, recordedSource.inputTime, ingress.generation, visual.parent !== null && visual.visible), panel);
+    if (meshClient) visual.updateMeshes(meshClient.update(currentHands, recordedSource.inputTime, ingress.generation, visual.parent !== null && visual.visible, ingress.jointFrames), panel);
     recordedSample = `${position}/${ingress.generation}/${recordedSource.visibleCapture}`;
   }
   function clearLegacy() { for (const object of [...legacy.children]) { object.geometry.dispose(); object.material.dispose(); legacy.remove(object); } }
@@ -171,7 +171,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       const pair = rawComparison.hands.find(p => p.id === h.id);
       return pair ? { ...h, keypoints: pair.offKeypoints ?? pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
     }) : [], panel);
-    if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
+    if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible, ingress.jointFrames), panel);
     if (!sized) fit();
     if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }

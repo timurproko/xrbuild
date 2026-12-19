@@ -169,3 +169,58 @@ test('a hand whose tracker reports no side is shown as measured', () => {
   feed(on, shown => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
   assert.ok(n > 40);
 });
+
+// Intent: the mesh plugins' joint frames come from this layer's rotations for the joints actually shown, and only while it runs.
+test('joint frames follow the layer: the shown sample\'s rotations, and none with the layer off', () => {
+  const capture = Array.from({ length: 21 }, () => [0, 0, 0, 1] as [number, number, number, number]);
+  const shown = Array.from({ length: 21 }, () => [1, 0, 0, 0] as [number, number, number, number]);
+  const marked: HandCorrectionModule = { filteringPolicy: 'post-filter', create: () => ({
+    process(c) { return { version: 1, token: c.token, hands: c.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints,
+      provenance: h.keypoints.map(() => ({ kind: 'unchanged' as const, reason: 'observed', residualM: 0 })), rotations: capture })) }; },
+    sample({ token, samplePageMs, hands }) { return { version: 1, token, samplePageMs, hands: hands!.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints,
+      provenance: h.keypoints.map(() => ({ kind: 'unchanged' as const, reason: 'observed', residualM: 0 })), rotations: shown })) }; },
+    reset() {}, dispose() {} }) };
+  const on = rig(marked), id = frames[0].hands[0].id;
+  assert.equal(on.ingress.jointFrames(id), undefined);
+  on.ingress.push('native', frames[0], frames[0].captureTimeMs + 5);
+  assert.deepEqual(on.ingress.jointFrames(id), capture);
+  on.ingress.sample(frames[0].captureTimeMs + 13);
+  assert.deepEqual(on.ingress.jointFrames(id), shown);
+  const off = rig(null); off.ingress.push('native', frames[0], frames[0].captureTimeMs + 5); off.ingress.sample(frames[0].captureTimeMs + 13);
+  assert.equal(off.ingress.jointFrames(id), undefined);
+  on.ingress.configureConstraints(null);
+  assert.equal(on.ingress.jointFrames(id), undefined);
+});
+
+test('real joint frames are 21 unit quaternions per shown hand, and a hand with no side reported has none', () => {
+  const on = rig(constraints); let seen = 0;
+  run(on, (_, hands) => hands.forEach(h => {
+    const q = on.ingress.jointFrames(h.id)!;
+    assert.equal(q.length, 21); assert.ok(q.every(v => Math.abs(Math.hypot(...v) - 1) < 1e-9)); seen++;
+  }));
+  assert.ok(seen > 40);
+  const side = rig(constraints);
+  frames.forEach(f => { const t = f.captureTimeMs + 5; side.ingress.push('native', { ...f, hands: f.hands.map(h => ({ ...h, handedness: -1 as never })) }, t); side.ingress.sample(t + 8); });
+  assert.equal(side.ingress.jointFrames(frames[0].hands[0].id), undefined);
+});
+
+// Intent: a hand the layer later leaves as measured must not keep an older capture's or sample's frames.
+test('a later capture and a later shown sample that carry no rotations clear the hand\'s joint frames', () => {
+  const q = Array.from({ length: 21 }, () => [0, 0, 0, 1] as [number, number, number, number]);
+  let withRotations = true;
+  const prov = (h: { keypoints: readonly unknown[] }) => h.keypoints.map(() => ({ kind: 'unchanged' as const, reason: 'observed', residualM: 0 }));
+  const flaky: HandCorrectionModule = { filteringPolicy: 'post-filter', create: () => ({
+    process(c) { return { version: 1, token: c.token, hands: c.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, provenance: prov(h), ...(withRotations ? { rotations: q } : {}) })) }; },
+    sample({ token, samplePageMs, hands }) { return { version: 1, token, samplePageMs, hands: hands!.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, provenance: prov(h), ...(withRotations ? { rotations: q } : {}) })) }; },
+    reset() {}, dispose() {} }) };
+  const r = rig(flaky), id = frames[0].hands[0].id, t = frames[0].captureTimeMs + 5;
+  r.ingress.push('native', frames[0], t);
+  assert.deepEqual(r.ingress.jointFrames(id), q);
+  withRotations = false;
+  r.ingress.push('native', frames[1], frames[1].captureTimeMs + 5);
+  assert.equal(r.ingress.jointFrames(frames[1].hands[0].id), undefined);
+  withRotations = true; r.ingress.sample(frames[1].captureTimeMs + 13);
+  assert.deepEqual(r.ingress.jointFrames(frames[1].hands[0].id), q);
+  withRotations = false; r.ingress.sample(frames[1].captureTimeMs + 21);
+  assert.equal(r.ingress.jointFrames(frames[1].hands[0].id), undefined);
+});

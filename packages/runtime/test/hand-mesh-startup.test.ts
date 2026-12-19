@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HandMeshClient } from '../src/hand-mesh-client.ts';
-import { MESH_CAPABILITIES, validMeshState, validMeshStateCapabilities } from '../src/hand-mesh-protocol.ts';
+import { MESH_CAPABILITIES, MESH_OPTIONAL_CAPABILITIES, validMeshState, validMeshStateCapabilities } from '../src/hand-mesh-protocol.ts';
 const flush = async () => { for (let i = 0; i < 4; ++i) await new Promise(resolve => setImmediate(resolve)); };
 const state = (phase: string) => ({ runId: 'host-run', phase, reason: null, progress: null,
   requestedGeneration: 1, appliedGeneration: phase === 'Ready' ? 1 : null, drawingGeneration: null, savedRevision: null, owner: 'workspace:surface', id: 'surface' });
@@ -21,7 +21,7 @@ test('new SDK negotiates Verifying, continues empty skeleton traffic and transit
     const request = JSON.parse(String(init?.body));
     if (String(url).endsWith('/connect')) {
       assert.deepEqual(request.stateCapabilities, ['verification-phase-v1']);
-      assert.deepEqual(request.capabilities, MESH_CAPABILITIES);
+      assert.deepEqual(request.capabilities, [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES]);
       return Response.json({ protocolVersion: 2, capabilities: [], stateCapabilities: ['verification-phase-v1'], runId: 'host-run', settingsGeneration: 1, state: state(phase) });
     }
     ++requests; assert.deepEqual(request.hands, []);

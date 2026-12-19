@@ -214,7 +214,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // SetWindowlessFrameRate and publish it on the Session card. The prerequisite dialog, its capability, consumers, audited
 // setup resources, dependency pins, build recipe and admission checks are unchanged. Before this change the producer
 // fingerprint was f75d8897578bbbbf3ef5339cf8b94fb4cd4ed6c9bd1f995580a74ef2b2874351.
-export const REVIEWED_PREREQUISITE_PRODUCER = '8e5588c7dfefdb025cdeaf6581930a8e1df84a5fa88f13e8fc532a2e7b22f08d';
+// Reviewed for the optional joint-frames-v1 mesh capability: packaged_mesh.cpp validates a hand's jointFrames, accepts the name in a
+// package declaration, answers it only to a page that offered it and relays the field only to a processor that declared it.
+// The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
+// checks are unchanged. Before this change the producer fingerprint was 8e5588c7dfefdb025cdeaf6581930a8e1df84a5fa88f13e8fc532a2e7b22f08d.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'b4ba6fdf0a30e8a434aed8a73055dfe56fbb215938f8418741a6980722d436f6';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
