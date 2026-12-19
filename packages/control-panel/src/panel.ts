@@ -426,6 +426,8 @@ export class Panel {
   private quitPending = false;
   warmRestartEnabled = false;
   restartPreparing = false;
+  warmRestartFailure: string | null = null;
+  private warmRestartRun: number | null = null;
   restartWorkPending: () => boolean = () => false;
   private captureOwner: { label: string } | null = null;
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
@@ -978,14 +980,34 @@ export class Panel {
     this.updateActivationTimer = setTimeout(check, 250).unref();
   }
 
-  private beginRestart(retry = false): void {
+  private beginRestart(retry = false, confirmedRun: number | null = null): void {
     if ((this.restartPending || this.restartPreparing) && !retry) return;
-    if (this.warmRestartEnabled) this.restartPreparing = true;
-    else this.restartPending = true;
+    if (this.warmRestartEnabled) {
+      this.restartPreparing = true;
+      this.warmRestartFailure = null;
+      this.warmRestartRun = confirmedRun;
+    } else this.restartPending = true;
     this.restartRequestedMs = Date.now();
     this.hub.send('update-activation', this.updateActivation());
     log('[panel] restart requested');
     setTimeout(() => this.onRestart(), 50);
+  }
+
+  tryWarmTransfer(): boolean {
+    if (!this.restartPreparing || this.restartPending) return false;
+    const busy = this.maintenanceActivity();
+    const sameConfirmedRun = this.warmRestartRun !== null && this.runner.busy
+      && this.runner.state().startedMs === this.warmRestartRun && busy.length === 1;
+    if (this.handSessions.busy || busy.length && !sameConfirmedRun) return false;
+    this.restartPending = true;
+    this.restartPreparing = false;
+    return true;
+  }
+
+  failWarmPreparation(message: string): void {
+    this.restartPreparing = false;
+    this.warmRestartFailure = message;
+    this.hub.send('update-activation', this.updateActivation());
   }
 
   private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
@@ -4312,7 +4334,7 @@ ${target.identity.slug}`;
           throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
         sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
-        this.beginRestart(retryUpdateActivation);
+        this.beginRestart(retryUpdateActivation, confirm && this.runner.busy ? appRun : null);
         return true;
       }
       case 'POST quit': {
