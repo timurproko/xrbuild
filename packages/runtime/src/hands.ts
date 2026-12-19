@@ -180,6 +180,11 @@ export type HandEvent =
   | { type: 'appear' | 'lost'; hand: Hand }
   | { type: 'pinchstart' | 'pinchend' | 'grabstart' | 'grabend'; hand: Hand };
 
+/**
+ * Runs on a hand's joints once per capture, after the SDK filter: the constrained joints replace them for gestures and
+ * for what is shown, or null keeps them. `scores` are the tracker's per-joint scores.
+ */
+export type HandFinalizer = (id: number, handedness: number, keypoints: readonly Vec3[], scores: readonly number[], capturePageMs: number) => Vec3[] | null;
 export interface HandCaptureCorrection {
   policy: 'pre-filter' | 'owns-smoothing';
   held: ReadonlyMap<number, readonly boolean[]>;
@@ -207,6 +212,8 @@ interface Track {
   handedness: number;
   filters: OneEuro[];
   raw: Vec3[];
+  /** The joints as the source gave them (after correction before the SDK), which prediction velocity differences; `raw` may be finalized. */
+  measured: Vec3[];
   smoothed: Vec3[];
   /** velocity used for prediction, per keypoint */
   velocity: Vec3[];
@@ -259,6 +266,8 @@ export class HandInput {
   silently<T>(work: () => T): T { this.silentDepth++; try { return work(); } finally { this.silentDepth--; } }
   /** capture time of the newest HANDS message */
   private newestCapture = -Infinity;
+  /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
+  finalizer: HandFinalizer | null = null;
 
   constructor(options: HandInputOptions = {}) {
     const given = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
@@ -280,7 +289,7 @@ export class HandInput {
       const isNew = !t;
       if (!t) {
         t = {
-          id: wire.id, handedness: wire.handedness, filters: [], raw: [], smoothed: [],
+          id: wire.id, handedness: wire.handedness, filters: [], raw: [], measured: [], smoothed: [],
           velocity: zeros(NUM_KEYPOINTS), windowVelocity: zeros(NUM_KEYPOINTS),
           captureTime: capturePageMs, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
           lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
@@ -311,13 +320,20 @@ export class HandInput {
         return valid ? score : null;
       });
       track.lastSeen = capturePageMs;
-      track.raw = raw;
+      track.raw = raw; track.measured = raw;
       if (smoothing) {
         track.smoothed = raw.map((p, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].filter(p[a], capturePageMs)) as Vec3);
         if (this.opts.predictionVelocity === 'filter') track.velocity = raw.map((_, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].velocity) as Vec3);
       } else {
         track.smoothed = raw;
         if (this.opts.predictionVelocity === 'filter') track.velocity = zeros(NUM_KEYPOINTS);
+      }
+      if (this.finalizer) {
+        const own = track.smoothed === track.raw;
+        const raw2 = this.finalizer(wire.id, wire.handedness, track.raw, wire.scores, capturePageMs);
+        const smoothed2 = own ? raw2 : this.finalizer(wire.id, wire.handedness, track.smoothed, wire.scores, capturePageMs);
+        if (raw2) track.raw = raw2;
+        if (smoothed2) track.smoothed = smoothed2; else if (own) track.smoothed = track.raw;
       }
       track.nativePinch = caps.pinch && wire.pinch[0];
       this.updateDistancePinch(track);
@@ -392,7 +408,7 @@ export class HandInput {
    */
   private updateWindowVelocity(t: Track, raw: Vec3[], now: number): boolean {
     const dt = (now - t.captureTime) / 1000;
-    if (!t.raw.length || dt <= 0 || dt > 0.1) {
+    if (!t.measured.length || dt > 0.1 || dt <= 0) {
       t.windowVelocity = zeros(NUM_KEYPOINTS);
       t.velocity = zeros(NUM_KEYPOINTS);
       return false;
@@ -402,7 +418,7 @@ export class HandInput {
     t.velocity = raw.map((p, k) => {
       const f = t.windowVelocity[k];
       const v = [0, 1, 2].map((a) => {
-        const now = (p[a] - t.raw[k][a]) / dt;
+        const now = (p[a] - t.measured[k][a]) / dt;
         f[a] += alpha * (now - f[a]);
         return Math.sign(now) !== Math.sign(f[a]) ? 0 : Math.sign(f[a]) * Math.min(Math.abs(now), Math.abs(f[a]));
       }) as Vec3;

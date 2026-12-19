@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { readHandsRecording } from '@app/runtime/testing';
+import { HandFrameIngress } from '../src/hand-source.ts';
+import { HandInput } from '../src/hands.ts';
+import constraints from '../src/hand-constraints.ts';
+import { HandConstraintSolver } from '../src/hand-constraints-solver.ts';
+import { constraintsSettings } from '../src/hand-constraints-settings.ts';
+import type { HandCorrectionModule } from '../src/hand-correction.ts';
+
+// Intent: Constraints runs after the SDK filter at capture, so gestures and apps see it, and again on every shown frame; the contract's bypass and latch apply to it.
+const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).filter(f => f.hands.length).slice(400, 480);
+const rig = (module: HandCorrectionModule | null, now: () => number = () => 0) => {
+  const input = new HandInput(), ingress = new HandFrameIngress(input, 'native');
+  if (module) ingress.configureConstraints(module, {}, now);
+  return { input, ingress };
+};
+const run = (r: ReturnType<typeof rig>, each: (t: number, shown: ReturnType<HandInput['sample']>) => void) => frames.forEach((f, i) => {
+  const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); each(t, r.ingress.sample(t + 8));
+});
+const keypoints = (h: { keypoints: readonly (readonly number[])[] }) => h.keypoints.map(p => [...p]);
+const near = (a: number[][], b: number[][]) => a.every((p, j) => p.every((v, c) => Math.abs(v - b[j][c]) < 1e-9));
+
+test('gestures and apps read the constrained joints, the wrist is untouched and the joint rotations are kept in the runtime', () => {
+  const off = rig(null), on = rig(constraints), solver = new HandConstraintSolver(), settings = constraintsSettings({});
+  const seen: boolean[] = [];
+  const offRaw: number[][][] = [];
+  run(off, (_, shown) => offRaw.push(...shown.map(h => keypoints({ keypoints: h.rawKeypoints }))));
+  let n = 0;
+  run(on, (_, shown) => {
+    for (const h of shown) {
+      const baseline = offRaw[n++], solved = solver.solve(baseline as [number, number, number][], h.handedness !== 'left', Array(21).fill(true), settings)!;
+      const expected = Array.from({ length: 21 }, (_, j) => [solved.positions[3 * j], solved.positions[3 * j + 1], solved.positions[3 * j + 2]]);
+      seen.push(near(keypoints({ keypoints: h.rawKeypoints }), expected));
+      assert.deepEqual(h.rawKeypoints[0], baseline[0]);
+      assert.equal(on.ingress.constraintsStage!.jointRotations(h.id)!.length, 21);
+    }
+  });
+  assert.ok(seen.length > 40); assert.ok(seen.every(Boolean));
+});
+
+test('every shown frame goes through the layer\'s sample call, with the shown joints as its input', () => {
+  const calls: number[] = [];
+  const shifting: HandCorrectionModule = { filteringPolicy: 'post-filter', create: () => ({
+    process(c) { return { version: 1, token: c.token, hands: c.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, provenance: h.keypoints.map(() => ({ kind: 'unchanged' as const, reason: 'observed', residualM: null })) })) }; },
+    sample({ token, samplePageMs, hands }) {
+      calls.push(samplePageMs);
+      return { version: 1, token, samplePageMs, hands: hands!.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints.map(p => [p[0] + .25, p[1], p[2]] as [number, number, number]),
+        provenance: h.keypoints.map(() => ({ kind: 'constrained' as const, reason: 'joint-limits', residualM: .25 })) })) };
+    }, reset() {}, dispose() {} }) };
+  const off = rig(null), on = rig(shifting), shownOff: number[][][] = [], rawOn: number[][][] = [], rawOff: number[][][] = [];
+  run(off, (_, shown) => shown.forEach(h => { shownOff.push(keypoints(h)); rawOff.push(keypoints({ keypoints: h.rawKeypoints })); }));
+  let n = 0;
+  run(on, (_, shown) => shown.forEach(h => {
+    keypoints(h).forEach((p, j) => assert.ok(Math.abs(p[0] - shownOff[n][j][0] - .25) < 1e-9 && Math.abs(p[1] - shownOff[n][j][1]) < 1e-9));
+    rawOn.push(keypoints({ keypoints: h.rawKeypoints })); n++;
+  }));
+  assert.equal(calls.length, frames.length); assert.deepEqual(rawOn, rawOff);
+});
+
+test('a layer that throws is bypassed, the hand shows as if it were Off, and three failures latch it off', () => {
+  const broken: HandCorrectionModule = { filteringPolicy: 'post-filter', create: () => ({ process() { throw new Error('boom'); }, sample() { throw new Error('boom'); }, reset() {}, dispose() {} }) };
+  const off = rig(null), bad = rig(broken), shownOff: number[][][] = [];
+  run(off, (_, shown) => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  run(bad, (_, shown) => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
+  assert.equal(bad.ingress.constraintsStage!.state.state, 'failed');
+  assert.equal(bad.ingress.constraintsStage!.state.failures, 3);
+});
+
+test('a layer slower than the 2 ms allowance is bypassed', () => {
+  let clock = 0;
+  const off = rig(null), slow = rig(constraints, () => (clock += 5)), shownOff: number[][][] = [];
+  run(off, (_, shown) => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  run(slow, (_, shown) => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
+  assert.equal(slow.ingress.constraintsStage!.state.state, 'failed');
+});
+
+test('with two hands in view, a hand whose finger was not measured keeps that finger when shown', () => {
+  const side = (f: (typeof frames)[number]) => {
+    const h = f.hands[0], mirrored = { ...h, id: 2, handedness: 0 as const, keypoints: h.keypoints.map(p => [-p[0], p[1], p[2]] as [number, number, number]) };
+    const scores = [...h.scores]; scores[7] = 0;
+    return { ...f, hands: [{ ...h, scores }, mirrored] };
+  };
+  const off = rig(null), on = rig(constraints), shownOff: number[][][] = [];
+  const both = (r: ReturnType<typeof rig>, each: (shown: ReturnType<HandInput['sample']>) => void) => frames.forEach(f => {
+    const t = f.captureTimeMs + 5; r.ingress.push('native', side(f), t); each(r.ingress.sample(t + 8));
+  });
+  both(off, shown => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  both(on, shown => shown.forEach(h => {
+    const base = shownOff[n++];
+    if (h.id !== 2) for (const j of [5, 6, 7, 8]) assert.deepEqual(keypoints(h)[j], base[j], `index joint ${j}`);
+  }));
+  assert.ok(n > 100);
+});
+
+test('Smoothing then Constraints: the layer runs on the joints Smoothing made, at capture and when shown', async () => {
+  const pose = (await import('../src/hand-correction-pose.ts')).default;
+  const alone = rig(null), both = rig(constraints);
+  alone.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureConstraints(constraints, {}, () => 0);
+  const smoothed: number[][][] = [], appeared = { alone: [] as number[][][], both: [] as number[][][] };
+  const watch = (r: ReturnType<typeof rig>, into: number[][][]) => r.input.on(e => { if (e.type === 'appear') into.push(keypoints({ keypoints: e.hand.rawKeypoints })); });
+  watch(alone, appeared.alone); watch(both, appeared.both);
+  run(alone, (_, shown) => shown.forEach(h => smoothed.push(keypoints(h))));
+  let n = 0, changed = 0;
+  const solver = new HandConstraintSolver(), settings = constraintsSettings({});
+  run(both, (_, shown) => shown.forEach(h => {
+    const base = smoothed[n++], got = keypoints(h);
+    assert.deepEqual(got[0], base[0]);
+    if (!near(got, base)) changed++;
+    const again = solver.solve(got as [number, number, number][], h.handedness !== 'left', Array(21).fill(true), settings)!;
+    assert.ok(Math.hypot(again.positions[24] - got[8][0], again.positions[25] - got[8][1], again.positions[26] - got[8][2]) < 5e-3, 'the shown fingertip already sits where the layer puts it');
+  }));
+  assert.ok(changed > 20, `${changed} frames changed`);
+  assert.equal(both.ingress.constraintsStage!.state.state, 'active');
+  assert.equal(appeared.alone.length, 1); assert.equal(appeared.both.length, 1);
+  const atCapture = solver.solve(appeared.alone[0] as [number, number, number][], true, Array(21).fill(true), settings)!;
+  assert.ok(near(appeared.both[0], Array.from({ length: 21 }, (_, j) => [atCapture.positions[3 * j], atCapture.positions[3 * j + 1], atCapture.positions[3 * j + 2]])), 'the joints events carry are Smoothing\'s, constrained');
+});
+
+test('the appear event carries the constrained joints', () => {
+  const off = rig(null), on = rig(constraints), seen = (r: ReturnType<typeof rig>) => { const out: number[][][] = []; r.input.on(e => { if (e.type === 'appear') out.push(keypoints({ keypoints: e.hand.rawKeypoints })); }); run(r, () => {}); return out; };
+  const a = seen(off), b = seen(on);
+  assert.equal(a.length, 1); assert.equal(b.length, 1);
+  assert.ok(!near(a[0], b[0]), 'the first capture differs from the unconstrained one');
+  const solved = new HandConstraintSolver().solve(a[0] as [number, number, number][], true, Array(21).fill(true), constraintsSettings({}))!;
+  assert.ok(near(b[0], Array.from({ length: 21 }, (_, j) => [solved.positions[3 * j], solved.positions[3 * j + 1], solved.positions[3 * j + 2]])));
+});
+
+test('with Constraints alone the viewer comparison pairs the provider joints with the constrained capture and the Off joints', () => {
+  const on = rig(constraints), captured: number[][][] = [];
+  on.input.on(e => { if (e.type === 'appear') captured.push(keypoints({ keypoints: e.hand.rawKeypoints })); });
+  let first: ReturnType<HandFrameIngress['comparison']> = null, withOff = 0;
+  run(on, (t) => {
+    const c = on.ingress.comparison(t + 8);
+    if (!c) return;
+    first ??= c;
+    if (c.hands.every(h => h.offKeypoints)) withOff++;
+  });
+  assert.equal(captured.length, 1);
+  assert.ok(near(keypoints({ keypoints: first!.hands[0].correctedAdjustedKeypoints }), captured[0]), 'the corrected side is the capture the input events carried');
+  assert.ok(!near(keypoints({ keypoints: first!.hands[0].rawAdjustedKeypoints }), captured[0]), 'and differs from the unconstrained provider joints');
+  assert.ok(withOff > 40, `${withOff} comparisons carried the Off joints`);
+});
+
+test('after the three-failure latch the layer keeps no rotations or constrained capture from before it failed', () => {
+  let calls = 0;
+  const failing: HandCorrectionModule = { filteringPolicy: 'post-filter', create: (init) => {
+    const inner = constraints.create(init);
+    return { ...inner, process(c) { if (++calls > 4) throw new Error('late failure'); return inner.process(c); }, sample(c) { if (calls > 4) throw new Error('late failure'); return inner.sample(c); } };
+  } };
+  const r = rig(failing);
+  run(r, () => {});
+  const stage = r.ingress.constraintsStage!;
+  assert.equal(stage.state.state, 'failed');
+  assert.equal(stage.jointRotations(0), undefined);
+  assert.equal(stage.constrainedCapture(0), null);
+});
+
+test('a hand whose tracker reports no side is shown as measured', () => {
+  const unknown = frames.map(f => ({ ...f, hands: f.hands.map(h => ({ ...h, handedness: -1 as never })) }));
+  const off = rig(null), on = rig(constraints), shownOff: number[][][] = [];
+  const feed = (r: ReturnType<typeof rig>, each: (shown: ReturnType<HandInput['sample']>) => void) => unknown.forEach(f => { const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); each(r.ingress.sample(t + 8)); });
+  feed(off, shown => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  feed(on, shown => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
+  assert.ok(n > 40);
+});

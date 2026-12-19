@@ -209,6 +209,99 @@ export function sidewaysBend(shown: PoseFrame[]) {
   return { samples: angles.length, p95Deg: percentile(angles, 0.95), overLimitFraction: angles.length ? angles.filter(a => a > SIDEWAYS_LIMIT_DEG).length / angles.length : null };
 }
 
+type V3 = [number, number, number];
+const v3 = {
+  sub: (a: readonly number[], b: readonly number[]): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  dot: (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a: readonly number[], b: readonly number[]): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  unit: (a: readonly number[]): V3 => { const n = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / n, a[1] / n, a[2] / n]; },
+  scale: (a: readonly number[], k: number): V3 => [a[0] * k, a[1] * k, a[2] * k],
+};
+const deg = (r: number) => r * 180 / Math.PI;
+
+/** One finger's angles in its own frame: the palm frame turned by the finger's MCP spread and flex, never built from its bent bones. */
+function fingerAngles(k: readonly Vec3[], base: number, normal: V3) {
+  const { sub, dot, cross, unit, scale } = v3;
+  const perp = (a: V3, u: V3) => unit(sub(a, scale(u, dot(a, u))));
+  const m = unit(sub(k[base], k[0])), nm = perp(normal, m), am = cross(m, nm);
+  const u1 = unit(sub(k[base + 1], k[base])), u2 = unit(sub(k[base + 2], k[base + 1])), u3 = unit(sub(k[base + 3], k[base + 2]));
+  const asin = (x: number) => Math.asin(Math.max(-1, Math.min(1, x)));
+  const a1 = perp(am, u1), n1 = cross(a1, u1), a2 = perp(a1, u2), n2 = cross(a2, u2);
+  return { spread: deg(asin(dot(u1, am))), pipSide: deg(asin(dot(u2, a1))), dipSide: deg(asin(dot(u3, a2))),
+    pip: deg(Math.atan2(dot(u2, n1), dot(u2, u1))), dip: deg(Math.atan2(dot(u3, n2), dot(u3, u2))) };
+}
+function palmNormal(k: readonly Vec3[], right: boolean): V3 {
+  const { sub, dot, cross, unit, scale } = v3;
+  const y = unit(sub(k[9], k[0])), across = sub(k[5], k[17]), x = unit(sub(across, scale(y, dot(across, y))));
+  const n = cross(x, y);
+  return right ? n : scale(n, -1);
+}
+
+/**
+ * Finger anatomy in each finger's own frame, beside the knuckle-line `sidewaysBend`. Four fractions are over finger samples:
+ * sideways (a PIP or DIP side angle over 15 deg), dipBackward (DIP bent back past 20 deg), spread (MCP spread over 30 deg) and
+ * dipOffCoupling (DIP more than 30 deg from 2/3 of PIP, counted where PIP is over 20 deg). `movedMm` is how far each finger
+ * joint sits from `reference` (the same capture, unconstrained), `jitterMm` the mean second difference of the five tips while they are still (under 0.03 m/s, the bench's own still test), and
+ * `thumbAxisStepDeg` the thumb's hinge-axis turn between frames while the thumb is under 10 deg bent, after carrying the
+ * previous axis along the thumb's own swing so a moving thumb is not counted as an unstable axis.
+ */
+export function fingerFrameMetrics(shown: PoseFrame[], reference?: PoseFrame[]) {
+  const { sub, dot, cross, unit } = v3;
+  const ref = new Map<string, PoseHand>();
+  for (const f of reference ?? []) for (const h of f.hands) ref.set(`${h.id}:${h.handedness}:${f.t}`, h);
+  const flags = { sideways: [] as boolean[], dipBackward: [] as boolean[], spread: [] as boolean[], dipOffCoupling: [] as boolean[] };
+  const moved: number[] = [], tipMoved: number[] = [], thumbStep: number[] = [], jitter: number[] = [];
+  const tips = [4, 8, 12, 16, 20];
+  let fingers = 0;
+  for (const samples of groupTracks(shown).values()) {
+    let lastAxis: V3 | null = null, lastBone: V3 | null = null, lastT = -Infinity, window: Vec3[][] = [], windowT = -Infinity;
+    for (const { t, hand: h } of samples) {
+      if (!h.supported.every(Boolean) || !h.keypoints.every(finitePoint)) { lastAxis = null; window = []; continue; }
+      const n = palmNormal(h.keypoints, h.handedness !== 0);
+      for (const base of [5, 9, 13, 17]) {
+        const a = fingerAngles(h.keypoints, base, n);
+        fingers++;
+        flags.sideways.push(Math.abs(a.pipSide) > 15, Math.abs(a.dipSide) > 15);
+        flags.dipBackward.push(a.dip < -20); flags.spread.push(Math.abs(a.spread) > 30);
+        if (a.pip > 20) flags.dipOffCoupling.push(Math.abs(a.dip - 2 / 3 * a.pip) > 30);
+      }
+      const r = ref.get(`${h.id}:${h.handedness}:${t}`);
+      if (r && r.supported.every(Boolean)) for (const base of [1, 5, 9, 13, 17]) for (let j = base + 1; j <= base + 3; j++) {
+        const d = distance(h.keypoints[j], r.keypoints[j]) * 1000;
+        moved.push(d); if (tips.includes(j)) tipMoved.push(d);
+      }
+      if (t - windowT >= 50) window = [];
+      const windowPrev = windowT; window.push(h.keypoints); if (window.length > 3) window.shift(); windowT = t;
+      if (window.length === 3) for (const j of tips) {
+        const [p0, p1, p2] = window.map(k => k[j]);
+        if (distance(p2, p1) / ((t - windowPrev) / 1000) >= 0.03) continue;
+        jitter.push(Math.hypot(p2[0] - 2 * p1[0] + p0[0], p2[1] - 2 * p1[1] + p0[1], p2[2] - 2 * p1[2] + p0[2]) * 1000);
+      }
+      const k = h.keypoints, b1 = unit(sub(k[2], k[1])), b2 = unit(sub(k[3], k[2])), c = cross(b1, b2), s = Math.hypot(c[0], c[1], c[2]);
+      if (s <= 1e-9) { lastAxis = null; continue; }
+      const axis = unit(c);
+      if (lastAxis && lastBone && t - lastT < 40 && deg(Math.asin(Math.min(1, s))) < 10) {
+        const sw = cross(lastBone, b1), sa = Math.hypot(sw[0], sw[1], sw[2]);
+        let carried = lastAxis;
+        if (sa > 1e-9) {
+          const kx = unit(sw), ang = Math.atan2(sa, dot(lastBone, b1)), kc = cross(kx, lastAxis), kd = dot(kx, lastAxis);
+          const from = lastAxis;
+          carried = [0, 1, 2].map(i => from[i] * Math.cos(ang) + kc[i] * Math.sin(ang) + kx[i] * kd * (1 - Math.cos(ang))) as V3;
+        }
+        const d = Math.max(-1, Math.min(1, dot(carried, axis)));
+        thumbStep.push(Math.min(deg(Math.acos(d)), deg(Math.acos(-d))));
+      }
+      lastAxis = axis; lastBone = b1; lastT = t;
+    }
+  }
+  const frac = (xs: boolean[]) => xs.length ? xs.filter(Boolean).length / xs.length : null;
+  return { fingers,
+    sideways: frac(flags.sideways), dipBackward: frac(flags.dipBackward), spread: frac(flags.spread), dipOffCoupling: frac(flags.dipOffCoupling),
+    movedMm: { p50: percentile(moved, 0.5), p95: percentile(moved, 0.95) }, tipMovedMm: { p50: percentile(tipMoved, 0.5), p95: percentile(tipMoved, 0.95) },
+    jitterMm: { mean: jitter.length ? jitter.reduce((a, b) => a + b, 0) / jitter.length : null, p95: percentile(jitter, 0.95) },
+    thumbAxisStepDeg: { samples: thumbStep.length, p95: percentile(thumbStep, 0.95) } };
+}
+
 export function skeletonMetrics(shown: PoseFrame[]) {
   const tracks = groupTracks(shown);
   const boneTracks = [];

@@ -384,7 +384,7 @@ Capture-output validation SHALL require matching source/generation tokens, hand 
 
 ### Requirement: Correction temporal ownership interface
 
-Correction modules SHALL declare `owns-smoothing` or `pre-filter`. The former SHALL supply constrained capture smoothing and display prediction, with SDK axis smoothing/prediction skipped. The latter SHALL clean capture joints before SDK filtering/prediction, followed by fixed-length restoration. The soft callback-plus-validation allowance SHALL remain 2 ms and SHALL NOT be described as preemptive.
+Correction modules SHALL declare `owns-smoothing`, `pre-filter` or, for core modules only, `post-filter`. The first SHALL supply constrained capture smoothing and display prediction, with SDK axis smoothing/prediction skipped. The second SHALL clean capture joints before SDK filtering/prediction, followed by fixed-length restoration. The third runs on the final joints. The soft callback-plus-validation allowance SHALL remain 2 ms and SHALL NOT be described as preemptive.
 
 #### Scenario: Plugin owns temporal behavior
 - **WHEN** an explicitly selected owns-smoothing module processes a capture and is sampled for display
@@ -1021,3 +1021,15 @@ A reader of a hand's edge counts SHALL start from the counts the hand has when t
 #### Scenario: Pinch made away from every control
 - **WHEN** a hand pinches away from every target and the panel, then moves over one with the hand open
 - **THEN** nothing is pressed
+
+### Requirement: Post-filter correction runs on the final joints
+
+A `post-filter` correction module SHALL run per hand at capture after the SDK filter, or after Smoothing when Smoothing owns smoothing, and again on the joints of every display sample. Computed gestures, the SDK's raw keypoints and meshes SHALL read the constrained joints. Prediction velocity SHALL use the previous unconstrained joints. Display samples SHALL not advance gesture debounce.
+
+#### Scenario: Gestures read constrained joints
+- **WHEN** Constraints is on and a hand is captured
+- **THEN** the hand's raw keypoints equal the solver's output for the incoming raw keypoints
+
+#### Scenario: Every shown frame
+- **WHEN** a hand is sampled for display with a post-filter module on
+- **THEN** the module's sample call receives the joints about to be shown and its output is what is shown

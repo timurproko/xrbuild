@@ -21,6 +21,5 @@ export function makePoseVariant(name: string, settings: Record<string, boolean |
 }
 export const variants: Variant<any>[] = [
   makePoseVariant('smoothing'),
-  makePoseVariant('smoothing, hinge 0', { fingerHinge: 0 }),
   makePoseVariant('smoothing, no prediction', { predictionMs: 0 }),
 ];

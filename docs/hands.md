@@ -22,8 +22,9 @@ use the chosen tracker, a saved Hands stays checked as **Hands (not available)**
 The Mesh tab also offers one independent **correction** layer before mesh. Remove it for Off (the default), or
 choose an available module and use the same layer on/off, settings and Retry controls as mesh. Experimental
 refiner is available immediately, explicitly opt-in and capture-only (`pre-filter`); its presence is not a quality
-recommendation. Other modules declare whether they own smoothing/prediction or retain SDK filtering with final
-fixed-length restoration; no extra smoothing or timeout controls are exposed. Saved correction/settings belong
+recommendation. Other modules declare whether they own smoothing/prediction, retain SDK filtering with final
+fixed-length restoration, or (core only, the Constraints layer) run after the filter on the final joints at capture and on
+every shown frame; no extra smoothing or timeout controls are exposed. Saved correction/settings belong
 to the selected preset when idle; while controlling an app they are temporary run-only overrides. Both reach
 the same shared pipeline in Hands and compatible managed live apps, including
 Launcher children. Opening Hands starts no corrector or device; saves stay quiet and failed processing uses the

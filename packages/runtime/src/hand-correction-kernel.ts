@@ -48,7 +48,6 @@ const ROOT_SET = new Set<number>(ROOTS);
 /** The fifteen finger bones, identified by their distal joint. */
 export const FINGER_BONES: readonly number[] = HAND_SEGMENTS;
 const IS_FINGER_BONE = Array.from({ length: 21 }, (_, c) => FINGER_BONES.includes(c));
-const THUMB_END = 4;
 /** Tuned on the recorded rig session (seed 12345) with the real stage; see docs/hand-correction-results.md. */
 const T = Object.freeze({ D_CUTOFF_HZ: 7.2, PALM_BETA: 85.8, PALM_ROT_BETA: .256, FINGER_BETA: 4.09, SHAPE_LEARN_S: 1.315, VELOCITY_LOWPASS_HZ: 6.06, MIN_WRIST_SPEED: .087, MIN_ROTATION_SPEED: .633, MIN_BONE_SPEED: 10.8, MIN_BONE_M: .003, LENGTH_HZ: 3.36, PBD_PASSES: 4, PALM_OUTLIER_M: .03, LENGTH_JUMP_M: .02, ROOT_MOBILITY: .35, JOINT_PRED: .063, JOINT_MIN_SPEED: .066 });
 
@@ -224,31 +223,11 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
       if (shareParent) out[p] = add(out[p], mul(delta, error * shareParent));
     }
   }
-  if (s.fingerHinge > 0) {
-    const across = sub(out[5], out[17]);
-    const dirs = new Map<number, V3>(), bone = new Map(FINGER_BONES.map(c => [c, sub(out[c], out[HAND_PARENTS[c]])] as const));
-    for (const c of FINGER_BONES) {
-      const p = HAND_PARENTS[c];
-      let d = unit(bone.get(c)!), axis: V3 | null = null, weight = 1;
-      if (c > THUMB_END && !ROOT_SET.has(p)) {
-        // Fingers: the knuckle line, taken across the previous bone, is the sideways axis.
-        const u1 = dirs.get(p)!;
-        axis = unit(sub(across, mul(u1, dot(across, u1))));
-      } else if (c === THUMB_END) {
-        const u1 = dirs.get(p)!, u0 = dirs.get(HAND_PARENTS[p])!, n = cross(u0, u1), sine = norm(n);
-        // A nearly straight thumb has no plane yet: fade the projection in with the bend.
-        axis = sine > 1e-6 ? mul(n, 1 / sine) : null; weight = Math.min(1, sine / .1);
-      }
-      if (axis) d = unit(sub(d, mul(axis, dot(d, axis) * s.fingerHinge * weight)));
-      dirs.set(c, d);
-      out[c] = add(out[p], mul(d, norm(bone.get(c)!)));
-    }
-  }
   if (T.JOINT_PRED > 0 && kj > 0) for (let j = 0; j < 21; j++) out[j] = add(out[j], mul(st.jointMotion[j].velocity, kj * T.JOINT_PRED));
   return out;
 }
 
-/** This capture's own constrained pose (learned lengths, palm shape, hinge), anchored on the tracked wrist and not filtered. */
+/** This capture's own constrained pose (learned lengths and palm shape), anchored on the tracked wrist and not filtered. */
 export function captureJoints(st: PoseState, trackedWrist: V3, s: PoseCorrectorSettings): V3[] {
   const joints = poseJoints({ ...st, origin: st.measuredOrigin, rotation: st.measuredRotation, shape: st.measuredShape, dirs: st.measuredDirs, followedLength: st.measuredLength }, 0, s);
   const shift = sub(trackedWrist, joints[0]);

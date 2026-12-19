@@ -4,7 +4,7 @@ import { writeHandsState, validHandProviderKey } from './hands-state.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 import { handCorrectionSettings, type HandCorrectionDeclaration } from './hand-correction-contract.ts';
 import { discoverHandCorrectionPlugins } from './hand-correction-plugins.ts';
-import { handCorrectionModules } from '@app/runtime/hand-correction-modules';
+import { handCorrectionModules, migrateCorrectionSettings } from '@app/runtime/hand-correction-modules';
 import type { MeshChoice } from './hand-mesh-state.ts';
 export const correctionKey = (v: HandProviderKey) => `${v.owner}/${v.id}`;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -14,7 +14,9 @@ export function correctionChoice(value: unknown): MeshChoice {
     || value.enabled !== undefined && typeof value.enabled !== 'boolean' || !object(value.settings) || Buffer.byteLength(JSON.stringify(value)) > 8192) throw new HttpError(409, 'Invalid correction settings');
   for (const [key, entry] of Object.entries(value.settings)) if (!/^(core|(?:bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*)\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(key)
     || !object(entry) || !Number.isSafeInteger(entry.version) || Number(entry.version) < 1 || !object(entry.values) || Buffer.byteLength(JSON.stringify(entry.values)) > 2048) throw new HttpError(409, 'Invalid correction settings record');
-  return value as unknown as MeshChoice;
+  // Saved settings of an older schema are brought forward here, so every reader (the page, a run, a preset) sees the current one.
+  const settings = Object.fromEntries(Object.entries(value.settings as Record<string, { version: number; values: Record<string, unknown> }>).map(([key, entry]) => [key, migrateCorrectionSettings(key, entry)]));
+  return { ...value, settings } as unknown as MeshChoice;
 }
 export async function liveCorrectionRegistry(core: string, workspace: string) {
   const discovered = await discoverHandCorrectionPlugins(core, workspace);

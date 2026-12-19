@@ -12,14 +12,12 @@ export interface PoseCorrectorSettings {
   boneLengthLock: number;
   /** 0 follows each frame's measured palm shape, 1 uses only the learned shape. */
   palmRigidity: number;
-  /** 0 leaves middle and end finger joints free, 1 removes their sideways bend. */
-  fingerHinge: number;
   outlierRejection: boolean;
 }
 export const POSE_CORRECTOR_DEFAULTS: Readonly<PoseCorrectorSettings> = Object.freeze({
-  palmSteadiness: 1.5, fingerSteadiness: 1.5, responsiveness: 1, predictionMs: 50, boneLengthLock: .75, palmRigidity: .3, fingerHinge: .5, outlierRejection: true });
+  palmSteadiness: 1.5, fingerSteadiness: 1.5, responsiveness: 1, predictionMs: 50, boneLengthLock: .75, palmRigidity: .3, outlierRejection: true });
 export const POSE_CORRECTOR_LIMITS = Object.freeze({
-  palmSteadiness: [.2, 5], fingerSteadiness: [.2, 5], responsiveness: [0, 3], predictionMs: [0, 50], boneLengthLock: [0, 1], palmRigidity: [0, 1], fingerHinge: [0, 1] } as const);
+  palmSteadiness: [.2, 5], fingerSteadiness: [.2, 5], responsiveness: [0, 3], predictionMs: [0, 50], boneLengthLock: [0, 1], palmRigidity: [0, 1] } as const);
 /** Anything missing or out of range falls back to the default or the nearest limit; never throws. */
 export function poseCorrectorSettings(value: Readonly<Record<string, unknown>> = {}): PoseCorrectorSettings {
   const out: Record<string, number | boolean> = { ...POSE_CORRECTOR_DEFAULTS };
