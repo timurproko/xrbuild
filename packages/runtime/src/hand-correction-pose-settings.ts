@@ -1,4 +1,4 @@
-/** The Corrective skeleton's setting values: type, defaults, limits and sanitising. Imported only by the lazily loaded corrector; the registration side keeps its own table in hand-correction-settings.ts so the lazy chunk never imports back from the entry chunk. */
+/** Smoothing's setting values: type, defaults, limits and sanitising. Imported only by the lazily loaded corrector; the registration side keeps its own table in hand-correction-settings.ts so the lazy chunk never imports back from the entry chunk. */
 export interface PoseCorrectorSettings {
   /** Hz; lower keeps the wrist and palm steadier at rest. */
   palmSteadiness: number;

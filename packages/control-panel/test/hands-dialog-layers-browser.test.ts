@@ -31,7 +31,7 @@ test('the Hands dialog Layers tab adds and removes a filter and a hand mesh like
         installDropdowns(document);
         const plugin = (owner, id, label) => ({ owner, id, label, available: true, reason: 'Available', declaration: { version: 2, settingsVersion: 1, capabilities: [], settings: [] } });
         const store = kind => {
-          const plugins = kind === 'mesh' ? [plugin('workspace:soma', 'surface', 'SOMA hand mesh'), plugin('workspace:mano', 'surface', 'MANO hand mesh')] : [plugin('core', 'refiner', 'Corrective skeleton')];
+          const plugins = kind === 'mesh' ? [plugin('workspace:soma', 'surface', 'SOMA hand mesh'), plugin('workspace:mano', 'surface', 'MANO hand mesh')] : [plugin('core', 'refiner', 'Smoothing')];
           let snapshot = { revision: 'a'.repeat(64), registryRevision: 'registry', plugins, choice: { version: 1, selected: null, settings: {}, enabled: true }, running: false, delivery: null };
           const saves = [];
           return { saves, load: async () => structuredClone(snapshot), save: async body => {
@@ -64,10 +64,10 @@ test('the Hands dialog Layers tab adds and removes a filter and a hand mesh like
       assert.deepEqual(await browser.evaluate(`mesh.saves.map(body => body.selected)`), [{ owner: 'workspace:soma', id: 'surface' }], 'the choice is saved');
       assert.equal(await browser.evaluate(visible('[data-mesh-layer-remove]')), true, 'the card can be removed in the dialog');
       await pick('core/refiner');
-      await until(value => value.filter === 'Corrective skeleton', 'the filter card appears');
+      await until(value => value.filter === 'Smoothing', 'the filter card appears');
       assert.deepEqual(await browser.evaluate(`correction.saves.map(body => body.selected)`), [{ owner: 'core', id: 'refiner' }]);
       await browser.evaluate(`document.querySelector('[data-mesh-layer-remove]').click()`);
-      await until(value => value.mesh === null && value.filter === 'Corrective skeleton', 'removing the hand mesh keeps the filter');
+      await until(value => value.mesh === null && value.filter === 'Smoothing', 'removing the hand mesh keeps the filter');
       assert.equal(await browser.evaluate(`mesh.saves.at(-1).selected`), null, 'the removal is saved');
       assert.deepEqual(await browser.evaluate(`shown.filter((label, index, all) => label !== all[index - 1])`), [null, 'SOMA hand mesh', null], 'the Display row hears each change');
       await browser.evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);

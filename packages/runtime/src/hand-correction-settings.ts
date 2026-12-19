@@ -1,4 +1,4 @@
-/** The declarations the Corrective skeleton's Layers card renders. Light on purpose: registering the module imports this, not the corrector. Defaults and limits repeat hand-correction-pose-settings.ts, which the lazy corrector owns; a test keeps them equal. */
+/** The declarations Smoothing's Layers card renders. Light on purpose: registering the module imports this, not the corrector. Defaults and limits repeat hand-correction-pose-settings.ts, which the lazy corrector owns; a test keeps them equal. */
 import type { CorrectionSettingDeclaration } from './hand-correction-modules.ts';
 
 export const POSE_CORRECTOR_SETTINGS_VERSION = 1;

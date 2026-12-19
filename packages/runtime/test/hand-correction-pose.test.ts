@@ -1,4 +1,4 @@
-// Intent: the Corrective skeleton's settings can be adjusted live ("expose settings so i can adjust ... and see results in viewport").
+// Intent: Smoothing's settings can be adjusted live ("expose settings so i can adjust ... and see results in viewport").
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { correctionCaptureInput, correctionProcessOutput, correctionSampleOutput } from '../src/hand-correction.ts';

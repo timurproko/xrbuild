@@ -188,7 +188,7 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   assert.match(viewSource, /rawVisual\.applyAppearance\(\{ \.\.\.appearance, showPinchGrabIndicator: false \}\)/, 'the provider skeleton keeps every preset setting');
   assert.match(viewSource, /\{ \.\.\.appearance, jointColorLinear: color, boneColorLinear: color \}/, 'the corrected skeleton changes only its colour');
   assert.match(viewSource, /correctiveColor = '#facc15'/, 'the corrective colour defaults to yellow');
-  assert.match(cardSource, /id="hands-correction-color" class="xrb-swatch"/, 'the Corrective skeleton card exposes its colour');
+  assert.match(cardSource, /id="hands-correction-color" class="xrb-swatch"/, 'the Smoothing card exposes its colour');
   assert.match(js, /view\?\.setCorrectiveColor\?\.\(correctiveColor\)/, 'the chosen colour reaches the view');
   assert.match(html, /data-tab="post"[^>]*>Layers<\/button>/, 'the tab is named Layers');
   assert.match(layers, /title: 'Filters', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'filters come first, then hand meshes');

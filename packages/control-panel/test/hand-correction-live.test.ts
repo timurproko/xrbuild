@@ -29,7 +29,7 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   onTeardown(t, async () => { panel.runner.s.phase = 'idle'; await app.close(); });
   const origin = `http://127.0.0.1:${port}`;
   const request = async (method = 'GET', suffix = '', body?: object) => { const r = await fetch(origin + '/api/hands/correction' + suffix, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() as any }; };
-  let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Corrective skeleton');
+  let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Smoothing');
   await assert.rejects(fs.stat(path.join(f.workspace, 'config/hands/profile.json')), /ENOENT/);
   const appLive = new LiveHands(handProfile(), snapshot.revision), sessionLive = new LiveHands(handProfile(), snapshot.revision);
   panel.liveHands = appLive; panel.activeHandPresetId = 'default'; panel.runner.s.phase = 'running'; panel.nativeHandPolicy = null;
@@ -41,7 +41,7 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision,
       correction: { version: 1, key: live.envelope.correction.key, generation: live.envelope.sequence, state: 'active', reason: '' } }), true);
   }
-  // Intent: the Corrective skeleton's eight settings are declared and an edited value reaches the live Hands consumers.
+  // Intent: Smoothing's eight settings are declared and an edited value reaches the live Hands consumers.
   assert.equal(snapshot.plugins[0].declaration.settings.length, 8);
   const fresh = (await request()).data;
   const edited = await request('PUT', '', { selected, values: { predictionMs: 20, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });

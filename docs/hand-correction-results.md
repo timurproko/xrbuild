@@ -1,6 +1,6 @@
-# Corrective skeleton: measured results
+# Smoothing: measured results
 
-The Corrective skeleton is a pose-space engine that owns smoothing and prediction. This page records what it measures
+Smoothing is a pose-space engine that owns smoothing and prediction. This page records what it measures
 against the SDK with correction Off on the two recorded sessions. Distance to the provider's joints uses the provider as
 reference, not physical truth: the SDK filters those same points, so a constrained model can differ from them
 legitimately. Read distance beside jitter, bone variation, angle jumps, sideways bend, fault recovery and cost.
@@ -20,7 +20,7 @@ Correction stays off by default. Definitions of the shared metrics are in [the s
 5. Sampling predicts the pose to the display time (**Prediction**, 0 to 50 ms) with window-style velocity gating, and never
    re-derives lengths from the predicted points. **Outlier rejection** turns the gate off.
 
-All eight settings appear on the Corrective skeleton layer card in Hands and apply to the running filter without a reset.
+All eight settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset.
 Defaults: steadiness 1.5 Hz for palm and fingers, responsiveness 1, prediction 50 ms, bone length lock 0.75, palm
 rigidity 0.3, finger hinge 0.5, outlier rejection on.
 
@@ -37,7 +37,7 @@ Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants
 
 ## Quality (distances in mm, bone variation in percent)
 
-| Recording / metric | SDK, correction Off | Corrective skeleton | Hinge 0 |
+| Recording / metric | SDK, correction Off | Smoothing | Hinge 0 |
 | --- | --- | --- | --- |
 | Rig still jitter | 0.291 | 0.299 | 0.301 |
 | Rig angle jumps | 18 | 10 | 11 |

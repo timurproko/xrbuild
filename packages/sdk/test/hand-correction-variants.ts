@@ -1,4 +1,4 @@
-/** Offline comparison of the Corrective skeleton through the same stage the app runs. Not plugin activation. */
+/** Offline comparison of Smoothing through the same stage the app runs. Not plugin activation. */
 import pose from '@app/runtime/hand-correction-pose';
 import { HandCorrectionStage } from '@app/runtime/hand-correction-stage';
 import type { HandsMessage } from '../src/protocol.ts';
@@ -20,7 +20,7 @@ export function makePoseVariant(name: string, settings: Record<string, boolean |
   } };
 }
 export const variants: Variant<any>[] = [
-  makePoseVariant('corrective skeleton'),
-  makePoseVariant('corrective skeleton, hinge 0', { fingerHinge: 0 }),
-  makePoseVariant('corrective skeleton, no prediction', { predictionMs: 0 }),
+  makePoseVariant('smoothing'),
+  makePoseVariant('smoothing, hinge 0', { fingerHinge: 0 }),
+  makePoseVariant('smoothing, no prediction', { predictionMs: 0 }),
 ];
