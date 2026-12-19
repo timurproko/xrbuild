@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {handsMarkup} from './helpers/hands-markup.ts';
 import {DEBUG_RUN_ID,appRunPresentation} from '../ui/app-run-header.js';
 
 test('a running app is shown with its status and Stop; idle and Debug runs are not',()=>{
@@ -114,9 +115,9 @@ test('Synthetic hands offer an animation choice that travels with Start',async()
   const {SYNTHETIC_ANIMATIONS}=await import('../src/hand-session-selection.ts');
   assert.deepEqual([...SYNTHETIC_ANIMATIONS],['still','wave','pinch','grab','point','count','circle']);
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [html,live,session]=await Promise.all([fs.readFile(path.join(ui,'hands.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../src/hand-session.ts'),'utf8')]);
+  const [html,live,session]=await Promise.all([handsMarkup(),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../src/hand-session.ts'),'utf8')]);
   for (const value of SYNTHETIC_ANIMATIONS) assert.match(html,new RegExp(`<option value="${value}">`));
-  assert.match(html,/id="hands-animation-field" hidden>Animation<select id="hands-animation"/);
+  assert.match(html,/id="hands-animation-field" hidden="">Animation<select id="hands-animation"/);
   assert.match(live,/key\(data\.selected\) === 'core\/simulated' \? \{ animation: animation\.value \|\| 'still' \} : \{\}/);
   assert.match(live,/animationField\.hidden = provider\.value !== 'core\/simulated'/);
   assert.match(session,/throw new HttpError\(400, 'Unknown synthetic animation'\)/);

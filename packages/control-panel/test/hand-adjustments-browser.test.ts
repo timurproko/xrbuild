@@ -63,7 +63,9 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       assert.deepEqual((await readHandsState(core, workspace)).profile.appearance.indicatorColorLinear, [1, 0, 0]);
       await evaluate(`document.querySelector('[data-presets-button]').click()`);
       await until(evaluate, `!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-reset]')`);
-      await evaluate(`document.querySelector('.hands-presets-menu [data-preset-reset]').click()`); await settled();
+      await evaluate(`document.querySelector('.hands-presets-menu [data-preset-reset]').click()`);
+      // The menu reads its presets before it resets, so the edit is staged a moment after the click: wait for it before waiting for the save.
+      await until(evaluate, `document.querySelector('[data-field="appearance.boneDiameterMm"]').value==='15'`); await settled();
       await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
       state = await readHandsState(core, workspace); assert.deepEqual(state.profile.appearance, HAND_APPEARANCE_DEFAULTS);
       assert.equal(state.profile.sizeFactor, 1, 'one reset restores Transform and Display together'); assert.equal(state.profile.offsetMm.x, 0);
