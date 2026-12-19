@@ -39,6 +39,35 @@ test('approved warm handoff holds requests across the serving-panel switch', asy
   assert.equal(wrongOrigin.status, 403);
 });
 
+test('approved warm handoff drains requests admitted before routing pauses', async t => {
+  let release!: () => void;
+  const received = new Promise<void>(resolve => {
+    release = () => resolve();
+  });
+  let admitted!: () => void;
+  const waiting = new Promise<void>(resolve => { admitted = resolve; });
+  const backend = http.createServer((_request, response) => { admitted(); void received.then(() => response.end('complete')); });
+  await new Promise<void>(resolve => backend.listen(0, '127.0.0.1', resolve));
+  const address = backend.address();
+  if (!address || typeof address === 'string') throw new Error('Missing backend listener');
+  const port = await freePort(), front = createPanelFront(port);
+  onTeardown(t, async () => { release(); await front.close(); await new Promise<void>((resolve, reject) => backend.close(error => error ? reject(error) : resolve())); });
+  await front.listen();
+  front.select(address.port);
+  const response = fetch(`http://127.0.0.1:${port}/`).then(result => result.text());
+  void response.catch(() => {});
+  await waiting;
+  front.select(null);
+  let drained = false;
+  const drain = front.drain().then(() => { drained = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(drained, false);
+  release();
+  assert.equal(await response, 'complete');
+  await drain;
+  assert.equal(drained, true);
+});
+
 test('approved warm handoff forwards a WebSocket upgrade and messages through the public port', { timeout: 10000 }, async t => {
   const backend = http.createServer();
   const backendSockets = new Set<import('node:net').Socket>();
