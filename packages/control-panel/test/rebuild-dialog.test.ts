@@ -90,7 +90,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
   assert.match(component,/data-xrb-rebuild-autoclose> Autoclose on finish/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
-  assert.match(component,/data-xrb-rebuild-close>Close/);
+  assert.match(component,/data-xrb-rebuild-close data-away-safe>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
   assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
@@ -127,7 +127,7 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.match(navigation,/confirm: false, ifIdle: true, expectedInstanceId: instanceId/);
   assert.match(navigation,/if \(current\.instanceId !== instanceId\) return follow/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
-  assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
+  assert.match(navigation,/if\(!force&&response\.status===409\)\{endAway\(document\);return 'busy';\}/);
 });
 
 test('Update tooltip is quiet about ahead-only history and actionable for divergence', () => {

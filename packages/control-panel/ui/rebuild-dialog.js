@@ -260,7 +260,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     <button type="button" class="action-button" data-xrb-rebuild-cancel disabled>Cancel</button>
     <button type="button" class="action-button" data-xrb-rebuild-retry hidden>Retry</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-restart hidden>Restart</button>
-    <button type="button" class="action-button primary" data-xrb-rebuild-close>Close</button>
+    <button type="button" class="action-button primary" data-xrb-rebuild-close data-away-safe>Close</button>
   </div>`;
   const status = dialog.querySelector('[data-xrb-rebuild-status]');
   const title = dialog.querySelector('[data-xrb-rebuild-title]');

@@ -173,6 +173,8 @@ test('a stylesheet not loaded by the current page needs Restart instead of being
   const { panel } = await developmentPanel(t, 'dev-reload-unmatched-css');
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
+    // The event is sent to open streams only; a page whose stream is still connecting would miss it.
+    await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     panel.hub.send('assets-changed', { paths: ['hands.css'] });
     await until(evaluate, `document.xrbPanelAssetsChanged === true`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false);

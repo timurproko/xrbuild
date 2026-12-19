@@ -1,5 +1,6 @@
 // Selected-owner, source-only panel extensions. This is hosting, not a feature registry.
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -69,6 +70,8 @@ export class PanelExtensions {
   private workspace: string;
   private capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities;
   constructor(core: string, workspace: string, capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
+  /** The browser files of every loaded extension, as paths on disk: part of what a page runs, though they are not in ui/. */
+  browserFiles(): string[] { return [...this.loaded.values()].flatMap(e => e.instance.browser.files.map(file => path.join(e.root, file))); }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
   private cleanup(instance?: PanelExtensionInstance): Promise<void> {
     if (!instance || !['object', 'function'].includes(typeof instance)) return Promise.resolve();

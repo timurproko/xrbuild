@@ -6,8 +6,10 @@ import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
 import {isPanelUnavailable} from './panel-availability.js';
 import { waitForRestart } from './restart-wait.js';
-import { markRestartHandoff } from './page-loading.js';
-import { renderPreparationTitle, preparationMessage } from './preparation-progress.js';
+import { beginAway, endAway } from './panel-away.js';
+import { swapPage } from './panel-swap.js';
+import { toast } from './toast.js';
+import { preparationMessage } from './preparation-progress.js';
 export { isReplacementPanel } from './restart-wait.js';
 export {rebuildHostInPlace,updateInPlace};
 export const MAINTENANCE_ACTIONS = Object.freeze([
@@ -90,42 +92,28 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
 export function renderRemoteUpdate(menu, status) {
   menu.ownerDocument.xrbStatusBar?.set('update', { needed: !!status?.available, reason: updateReason(status) });
 }
-function restartDialog(){let dialog=document.querySelector('[data-xrb-restart-dialog]');if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='xrb-dialog xrb-progress-dialog';dialog.dataset.xrbRestartDialog='';dialog.setAttribute('aria-labelledby','xrb-restarting-title');dialog.setAttribute('aria-describedby','xrb-restarting-message');dialog.innerHTML='<div class="xrb-progress-status"><span class="xrb-progress-spinner" data-xrb-restart-spinner aria-hidden="true"></span><div><h3 id="xrb-restarting-title" data-xrb-restart-title>Restarting</h3><p id="xrb-restarting-message" class="muted" data-xrb-restart-message role="status">The page will reload when it is ready.</p></div></div><div class="row ask-buttons" data-xrb-restart-actions hidden><span class="spacer"></span><button type="button" data-xrb-restart-close>Close</button></div>';dialog.addEventListener('cancel',event=>event.preventDefault());dialog.querySelector('[data-xrb-restart-close]').addEventListener('click',()=>{/* The dialog's close event comes a task later: a failed restart ends now, so maintenance clicked next is not ignored. */document.xrbPanelRestarting=false;document.xrbStatusBar?.syncBlocked();dialog.close();});dialog.addEventListener('close',()=>{document.xrbPanelRestarting=false;document.xrbStatusBar?.syncBlocked();});document.body.append(dialog);return dialog;}
-function restartFailed(dialog,message){dialog.querySelector('[data-xrb-restart-spinner]').hidden=true;dialog.querySelector('[data-xrb-restart-title]').textContent='Restart failed';dialog.querySelector('[data-xrb-restart-message]').textContent=message;dialog.querySelector('[data-xrb-restart-actions]').hidden=false;}
-export function replaceActiveDocument(target=location){target.replace(target.href);}
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
 async function readPreparation(safe){try{const response=await fetch(new URL('/api/preparing',safe),{cache:'no-store',signal:AbortSignal.timeout(2000)});if(!response.ok)return null;const state=await response.json();return state?.preparing===true?state:null;}catch{return null;}}
-function showRestarting(){
-  const dialog=restartDialog();
-  dialog.querySelector('[data-xrb-restart-spinner]').hidden=false;
-  dialog.querySelector('[data-xrb-restart-title]').textContent='Restarting';
-  dialog.querySelector('[data-xrb-restart-message]').textContent='The page will reload when it is ready.';
-  dialog.querySelector('[data-xrb-restart-actions]').hidden=true;
-  document.xrbPanelRestarting=true;document.xrbStatusBar?.syncBlocked();
-  if(!dialog.open) dialog.showModal();
-  return dialog;
+/** The restart failed or took too long: the label gives way to the readable notice, with the one action that can help. */
+function restartFailed(message,origin){
+  endAway(document);
+  toast({id:'panel-restart-failed',tone:'err',title:'Restart failed',message,timeoutMs:0,dismissible:false,
+    actions:[{label:'Restart',onClick:()=>{void restartPanelInPlace(origin).catch(()=>{});}},{label:'Close',onClick:()=>{}}]});
 }
-function showPreparation(dialog,state){renderPreparationTitle(dialog.querySelector('[data-xrb-restart-title]'),state);dialog.querySelector('[data-xrb-restart-message]').textContent=preparationMessage(state);}
-/** Waits for the fresh panel (showing any preparation) and loads the current page from it. */
-async function finishRestart(dialog,safe,previous,{preparing=null,minimumUntil=0}={}){
-  if(preparing)showPreparation(dialog,preparing);
-  const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>showPreparation(dialog,state)});
-  if(outcome.state!=='ready'){restartFailed(dialog,outcome.message);return;}
-  await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));
-  // One continuous transition: warm the page from the new server, then reload with the dialog still up; the reloaded page
-  // shows the same Restarting dialog until it is fully ready (page-loading.js), never a separate Loading screen.
-  await fetch(location.href,{cache:'reload',signal:AbortSignal.timeout(5000)}).catch(()=>{});
-  markRestartHandoff();
-  try{replaceActiveDocument();}catch(error){restartFailed(dialog,error instanceof Error?error.message:String(error));}
-  return 'restarted';
+/** Waits for the fresh panel (showing any preparation in the label) and swaps this page to it without a dialog. */
+async function finishRestart(safe,previous,{preparing=null}={}){
+  beginAway(document,preparing?preparationMessage(preparing):'');
+  const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>beginAway(document,preparationMessage(state))});
+  if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
+  try{return await swapPage(safe,outcome.ping);}catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
 }
-/** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and the dialog closes.
+/** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and nothing changes.
  * A panel that is being prepared (a launcher refresh or relaunch from outside the browser) is not a failure: the
- * dialog shows that preparation and the page loads from the fresh panel by itself. */
+ * label stays and the page swaps to the fresh panel by itself. */
 export async function restartPanelInPlace(origin=location.origin,{force=true}={}) {
   const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
-  const dialog=showRestarting();
-  const minimumUntil=Date.now()+1500;
+  if(document.xrbPanelRestarting)return 'restarting';
+  beginAway(document);
   let result,response;
   try {
     try{response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});}
@@ -133,27 +121,27 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
       // No answer at all: the server may be between the old process and the preparer. A preparation that answers now is
       // followed, not failed. A panel's own refusal (an HTTP status) is reported as it is.
       const preparing=await readPreparation(safe);
-      if(preparing)return finishRestart(dialog,safe,null,{preparing,minimumUntil});
+      if(preparing)return finishRestart(safe,null,{preparing});
       // Neither the panel nor a preparation answers: the panel stopped. The status bar shows Session closed and reloads
       // the page once the panel is back, rather than reporting the browser's network error as a failed restart.
       const bar=document.xrbStatusBar;
-      if(bar?.closeSession){document.xrbPanelRestarting=false;dialog.close();bar.syncBlocked();bar.closeSession();return 'closed';}
+      if(bar?.closeSession){endAway(document);bar.closeSession();return 'closed';}
       throw error;
     }
     const body=await response.json().catch(()=>({}));
-    if(body?.preparing===true)return finishRestart(dialog,safe,null,{preparing:await readPreparation(safe)??{preparing:true},minimumUntil});
-    if(!force&&response.status===409){dialog.close();return 'busy';}
+    if(body?.preparing===true)return finishRestart(safe,null,{preparing:await readPreparation(safe)??{preparing:true}});
+    if(!force&&response.status===409){endAway(document);return 'busy';}
     if(!response.ok) throw new Error(body.error||`Restart failed (${response.status})`);
     result=body;
-  } catch(error) { restartFailed(dialog,error instanceof Error?error.message:String(error)); return; }
-  return finishRestart(dialog,safe,result,{minimumUntil});
+  } catch(error) { restartFailed(error instanceof Error?error.message:String(error),safe); return; }
+  return finishRestart(safe,result);
 }
 /** Rebuild waits for the same panel to become idle; Update's activation is owned by the server instead. */
 export async function restartPanelWhenIdle(origin=location.origin, { onWaiting = () => {},
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const safe = panelOrigin(origin); if (!safe) throw new Error('Invalid local panel origin');
   let instanceId;
-  const follow = previous => finishRestart(showRestarting(), safe, previous, { minimumUntil: Date.now() + 1500 });
+  const follow = previous => finishRestart(safe, previous);
   const ping = () => fetch(new URL('/api/ping', safe), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
     .then(r => r.ok ? r.json() : null).catch(() => null);
   for (;;) {
@@ -186,7 +174,7 @@ export async function followPanelPreparation(origin=location.origin,state=null) 
   if(document.xrbPanelRestarting)return false;
   const preparing=state?.preparing===true?state:await readPreparation(safe);
   if(!preparing)return false;
-  return finishRestart(showRestarting(),safe,null,{preparing});
+  return finishRestart(safe,null,{preparing});
 }
 
 import { menuKeyboard } from './menu-keyboard.js';

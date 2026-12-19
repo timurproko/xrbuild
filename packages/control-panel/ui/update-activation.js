@@ -1,6 +1,7 @@
 // An Update restart belongs to its original server. Pages observe it and only POST on an explicit restart action.
 import { waitForRestart } from './restart-wait.js';
 import { toast } from './toast.js';
+import { beginAway, endAway } from './panel-away.js';
 
 export function observeUpdateActivation(doc, origin, reload) {
   const id = 'update-activation';
@@ -18,7 +19,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (!recovery || disposed) return;
     const { state, detail } = recovery;
     const instance = panelId(ping);
-    if (instance && instance !== state.instanceId) { recovery = null; reload(); return; }
+    if (instance && instance !== state.instanceId) { recovery = null; reload(ping); return; }
     const reachable = instance === state.instanceId;
     if (!repaint && recovery.reachable === reachable) return;
     recovery.reachable = reachable;
@@ -55,14 +56,20 @@ export function observeUpdateActivation(doc, origin, reload) {
   const follow = async state => {
     if (disposed || following || doc.xrbPanelRestarting) return;
     following = true;
-    doc.xrbPanelRestarting = true; doc.xrbStatusBar?.syncBlocked();
-    show({ title: `${state.message} Restarting…`, message: 'This page will reload when the panel is ready.', timeoutMs: 0 });
+    // The label stands in for the old notice and dialog: the page stays as it is until the new panel is ready.
+    closeNotice();
+    beginAway(doc);
     const result = await waitForRestart(origin, state);
     if (disposed) return;
-    if (result.state === 'ready') { reload(); return; }
+    if (result.state === 'ready') {
+      // Resuming in place ends the wait for this document too; a reload carries the label to the new page.
+      await reload(result.ping);
+      if (!doc.xrbPanelRestarting) { current = null; following = false; shown = ''; }
+      return;
+    }
     current = null; following = false;
-    doc.xrbPanelRestarting = false; doc.xrbStatusBar?.syncBlocked();
-    recovery = { state, detail: result.message.replace('Close this dialog and choose Restart to try again.', '').trim() };
+    endAway(doc);
+    recovery = { state, detail: result.message.replace('Choose Restart to try again.', '').trim() };
     await checkRecovery();
   };
 

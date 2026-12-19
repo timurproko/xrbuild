@@ -199,7 +199,7 @@ canonical selected workspace. Commit-only Update receipts in core Git metadata a
 A cannot prove that workspace B has a host or plugins. Missing or stale output is rebuilt, including a missing host
 on a workspace-scoped retry. Component readiness is also rechecked; no source refusal undoes another source's pull.
 
-A successful panel Update that changes loaded code restarts the panel in place when idle and reloads the page.
+A successful panel Update that changes loaded code restarts the panel in place when idle and swaps the page behind the **Reloading automatically…** label.
 If an app is running, **Restart now** confirms stopping that app to restart; **Later** dismisses the notice and
 leaves the app running. Restart still happens after Stop, even if you reload or navigate away. Neither automatic
 restart nor that confirmation interrupts blocking maintenance. If workspace plugins need the fresh panel after a
