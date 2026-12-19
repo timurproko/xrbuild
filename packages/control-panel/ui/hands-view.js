@@ -100,7 +100,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       for (const { axis, from, to } of jointAxisSegments(hand.keypoints, rotations, .012)) {
         for (const end of [from, to]) {
           if (vertices >= AXIS_VERTICES) break;
-          const world = panel.pointToWorld({ x: end[0], y: end[1], z: end[2] }, axisPoint);
+          const world = panel.pointToWorld(end, axisPoint);
           axisPositions.setXYZ(vertices, world.x, world.y, world.z); axisColors.setXYZ(vertices, ...AXIS_COLORS[axis]); vertices++;
         }
       }

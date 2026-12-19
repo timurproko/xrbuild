@@ -1,6 +1,6 @@
 /**
  * The three short axes of every joint's frame, for the viewer's Joint axes display.
- * `points` are joint positions, `rotations` the matching [x, y, z, w] quaternions in the same space.
+ * `points` are joint positions as [x, y, z], `rotations` the matching [x, y, z, w] quaternions in the same space.
  * Returns one entry per axis: `{ joint, axis (0 x, 1 y, 2 z), from, to }`; a joint with no rotation draws nothing.
  */
 export function jointAxisSegments(points, rotations, length) {
@@ -17,7 +17,7 @@ export function jointAxisSegments(points, rotations, length) {
     ];
     for (let axis = 0; axis < 3; axis++) {
       const a = axes[axis];
-      segments.push({ joint, axis, from: [p.x, p.y, p.z], to: [p.x + a[0] * length, p.y + a[1] * length, p.z + a[2] * length] });
+      segments.push({ joint, axis, from: [p[0], p[1], p[2]], to: [p[0] + a[0] * length, p[1] + a[1] * length, p[2] + a[2] * length] });
     }
   }
   return segments;
