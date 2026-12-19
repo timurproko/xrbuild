@@ -14,6 +14,8 @@ import type { HandProviderKey } from './hand-providers.ts';
  * `owner`: an app's own Custom values (the project id), hidden from every preset list: an edit or a deletion in that
  * app's Hands dialog lands there, so no other app's values and not the workspace's Custom values or choice move.
  */
+// A library write must not change a preset's stored correction: it is checked here and kept as read, and readers normalise it.
+const validatedCorrection = (value: unknown): CorrectionChoice => (correctionChoice(value), value as CorrectionChoice);
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: CorrectionChoice; owner?: string }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId, APP_CUSTOM_HANDS } from './hand-preset-id.ts';
@@ -40,7 +42,7 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
     const name = nameOf(value.name);
     if (value.owner === undefined) { if (names.has(name)) throw new Error('Duplicate preset name'); ids.add(value.id); names.add(name); }
     else { owned.add(value.id); owners.add(value.owner); }
-    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing), correction: correctionChoice(value.correction) };
+    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing), correction: validatedCorrection(value.correction) };
   });
   // The workspace selects, orders and lists only its own presets; an app's Custom values stay out of them.
   if (!ids.has(raw.selected)) throw new Error('Selected preset is missing');

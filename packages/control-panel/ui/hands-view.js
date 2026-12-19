@@ -69,6 +69,11 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   axisLines.name = 'joint-axes'; axisLines.visible = false; axisLines.frustumCulled = false; axisLines.renderOrder = 21;
   scene.add(axisLines);
   const AXIS_COLORS = [[1, .25, .25], [.25, 1, .35], [.3, .5, 1]];
+  // Two hands, 21 joints, three axes, two ends: the buffers are made once and refilled, never reallocated per frame.
+  const AXIS_VERTICES = 2 * 21 * 3 * 2, axisPoint = new THREE.Vector3();
+  const axisPositions = new THREE.BufferAttribute(new Float32Array(AXIS_VERTICES * 3), 3), axisColors = new THREE.BufferAttribute(new Float32Array(AXIS_VERTICES * 3), 3);
+  axisPositions.setUsage(THREE.DynamicDrawUsage); axisColors.setUsage(THREE.DynamicDrawUsage);
+  axisLines.geometry.setAttribute('position', axisPositions); axisLines.geometry.setAttribute('color', axisColors); axisLines.geometry.setDrawRange(0, 0);
   let showRaw = false, showAxes = false, rawComparison = null;
   let appearance = null, correctiveColor = '#facc15', tinted = false;
   const correcting = () => correctionLoader.layers.length > 0 && !recordedSession;
@@ -87,17 +92,22 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   let correctionConfiguration = '', correctionRequest = 0;
   function closeMesh() { meshClient?.close(); meshClient = null; meshDescriptor = null; visual.disposeMeshes(); }
   function drawAxes(comparison) {
-    const positions = [], colors = [];
-    for (const hand of comparison ? currentHands.filter(h => h.lastSeen === comparison.capturePageMs) : []) {
+    if (!comparison) { axisLines.visible = false; return; }
+    let vertices = 0;
+    for (const hand of currentHands.filter(h => h.lastSeen === comparison.capturePageMs)) {
       const rotations = comparison.hands.find(p => p.id === hand.id)?.jointRotations;
       if (!rotations) continue;
       for (const { axis, from, to } of jointAxisSegments(hand.keypoints, rotations, .012)) {
-        for (const end of [from, to]) { const world = panel.pointToWorld({ x: end[0], y: end[1], z: end[2] }, new THREE.Vector3()); positions.push(world.x, world.y, world.z); colors.push(...AXIS_COLORS[axis]); }
+        for (const end of [from, to]) {
+          if (vertices >= AXIS_VERTICES) break;
+          const world = panel.pointToWorld({ x: end[0], y: end[1], z: end[2] }, axisPoint);
+          axisPositions.setXYZ(vertices, world.x, world.y, world.z); axisColors.setXYZ(vertices, ...AXIS_COLORS[axis]); vertices++;
+        }
       }
     }
-    axisLines.visible = positions.length > 0;
-    axisLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    axisLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    axisLines.geometry.setDrawRange(0, vertices);
+    axisPositions.needsUpdate = axisColors.needsUpdate = true;
+    axisLines.visible = vertices > 0;
   }
   function clearHands() { axisLines.visible = false; rawComparison = null; rawVisual.visible = false; rawVisual.update([], panel); currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
   ingress.onReset = clearHands;

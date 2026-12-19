@@ -9,8 +9,8 @@ export const correctionKey = (v: HandProviderKey) => `${v.owner}/${v.id}`;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** One layer of the skeleton stack: which module, whether it runs, and its saved settings (null: the module's defaults). */
 export interface CorrectionLayer { key: HandProviderKey; enabled: boolean; settings: { version: number; values: Record<string, unknown> } | null }
-/** Preset correction, format 2: the skeleton layers in run order. Format 1 (one selected module) reads as a stack of one. */
-export interface CorrectionChoice { version: 2; layers: CorrectionLayer[] }
+/** Preset correction, format 2: the skeleton layers in run order, and `stored`: the settings of modules no layer uses now, kept so removing or replacing a layer never loses its values. Format 1 (one selected module) reads as a stack of one. */
+export interface CorrectionChoice { version: 2; layers: CorrectionLayer[]; stored?: Record<string, NonNullable<CorrectionLayer['settings']>> }
 const CONSTRAINTS_KEY = 'core/constraints';
 const MAX_LAYERS = 2;
 /** A layer's place in the fixed run order: Smoothing and the other filters first, the post-filter Constraints layer after. */
@@ -26,13 +26,16 @@ export function correctionChoice(value: unknown): CorrectionChoice {
   if (value === undefined) return { version: 2, layers: [] };
   if (!object(value) || Buffer.byteLength(JSON.stringify(value)) > 8192) throw new HttpError(409, 'Invalid correction settings');
   let layers: CorrectionLayer[];
+  const stored: Record<string, NonNullable<CorrectionLayer['settings']>> = {};
   if (value.version === 1) {
     if (value.selected !== null && !validHandProviderKey(value.selected) || value.enabled !== undefined && typeof value.enabled !== 'boolean' || !object(value.settings)) throw new HttpError(409, 'Invalid correction settings');
     for (const [key, entry] of Object.entries(value.settings)) if (!keyPattern.test(key) || !object(entry)) throw new HttpError(409, 'Invalid correction settings record');
     const settings = value.settings as Record<string, unknown>, selected = value.selected as HandProviderKey | null;
+    for (const [key, entry] of Object.entries(settings)) if (!selected || key !== correctionKey(selected)) stored[key] = layerSettings(key, entry)!;
     layers = selected ? [{ key: selected, enabled: value.enabled !== false, settings: settings[correctionKey(selected)] ? layerSettings(correctionKey(selected), settings[correctionKey(selected)]) : null }] : [];
   } else if (value.version === 2) {
-    if (!Array.isArray(value.layers) || value.layers.length > MAX_LAYERS) throw new HttpError(409, 'Invalid correction settings');
+    if (!Array.isArray(value.layers) || value.layers.length > MAX_LAYERS || value.stored !== undefined && !object(value.stored)) throw new HttpError(409, 'Invalid correction settings');
+    for (const [key, entry] of Object.entries(value.stored ?? {})) { if (!keyPattern.test(key)) throw new HttpError(409, 'Invalid correction settings record'); stored[key] = layerSettings(key, entry)!; }
     layers = value.layers.map((raw: unknown) => {
       if (!object(raw) || !validHandProviderKey(raw.key) || typeof raw.enabled !== 'boolean') throw new HttpError(409, 'Invalid correction layer');
       return { key: raw.key, enabled: raw.enabled, settings: raw.settings === null || raw.settings === undefined ? null : layerSettings(correctionKey(raw.key), raw.settings) };
@@ -40,7 +43,8 @@ export function correctionChoice(value: unknown): CorrectionChoice {
   } else throw new HttpError(409, 'Invalid correction settings');
   const places = layers.map(l => slotOf(correctionKey(l.key)));
   if (new Set(places).size !== places.length) throw new HttpError(409, 'Invalid correction settings');
-  return { version: 2, layers: layers.sort((a, b) => slotOf(correctionKey(a.key)) - slotOf(correctionKey(b.key))) };
+  for (const l of layers) delete stored[correctionKey(l.key)];
+  return { version: 2, layers: layers.sort((a, b) => slotOf(correctionKey(a.key)) - slotOf(correctionKey(b.key))), ...(Object.keys(stored).length ? { stored } : {}) };
 }
 /** The layers a run applies: enabled ones, in run order. */
 export const runningCorrectionLayers = (choice: CorrectionChoice): CorrectionLayer[] => choice.layers.filter(l => l.enabled);
@@ -75,7 +79,10 @@ export async function saveCorrectionChoice(core: string, workspace: string, regi
     // Another layer of the same place gives way; the run order is Smoothing first whatever the order saved.
     const kept = layer ? previous.layers.filter(l => correctionKey(l.key) !== correctionKey(layer) && (!entry || slot(l.key) !== slot(entry.key))) : [];
     const layers = [...kept, ...(entry ? [entry] : [])].sort((a, b) => slot(a.key) - slot(b.key));
-    const correction: CorrectionChoice = { version: 2, layers };
+    // Every module's settings stay saved: a layer taken out or replaced moves its values to `stored`, as format 1's per-module map did.
+    const all = { ...previous.stored, ...Object.fromEntries(previous.layers.filter(l => l.settings).map(l => [correctionKey(l.key), l.settings!])) };
+    for (const l of layers) delete all[correctionKey(l.key)];
+    const correction: CorrectionChoice = { version: 2, layers, ...(Object.keys(all).length ? { stored: all } : {}) };
     correctionChoice(correction); return { provider: state.exists ? state.provider : initialProvider, correction };
   });
 }

@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
+import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
 import { correctionChoice } from '../src/hand-correction-state.ts';
 import { HandCorrectionArtifacts } from '../src/hand-correction-artifacts.ts';
 import { portableCorrectionWarning } from '../src/hand-package-support.ts';
@@ -93,4 +94,28 @@ test('Build and Publish leave every running layer out and say which', () => {
   assert.match(portableCorrectionWarning({ ...both, layers: [both.layers[0], { ...both.layers[1], enabled: false }] })!, /^Correction core\/experimental-refiner is not carried/);
   assert.equal(portableCorrectionWarning({ ...both, layers: both.layers.map(l => ({ ...l, enabled: false })) }), null);
   assert.equal(portableCorrectionWarning(undefined), null);
+});
+
+// Intent: no module's saved values are lost by removing or replacing a layer (format 1 kept a settings map for every module).
+test('values of a layer taken out stay saved, and a format 1 preset keeps the values of its other modules', async t => {
+  const s = await serve(t, v1({ correction: { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } } }));
+  const read = async () => (await s.request('GET', undefined, '?presetId=p-old')).data;
+  const first = await read();
+  assert.deepEqual(first.choice.stored, { 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } });
+  const removed = await s.request('PUT', { presetId: 'p-old', revision: first.revision, registryRevision: first.registryRevision, layer: smoothing, selected: null });
+  assert.deepEqual(removed.data.choice.layers, []);
+  assert.deepEqual(Object.keys(removed.data.choice.stored).sort(), ['core/constraints', 'core/experimental-refiner'], 'the removed layer keeps its values');
+  assert.deepEqual(removed.data.choice.stored['core/experimental-refiner'].values, { predictionMs: 20 });
+});
+
+// Intent: only editing correction rewrites it as format 2; a write elsewhere in the presets library leaves every preset's stored correction as it was.
+test('renaming a preset leaves a format 1 correction in the file untouched', async t => {
+  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } };
+  const s = await serve(t, v1({ correction }));
+  const file = path.join(s.workspace, 'config/hands/presets.json');
+  const { revision } = await readHandPresetsState(s.core, s.workspace);
+  await mutateHandPresets(s.core, s.workspace, 'rename', 'p-old', { name: 'Renamed', revision });
+  const saved = JSON.parse(await fs.readFile(file, 'utf8')).presets[0];
+  assert.equal(saved.name, 'Renamed');
+  assert.deepEqual(saved.correction, correction);
 });

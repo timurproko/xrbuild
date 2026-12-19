@@ -19,7 +19,7 @@ export function projectSlot(data, slot) {
   const layer = data.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot) ?? null;
   const delivery = data.delivery && { ...data.delivery, owner: null, id: null, ...(layer && data.delivery.layers?.includes(keyOf(layer.key)) ? { owner: layer.key.owner, id: layer.key.id } : {}) };
   return { ...data, plugins: data.plugins.filter(p => slotOf(keyOf(p)) === slot),
-    choice: { version: 1, selected: layer?.key ?? null, ...(layer ? { enabled: layer.enabled } : {}), settings: layer?.settings ? { [keyOf(layer.key)]: layer.settings } : {} }, delivery };
+    choice: { version: 1, selected: layer?.key ?? null, ...(layer ? { enabled: layer.enabled } : {}), settings: { ...data.choice?.stored, ...(layer?.settings ? { [keyOf(layer.key)]: layer.settings } : {}) } }, delivery };
 }
 
 /**
@@ -34,20 +34,15 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   const find = id => container.querySelector(`#${id}`);
   const smoothingRoot = find('hands-correction-root'), constraintsRoot = find('hands-constraints-root'), meshRoot = find('hands-postprocessing-root');
   const picker = find('hands-layer-picker'), pickerValue = find('hands-layer-value'), none = find('hands-post-empty'), empty = find('hands-layers-empty');
-  // Both skeleton cards read the same saved stack: one request serves both, and a save makes the next read fresh.
-  let inflight = new Map(), latest = null;
-  const sharedLoad = presetId => {
-    const k = presetId ?? '';
-    if (!inflight.has(k)) inflight.set(k, correctionOptions.load(presetId).finally(() => inflight.delete(k)));
-    return inflight.get(k);
-  };
+  // Each skeleton card reads the stack for itself: a card's commit must never reuse a read that began before another card's write.
+  let latest = null;
   const shown = { smoothing: null, constraints: null };
   const reportLayers = () => correctionOptions.onLayer?.(shown.constraints ?? shown.smoothing, { ...shown });
   const slotEditor = (slot, root, swatchId) => {
-    const sent = result => { inflight = new Map(); latest = { ...latest, ...result }; return projectSlot(latest, slot); };
+    const sent = result => { latest = { ...latest, ...result }; return projectSlot(latest, slot); };
     const own = () => latest?.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot)?.key ?? SLOT_DEFAULT[slot];
     return mountHandsPostprocessing(root, { ...correctionOptions, correction: true, swatchId,
-      load: async presetId => { latest = await sharedLoad(presetId); return projectSlot(latest, slot); },
+      load: async presetId => { latest = await correctionOptions.load(presetId); return projectSlot(latest, slot); },
       save: async body => sent(await correctionOptions.save({ ...body, layer: body.selected ?? own() })),
       retry: async body => sent(await correctionOptions.retry(body)),
       onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(shown[slot])) return; shown[slot] = layer; reportLayers(); } });

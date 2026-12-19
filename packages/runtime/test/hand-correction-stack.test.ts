@@ -34,7 +34,9 @@ test('the order given does not change the run order, and both layers run', () =>
 test('taking a layer out of the list stops only that layer', () => {
   const r = rig();
   r.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], () => 0);
+  const kept = r.ingress.constraintsStage;
   r.ingress.configureCorrectionLayers([{ module: constraints }], () => 0);
+  assert.equal(r.ingress.constraintsStage, kept, 'the surviving layer is the same running stage');
   assert.equal(r.ingress.correctionStage, null);
   assert.ok(r.ingress.constraintsStage);
   r.ingress.configureCorrectionLayers([{ module: pose }], () => 0);
@@ -44,17 +46,32 @@ test('taking a layer out of the list stops only that layer', () => {
   assert.equal(r.ingress.correctionStage, null); assert.equal(r.ingress.constraintsStage, null);
 });
 
-test('both layers spend one 2 ms allowance: 1.2 ms each is within it alone, over it together', () => {
-  const alone = rig(), together = rig();
-  // Each layer's timed call spans one clock step of 1.2 ms, so one layer fits the allowance and two do not.
-  let clock = 0; const tick = () => (clock += 1.2);
+test('both layers spend one 2 ms allowance: Constraints, the later layer, is bypassed, then latched, while Smoothing stays active', () => {
+  // Every timed call spans one clock step of 0.4 ms. Smoothing also burns 1.5 ms inside its call (1.9 ms in all, within the
+  // allowance alone), which leaves Constraints 0.1 ms: its calls fit alone (0.4 ms each) and overrun after Smoothing.
+  const single = frames.filter(f => f.hands.length === 1).slice(0, 8);
+  assert.ok(single.length >= 6);
+  let clock = 0; const tick = () => (clock += 0.4);
+  const slowSmoothing: typeof pose = { ...pose, create: (...args: Parameters<typeof pose.create>) => {
+    const instance = pose.create(...args);
+    return { ...instance, process: (input: Parameters<typeof instance.process>[0]) => { clock += 1.5; return instance.process(input); } };
+  } };
+  const push = (r: ReturnType<typeof rig>, n: number) => { const f = single[n]!; r.ingress.push('native', f, f.captureTimeMs + 5); };
+  const alone = rig(), together = rig(), smoothingAlone = rig();
   alone.ingress.configureCorrectionLayers([{ module: constraints }], tick);
-  together.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], tick);
-  run(alone);
-  assert.equal(alone.ingress.constraintsStage!.state.state, 'active');
-  run(together);
-  const states = [together.ingress.correctionStage!.state.state, together.ingress.constraintsStage!.state.state];
-  assert.ok(states.includes('failed') || states.includes('bypassed'), `states ${states.join(', ')}`);
+  smoothingAlone.ingress.configureCorrectionLayers([{ module: slowSmoothing }], tick);
+  together.ingress.configureCorrectionLayers([{ module: slowSmoothing }, { module: constraints }], tick);
+  single.forEach((_, n) => {
+    push(alone, n); push(smoothingAlone, n);
+    assert.equal(alone.ingress.constraintsStage!.state.state, 'active', `Constraints alone, push ${n}`);
+    assert.equal(smoothingAlone.ingress.correctionStage!.state.state, 'active', `Smoothing alone, push ${n}`);
+  });
+  const states: string[] = [];
+  single.slice(0, 4).forEach((_, n) => {
+    push(together, n); states.push(together.ingress.constraintsStage!.state.state);
+    assert.equal(together.ingress.correctionStage!.state.state, 'active', `Smoothing is not charged for the overrun, push ${n}`);
+  });
+  assert.deepEqual(states, ['bypassed', 'bypassed', 'failed', 'failed']);
 });
 
 test('the viewer comparison with both layers draws the constrained joints and carries the joint rotations', () => {

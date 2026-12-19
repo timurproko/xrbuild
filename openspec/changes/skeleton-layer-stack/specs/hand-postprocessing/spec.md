@@ -32,7 +32,7 @@ Enabled skeleton layers SHALL activate and be delivered as one stack that live c
 
 #### Scenario: One layer switched off
 - **WHEN** one of two layers is switched off during a run
-- **THEN** only that layer stops and the other keeps running without resetting tracked hands
+- **THEN** only that layer stops and the other keeps running as the same stage; tracked hands restart once, as at any layer change, and editing a layer's values alone resets nothing
 
 ### Requirement: Build omits every skeleton layer
 
