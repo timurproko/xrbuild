@@ -289,6 +289,12 @@ s.server.listen(${port}, '127.0.0.1');`;
 async function panelHandoff(workspace: string): Promise<{ gapMs: number; failures: number }> {
   const port = await new Promise<number>((resolve, reject) => { const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => { const address = probe.address() as net.AddressInfo; probe.close(() => resolve(address.port)); }); });
   const origin = `http://127.0.0.1:${port}`;
+  const home = process.env.XRB_HOME, local = process.env.LOCALAPPDATA;
+  const snapshot = process.env.XRB_DEV_SNAPSHOT, identity = process.env.XRB_DEV_IDENTITY_STORE;
+  process.env.XRB_HOME = workspace;
+  process.env.LOCALAPPDATA = path.join(ROOT, 'local-data');
+  delete process.env.XRB_DEV_SNAPSHOT;
+  delete process.env.XRB_DEV_IDENTITY_STORE;
   const supervisor = createHandoffSupervisor({ port, repo: core, workspace, projects: workspace });
   try {
     await supervisor.start();
@@ -311,7 +317,13 @@ async function panelHandoff(workspace: string): Promise<{ gapMs: number; failure
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     throw new Error(`The replacement did not answer within 120 s (${failures} failed probes)`);
-  } finally { await supervisor.close(); }
+  } finally {
+    await supervisor.close();
+    if (home === undefined) delete process.env.XRB_HOME; else process.env.XRB_HOME = home;
+    if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local;
+    if (snapshot === undefined) delete process.env.XRB_DEV_SNAPSHOT; else process.env.XRB_DEV_SNAPSHOT = snapshot;
+    if (identity === undefined) delete process.env.XRB_DEV_IDENTITY_STORE; else process.env.XRB_DEV_IDENTITY_STORE = identity;
+  }
 }
 
 let failure: unknown = null;

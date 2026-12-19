@@ -95,9 +95,12 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
       try {
         await prepare(replacement);
         while (!closing) {
+          const idle = await request(old, { type: 'transfer-check' }, ['transfer-idle', 'transfer-busy']);
+          if (idle.type === 'transfer-busy') { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           front.select(null);
-          await front.drain();
+          const drained = await front.drain(250);
           if (closing) return;
+          if (!drained) { front.select(activePort); await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           const result = await request(old, { type: 'transfer' }, ['transfer-ready', 'transfer-busy']);
           if (result.type === 'transfer-ready') { locked = true; break; }
           front.select(activePort);

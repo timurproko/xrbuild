@@ -39,6 +39,14 @@ test('approved warm handoff prepares a replacement process before creating its p
   });
   assert.equal(status, 200);
   assert.equal((await restarting)[0].type, 'restart');
+  const checked = readMessage();
+  worker.send({ type: 'transfer-check' });
+  assert.equal((await checked)[0].type, 'transfer-idle');
+  const ping = await new Promise<number | undefined>((resolve, reject) => {
+    const request = http.get({ host: '127.0.0.1', port: message.port, path: '/api/ping', headers: { host: `127.0.0.1:${publicPort}` } }, response => { response.resume(); resolve(response.statusCode); });
+    request.once('error', reject);
+  });
+  assert.equal(ping, 200);
   const transferred = readMessage();
   worker.send({ type: 'transfer' });
   assert.equal((await transferred)[0].type, 'transfer-ready');

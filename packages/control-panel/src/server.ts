@@ -1200,7 +1200,7 @@ export function findStaleShortcutPanel(port: number, marker: ShortcutLaunch, ser
 }
 
 function stopStaleShortcutPanel(pid: number): Promise<void> {
-  return new Promise((resolve) => execFile('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true }, () => resolve()));
+  return new Promise((resolve, reject) => execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, error => error ? reject(error) : resolve()));
 }
 
 /** Stops a verified stale shortcut panel and waits until its loopback port is free. */
@@ -1208,7 +1208,7 @@ export async function recoverStaleShortcutPanel(port: number, options: ShortcutR
   const serverPath = options.serverPath ?? path.resolve(process.argv[1] ?? '');
   const pid = await (options.find ?? findStaleShortcutPanel)(port, options.marker, serverPath);
   if (!pid) return false;
-  await (options.stop ?? stopStaleShortcutPanel)(pid);
+  try { await (options.stop ?? stopStaleShortcutPanel)(pid); } catch { return false; }
   const inspect = options.probe ?? probePanel;
   const until = Date.now() + (options.timeoutMs ?? 5_000);
   while (Date.now() < until) {

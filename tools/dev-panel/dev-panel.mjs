@@ -114,7 +114,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port), [DEV_IDENTITY_ENV]: store.root };
     const server = path.join(core, 'packages/control-panel/src/server.ts');
     const childArgs = [server, `--workspace=${snapshot.workspace}`, `--projects=${snapshot.workspace}`, ...(flags.has('--open') ? ['--open'] : [])];
-    // The wrapper keeps the lease through in-panel restarts. Exit 75 is reserved for that handoff.
+    // The front keeps the lease during warm restarts; exit 75 remains compatible with older serving children.
     let code;
     do {
       console.log(`[dev-panel] Running this core on http://127.0.0.1:${port}/; settings/home isolated under ${snapshot.root}`);

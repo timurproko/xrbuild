@@ -9,14 +9,14 @@ export function createPanelFront(port: number) {
   const upgrades = new Set<Duplex>();
   const events = new EventEmitter();
   let inFlight = 0;
-  const drained = new Set<() => void>();
+  const drained = new Set<(complete: boolean) => void>();
   function track() {
     inFlight++;
     let complete = false;
     return () => {
       if (complete) return;
       complete = true;
-      if (--inFlight === 0) { for (const resolve of drained) resolve(); drained.clear(); }
+      if (--inFlight === 0) { for (const resolve of drained) resolve(true); drained.clear(); }
     };
   }
   function dispatch(run: (port: number) => void, closed: (remove: () => void) => void) {
@@ -67,7 +67,12 @@ export function createPanelFront(port: number) {
   });
   return {
     events,
-    drain: () => inFlight === 0 ? Promise.resolve() : new Promise<void>(resolve => drained.add(resolve)),
+    drain: (timeoutMs = 0) => inFlight === 0 ? Promise.resolve(true) : new Promise<boolean>(resolve => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (complete: boolean) => { clearTimeout(timer); drained.delete(finish); resolve(complete); };
+      drained.add(finish);
+      if (timeoutMs) timer = setTimeout(() => finish(false), timeoutMs);
+    }),
     listen: () => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); }),
     select(target: number | null) {
       backend = target;
