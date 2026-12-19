@@ -85,7 +85,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
   assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and Camera Projection keep their act- ids on Run');
-  assert.match(app, /general: generalModel\(rp\)/, 'the remaining Run fields are Settings\' GENERAL section');
+  assert.match(app, /general: generalModel\(rp, \{ renderShown: !!render \}\)/, 'the remaining Run fields are Runtime\'s GENERAL section');
   assert.match(declarations, /id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors'/);
   assert.match(general, /<div className="settings-grid xrb-field-grid inline runtime-settings">[\s\S]*registerSection\(\{ key: 'general', title: 'General'/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);

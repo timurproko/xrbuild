@@ -3777,9 +3777,10 @@ function renderSwitchModels(rp) {
 }
 
 /**
- * The Settings card is React (react/settings-card.tsx). It draws one model, built here from the panel's state: GENERAL,
- * MOUSE, HANDS, DEBUG and RENDER where the active Run platform applies them, then APP, always last. `p` is the app on the
- * tab shown, whose run lock applies; `rp` is the app as the Run tab shows it.
+ * The Runtime and Application cards are React (react/settings-card.tsx). They draw one model, built here from the panel's
+ * state: Runtime's GENERAL, MOUSE, HANDS, DEBUG and RENDER where the active Run platform applies them, and the Application
+ * card's tabs, always present. `p` is the app on the tab shown, whose run lock applies; `rp` is the app as the Run tab
+ * shows it.
  */
 const settingsView = { p: null, rp: null, hands: [], handsKey: '' };
 const settingsActions = {
