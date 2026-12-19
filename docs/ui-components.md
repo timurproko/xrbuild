@@ -95,7 +95,9 @@ How React and the existing scripts share a page:
   must redraw on that event so React's order follows the DOM's.
 - `ui/app.js` keeps the panel's state. Where it redraws a view it builds a plain model and publishes it to the view's store
   (`ui/react/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
-  inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them.
+  inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them. A remount drops
+  keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
+  app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
 
 ### Add a component

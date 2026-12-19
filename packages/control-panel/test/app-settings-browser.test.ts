@@ -361,6 +361,51 @@ test('a rejected App number shows one sentence-cased error drawn by the card, wi
   });
 });
 
+test('an App field focused while the panel is still loading keeps its focus, caret and typed keys through the plugin read redraw', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  // Intent: a person can click into a field before the panel's startup reads finish and type into it at once. The
+  // startup plugin read redraws the cards; that redraw used to drop the focus, so the first keys went nowhere.
+  const settings = [
+    { id: 'caption', label: 'Caption', type: 'text', default: 'Hello', maxLength: 40 },
+    { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60 },
+  ];
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: settings } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (js: string, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    // Each page load holds its first plugin read until the test releases it, so the field is focused inside that window.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const fetch = window.fetch;
+      let held = false;
+      window.fetch = (url, init) => {
+        if (held || String(url) !== '/api/plugins') return fetch(url, init);
+        held = true;
+        return new Promise(resolve => { window.releasePlugins = () => resolve(fetch(url, init)); });
+      };
+    }` });
+    const focusThenRedraw = async (field: string, focus: string) => {
+      await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
+      await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
+      await until(`!!${field} && !!window.releasePlugins`, 'the App card is drawn while the plugin read is held');
+      assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
+      await evaluate(`window.card = document.querySelector('#component-settings'); ${field}.focus(); ${focus}; window.releasePlugins()`);
+      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
+    };
+    const caption = `document.querySelector('[name="appSettings.caption"]')`;
+    await focusThenRedraw(caption, `${caption}.setSelectionRange(2, 2)`);
+    assert.deepEqual(await evaluate(`[document.activeElement === ${caption}, ${caption}.selectionStart, ${caption}.selectionEnd]`), [true, 2, 2]);
+    await send('Input.insertText', { text: 'XY' });
+    assert.equal(await evaluate(`${caption}.value`), 'HeXYllo');
+
+    const volume = `document.querySelector('[name="appSettings.volume"]')`;
+    await focusThenRedraw(volume, `${volume}.select()`);
+    assert.equal(await evaluate(`document.activeElement === ${volume}`), true);
+    await send('Input.insertText', { text: '7' });
+    assert.equal(await evaluate(`${volume}.value`), '7');
+  });
+});
+
 test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const names = ['one', 'two', 'three'];
   const appSettings = names.map(id => ({ id, label: id, type: 'text', default: '', maxLength: 400 }));
