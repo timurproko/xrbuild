@@ -1,0 +1,63 @@
+import http from 'node:http';
+import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import type { Duplex } from 'node:stream';
+
+export function createPanelFront(port: number) {
+  let backend: number | null = null, closing = false;
+  const waiting = new Set<(port: number) => void>();
+  const upgrades = new Set<Duplex>();
+  const events = new EventEmitter();
+  function dispatch(run: (port: number) => void, closed: (remove: () => void) => void) {
+    if (closing) return;
+    if (backend !== null) return run(backend);
+    waiting.add(run);
+    closed(() => waiting.delete(run));
+    events.emit('queued');
+  }
+  const server = http.createServer((req, res) => {
+    dispatch(target => {
+      if (res.destroyed) return;
+      const upstream = http.request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: req.headers, agent: false }, response => {
+        res.writeHead(response.statusCode ?? 502, response.headers);
+        response.on('error', () => res.destroy());
+        response.pipe(res);
+      });
+      upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      res.on('close', () => upstream.destroy());
+      req.pipe(upstream);
+    }, remove => res.once('close', remove));
+  });
+  server.on('upgrade', (req, socket, head) => {
+    upgrades.add(socket);
+    socket.once('close', () => upgrades.delete(socket));
+    dispatch(target => {
+      if (socket.destroyed) return;
+      const upstream = net.connect(target, '127.0.0.1', () => {
+        const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+        for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+        upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+        if (head.length) upstream.write(head);
+        socket.pipe(upstream).pipe(socket);
+      });
+      upstream.on('error', () => socket.destroy());
+      socket.on('error', () => upstream.destroy());
+      socket.on('close', () => upstream.destroy());
+    }, remove => socket.once('close', remove));
+  });
+  return {
+    events,
+    listen: () => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); }),
+    select(target: number | null) {
+      backend = target;
+      if (target !== null) for (const run of [...waiting]) { waiting.delete(run); run(target); }
+    },
+    close: () => new Promise<void>((resolve, reject) => {
+      closing = true;
+      waiting.clear();
+      for (const socket of upgrades) socket.destroy();
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    }),
+  };
+}
