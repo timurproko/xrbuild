@@ -224,6 +224,7 @@ in the project's `app.json`) and add them to `test/data/`.
 | `smoothing` | `{ minCutoff: 1.5, beta: 40, dCutoff: 3 }` | One Euro in metres; `false` = off |
 | `prediction`, `maxPredictionMs` | `true`, `50` | predict to display time |
 | `predictionVelocity` | `'window'` | newest raw motion, cut on stops; `'filter'` = One Euro derivative |
+| `rigid` | `true` | filter and predict the palm as one rigid frame and the joints relative to it, so the skeleton keeps its shape on fast moves; `false` = each coordinate on its own (needs `'window'` velocity) |
 | `velocityCutoffHz`, `predictionMinSpeed` | `8`, `0.05` | prediction velocity filter; no prediction below 5 cm/s, full above 10 |
 | `pinchEnterM`, `pinchExitM` | `0.0275`, `0.0325` | pinch hysteresis |
 | `pinchEnterFrames`, `pinchExitFrames` | `2`, `2` | tracking frames past a threshold |

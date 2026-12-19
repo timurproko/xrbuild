@@ -5,6 +5,7 @@
 // Everything here is in the panel frame (metres); the SDK converts to scene space.
 // Defaults are tuned by replaying rig recordings (test/tune.ts, test/hand-signal.test.ts).
 import { OneEuro, type OneEuroParams } from './one-euro.ts';
+import { RigidHandFilter } from './hand-rigid-filter.ts';
 import { ALL_CAPABILITIES, NUM_KEYPOINTS, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
 export const KP = {
@@ -22,6 +23,11 @@ export interface HandInputOptions {
    * value and zero when they disagree, so a stop ends the prediction at once; 'filter' = the One-Euro derivative
    */
   predictionVelocity?: 'window' | 'filter';
+  /**
+   * Filter and predict the palm as one rigid frame and every joint relative to it, so the skeleton keeps its shape
+   * while the hand moves; false: each coordinate on its own. Needs 'window' prediction velocity.
+   */
+  rigid?: boolean;
   /** low-pass cutoff of the 'window' velocity, Hz */
   velocityCutoffHz?: number;
   /** keypoints slower than this (m/s) are not predicted, faster than twice this fully; keeps a still hand still */
@@ -58,6 +64,7 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   prediction: true,
   maxPredictionMs: 50,
   predictionVelocity: 'window',
+  rigid: true,
   velocityCutoffHz: 8,
   predictionMinSpeed: 0.05,
   graceMs: 400,
@@ -211,6 +218,8 @@ interface Track {
   id: number;
   handedness: number;
   filters: OneEuro[];
+  /** the rigid-frame filter, when the default filter runs in rigid mode */
+  rigid: RigidHandFilter | null;
   raw: Vec3[];
   /** The joints as the source gave them (after correction before the SDK), which prediction velocity differences; `raw` may be finalized. */
   measured: Vec3[];
@@ -264,6 +273,8 @@ export class HandInput {
   private silentDepth = 0;
   /** Reconstruct causal input state without emitting historical application actions. */
   silently<T>(work: () => T): T { this.silentDepth++; try { return work(); } finally { this.silentDepth--; } }
+  /** The default filter runs on the palm frame; the options that read per-coordinate filter state keep the per-coordinate path. */
+  private get rigidMode(): boolean { return this.opts.rigid && this.opts.predictionVelocity === 'window'; }
   /** capture time of the newest HANDS message */
   private newestCapture = -Infinity;
   /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
@@ -289,22 +300,24 @@ export class HandInput {
       const isNew = !t;
       if (!t) {
         t = {
-          id: wire.id, handedness: wire.handedness, filters: [], raw: [], measured: [], smoothed: [],
+          id: wire.id, handedness: wire.handedness, filters: [], rigid: null, raw: [], measured: [], smoothed: [],
           velocity: zeros(NUM_KEYPOINTS), windowVelocity: zeros(NUM_KEYPOINTS),
           captureTime: capturePageMs, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
           lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
           distancePinch: false, pinchCount: 0, curlGrab: false, grabCount: 0, pinching: false, grabbing: false,
           edges: this.edgeTotals.get(wire.id) ?? this.newEdgeTotals(wire.id),
         };
-        if (this.opts.smoothing) for (let i = 0; i < NUM_KEYPOINTS * 3; i++) t.filters.push(new OneEuro(this.opts.smoothing));
+        if (this.opts.smoothing && !this.rigidMode) for (let i = 0; i < NUM_KEYPOINTS * 3; i++) t.filters.push(new OneEuro(this.opts.smoothing));
         this.tracks.set(wire.id, t);
       }
       const raw = wire.keypoints.map((p) => [p[0], p[1], p[2]] as Vec3);
       const track = t;
       track.correction = correction ? { policy: correction.policy, held: correction.held.get(wire.id) ?? [] } : undefined;
       const smoothing = this.opts.smoothing && correction?.policy !== 'owns-smoothing';
-      const hadVelocityState = observation !== undefined && track.windowVelocity.some(v => v[0] !== 0 || v[1] !== 0 || v[2] !== 0);
-      const windowUpdated = correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window' && this.updateWindowVelocity(track, raw, capturePageMs);
+      const rigid = this.rigidMode && correction?.policy !== 'owns-smoothing' ? track.rigid ??= new RigidHandFilter(this.opts.smoothing, this.opts.velocityCutoffHz, this.opts.predictionMinSpeed) : null;
+      const hadVelocityState = observation !== undefined && (rigid ? rigid.predicting : track.windowVelocity.some(v => v[0] !== 0 || v[1] !== 0 || v[2] !== 0));
+      const rigidOut = rigid?.push(raw, capturePageMs, { rates: true, smooth: !!smoothing }) ?? null;
+      const windowUpdated = rigidOut ? rigidOut.ratesUpdated : correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window' && this.updateWindowVelocity(track, raw, capturePageMs);
       if (observation !== undefined) {
         const previous = windowUpdated ? track.observation?.anchor ?? 0 : 0;
         // Accumulated velocity can use an older pose even if that callback had no trace identity.
@@ -321,7 +334,9 @@ export class HandInput {
       });
       track.lastSeen = capturePageMs;
       track.raw = raw; track.measured = raw;
-      if (smoothing) {
+      if (rigidOut?.smoothed) {
+        track.smoothed = rigidOut.smoothed;
+      } else if (smoothing) {
         track.smoothed = raw.map((p, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].filter(p[a], capturePageMs)) as Vec3);
         if (this.opts.predictionVelocity === 'filter') track.velocity = raw.map((_, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].velocity) as Vec3);
       } else {
@@ -477,7 +492,8 @@ export class HandInput {
     const coasting = t.lastSeen < this.newestCapture;
     const leadMs = this.opts.prediction && t.correction?.policy !== 'owns-smoothing' && !coasting ? Math.min(Math.max(displayPageMs - t.captureTime, 0), this.opts.maxPredictionMs) : 0;
     const k = leadMs / 1000;
-    const filtered = t.smoothed.map((p, i) => [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
+    const shift = t.rigid && k > 0 ? t.rigid.offsets(k) : null;
+    const filtered = t.smoothed.map((p, i) => shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] as Vec3 : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
     const keypoints = t.correction?.policy === 'pre-filter' ? restoreHandBoneLengths(filtered, t.raw) : filtered;
     const a = keypoints[KP.THUMB_TIP], b = keypoints[KP.INDEX_TIP];
     const { pinchOpenM: open, pinchEnterM: enter } = this.opts;
