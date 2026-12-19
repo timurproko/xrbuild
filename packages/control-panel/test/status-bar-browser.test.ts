@@ -124,10 +124,8 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
-      // (Closing a finished Rebuild that asked for a restart restarts too, asynchronously: let that restart's dialog open and
-      // settle, then close it. Maintenance never starts while a restart dialog is up, so the next case must begin without one.)
+      // (Closing a finished Rebuild that asked for a restart restarts too, asynchronously: let it settle so the next case begins without a restart under way.)
       await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`); await sleep(600);
-      await evaluate(`document.querySelector('[data-xrb-restart-dialog]')?.close()`);
       assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart is being followed before the next case');
     }
     await evaluate(`window.fetch=window.__fetch0`);

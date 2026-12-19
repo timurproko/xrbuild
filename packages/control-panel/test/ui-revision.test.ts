@@ -43,9 +43,18 @@ test('/api/ping reports ready once the first plugin discovery settled, and the r
   const settled = async () => { for (let i = 0; i < 200; i++) { if ((await ping()).ready === true) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never ready'); };
   const first = await ping();
   assert.equal(first.uiRevision, uiRevision(ui));
-  assert.equal(typeof first.ready, 'boolean');
+  assert.equal(first.ready, false, 'the first ping finds no settled discovery: it starts one and reports not ready');
   await settled(); // a ping alone starts the discovery: nothing else reads from a restarted panel yet
   assert.equal((await ping()).ready, true, 'stays ready');
   await fs.writeFile(path.join(ui, 'index.html'), '<!doctype html><p>changed');
-  assert.notEqual((await ping()).uiRevision, first.uiRevision);
+  const changedUi = (await ping()).uiRevision;
+  assert.notEqual(changedUi, first.uiRevision);
+  // Modules the panel serves from the core repository are part of what a page runs, though they are not in ui/.
+  const charts = path.join(root, 'core', 'packages', 'charts', 'src');
+  await fs.mkdir(charts, { recursive: true });
+  await fs.writeFile(path.join(charts, 'index.js'), 'export const a = 1;\n');
+  const withCharts = (await ping()).uiRevision;
+  assert.notEqual(withCharts, changedUi);
+  await fs.writeFile(path.join(charts, 'index.js'), 'export const a = 22;\n');
+  assert.notEqual((await ping()).uiRevision, withCharts);
 });

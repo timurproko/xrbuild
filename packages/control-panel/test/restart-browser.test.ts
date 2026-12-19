@@ -11,7 +11,8 @@ const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
 const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading automatically…'`;
 const labelGone = `(!${label} || ${label}.hidden)`;
-const noDialog = `!document.querySelector('dialog[open]')`;
+// Session closed is the page's own notice that its panel stopped answering; the external-preparation tests stop the panel first, so it can show briefly before the preparer answers.
+const noDialog = `!document.querySelector('dialog[open]:not([data-xrb-session-closed])')`;
 const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
   for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(50); }
   assert.fail(js);
@@ -32,7 +33,7 @@ test('explicit Restart shows the label and the preparation step past the old tim
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
-    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
+    assert.equal(await evaluate(`(()=>{const d=document.querySelector('dialog[open]:not([data-xrb-session-closed])');return d?d.textContent.replace(/\s+/g,' ').slice(0,300)+' '+(window.__dlg||''):'none'})()`), 'none', 'no dialog opens');
     await evaluate(`__advance=45000`); await sleep(700);
     assert.equal(await evaluate(labelShown), true, 'slow preparation is not failed');
     assert.equal(await evaluate(`!document.querySelector('[data-toast-id="panel-restart-failed"]')`), true);
@@ -57,7 +58,7 @@ test('a restart whose panel does not return in 30 s turns the label into the rea
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, labelShown);
-    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
+    assert.equal(await evaluate(`(()=>{const d=document.querySelector('dialog[open]:not([data-xrb-session-closed])');return d?d.textContent.replace(/\s+/g,' ').slice(0,300)+' '+(window.__dlg||''):'none'})()`), 'none', 'no dialog opens');
     await evaluate(`__advance=31000`);
     await until(evaluate, `!!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
     assert.equal(await evaluate(`${label}.hidden`), true, 'the label gives way to the notice');
@@ -95,7 +96,7 @@ test('Restart clicked while the panel is being prepared outside the browser foll
     // The open page still offers Restart (as the person saw), and the person clicks it.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
-    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
+    assert.equal(await evaluate(`(()=>{const d=document.querySelector('dialog[open]:not([data-xrb-session-closed])');return d?d.textContent.replace(/\s+/g,' ').slice(0,300)+' '+(window.__dlg||''):'none'})()`), 'none', 'no dialog opens');
     await sleep(600);
     assert.equal(await evaluate(`!document.querySelector('[data-toast-id="panel-restart-failed"]')`), true, 'a preparation is followed, not failed');
     await panel.finish();
@@ -113,7 +114,7 @@ test('an open page whose server goes into preparation shows the progress by itse
     await evaluate(`window.__staleMarker=true`);
     await panel.prepare();
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
-    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
+    assert.equal(await evaluate(`(()=>{const d=document.querySelector('dialog[open]:not([data-xrb-session-closed])');return d?d.textContent.replace(/\s+/g,' ').slice(0,300)+' '+(window.__dlg||''):'none'})()`), 'none', 'no dialog opens');
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'Restart gives its place to the label while preparing');
     await panel.finish();
     await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
@@ -201,6 +202,15 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     await until(evaluate, labelShown);
     const paused = await evaluate(`(()=>{const b=document.querySelector('.action-button');b.click();return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip,clicks:window.__clicks}})()`);
     assert.deepEqual(paused, { aria: 'true', tip: 'Waiting for the panel to reload', clicks: 0 });
+    // A control that sends to the panel: pressed while away it sends nothing, and nothing is kept to send later.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="send" class="action-button">Send</button>');
+      document.querySelector('#send').addEventListener('click',()=>{void fetch('/api/jobs');});`);
+    await evaluate(`document.querySelector('#send').click()`);
+    assert.deepEqual(await evaluate(`__sent`), [], 'nothing was sent while the panel was away');
+    // A button that never reaches the panel (Close, Cancel, Show log) keeps working.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="safe" class="action-button" data-away-safe>Close</button>')`);
+    await sleep(100);
+    assert.equal(await evaluate(`document.querySelector('#safe').getAttribute('aria-disabled')`), null, 'a local-only button is not paused');
     // A button the page draws while the panel is away is paused too.
     await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="late" class="action-button">Late</button>')`);
     await until(evaluate, `document.querySelector('#late').getAttribute('aria-disabled')==='true'`);
@@ -209,5 +219,26 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     const after = await evaluate(`(()=>{const b=document.querySelector('.action-button');return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip??null,late:document.querySelector('#late').getAttribute('aria-disabled')}})()`);
     assert.deepEqual(after, { aria: null, tip: null, late: null }, 'controls work again once the restart failed');
     assert.equal(await evaluate(`__clicks`), 0, 'the press while away never reached the control');
+    await evaluate(`document.querySelector('#send').click()`);
+    assert.deepEqual(await evaluate(`__sent`), ['/api/jobs'], 'the press after the failed restart sends once; the earlier press was not kept');
+  });
+});
+
+test('saved text goes back only into the same field: a position that now holds another field or a checkbox is left alone', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'restart-view-match' });
+  const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort() });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!document.querySelector('#example-text')`);
+    const result = await evaluate(`import('/view-state.js').then(({ viewPath, applyView }) => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="vs"><input name="a" value="kept-a"><input type="checkbox" name="b"><input name="c" value="kept-c"></div>');
+      const [a, box, c] = document.querySelectorAll('#vs input');
+      // Before the reload the page had a text field named "old" where the checkbox now stands.
+      const view = { fields: [{ path: viewPath(box), id: '', name: 'old', type: 'text', value: 'typed' }, { path: viewPath(a), id: '', name: 'a', type: 'text', value: 'typed-a' }] };
+      applyView(view, document);
+      return { a: a.value, boxValue: box.value, boxChecked: box.checked, c: c.value };
+    })`);
+    assert.deepEqual(result, { a: 'typed-a', boxValue: 'on', boxChecked: false, c: 'kept-c' });
   });
 });

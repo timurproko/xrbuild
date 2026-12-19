@@ -638,7 +638,7 @@ a normal in-panel Restart intentionally replaces only its serving child and keep
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
-An explicit Restart follows a responsive snapshot preparer's real (X/5) phase and named step (shown on the status-bar
+An explicit Restart follows a responsive snapshot preparer's real named step (shown on the status-bar
 label's hover) even if initial provisioning takes longer than 30 seconds. Only an explicit preparation failure or a
 missing replacement/preparer for the unavailable allowance shows the Restart failed notice (Restart and Close), with its
 recovery sentence fully wrapped. Once the new panel instance answers `/api/ping` with `ready: true`, the page swaps to it.
@@ -653,7 +653,9 @@ page would send meanwhile is refused, never queued. A restart that fails or take
 Restart failed notice with Restart and Close.
 
 `/api/ping` carries `ready` (true once the first plugin discovery after start settled; a ping starts it) and `uiRevision`
-(a hash of the served `ui/` files, `src/ui-revision.ts`). `waitForRestart` waits for `ready`. When the `uiRevision` the page
+(a hash of the served `ui/` files and the SDK, chart and viewer modules served from outside it, `src/ui-revision.ts`).
+`waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
+answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
 keeps its document, opens its event stream again and reads its data again (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text

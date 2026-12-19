@@ -40,7 +40,7 @@ export function saveView(doc = document) {
       at: Date.now(), path: win.location.pathname,
       page: { x: win.scrollX, y: win.scrollY },
       panes: scrolled(doc).map(el => ({ path: viewPath(el), top: el.scrollTop, left: el.scrollLeft })),
-      fields: typed().map(el => ({ path: viewPath(el), value: el.value })),
+      fields: typed().map(el => ({ path: viewPath(el), id: el.id, name: el.getAttribute('name') ?? '', type: el.localName === 'input' ? el.type : 'textarea', value: el.value })),
       focus: focus ? { path: viewPath(focus), start: focus.selectionStart ?? null, end: focus.selectionEnd ?? null } : null,
     };
     win.sessionStorage.setItem(VIEW_KEY, JSON.stringify(view));
@@ -59,6 +59,8 @@ export function takeView(doc = document) {
   } catch { return null; }
 }
 
+const sameField = (el, field) => isText(el) && el.id === field.id && (el.getAttribute('name') ?? '') === field.name
+  && (el.localName === 'input' ? el.type : 'textarea') === field.type;
 const find = (doc, path) => { try { return doc.querySelector(path); } catch { return null; } };
 
 /**
@@ -71,6 +73,8 @@ export function applyView(view, doc = document) {
   for (const field of view.fields ?? []) {
     const el = find(doc, field.path);
     if (!el) { complete = false; continue; }
+    // A path by position can land on another field when the page's files changed: only the same kind of field takes the text.
+    if (!sameField(el, field)) continue;
     if (el.value !== field.value) el.value = field.value;
   }
   for (const pane of view.panes ?? []) {

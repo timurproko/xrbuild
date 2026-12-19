@@ -4,7 +4,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {readToolLinks,validateToolLinks,TOOLS_FILE} from '../src/navigation.ts';
-import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel,replaceActiveDocument} from '../ui/navigation.js';
+import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel} from '../ui/navigation.js';
 import { MORE_ITEMS, STATUS_ITEMS } from '../ui/status-bar.js';
 const fixture={id:'tracker',label:'Hand Tracking',url:'http://127.0.0.1:5220/'};
 test('tool links are bounded local navigation metadata, not commands or credentials',()=>{
@@ -63,14 +63,12 @@ test('a request refused while the panel restarts is not reported as an error',as
 test('maintenance and job navigation are consumed once and only describe an action',()=>{
   const request=requestedNavigation('http://127.0.0.1:5182/?page=plugins&maintenance=rebuild&job=17&keep=1');assert.equal(request.page,'plugins');assert.equal(request.maintenance,'rebuild');assert.equal(request.job,17);assert.equal(request.cleanUrl,'http://127.0.0.1:5182/?keep=1');assert.equal(requestedNavigation(request.cleanUrl).maintenance,null);assert.equal(requestedNavigation(request.cleanUrl).job,null);assert.equal(requestedNavigation('http://127.0.0.1:5182/plugins/').page,'plugins');assert.equal(requestedNavigation('http://127.0.0.1:5182/settings/').page,'settings');assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=run-command&job=invalid').maintenance,null);assert.equal(requestedNavigation('http://127.0.0.1:5182/?job=0').job,null);assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=update').maintenance,'update');
 });
-test('restart recovery recognizes a new panel identity and replaces the same document URL',()=>{
+test('restart recovery recognizes a new panel identity',()=>{
   const old={pid:41,instanceId:'old'},replacement={app:'xrb-control-panel',pid:41,instanceId:'new'};
   assert.equal(isReplacementPanel(old,replacement),true,'a reused process id does not block identity recovery');
   assert.equal(isReplacementPanel(old,{...replacement,instanceId:'old'}),false);
   assert.equal(isReplacementPanel(old,{...replacement,app:'other'}),false);
   assert.equal(isReplacementPanel({pid:41},{app:'xrb-control-panel',pid:42}),true,'older restart responses retain the pid fallback');
-  let replaced='';const target={href:'http://127.0.0.1:5182/plugins/?keep=1',replace(url:string){replaced=url;}};
-  replaceActiveDocument(target);assert.equal(replaced,target.href);
 });
 test('menu keyboard skips separators and disabled items and Escape dismisses',()=>{
   const doc:{activeElement:unknown}={activeElement:null};const items=Array.from({length:3},(_,i)=>({disabled:i===1,hidden:false,focus(){doc.activeElement=this;}}));const menu={ownerDocument:doc,querySelectorAll(){return items;}} as unknown as HTMLElement;let closed=false;

@@ -37,9 +37,6 @@ function unmark(doc) {
 const states = new WeakMap();
 const stateOf = doc => { let s = states.get(doc); if (!s) states.set(doc, s = { away: false, observer: null, block: null }); return s; };
 
-/** Whether the panel is away (restarting) for this document. */
-export const isAway = (doc = document) => !!doc.xrbPanelRestarting;
-
 /** Starts waiting: label up, sending controls paused. Idempotent. */
 export function beginAway(doc = document, detail = '') {
   const state = stateOf(doc);
@@ -76,5 +73,3 @@ export function endAway(doc = document) {
   doc.xrbStatusBar?.syncBlocked();
 }
 
-/** A request that would go to the absent panel is refused here rather than sent or kept: the caller never queues it. */
-export const awayError = () => Object.assign(new Error('The panel is restarting'), { status: 503, data: { error: 'The panel is restarting' } });

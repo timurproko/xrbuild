@@ -1,5 +1,6 @@
-// A fingerprint of the browser files the panel serves from its ui folder. A page that survives a panel restart compares
-// the value from before and after: equal means the page it already runs is what the new server would serve.
+// A fingerprint of the browser files the panel serves: its ui folder and the modules it serves from elsewhere (the SDK,
+// the chart library, the three.js vendor files). A page that survives a panel restart compares the value from before
+// and after: equal means the page it already runs is what the new server would serve.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -20,14 +21,19 @@ function list(dir: string, base = dir, out: Listed[] = []): Listed[] {
  * Hash of every file's path and bytes. The bytes are read again only when a file's size or modification time moved, so
  * a ping polled during a restart costs one directory walk; a file touched without changing keeps the same revision.
  */
-export function uiRevision(uiDir: string): string {
+export function uiRevision(uiDir: string, served: readonly string[] = []): string {
   const files = list(uiDir);
-  const stamp = files.map(f => `${f.file}\0${f.size}\0${f.mtimeMs}`).join('\n');
-  const held = cache.get(uiDir);
+  // Served files outside the ui folder are named by their absolute path; one that is missing contributes nothing.
+  const outside: Listed[] = [];
+  for (const file of served) { try { const st = statSync(file); if (st.isFile()) outside.push({ file, size: st.size, mtimeMs: st.mtimeMs }); } catch { /* not served */ } }
+  const key = `${uiDir}\0${served.join('\0')}`;
+  const stamp = [...files, ...outside].map(f => `${f.file}\0${f.size}\0${f.mtimeMs}`).join('\n');
+  const held = cache.get(key);
   if (held?.stamp === stamp) return held.revision;
   const hash = createHash('sha256');
   for (const f of files) hash.update(f.file).update('\0').update(readFileSync(path.join(uiDir, f.file))).update('\0');
+  for (const f of outside) hash.update(f.file).update('\0').update(readFileSync(f.file)).update('\0');
   const revision = hash.digest('hex').slice(0, 16);
-  cache.set(uiDir, { stamp, revision });
+  cache.set(key, { stamp, revision });
   return revision;
 }

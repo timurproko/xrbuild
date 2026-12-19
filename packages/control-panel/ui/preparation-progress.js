@@ -46,7 +46,7 @@ export function preparationCard(doc = globalThis.document) {
         card.querySelector('#preparing-spinner').outerHTML = `<span class="xrb-progress-status-icon" data-state="failed" aria-hidden="true"><span class="xrb-progress-error">${iconSvg('error-circle')}</span></span>`;
         title.textContent = 'Preparation failed';
         const show = doc.createElement('button');
-        show.type = 'button'; show.id = 'preparing-show-log'; show.className = 'action-button'; show.textContent = 'Show log';
+        show.type = 'button'; show.id = 'preparing-show-log'; show.setAttribute('data-away-safe', ''); show.className = 'action-button'; show.textContent = 'Show log';
         show.addEventListener('click', () => { card.hidden = true; failure.reopen(); });
         step.after(show);
       }

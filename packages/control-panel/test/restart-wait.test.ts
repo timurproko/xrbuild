@@ -66,11 +66,11 @@ test('a replacement that has not finished its first plugin discovery is not read
   assert.deepEqual(result, { state: 'ready', ping: { ...replacement, ready: true, uiRevision: 'abc' } });
 });
 
-test('a replacement that never becomes ready fails after the unavailable allowance', async () => {
+test('a replacement that answers but stays not ready is swapped in after the discovery grace, never reported as failed', async () => {
   let time = 0;
   const result = await waitForRestart('http://127.0.0.1:5192', previous, {
     now: () => time, pause: async () => { time += 1000; }, read: async () => ({ ...replacement, ready: false }),
   });
-  assert.equal(result.state, 'failed');
-  assert.equal(time, 30000);
+  assert.equal(result.state, 'ready');
+  assert.equal(time, 11000, 'the first answer starts a 10 s grace; the next poll at 10 s later swaps');
 });

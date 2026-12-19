@@ -314,7 +314,8 @@ async function confirmable(path, body = {}) {
 }
 
 function report(e) {
-  if (isRestartingResponse(e)) return;
+  // The preparer that answers on the port while the panel restarts is part of the restart, not an error to show.
+  if (isRestartingResponse(e) || /^The panel is still being prepared/i.test(String(e?.message ?? ''))) return;
   if (isPluginDiscoveryPending(e)) {
     if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
     toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });

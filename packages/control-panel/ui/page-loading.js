@@ -1,6 +1,6 @@
 import { applyView, takeView } from './view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
-/** A Restart hands its overlay to the page it reloads: set just before the reload, read once by that page. */
+/** A Restart tells the page it reloads to show the Reloading label from its first paint: set just before the reload, read once by that page. */
 export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
 const RESTART_HANDOFF_MS = 120000;
 export function markRestartHandoff(view = globalThis) { try { view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now())); } catch { /* no storage: the page shows Loading */ } }

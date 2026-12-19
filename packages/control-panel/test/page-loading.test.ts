@@ -7,7 +7,7 @@ function fixture(resourcesReady: Promise<void> = Promise.resolve()) {
   let time=0,next=0;const timers=new Map<number,{at:number;fn:()=>void}>(),attributes=new Map<string,string>();
   const target={inert:false,setAttribute(key:string,value:string){attributes.set(key,value)},removeAttribute(key:string){attributes.delete(key)}};
   const indicator={hidden:true};const view={performance:{now:()=>time},setTimeout(fn:()=>void,delay:number){const id=++next;timers.set(id,{at:time+delay,fn});return id},clearTimeout(id:number){timers.delete(id)},addEventListener(){},removeEventListener(){}};
-  const doc={defaultView:view,readyState:'complete',querySelectorAll:()=>[target],images:[] as any[],fonts:{ready:Promise.resolve()}};
+  const doc={defaultView:view,readyState:'complete',querySelectorAll:()=>[target],querySelector:()=>null,images:[] as any[],fonts:{ready:Promise.resolve()}};
   const loading=createPageLoading({doc:doc as any,indicator:indicator as any,resourcesReady,sinceNavigation:false});
   return{loading,indicator,target,attributes,timers,doc,advance(ms:number){time+=ms;for(const [id,timer]of timers)if(timer.at<=time){timers.delete(id);timer.fn();}}};
 }

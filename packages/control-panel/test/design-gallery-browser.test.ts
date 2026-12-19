@@ -176,7 +176,7 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
     assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="rebuild-all"],#panel-menu [role=separator],#panel-restart,#host-rebuild,#host-rebuild-all,#panel-update')`),false);
     assert.ok(await evaluate(`[...document.querySelectorAll('#panel-menu [data-navigation]')].every(item=>item.href.startsWith(${JSON.stringify(other+'/')}))`),'menu links point at the panel origin');
     assert.deepEqual(await evaluate(`window.__maintenanceRequests`),[]);
-    assert.equal(await evaluate(`!!document.querySelector('body > [data-xrb-restart-dialog],body > [data-xrb-rebuild-dialog]')`),false);
+    assert.equal(await evaluate(`!!document.querySelector('body > [data-xrb-rebuild-dialog]')`),false);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);

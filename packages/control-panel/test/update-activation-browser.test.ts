@@ -188,7 +188,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     if (mode !== 'idle') {
       await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'non-blocking notice');
       assert.equal(await evaluate(`${notice}.dataset.tone`), 'info');
-      assert.equal(await evaluate("!!document.querySelector('[data-xrb-rebuild-dialog][open], [data-xrb-restart-dialog][open]')"), false);
+      assert.equal(await evaluate("!!document.querySelector('[data-xrb-rebuild-dialog][open]')"), false);
       assert.deepEqual(f.stopped, []);
       if (mode === 'later') {
         await evaluate(click('Later'));

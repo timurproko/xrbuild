@@ -52,7 +52,7 @@ test('button-less address-only Session closed preserves native Escape and automa
       buttons: [], spinner: false, icon: true, maintenance: ['more'], closedItem: false, moreUnavailable: 'true',
     });
     await fs.writeFile(path.join(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'), 'session-closed-after.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-restart-dialog][open]')`), false, 'no restart progress');
+    assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart progress');
     assert.equal(await evaluate(`document.querySelector('[data-xrb-session-closed]').matches(':modal')`), true, 'the page remains dimmed by the native modal');
     assert.equal(await evaluate(`document.activeElement===document.querySelector('[data-xrb-session-closed]')`), true, 'native focus handles the button-less modal');
     assert.equal(await evaluate(`(()=>{const e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});document.activeElement.dispatchEvent(e);return e.defaultPrevented})()`), false, 'no custom focus trap prevents Tab');
@@ -139,7 +139,7 @@ test('Restart that reaches neither the panel nor a preparation shows Session clo
     assert.deepEqual(action, { offered: true, enabled: true }, 'Restart is offered and enabled when activated');
     await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]')?.textContent==='Restart failed'`), false);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-restart-dialog][open]')`), false, 'the restart progress closed');
+    assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'the restart label cleared');
     assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false);
     assert.deepEqual((await evaluate(closedState)).maintenance, ['more']);
     // The panel answers again: the page reloads from it by itself.

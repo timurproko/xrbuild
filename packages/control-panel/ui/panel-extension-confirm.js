@@ -9,7 +9,7 @@ export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel
     const description = doc.createElement('p'); description.className = 'muted'; description.textContent = message;
     const row = doc.createElement('div'); row.className = 'row ask-buttons';
     const spacer = doc.createElement('span'); spacer.className = 'spacer';
-    const no = doc.createElement('button'); no.type = 'button'; no.className = 'action-button'; no.textContent = cancel;
+    const no = doc.createElement('button'); no.type = 'button'; no.className = 'action-button'; no.setAttribute('data-away-safe', ''); no.textContent = cancel;
     const yes = doc.createElement('button'); yes.type = 'button'; yes.className = `action-button${danger ? ' danger-solid' : ''}`; yes.textContent = ok;
     row.append(spacer, no, yes); form.append(header, description, row); dialog.append(form); doc.body.append(dialog);
     const previous = doc.activeElement;

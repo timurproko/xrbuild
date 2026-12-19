@@ -92,11 +92,9 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
 export function renderRemoteUpdate(menu, status) {
   menu.ownerDocument.xrbStatusBar?.set('update', { needed: !!status?.available, reason: updateReason(status) });
 }
-export function replaceActiveDocument(target=location){target.replace(target.href);}
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
 async function readPreparation(safe){try{const response=await fetch(new URL('/api/preparing',safe),{cache:'no-store',signal:AbortSignal.timeout(2000)});if(!response.ok)return null;const state=await response.json();return state?.preparing===true?state:null;}catch{return null;}}
 /** The label's hover text while a preparation runs: its current step, so the wait is never silent. */
-const preparationDetail=state=>`${preparationMessage(state)}`;
 /** The restart failed or took too long: the label gives way to the readable notice, with the one action that can help. */
 function restartFailed(message,origin){
   endAway(document);
@@ -105,8 +103,8 @@ function restartFailed(message,origin){
 }
 /** Waits for the fresh panel (showing any preparation in the label) and swaps this page to it without a dialog. */
 async function finishRestart(safe,previous,{preparing=null}={}){
-  beginAway(document,preparing?preparationDetail(preparing):'');
-  const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>beginAway(document,preparationDetail(state))});
+  beginAway(document,preparing?preparationMessage(preparing):'');
+  const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>beginAway(document,preparationMessage(state))});
   if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
   try{return await swapPage(safe,outcome.ping);}catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
 }

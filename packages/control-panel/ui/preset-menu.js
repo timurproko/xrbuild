@@ -194,7 +194,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     dialog.innerHTML = `<form method="dialog" class="xrb-stack"><div class="xrb-dialog-header"><h3>${escapeHtml(title)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-preset-save-close>${iconSvg('close')}</button></div>
       <label><span>Save to</span><select data-preset-save-target><option value="">New preset…</option>${state.presets.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === start ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
       <label data-preset-save-name-field><span>Name</span><input data-preset-save-name maxlength="${maxName}" autocomplete="off" value=""><span class="xrb-help field-error" data-preset-save-error hidden></span></label>
-      <div class="xrb-dialog-actions"><button type="button" class="action-button" data-preset-save-cancel>Cancel</button><button type="submit" class="action-button primary" data-preset-save-ok>Save</button></div></form>`;
+      <div class="xrb-dialog-actions"><button type="button" class="action-button" data-preset-save-cancel data-away-safe>Cancel</button><button type="submit" class="action-button primary" data-preset-save-ok>Save</button></div></form>`;
     doc.body.append(dialog);
     const target = dialog.querySelector('[data-preset-save-target]'), nameField = dialog.querySelector('[data-preset-save-name-field]'), name = dialog.querySelector('[data-preset-save-name]'), error = dialog.querySelector('[data-preset-save-error]'), save = dialog.querySelector('[data-preset-save-ok]');
     const disposeSelect = enhanceSelect(target);
