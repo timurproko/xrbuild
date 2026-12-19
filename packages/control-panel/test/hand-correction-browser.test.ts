@@ -166,6 +166,8 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };
     assert.deepEqual(picker.groups.slice(0, 2), ['Skeleton', 'Skeleton']);
     assert.equal(picker.disabled, 'core/experimental-refiner|core/constraints', 'an added layer is greyed in the picker');
+    // A card ignores a click while its own selector is disabled for a save, so wait for it to be usable.
+    for (let i = 0; i < 100 && await evaluate(`document.querySelector('#hands-constraints-root [data-correction-selector]').disabled`); i++) await sleep(30);
     await evaluate(`document.querySelector('#hands-constraints-root [data-correction-layer-remove]').click()`); await settle('#hands-constraints-root');
     for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
     const after = await rows();
