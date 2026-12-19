@@ -1,4 +1,4 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createPanelFront } from './panel-front.ts';
@@ -34,9 +34,11 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
   let switching: Promise<void> | null = null, closingWork: Promise<void> | null = null;
 
   function spawnWorker() {
-    const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], {
+    // Node forwards this spawn option, although its ForkOptions type omits it.
+    const workerOptions: ForkOptions & { windowsHide: boolean } = {
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: process.env, windowsHide: true,
-    });
+    };
+    const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], workerOptions);
     children.add(child);
     child.once('exit', code => {
       children.delete(child);
