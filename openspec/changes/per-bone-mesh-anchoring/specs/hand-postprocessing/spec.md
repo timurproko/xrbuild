@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Current-pose mesh compensation
-Between processor results standard mesh drawing SHALL place the last validated surface at the current final sampled skeleton every render frame: the palm from current wrist translation and stable orientation, each finger and thumb bone from its own motion since the fit's skeleton. Source geometry and skeleton input SHALL remain unchanged, compensation SHALL not accumulate across frames, and fit age SHALL remain distinct from current placement.
+Between processor results standard mesh drawing SHALL place the last validated surface at the current final sampled skeleton every render frame: the palm from current wrist translation and available stable orientation, and, while that orientation is current, each finger and thumb bone from its own motion since the fit's skeleton. Source geometry and skeleton input SHALL remain unchanged, compensation SHALL not accumulate across frames, and fit age SHALL remain distinct from current placement.
 
 #### Scenario: Translation and rotation between replies
 - **WHEN** the hand translates and rotates through several renders before another result arrives

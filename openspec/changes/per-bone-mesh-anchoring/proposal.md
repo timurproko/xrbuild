@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-People see hand meshes stay on their fingers during fast moves. Plugins send the same data as before. Per frame the runtime skins about 2,900 vertices on the CPU for each hand that has a held fit and bent fingers; a hand whose fingers did not move relative to the palm costs nothing extra.
+People see hand meshes stay on their fingers during fast moves. Plugins send the same data as before. Per frame the runtime skins about 2,900 vertices on the CPU for each hand that has a held fit, except while its palm anchor is held (drawn rigidly as before); only an exactly rigid move, such as a repeated sample, skips the work.
