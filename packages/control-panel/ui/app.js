@@ -3799,11 +3799,32 @@ let settingsHost = null;
 function showSettings(el, p, rp, focused) {
   settingsHost ??= Object.assign(document.createElement('div'), { className: 'settings-host' });
   if (el.lastElementChild !== settingsHost) el.append(settingsHost);
-  // A redraw replaces the cards: keep keyboard focus on the same Run switch, but never carry it to another app or
-  // platform that happens to use the same field id.
   const model = buildSettingsModel(p, rp);
   showSettingsCard(settingsHost, model);
-  if (focused?.id && focused.scope === $('#component-settings')?.dataset.dropdownScope) document.getElementById(focused.id)?.focus({ preventScroll: true });
+  restoreSettingsFocus(focused);
+}
+/**
+ * The control in the Settings or App card that has keyboard focus, with a field's caret or selection. A redraw makes
+ * the cards' controls again, which drops focus: read it before the redraw and give it back after it, so a person who
+ * clicked into a field while the panel was still loading keeps typing into it.
+ */
+function settingsFocus() {
+  const active = document.activeElement, card = active?.closest('#component-settings');
+  const selector = card && fieldFocusSelector(active);
+  if (!selector) return null;
+  const selection = typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+  return { scope: card.dataset.dropdownScope, selector, selection };
+}
+function restoreSettingsFocus(focused) {
+  const card = $('#component-settings');
+  // Another app or platform can use the same field names and ids: focus never moves to it.
+  if (!focused || card?.dataset.dropdownScope !== focused.scope) return;
+  const control = card.querySelector(focused.selector);
+  if (!control) return;
+  control.focus({ preventScroll: true });
+  if (focused.selection && typeof control.selectionStart === 'number') control.setSelectionRange(...focused.selection);
+  // A number field reports no caret, so typing would land after its value: select the value, as keyboard focus does.
+  else if (control.type === 'number') control.select();
 }
 /** The app has no Settings card in this view: its React tree and the menus the card held go. */
 function dropSettings() {
@@ -3916,7 +3937,6 @@ function renderDetail(force = false) {
     state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
     return;
   }
-  const focusTarget = state.detailRefreshPending && !force && document.activeElement?.closest('#component-settings') && fieldFocusSelector(document.activeElement);
   state.detailRefreshPending = false;
   state.dirty = false;
   ensureRunSettings(p);
@@ -4026,10 +4046,9 @@ function renderDetail(force = false) {
   const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   // renderProjectHero may detach the settings host, which drops focus: read it first.
-  const focusedRunSwitch = settingsHost?.querySelector('[role="switch"][data-run-param]:focus');
-  const focusedRun = focusedRunSwitch?.id && focusedRunSwitch.form?.dataset.dropdownScope ? { id: focusedRunSwitch.id, scope: focusedRunSwitch.form.dataset.dropdownScope } : null;
+  const focused = settingsFocus();
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
-  if (m.kind === 'app') showSettings(el, p, rp, focusedRun); else dropSettings();
+  if (m.kind === 'app') showSettings(el, p, rp, focused); else dropSettings();
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -4039,8 +4058,6 @@ function renderDetail(force = false) {
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(rp, event.target.checked));
   el.querySelectorAll('[data-cursor-scale-range], [data-app-setting-range]').forEach(wireNumberSlider);
-  // The number steppers are installed by a mutation observer after the form is inserted.
-  if (focusTarget) queueMicrotask(() => { if (document.activeElement === document.body) el.querySelector('#component-settings')?.querySelector(focusTarget)?.focus({ preventScroll: true }); });
   mountProjectTools(p, toolsHadFocus);
   // The app icon's actions live under Favicon in the project row's context menu.
   const displayInput = $('#component-settings [name="display"]');
@@ -6266,8 +6283,7 @@ void projectDataReady.then(async () => {
   await Promise.all([loadPackages(), loadHost(), loadPanelFreshness()]);
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
-  // Marks the end of the startup reads. Browser tests wait on it before typing: until then loadHost's plugin read
-  // redraws the detail view, and that redraw can take focus away from a field already in use.
+  // Marks the end of the startup reads: browser tests read it to act on the settled page, or to show they acted before it.
   document.body.dataset.panelLoaded = '';
 }).catch(report);
 const initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
