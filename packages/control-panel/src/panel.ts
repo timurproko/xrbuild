@@ -424,6 +424,8 @@ export class Panel {
   onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
   restartPending = false;
   private quitPending = false;
+  warmRestartEnabled = false;
+  restartPreparing = false;
   restartWorkPending: () => boolean = () => false;
   private captureOwner: { label: string } | null = null;
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
@@ -957,7 +959,7 @@ export class Panel {
   updateActivation() {
     const pending = this.pendingUpdateActivation;
     if (!pending) return null;
-    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending,
+    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending || this.restartPreparing,
       appRun: this.runner.busy ? this.runner.state().startedMs : null };
   }
 
@@ -978,8 +980,9 @@ export class Panel {
   }
 
   private beginRestart(retry = false): void {
-    if (this.restartPending && !retry) return;
-    this.restartPending = true;
+    if ((this.restartPending || this.restartPreparing) && !retry) return;
+    if (this.warmRestartEnabled) this.restartPreparing = true;
+    else this.restartPending = true;
     this.restartRequestedMs = Date.now();
     this.hub.send('update-activation', this.updateActivation());
     log('[panel] restart requested');
