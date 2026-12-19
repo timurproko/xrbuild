@@ -3,6 +3,7 @@
 // them after: a node a script moves (the run control into the fullscreen view) or an enhancer wraps (a select) is never
 // redrawn. The 3D canvas is the imperative island: React draws the element, hands-view.js draws into it.
 import { useRef } from 'react';
+import { iconSvg } from '../../design-system.js';
 import { DisplayWidget } from './display.tsx';
 import { HandsTabs, HANDS_TABS } from './tabs.tsx';
 
@@ -62,13 +63,15 @@ export function HandsPage() {
             <span className="spacer" />
             <div className="hands-view-stats" />
             <button id="hands-fullscreen" type="button" className="xrb-icon-button" data-app-icon="fullscreen" aria-label="Enter fullscreen" data-no-tooltip />
+            {/* Shown only in fullscreen, where the side panel starts hidden; hands-shell.js shows it and keeps its state. */}
+            <button id="hands-sidebar-toggle" type="button" className="xrb-icon-button" aria-label="Show sidebar" aria-controls="hands-panel" aria-expanded="false" data-no-tooltip hidden dangerouslySetInnerHTML={{ __html: iconSvg('sidebar') }} />
           </div>
           <div className="hands-view-run" aria-label="Hand session" />
           <DisplayWidget />
           <p id="hands-view-error" className="field-error hands-view-error" role="alert" hidden />
         </section>
         <div id="hands-splitter" className="hands-splitter" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-controls="hands-workspace" tabIndex={0} />
-        <section className="xrb-card hands-panel" aria-label="Hand setup and adjustments">
+        <section id="hands-panel" className="xrb-card hands-panel" aria-label="Hand setup and adjustments">
           {/* Present from the first paint; the adjustment editor adopts these tabs when it loads. */}
           <HandsTabs selected={tab} />
           <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" hidden={tab !== 'setup'}>

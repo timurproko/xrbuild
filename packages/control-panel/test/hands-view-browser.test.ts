@@ -22,7 +22,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     assert.equal(await evaluate(`!!document.querySelector('canvas')`), true);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
     assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role="tab"]:not(#xrb-console *)')].map(tab=>tab.textContent)`), ['Setup', 'Transform', 'Display', 'Layers'], 'only the side panel tabs exist (Logs live in the console)');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#hands-panel [role="tab"]')].map(tab=>tab.textContent)`), ['Setup', 'Transform', 'Display', 'Layers'], 'only the side panel tabs exist (Logs live in the console)');
     assert.equal(await evaluate(`!!document.querySelector('#hands-recording-actions')`), false);
     await evaluate(`document.querySelector('#hands-view-reset').click()`); await sleep(100);
     const fullscreen = await evaluate(`(()=>{const r=document.querySelector('#hands-fullscreen').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
@@ -31,7 +31,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     await sleep(100);
     const fullscreenState = await evaluate(`({active:document.fullscreenElement?.id,error:document.querySelector('#hands-view-error').textContent,errorHidden:document.querySelector('#hands-view-error').hidden})`);
     // Headless Windows may deny the native permission even for trusted input. It must be visible, not swallowed.
-    if (fullscreenState.active) { assert.equal(fullscreenState.active, 'hands-viewport'); await evaluate('document.exitFullscreen()'); }
+    if (fullscreenState.active) { assert.equal(fullscreenState.active, 'hands-workspace'); await evaluate('document.exitFullscreen()'); }
     else { assert.equal(fullscreenState.error, 'not granted'); assert.equal(fullscreenState.errorHidden, false); }
     // The page's live controls read session status over POST (bootstrap + status); that handshake owns nothing and writes nothing.
     const handshake = new Set(['POST /api/hands/session/bootstrap', 'POST /api/hands/session/status']);

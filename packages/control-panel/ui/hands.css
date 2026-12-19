@@ -88,7 +88,15 @@
 .hands-view-tools > .dropdown { width: auto; }
 .hands-viewport .xrb-media-empty { pointer-events: none; }
 .hands-view-error { position: absolute; bottom: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); }
-.hands-viewport:fullscreen { width: 100vw; height: 100dvh; max-width: none; border: 0; border-radius: 0; }
+/* Fullscreen holds the whole workspace: the view fills the screen edge to edge, and the side panel, hidden on entry,
+   opens beside it from the sidebar button. The rules name the id so they win over the stacked layout's below. */
+#hands-workspace:fullscreen { padding: 0; background: var(--bg); grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); column-gap: 0; }
+#hands-workspace:fullscreen > .hands-viewport { grid-column: 1; grid-row: 1; height: auto; min-height: 0; max-width: none; border: 0; border-radius: 0; }
+#hands-workspace:fullscreen:not([data-sidebar-open]) > :is(.hands-splitter, .hands-panel) { display: none; }
+/* The panel column holds the saved panel width plus the screen-edge margin, so the splitter still measures the panel. */
+#hands-workspace:fullscreen[data-sidebar-open] { grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap) calc(var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)) + var(--xrb-space-stack)); }
+#hands-workspace:fullscreen[data-sidebar-open] > .hands-splitter { display: block; grid-column: 2; grid-row: 1; }
+#hands-workspace:fullscreen[data-sidebar-open] > .hands-panel { grid-column: 3; grid-row: 1; margin: var(--xrb-space-stack) var(--xrb-space-stack) var(--xrb-space-stack) 0; max-height: calc(100% - 2 * var(--xrb-space-stack)); }
 @media (min-width: 1001px) {
   .hands-page { height: 100dvh; overflow: hidden; }
   /* The viewer takes whatever height the window leaves, however short, so nothing slides under the status bar. */
