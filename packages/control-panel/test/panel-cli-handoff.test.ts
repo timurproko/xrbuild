@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { freePort } from '../src/host-runner.ts';
@@ -35,6 +36,8 @@ test('approved warm handoff keeps the snapshot launcher process and public port 
   const after = await waitForPing(before.instanceId);
   assert.notEqual(after.instanceId, before.instanceId);
   assert.equal(after.pid, child.pid);
+  const log = await fs.readFile(path.join(root, 'XRBuild', 'logs', 'control-panel.log'), 'utf8');
+  assert.match(log, /\[panel\] restart requested/);
   const quit = await fetch(`${origin}/api/quit`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
   assert.equal(quit.status, 200);
   assert.equal((await exited)[0], 0);
