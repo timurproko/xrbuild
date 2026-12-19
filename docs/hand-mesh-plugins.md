@@ -64,7 +64,7 @@ See [the sidecar protocol](hand-mesh-protocol.md) for packet layout, bounded lif
 }
 ```
 
-This is the `handMesh` member, not a complete plugin manifest. Values/labels/available devices belong to the plugin; core does not discover a GPU or install anything. A capability omitted by the declaration is not sent as an optional frame extension. `joint-frames-v1` is such an extension: list it only if the processor reads each hand's 21 joint quaternions (present only while Constraints runs, otherwise absent; fit from `keypoints` alone then). See the protocol for exact ready/configure/ACK/progress fields.
+This is the `handMesh` member, not a complete plugin manifest. Values/labels/available devices belong to the plugin; core does not discover a GPU or install anything. A capability omitted by the declaration is not sent as an optional frame extension. `joint-frames-v1` is such an extension: list it only if the processor reads each hand's 21 joint quaternions (present only when the layer chain's final output has them, otherwise absent; fit from `keypoints` alone then). See the protocol for exact ready/configure/ACK/progress fields.
 
 ## Prepared user-home runtimes (declaration v2)
 
