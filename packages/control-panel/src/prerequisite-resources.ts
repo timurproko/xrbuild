@@ -179,6 +179,9 @@ import { digest, plainPath } from './package-content.ts';
 // neither, so the bytes change and the markers do not (63). hands.css adds the fullscreen Hands workspace layout under
 // `#hands-workspace:fullscreen`, which the setup view never has; its spacing and width tokens are the 4 added markers
 // (48 -> 52), none visible. The open fullscreen panel floats over the view, so the docked column's tokens are gone.
+// The quiet restart changed only the shared cascade: design-system.css drops the Restarting dialog rule and adds the status-bar
+// Reloading label and paused-control styles (2 net markers). The setup view has no status bar, no restart and no panel,
+// so nothing it shows or does changed; setup.mjs is unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['d5077d2d2723ed8b3e2be7a6f559aab9e2012bcf045c4370b46c378e6a09fc1e', 1132, '20e13658e0b8de9aff35ad9d87270d4a2a77b89b7f006fbc3516f3be89cd2b62'],

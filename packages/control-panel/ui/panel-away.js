@@ -10,7 +10,7 @@ export const SENDING_CONTROLS = [
   '[data-preset-store]', '[data-setup-install]', '[data-run-settings-reset]',
 ].join(',');
 /** A button that only closes or cancels a dialog never reaches the panel. */
-const LOCAL_ONLY = 'form[method="dialog"] button:not([type="submit"]), [data-away-safe]';
+const LOCAL_ONLY = 'form[method="dialog"] button:not([type="submit"]), [data-away-safe], [data-setup-choose]';
 const MARK = 'data-away-disabled', SAVED = 'data-away-tooltip';
 
 const sends = element => element instanceof Element && element.matches(SENDING_CONTROLS) && !element.matches(LOCAL_ONLY);

@@ -22,7 +22,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
       <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
     <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
     <div class="hands-mesh-setup-file xrb-stack" data-setup-file hidden><div class="row hands-mesh-setup-label-line xrb-dialog-caption"><span class="muted" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
-      <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose data-away-safe>${iconSvg('folder')}<span>Choose file…</span></button>
+      <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
     <div class="row ask-buttons"><span class="spacer"></span>
