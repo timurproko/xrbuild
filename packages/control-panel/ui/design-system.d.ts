@@ -1,4 +1,4 @@
-export type XrbIconName='folder'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'check-circle'|'error-circle'|'power';
+export type XrbIconName='folder'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'check-circle'|'error-circle'|'power'|'transform'|'eye'|'layers'|'hand'|'terminal'|'settings'|'arrow-down'|'grip'|'presets'|'check'|'more'|'more-vertical'|'plus'|'refresh'|'play-circle';
 export function iconSvg(name:XrbIconName):string;
 export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;
@@ -32,6 +32,7 @@ export function enhanceSelects(root?:Document|Element):()=>void;
 export function installDropdowns(root?:Document|Element):()=>void;
 export function floatingHost(owner:Element):HTMLElement;
 export function refreshDropdown(owner:Element):void;
+export function drawDropdown(owner:Element):void;
 export function hexToHsv(hex:string):[number,number,number];
 export function hsvToHex(h:number,s:number,v:number):string;
 export function closeColorPopover():void;

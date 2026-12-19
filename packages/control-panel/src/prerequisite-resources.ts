@@ -163,10 +163,15 @@ import { digest, plainPath } from './package-content.ts';
 // shift. design-system.css shares four checked-item rules with .xrb-choice-menu
 // (1121 -> 1125). style.css adjusts slider, divider, Dev server, sort button and tab layout (79 -> 81:
 // existing selectors and spacing, icon and underline tokens). No setup text, template or native input changes.
+// setup.mjs bundles design-system.js, which now skips enhancing React-owned subtrees (react-root.js) and shows a chosen
+// value's own label when the option list lacks it. The setup view has neither, so no behavior or visible text changed;
+// the setup view's markers are unaffected by that.
+// style.css adds one `.settings-host` rule (display: contents) for the element React draws the Settings cards into;
+// it adds no marker beyond main's (81 after the rebase onto the Dev server and sort-button layout).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['d6cdff86cefa09ceff74134e53008f02ee46df4158ea42518560db3ddb1692d1', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
+  'setup.mjs': ['9b0c208d7b81956100681c3a5813fa584721f0c1c4c3f577a233db65c166bc4d', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
   'design-system.css': ['f89316c81e3015637c65645bebe3b6e41d841701e996307b44969c3ed3c8fa5d', 1125, '7c9b36070527af8c20df929f9d1dfec1580a54630b928fd68c1aac666c2a4c5d'],
-  'style.css': ['583ddba07450121584f7c3c6315df294fb7ced66593034fc4f6c9cb3b7629de4', 81, '6eb3e11b0a0a3c00a117a679f4a9a75d173a01148d79979e9d9f27e97abf2b97'],
+  'style.css': ['dfbda0f145089e0113b8d4a54b53b6d2dcd677d3bd89cf28b9ca17017497c890', 81, '081f751e0288a3eb90b66a141c51053953ec605f921d0aa6ab5df236f14e0774'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

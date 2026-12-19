@@ -98,7 +98,7 @@ test('data-no-tooltip keeps the accessible name but suppresses the hover hint',a
 
 test('an empty single-choice dropdown keeps its height with a blank label',async()=>{
   const js=await (await import('node:fs/promises')).readFile(new URL('../ui/design-system.js',import.meta.url),'utf8');
-  assert.ok(js.includes("label=current?.label||owner.dataset.placeholder||'"+String.fromCharCode(92)+"u00a0';"),'blank unless the dropdown names a placeholder');
+  assert.ok(js.includes("||owner.dataset.placeholder||'"+String.fromCharCode(92)+"u00a0';"),'blank unless the dropdown names a placeholder');
 });
 
 test('a multi-select without a summary names one choice, counts several and names unavailable choices',async()=>{

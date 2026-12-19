@@ -1,0 +1,56 @@
+// The React Settings card with sample data: every section, the compact tab view, a tab that needs attention, and the
+// fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
+import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
+import { showSettingsCard } from '/react/settings-card.tsx';
+
+const select = (name: string, value: string, options: string[], labels: Record<string, string> = {}, extra: object = {}) => ({ name, value, options, labels, raw: true, ...extra });
+const state = new URLSearchParams(location.search).get('state') ?? 'full';
+const collapsed = state === 'compact';
+localStorage.setItem('panel.appSettingsCollapsed', collapsed ? '1' : '0');
+localStorage.setItem('panel.appSettingsTab', 'general');
+localStorage.removeItem(`xrb.tabOrder.${location.pathname}|Settings sections`);
+
+const actions = {
+  animateHeights: (render: () => void) => render(),
+  presetsSlot: () => document.createElement('span'),
+  syncRunPresets: () => {},
+  mountControllers: (island: HTMLElement) => { island.innerHTML = '<h3 class="xrb-section-label">Controllers</h3><p class="xrb-help">The controller map is an imperative island, drawn by controller-mapping.js.</p>'; },
+  afterRender: () => {},
+};
+const full = state !== 'minimal';
+const model = {
+  ownerId: 'sample/app', scope: 'sample/app:desktop', features: full ? ['mouse', 'hands', 'debug', 'controller-left', 'controller-right'] : [], recovery: null, presetsMenu: false,
+  general: {
+    dropdowns: [
+      { label: 'Display', ...select('display', 'desktop', ['desktop', 'browser'], { desktop: 'Desktop', browser: 'Browser' }) },
+      { label: 'Input', ...select('input', 'mouse', ['mouse', 'hands'], { mouse: 'Mouse', hands: 'Hands' }) },
+    ],
+    switches: [{ labelId: 'sample-fullscreen-label', label: 'Fullscreen', checked: true, disabled: false, attributes: { id: 'sample-fullscreen' }, inverted: false, sides: null }],
+  },
+  mouse: full ? {
+    cursor: select('cursor', 'ring', ['auto', 'arrow', 'ring'], { auto: 'Auto', arrow: 'Arrow', ring: 'Ring' }),
+    preview: { shown: 'ring', title: 'Ring', image: null }, scale: { value: 1, min: 1, max: 5, step: 0.1 }, dot: { on: true },
+  } : null,
+  hands: full ? {
+    select: select('handPreset', 'studio', ['studio', 'lab'], { studio: 'Studio', lab: 'Lab' }), presetId: 'studio',
+    status: state === 'attention' ? { projectId: 'sample/app', tone: 'err', label: 'Prerequisite', tooltip: 'Install the tracking library first.' } : { projectId: 'sample/app', tone: 'ok', label: 'Ready', tooltip: 'The preset is ready.' },
+    inUse: [{ text: 'Tracking 2.1', running: false }],
+  } : null,
+  debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: false } : null,
+  render: full ? { selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }], resetDisabled: true } : null,
+  app: full
+    ? { own: [{ kind: 'switch', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }],
+        libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false } }
+    : { own: [], libraries: [], controllers: null },
+  actions,
+};
+
+try {
+  const host = Object.assign(document.createElement('div'), { className: 'settings-host' });
+  document.querySelector('#settings-case')!.append(host);
+  installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document); installTabs(document);
+  showSettingsCard(host, model as never);
+  document.documentElement.dataset.fixtureReady = 'true';
+} catch (error) {
+  const note = document.querySelector<HTMLElement>('#case-error')!; note.textContent = (error as Error).message; note.hidden = false;
+}

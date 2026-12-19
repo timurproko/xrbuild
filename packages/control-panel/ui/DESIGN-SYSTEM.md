@@ -85,3 +85,13 @@ Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error
 Legacy control-panel class names remain aliases while markup migrates. New workspace tools should use the `xrb-*` names, mount shared interactive components, and add only product-specific layout CSS. Load `design-system.css` before product CSS and application modules. Remote IBM Plex Sans/Mono stylesheets use `media="print" data-xrb-fonts`; the early theme bootstrap enables them on load, so the local shell paints with fallback fonts even offline. Never gate the header or page frame on font readiness or API hydration.
 
 Do not copy tokens or component rules into a tool. Product styles may position a shared component in feature layout, but may not redraw its surface, typography, states, icons, animation, or interaction. Small differences belong in an `xrb-*` modifier variant. If a shared visual changes, change the design system and verify both the control panel and tools.
+
+## React blocks
+
+Pages may draw parts of the panel with React (see `docs/ui-components.md`, "React components"). The blocks in `ui/react/blocks.tsx`
+(Field, Select, Switch, NumberInput, RangeInput, ColorField, Icon, IconButton, Tabs, CollapseButton) draw the same markup,
+classes and data attributes as the plain components above, so the stylesheet and the delegated scripts need no second
+version. A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`,
+`installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip
+asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **React blocks** and
+**Settings card (React)** show each block and each Settings state.

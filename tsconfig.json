@@ -12,6 +12,6 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "tools/embedded/**/*.ts"],
+  "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "packages/control-panel/ui/react/**/*.ts", "packages/control-panel/ui/react/**/*.tsx", "tools/embedded/**/*.ts"],
   "exclude": ["node_modules", "**/node_modules", "**/test", "**/build", "**/dist", "**/third_party", ".cache", ".xrbuild", ".artifacts", "embedded"]
 }

@@ -194,5 +194,5 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   assert.match(layers, /title: 'Filters', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'filters come first, then hand meshes');
   assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
   assert.match(css, /\.hands-layers :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');
-  assert.match(system, /label=current\?\.label\|\|owner\.dataset\.placeholder\|\|/, 'dropdowns show a placeholder while nothing is chosen');
+  assert.match(system, /\|\|owner\.dataset\.placeholder\|\|/, 'dropdowns show a placeholder while nothing is chosen');
 });

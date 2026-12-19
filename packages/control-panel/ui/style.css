@@ -364,6 +364,8 @@ dialog.ask .log { max-height: 200px; }
 .publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--accent); font-family: var(--font-mono); font-size: .8rem; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
+/* The element React draws the Settings and App cards into adds no box: the cards stay children of the form it holds. */
+.settings-host { display: contents; }
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
 #component-settings > .card > .settings-owner-heading { margin-bottom: 4px; }

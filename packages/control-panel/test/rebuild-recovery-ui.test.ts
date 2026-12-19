@@ -26,7 +26,7 @@ test('a divergence after fetch shows reconciliation, not remote access advice', 
 });
 
 const recoveryFiles = async () => new Map(await Promise.all([
-  'rebuild-dialog.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js',
+  'rebuild-dialog.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'react-root.js',
   'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css',
 ].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
 

@@ -30,9 +30,10 @@ test('Close button turned off overrides an app whose own code turns it on: an ex
 
 test('the Debug section offers Close button, and runs and packages carry the choice to the runtime', () => {
   const ui = read('../ui/app.js'), panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts');
-  assert.match(ui, /settingsSection\('debug', '<h2>Debug<\/h2>', debug\)/, 'in the Debug section');
-  assert.match(ui, /function debugSettingsHtml\(p\) \{[\s\S]*?return `<div class="settings-grid">\$\{picker\}\$\{overlay\}\$\{closeButtonField\(m\)\}<\/div>`;/, 'on the Debug row, after Layouts and Overlay');
-  assert.match(ui, /name="closeButton" id="settings-close-button"[^`]*\$\{m\?\.closeButton === true \? 'checked' : ''\}/, 'off unless saved on');
+  const section = read('../ui/react/sections/debug.tsx');
+  assert.match(section, /registerSection\(\{ key: 'debug', title: 'Debug'/, 'in the Debug section');
+  assert.match(section, /<SelectField label="Layouts"[\s\S]*?id="settings-debug-overlay"[\s\S]*?name="closeButton" id="settings-close-button"[^>]*defaultChecked=\{closeButton\}/, 'on the Debug row, after Layouts and Overlay');
+  assert.match(ui, /closeButton: rp\.manifest\?\.closeButton === true/, 'off unless saved on');
   assert.match(ui, /m\.closeButton = on;/, 'switching it off saves an explicit false, never just removing the choice');
   assert.doesNotMatch(ui, /delete m\.closeButton/);
   assert.match(panel, /closeButtonLaunchParameters\(m\.closeButton\)/, 'a built desktop run passes app-close-button');

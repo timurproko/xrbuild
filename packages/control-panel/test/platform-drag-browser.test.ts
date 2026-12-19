@@ -35,7 +35,7 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
     let dragCount = 0;
     const nativeDrag = async (to: 'first' | 'last' | 'self' | 'cancel', choice: string | null = null) => {
       const prefix = `platform-drag-${++dragCount}`;
-      await evaluate(`window.__dragEvents=[];window.__dropSnapshot=null;window.__displayBefore=document.querySelector('#component-settings [name="display"]')`);
+      await evaluate(`window.__dragEvents=[];window.__dropSnapshot=null;window.__displayBefore=document.querySelector('#component-settings [name="display"]');true`);
       const point = await evaluate(`(()=>{const a=[...document.querySelectorAll('.platform-options button')],from=${choice ? `a.find(b=>b.dataset.choice===${JSON.stringify(choice)})` : 'a[0]'},r=from.getBoundingClientRect(),first=a[0].getBoundingClientRect(),last=a.at(-1).getBoundingClientRect();from.focus();return {x:r.left+r.width/2,y:r.top+r.height/2,dropX:${to === 'first' ? 'first.left-80' : to === 'last' ? 'last.right+100' : 'r.left+r.width/2'},dropY:last.bottom+65,choice:from.dataset.choice};})()`);
       await send('Input.setInterceptDrags', { enabled: to !== 'cancel' });
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });

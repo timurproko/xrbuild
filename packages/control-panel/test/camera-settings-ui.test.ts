@@ -38,7 +38,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /platformField\(buildPin \? settingsManifestFor\(m, buildPin\.choice\) : m, surface\)/);
-  assert.match(app, /const displayOptions = displaySurface \? runParameters\.row/);
+  assert.match(app, /const displayOptions = displaySurface \? runRowHtml\(rp\)/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
   assert.doesNotMatch(app, /runParameterHtml\(p, \{ dialog: true \}\)/, 'no Run adjust dialog: Settings holds these fields');
   assert.match(app, /const buildSettings = !displaySurface[\s\S]*id="build-settings" class="xrb-stack/);
@@ -68,7 +68,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
     'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
   assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
-  assert.match(app, /core \|\| !switches \? switches : `<div class="xrb-field-switches">\$\{switches\}<\/div>`/, 'only plugin switches need a grouped row');
+  const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
+  assert.match(general, /\{groupSwitches && rows\.length \? <div className="xrb-field-switches">\{rows\}<\/div> : rows\}/, 'only plugin switches need a grouped row');
+  assert.match(app, /groupSwitches: !core/);
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
@@ -83,9 +85,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(page, /if \(field\.group === 'platform-row'\) return \{ id: `act-\$\{field\.id\}`/, 'Dev server keeps its act-dev id');
   assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and Camera Projection keep their act- ids on Run');
-  assert.match(app, /const general = runParameterHtml\(rp\)\.fields;/, 'the remaining Run fields are Settings\' GENERAL section');
+  assert.match(app, /general: generalModel\(rp\)/, 'the remaining Run fields are Settings\' GENERAL section');
   assert.match(declarations, /id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors'/);
-  assert.match(app, /settingsSection\('general', '<h2>General<\/h2>', general \? `<div class="settings-grid xrb-field-grid inline runtime-settings">/);
+  assert.match(general, /<div className="settings-grid xrb-field-grid inline runtime-settings">[\s\S]*registerSection\(\{ key: 'general', title: 'General'/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);

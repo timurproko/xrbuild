@@ -225,7 +225,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
 test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const files = new Map<string, { bytes: string | Buffer; type: string }>();
-  for (const name of ['controller-map.js', 'design-system.js', 'design-system.css', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'dom-controls.js']) {
+  for (const name of ['controller-map.js', 'design-system.js', 'design-system.css', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'dom-controls.js', 'react-root.js']) {
     files.set(`/${name}`, { bytes: await fs.readFile(path.join(repo, 'packages/control-panel/ui', name)), type: name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' });
   }
   // Interaction protocol fixture: abstract hit targets, no dependency on licensed artwork or its publication policy.

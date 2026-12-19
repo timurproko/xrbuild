@@ -14,6 +14,8 @@
     "@xr-build/vendored": "workspace:*",
     "acorn": "8.15.0",
     "esbuild": "0.25.12",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "yaml": "2.8.3"
   },
@@ -25,6 +27,8 @@
     "@xr-build/test-runner": "workspace:*",
     "@xr-build/charts": "workspace:*",
     "@xr-build/ui-kit": "workspace:*",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
     "vite": "6.4.3"
   },
   "scripts": {

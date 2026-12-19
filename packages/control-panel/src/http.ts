@@ -78,10 +78,10 @@ const MIME: Record<string, string> = {
 };
 
 /**
- * Serves `urlPath` (already stripped of its prefix, still percent-encoded) from `root`.
- * Paths that leave `root` are refused; a folder serves its index.html.
+ * The file `urlPath` (still percent-encoded) names under `root`: a path that leaves `root`, by name or through a link,
+ * is refused, and a folder resolves to its index.html. One guard serves every file the panel sends, transformed or not.
  */
-export function serveStatic(res: ServerResponse, root: string, urlPath: string): void {
+export function resolveServedFile(root: string, urlPath: string): { file: string; rel: string; stat: fs.Stats } {
   let rel: string;
   try {
     rel = decodeURIComponent(urlPath.split(/[?#]/)[0]);
@@ -99,6 +99,12 @@ export function serveStatic(res: ServerResponse, root: string, urlPath: string):
   if (!stat?.isFile()) throw new HttpError(404, `not found: ${rel}`);
   const realRoot = fs.realpathSync.native(root), realFile = fs.realpathSync.native(file);
   if (!isInside(realRoot, realFile)) throw new HttpError(403, 'path outside the served folder');
+  return { file, rel, stat };
+}
+
+/** Serves `urlPath` (already stripped of its prefix, still percent-encoded) from `root`. */
+export function serveStatic(res: ServerResponse, root: string, urlPath: string): void {
+  const { file, stat } = resolveServedFile(root, urlPath);
   res.writeHead(200, {
     'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': stat.size,
@@ -148,7 +154,7 @@ const EDITOR_TEMPORARY = /___jb_(?:tmp|old|bak)___$|~$|\.sw[a-p]x?$|^#.*#$/i;
 export function pageAsset(rel: string): boolean {
   const parts = rel.split('/'), name = parts.at(-1) ?? '';
   if (parts.some(part => part.startsWith('.')) || EDITOR_TEMPORARY.test(name) || name.endsWith('.d.ts')) return false;
-  return /\.(?:css|html|m?js)$/i.test(name) || LOADED_DATA.has(rel);
+  return /\.(?:css|html|m?js|tsx?)$/i.test(name) || LOADED_DATA.has(rel);
 }
 
 /**

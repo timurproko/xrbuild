@@ -29,7 +29,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       const other = `document.querySelector('[name="appSettings.balance"]')`;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-      await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
+      await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img') && document.body.dataset.panelLoaded !== undefined`);
       await evaluate(showControl);
       await evaluate(`(() => {
         const actual = window.fetch;
@@ -85,7 +85,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         const stepper = (field: string) => `${field}.closest('.xrb-number-control').querySelector('[data-number-step="up"]')`;
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-        await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img')`);
+        await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img') && document.body.dataset.panelLoaded !== undefined`);
         if (mouse) await until(`document.querySelector('[name="cursor"]')?.value === 'system'`);
         await evaluate(`${showControl}; ${number}.focus(); ${number}.select()`);
         await send('Input.insertText', { text: partial });
@@ -166,7 +166,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         };
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-        await until(`${number}?.value === '${initial}' && !!document.querySelector('.cursor-preview img') && !!document.querySelector('[data-run-locked]') === ${live}`);
+        await until(`${number}?.value === '${initial}' && !!document.querySelector('.cursor-preview img') && document.body.dataset.panelLoaded !== undefined && !!document.querySelector('[data-run-locked]') === ${live}`);
         await evaluate(showControl);
         await evaluate(`(() => {
           const actual = window.fetch;

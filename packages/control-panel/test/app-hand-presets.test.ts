@@ -112,9 +112,10 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
   const declarations = await fs.readFile(new URL('../ui/platform-declarations.js', import.meta.url), 'utf8');
   assert.match(app, /const features = runSettingsFeatures\(projectRunView\(rp\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
   assert.match(declarations, /\{ feature: 'hands', visibleWhen: \{ all: \[\{ includes: \[\{ param: 'inputs' \}, 'hand'\] \}, \{ equals: \[\{ fact: 'handsRun' \}, true\] \}\] \} \}/);
-  assert.match(app, /const hands = usesHands \?/);
-  assert.match(app, /usesHands \? settingsSection\('hands', handsHeading, hands\) : ''/);
-  assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId, rp\.id\)\}\$\{moreChipHtml\(\)\}\$\{handsInUseHtml\(\)\}<\/span>` : ''/);
+  const section = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
+  assert.match(app, /hands: handsPart,/);
+  assert.match(section, /when: \(features, model\) => features\.includes\('hands'\) && !!model\.hands/);
+  assert.match(section, /<SelectField label="Preset" \{\.\.\.select\} after=\{presetId \? <StatusChips \{\.\.\.props\} \/> : undefined\} \/>/);
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
 });
 
@@ -127,7 +128,8 @@ test('the log names the tracker Hands', async () => {
 
 test('the Hands gear in an app Settings opens the preset Transform and Display adjustments in a dialog', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /<h2>Hands<\/h2><button type="button" class="xrb-icon-button" data-hands-adjust="\$\{esc\(presetId\)\}"/);
+  const section = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
+  assert.match(section, /<h2>Hands<\/h2>\s*<IconButton icon="settings" label="Adjust Hands" tooltip="Adjust Hands" data-hands-adjust=\{presetId\}/);
   assert.match(app, /async function openHandsAdjust\(presetId, presetName\)/);
   assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.

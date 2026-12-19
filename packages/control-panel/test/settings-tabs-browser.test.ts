@@ -121,7 +121,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await evaluate(`(() => { const badge = document.createElement('span'); badge.className = 'state busy'; badge.dataset.handsPresetStatus = 'test'; badge.textContent = 'Prerequisite'; document.querySelector('[data-settings-section="hands"] .settings-grid').append(badge); })()`);
     await until(`document.querySelector('.settings-section-tabs [data-tab="hands"]').dataset.dot === 'warning'`, 'the Hands tab shows the warning dot');
     assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [data-tab="hands"]').getAttribute('aria-description')`), 'Needs attention');
-    await evaluate(`document.querySelector('[data-hands-preset-status]').hidden = true`);
+    await evaluate(`document.querySelector('[data-hands-preset-status="test"]').hidden = true`);
     await until(`!document.querySelector('.settings-section-tabs [data-tab="hands"]').dataset.dot`, 'the dot goes with the badge');
     // The compact view and its tab survive a reload.
     await open();
