@@ -46,6 +46,10 @@ test('approved warm handoff keeps the old panel answering while replacement prep
   const ended = once(server.panel.jobs, 'end');
   finish();
   await ended;
+  server.panel.discoveryMaxAgeMs = 0;
+  const discovery = server.panel.readPluginServices();
+  assert.equal(server.panel.tryWarmTransfer(), false);
+  await discovery;
   assert.equal(server.panel.tryWarmTransfer(), true);
   assert.equal(server.panel.restartPending, true);
 });
