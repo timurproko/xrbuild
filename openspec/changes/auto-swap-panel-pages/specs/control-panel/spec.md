@@ -37,8 +37,8 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 - **THEN** the current document's browser-asset Restart flag remains set
 
 #### Scenario: Explicit Restart loads fresh assets
-- **WHEN** the page swaps after browser page assets change
-- **THEN** it loads fresh assets without restarting the server
+- **WHEN** a server-code change requires Restart while browser page assets are also pending
+- **THEN** the explicit Restart still restarts the server and loads the fresh assets
 
 #### Scenario: Ordinary launch
 - **WHEN** the panel starts without developer mode and a panel asset changes on disk

@@ -1,9 +1,57 @@
-// Development stylesheet reload: loaded by every panel page. Only a development panel watches its browser assets;
-// this module follows its `assets-changed` event on the page's existing stream, without opening a connection.
-// A loaded stylesheet is swapped in place once its replacement has loaded. Changes a swap cannot cover mark the
-// existing status-bar Restart as needed; there is no toast, automatic page reload or job-status request.
-// An ordinary launch never sends the event, so it does nothing.
+// Only a development panel emits browser asset changes on the page's existing stream.
 import { requirePanelAssetsRestart } from './status-bar.js';
+import { beginAway } from './panel-away.js';
+import { saveView } from './view-state.js';
+import { markRestartHandoff } from './page-loading.js';
+
+const idleStates = new WeakMap();
+function idleState(doc) {
+  let state = idleStates.get(doc);
+  if (!state) {
+    state = { pending: false, pointer: new Set(), lastAction: 0, timer: null, writes: 0, preparing: false };
+    idleStates.set(doc, state);
+    const win = doc.defaultView, fetch = win.fetch;
+    win.fetch = function(input, init) {
+      const method = String(init?.method ?? input?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' || method === 'HEAD') return fetch.call(this, input, init);
+      state.writes++;
+      try { return Promise.resolve(fetch.call(this, input, init)).finally(() => { state.writes--; }); }
+      catch (error) { state.writes--; throw error; }
+    };
+    doc.addEventListener('pointerdown', event => { state.pointer.add(event.pointerId); state.lastAction = Date.now(); }, true);
+    for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, event => { state.pointer.delete(event.pointerId); state.lastAction = Date.now(); }, true);
+    for (const type of ['click', 'submit', 'keydown']) doc.addEventListener(type, () => { state.lastAction = Date.now(); }, true);
+    doc.defaultView.addEventListener('blur', () => state.pointer.clear());
+  }
+  return state;
+}
+function schedulePageSwap(doc) {
+  const state = idleState(doc);
+  state.pending = true;
+  if (state.timer || state.preparing) return;
+  const attempt = async () => {
+    state.timer = null;
+    if (!state.pending) return;
+    const busy = () => state.pointer.size || state.writes || Date.now() - state.lastAction < 700 || doc.xrbPanelRestarting ||
+      [...doc.querySelectorAll('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')].some(el => el.getClientRects().length) ||
+      [...(doc.xrbConsole?.jobs?.values() ?? [])].some(job => ['queued', 'starting'].includes(job.state));
+    if (!busy()) {
+      state.preparing = true;
+      await doc.defaultView.fetch(doc.defaultView.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});
+      state.preparing = false;
+      if (!busy()) {
+        state.pending = false;
+        beginAway(doc);
+        saveView(doc);
+        markRestartHandoff(doc.defaultView);
+        doc.defaultView.location.replace(doc.defaultView.location.href);
+        return;
+      }
+    }
+    state.timer = doc.defaultView.setTimeout(attempt, 200);
+  };
+  state.timer = doc.defaultView.setTimeout(attempt, 200);
+}
 
 const assetPath = (href, base = location.href) => {
   try {
@@ -36,11 +84,13 @@ function swap(link) {
   link.after(copy);
 }
 
-/** Handles one `assets-changed` event: swap loaded stylesheets; other changes need an explicit Restart. */
+/** Swap loaded stylesheets; page assets wait for interaction to become idle. */
 export function assetsChanged(paths, doc = document) {
   for (const rel of paths) {
     const links = rel.endsWith('.css') ? linksFor(rel, doc) : [];
-    if (links.length) links.forEach(swap); else requirePanelAssetsRestart(doc);
+    if (links.length) links.forEach(swap);
+    else if (rel.endsWith('.css')) requirePanelAssetsRestart(doc);
+    else schedulePageSwap(doc);
   }
 }
 
@@ -50,6 +100,7 @@ export function assetsChanged(paths, doc = document) {
  * in an ordinary launch, and on a page without the panel's console (a separate-origin gallery), nothing else happens.
  */
 function start() {
+  idleState(document);
   let attached = null;
   const onChange = event => {
     let paths;
