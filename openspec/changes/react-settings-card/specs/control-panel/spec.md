@@ -35,7 +35,7 @@ The panel server SHALL serve React, its JSX runtime, React DOM and the DOM clien
 
 ### Requirement: Design-system enhancers leave React-owned subtrees alone
 
-Every design-system enhancer that rewrites existing markup SHALL skip a subtree marked `data-react-root`, except inside an element marked `data-react-island`, where it applies as on any other part of the page. The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes so a page looks and behaves the same whichever side draws it. One exception: a tab strip marked `data-react-enhance` opts back into `installTabs`, which still sets `draggable` on its tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`; the component that draws the strip SHALL redraw on that event.
+Every design-system enhancer that rewrites existing markup SHALL skip a subtree marked `data-react-root`, except inside an element marked `data-react-island`, where it applies as on any other part of the page.
 
 #### Scenario: A React-drawn control is enhanced elsewhere
 
@@ -46,6 +46,24 @@ Every design-system enhancer that rewrites existing markup SHALL skip a subtree 
 
 - **WHEN** plain DOM code fills an island inside a React root
 - **THEN** the enhancers treat the island's content as they treat the rest of the page
+
+### Requirement: React building blocks draw the design system's markup
+
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it.
+
+#### Scenario: A block replaces enhanced markup
+
+- **WHEN** a React block draws a select, number field, switch, range or tab strip
+- **THEN** its markup matches what the enhancer would have produced for the same control
+
+### Requirement: A React tab strip can opt into tab reordering
+
+A tab strip inside a React root and marked `data-react-enhance` SHALL be enhanced by `installTabs`, which sets `draggable` on its tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`. The component that draws the strip SHALL redraw on that event.
+
+#### Scenario: A person reorders React-drawn tabs
+
+- **WHEN** a person drags a tab of a strip marked `data-react-enhance` to a new place
+- **THEN** the strip fires `xrb-tabs-reordered` and the component draws the tabs in the saved order
 
 ### Requirement: Settings sections come from a registry
 
