@@ -168,11 +168,18 @@ import { digest, plainPath } from './package-content.ts';
 // the setup view's markers are unaffected by that.
 // style.css adds one `.settings-host` rule (display: contents) for the element React draws the Settings cards into;
 // it adds no marker beyond main's (81 after the rebase onto the Dev server and sort-button layout).
+// design-system.css adds the switch's On/Off state words (.xrb-switch-on-off, .xrb-switch-state; 1125 -> 1132).
+// style.css adds the Application card's folding tabs and section spacing, reusing the existing .xrb-tab class, the tab underline,
+// edge icon and stack spacing tokens (81 -> 87). The setup view draws neither, and no setup text, template or native input changed.
+// hands.css (bundled for the setup view's look) re-targets the Hands header rule to a descendant selector and adds
+// `#hands-app { display: contents; }` for the element React draws the Hands page into, and one loading rule for the
+// header inside it; the rule's two selectors (.xrb-app-bar, .xrb-brand) are the only added markers (46 -> 48), none visible.
+// setup.mjs bundles workspace-layout.js, which also finds the header inside #hands-app; the bytes change, the markers do not (63).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['9b0c208d7b81956100681c3a5813fa584721f0c1c4c3f577a233db65c166bc4d', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
-  'design-system.css': ['f89316c81e3015637c65645bebe3b6e41d841701e996307b44969c3ed3c8fa5d', 1125, '7c9b36070527af8c20df929f9d1dfec1580a54630b928fd68c1aac666c2a4c5d'],
-  'style.css': ['dfbda0f145089e0113b8d4a54b53b6d2dcd677d3bd89cf28b9ca17017497c890', 81, '081f751e0288a3eb90b66a141c51053953ec605f921d0aa6ab5df236f14e0774'],
-  'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
+  'setup.mjs': ['40376deeb11689004842022b40f0145cccd7529ae6ae8546076c448363aa5583', 63, '3f84eb276085f1feb62f91da8855eb974669d2f369c0fda9cafae966b191f377'],
+  'design-system.css': ['d5077d2d2723ed8b3e2be7a6f559aab9e2012bcf045c4370b46c378e6a09fc1e', 1132, '20e13658e0b8de9aff35ad9d87270d4a2a77b89b7f006fbc3516f3be89cd2b62'],
+  'style.css': ['da7b6a5423769214744446bc117f3ccfd826cb88811ff50d534ffab0637598e3', 87, '046f130d638ef67b41ea26c65fbbbfe68577351d961fd34b0b56d4c3d83379e4'],
+  'hands.css': ['6640066b92b0be49825e4f0952e5dd318ae4e9f2d1b4e46a602c8dc2cb3ae38e', 48, '42712e07e753cd823e48a11e1b5cd674e14d4103463e0f9f1bcceda26cc0e0ba'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

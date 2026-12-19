@@ -3,13 +3,14 @@ body.xrb-has-status-bar.xrb-console-open { padding-bottom: calc(var(--xrb-bottom
 
 /* Fit the header, workspace and bottom reserve into one viewport. Only the workspace and the drawer's active tab
    scroll; adding the drawer reserve to an unconstrained body would grow the outer document instead. */
-html:has(> body.xrb-console-open > .xrb-workspace-layout) { overflow: clip; }
-body.xrb-console-open:has(> .xrb-workspace-layout) { display: flex; flex-direction: column; min-height: 0; height: 100dvh; overflow: clip; }
-body.xrb-console-open:has(> .xrb-workspace-layout) > .xrb-app-bar { flex: none; }
-body.xrb-console-open > .xrb-workspace-layout {
+/* The Hands page is drawn inside the display: contents wrapper #hands-app, so its header and workspace count as the body's children. */
+html:has(> body.xrb-console-open > .xrb-workspace-layout), html:has(> body.xrb-console-open > #hands-app > .xrb-workspace-layout) { overflow: clip; }
+body.xrb-console-open:is(:has(> .xrb-workspace-layout), :has(> #hands-app > .xrb-workspace-layout)) { display: flex; flex-direction: column; min-height: 0; height: 100dvh; overflow: clip; }
+body.xrb-console-open:is(:has(> .xrb-workspace-layout), :has(> #hands-app > .xrb-workspace-layout)) > :is(.xrb-app-bar, #hands-app > .xrb-app-bar) { flex: none; }
+body.xrb-console-open > :is(.xrb-workspace-layout, #hands-app > .xrb-workspace-layout) {
   flex: 1 1 0; min-height: 0; width: 100%; overflow: auto;
   --xrb-workspace-sticky-top: var(--xrb-workspace-block-start);
 }
-body.xrb-console-open > .xrb-workspace-layout .xrb-workspace-sidebar {
+body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }

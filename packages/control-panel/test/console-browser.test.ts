@@ -297,7 +297,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
     const until = async (js: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(js); };
     const noOuterScroll = `document.scrollingElement.scrollHeight<=innerHeight+1 && document.scrollingElement.scrollTop===0 &&
       ![...document.querySelectorAll('.xrb-scrollbar-y:not([hidden])')].some(b=>b.getAttribute('aria-controls')===document.scrollingElement.id)`;
-    const workspace = `document.querySelector('body > .xrb-workspace-layout:not([hidden])')`;
+    const workspace = `document.querySelector('body > .xrb-workspace-layout:not([hidden]), body > #hands-app > .xrb-workspace-layout:not([hidden])')`;
     for (const [width, height] of [[1440, 900], [850, 740]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {

@@ -1,0 +1,67 @@
+// Intent (one update to an app's settings cards): the Settings card is titled Runtime and its Render tab holds Adaptive FPS
+// (the frame-rate governor), saved where it always was; the App card is Application, with the app's own settings under
+// General and the sections its app.json declares (Sound), then UI Kit; and the switches name their state, On or Off,
+// beside them, while Camera Projection keeps its own Perspective label.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
+
+const appSettings = [
+  { id: 'layout', label: 'Layout', type: 'enum', choices: [{ id: 'left', label: 'Left hand' }, { id: 'right', label: 'Right hand' }], default: 'left' },
+  { id: 'masterVolume', label: 'Master volume', type: 'number', min: 0, max: 100, step: 1, control: 'slider', unit: '%', default: 60 },
+  { id: 'soundEffects', label: 'Sound effects', type: 'toggle', default: true },
+  { id: 'music', label: 'Music', type: 'toggle', default: true },
+];
+const appSettingSections = [{ label: 'Sound', settings: ['masterVolume', 'soundEffects', 'music'] }];
+
+test('Runtime holds Adaptive FPS in Render, Application groups Sound apart from General, and switches say On or Off', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Sample', inputs: ['mouse', 'keyboard'], appSettings, appSettingSections } });
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const client = runSettingsClient(f.server.url);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expression: string, message: string) => {
+      for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`localStorage.removeItem('panel.appSettingsCollapsed'); localStorage.removeItem('panel.applicationCollapsed')`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    await until(`!!document.querySelector('#act-frameGovernor') && !!document.querySelector('.app-settings-card [name="appSettings.music"]') && ${runSettingsRead('launcher')}`, 'both cards drawn');
+
+    // Each switch's visible word beside it: the stylesheet shows the one for its position.
+    const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.xrb-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
+    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Runtime', 'Application']);
+
+    // Adaptive FPS sits in Render under the rendering dropdowns, not in General, and saves the same Run value.
+    assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').closest('[data-settings-section]').dataset.settingsSection, document.querySelector('#settings-run-frame-governor-label').textContent]`), ['render', 'Adaptive FPS']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] [data-run-param]')].map(e => e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
+    assert.equal(await evaluate(word('#act-frameGovernor')), 'On');
+    await evaluate(`document.querySelector('#act-frameGovernor').click()`);
+    for (let i = 0; i < 100 && (await client.view('launcher')).values.general?.frameGovernor !== false; i++) await sleep(30);
+    assert.equal((await client.view('launcher')).values.general.frameGovernor, false, 'switched off, Adaptive FPS saves the frame-rate governor off');
+    assert.equal(await evaluate(word('#act-frameGovernor')), 'Off');
+    assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera Projection keeps its own label');
+
+    // Application: General, then Sound, then UI Kit, each under its heading while expanded.
+    const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3').textContent, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
+    assert.deepEqual(await sections(), [['General', true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []]]);
+    assert.deepEqual(await evaluate(`[${word('[name="appSettings.soundEffects"]')}, ${word('[name="appSettings.music"]')}]`), ['On', 'On']);
+    await evaluate(`document.querySelector('[name="appSettings.music"]').click()`);
+    for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.music !== false; i++) await sleep(30);
+    assert.deepEqual((await f.get()).manifest.appSettingValues, { music: false }, 'a Sound setting saves like any app setting');
+    assert.deepEqual((await f.get()).manifest.appSettingSections, appSettingSections, 'saving keeps the sections');
+    await until(`${word('[name="appSettings.music"]')} === 'Off'`, 'Music says Off');
+
+    // Folded, Application shows one section under its tab; Runtime keeps its own fold.
+    await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
+    await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'Application folds');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['General', 'Sound', 'UI Kit']);
+    await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
+    await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
+    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [['General', false], ['Sound', true], ['UI Kit', false]]);
+    assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
+  });
+});

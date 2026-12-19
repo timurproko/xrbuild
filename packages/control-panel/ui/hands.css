@@ -2,7 +2,11 @@
 /* .hands-page is the body: its border box already holds the status bar's bottom padding, so it is the window's height. */
 .hands-page { min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
 /* Hands stacks on narrow viewports; do not inherit the desktop Apps header minimum. */
-.hands-page > .xrb-app-bar { min-width: 0; }
+.hands-page .xrb-app-bar { min-width: 0; }
+/* React draws the page inside this wrapper; it adds no box, so the header and workspace lay out as the body's own children. */
+#hands-app { display: contents; }
+/* The shared loading rule hides the header's controls with a child selector from the body; the wrapper sits in between. */
+[data-page-shell-pending] #hands-app > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
 #hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), var(--xrb-tool-sidebar-w, 340px)); flex: 1; min-height: 0; }
 /* The frame-rate dock shows only while a hand session runs, like the Apps dock while an app runs. */
 /* The view and tracking rates stay in the header; without a live session tracking reads —. */

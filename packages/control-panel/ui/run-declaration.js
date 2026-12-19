@@ -237,7 +237,8 @@ export function validateRunDeclaration(value, { admitted = {} } = {}) {
     }
     if (p.preset !== undefined && typeof p.preset !== 'boolean') fail(`${at} preset must be true or false`);
     if (p.summary !== undefined && typeof p.summary !== 'boolean') fail(`${at} summary must be true or false`);
-    if (p.placement !== undefined && !['fields', 'platform-row'].includes(p.placement)) fail(`${at} placement must be fields or platform-row`);
+    if (p.placement !== undefined && !['fields', 'platform-row', 'render'].includes(p.placement)) fail(`${at} placement must be fields, platform-row or render`);
+    if (p.placement === 'render' && p.control !== 'switch') fail(`${at} placement render is only a switch's`);
     storage(p.binding, `${at}.binding`, false);
     if (p.record !== undefined && !(object(d.presets) && d.presets.legacy !== undefined)) fail(`${at}.record needs a legacy preset record`);
     else storage(p.record, `${at}.record`, true);

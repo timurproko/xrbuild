@@ -366,7 +366,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function setWorkspaceScroll(opening) {
     if (doc.body.classList.contains('xrb-console-open') === opening) return;
-    const workspace = doc.body.querySelector(':scope > .xrb-workspace-layout:not([hidden])');
+    const workspace = doc.body.querySelector(':scope > .xrb-workspace-layout:not([hidden]), :scope > #hands-app > .xrb-workspace-layout:not([hidden])');
     const page = doc.scrollingElement;
     const top = (opening ? page : workspace)?.scrollTop ?? 0;
     doc.body.classList.toggle('xrb-console-open', opening);

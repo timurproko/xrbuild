@@ -91,18 +91,20 @@ and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset
 supplied data and return data and effects. The page consumes them through thin adapters:
 
 - `settings-writer.js` performs queued settings saves.
-- `run-presets.js` is the one Run presets menu in the lower Settings header, over `run-settings-state.js`: choose, save,
+- `run-presets.js` is the one Run presets menu in the Runtime card header, over `run-settings-state.js`: choose, save,
   overwrite, delete and reset. It opts the shared `preset-menu.js` into `bound`: a row or Save dialog acts on the list it
   showed, with that list's revision, even when a newer read lands first, so a list changed elsewhere is refused.
   `test/run-preset-adapters.test.ts` drives it on a page stand-in; `test/run-preset-wiring-browser.test.ts` holds a
   refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
-  RENDER) its tab conditions show. `ui/app.js` draws them and the separate App card from the same Run platform.
+  RENDER) its tab conditions show; a switch with `placement: 'render'` (Adaptive FPS) sits in RENDER, or with GENERAL's
+  switches where the platform shows no RENDER. `ui/app.js` draws them into the Runtime card and the separate Application
+  card from the same Run platform.
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
   preview reads the host/Browser backend's model values.
-- The page draws no Run summary chips: the Settings header shows the checked preset instead, and `run-page-model.js` has no
+- The page draws no Run summary chips: the Runtime header shows the checked preset instead, and `run-page-model.js` has no
   summary composition. `run-parameter-summary.js` and the chip observations in `run-model.js` remain only for the
   declaration parity tests.
 - `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
@@ -244,7 +246,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 
 ## App settings
 
-In `app.json`, declare the controls the panel should show in the **App** card below **Settings** on Run, Publish and Build. For example:
+In `app.json`, declare the controls the panel should show in the **Application** card below **Runtime** on Run, Publish and Build. For example:
 
 ```json
 "appSettings": [
@@ -270,7 +272,19 @@ Text is a single line and commits on blur or Enter. It preserves whitespace and 
 `maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
 HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective
 settings map must fit in 1,280 serialized JSON code units, including keys and defaults, for launch and live transport.
-Without a declaration, the App card still shows applicable library and controller controls, or “No app settings.”
+Without a declaration, the Application card still shows applicable library and controller controls, or “No app settings.”
+
+Application shows the app's settings under **General**. To give some of them a section (a tab when the card is
+folded) of their own, list them in the top-level `appSettingSections`:
+
+```json
+"appSettingSections": [{ "label": "Sound", "settings": ["music", "volume", "masterVolume"] }]
+```
+
+Sections follow General in their listed order, then each library's parameters and Controllers. Use at most 8, each with
+a plain label of up to 32 characters other than General and unique regardless of case, naming one or more declared
+settings; a setting belongs to one section at most. The panel alone reads `appSettingSections`; do not pass it to the
+runtime.
 The panel stores idle choices separately in `appSettingValues`;
 if you remove or retype a setting, update any incompatible saved choice in the same manifest edit.
 

@@ -32,7 +32,7 @@ test('arbitrary declaration defaults, any-step values, escaped metadata and pass
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field]').value`), '0.12345');
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field]').step`), 'any');
     assert.equal(await evaluate(`root.querySelector('img,b')!==null || !!window.injected`), false);
-    assert.equal(await evaluate(`root.textContent.includes('<b>Plain hint</b>')`), true);
+    assert.equal(await evaluate(`/<b>plain hint<[/]b>/i.test(root.textContent)`), true);
     await evaluate(`component.refresh({...snapshot,choice:{...snapshot.choice,selected:null}},{discard:true})`);
     assert.equal(await evaluate(`root.hidden`), false);
     assert.deepEqual(await evaluate(`component.presetDefaults()`), { settings: {} }, 'no layer, nothing to reset');

@@ -56,8 +56,8 @@ const cases = {
     groups: [['Blocks', [['fields', 'Fields and selects'], ['controls', 'Switches, numbers and ranges'], ['navigation', 'Tabs and collapse heading']]]],
   },
   'react-settings': {
-    title: 'Settings card (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
-    groups: [['Settings card', [['full', 'All sections'], ['compact', 'Compact tabs'], ['attention', 'Tab needing attention'], ['minimal', 'Fewest sections']]]],
+    title: 'Runtime and Application cards (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
+    groups: [['Cards', [['full', 'All sections'], ['compact', 'Compact tabs'], ['attention', 'Tab needing attention'], ['minimal', 'Fewest sections']]]],
   },
 };
 const query = new URLSearchParams(location.search), picker = document.querySelector('#case');

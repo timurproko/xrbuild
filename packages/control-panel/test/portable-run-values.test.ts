@@ -101,7 +101,7 @@ test('refusals do not repeat supplied values', () => {
 });
 
 // The desktop host reads plugins.desktop.frameGovernor; Browser and Headset have no such switch.
-test('the Frame-rate governor switch is a desktop value that reaches the host config', async () => {
+test('the Adaptive FPS switch is a desktop value that reaches the host config', async () => {
   const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
   assert.deepEqual(parsePortableRunValues('desktop', { general: { frameGovernor: false } }), { general: { frameGovernor: false } });
   refused('desktop', { general: { frameGovernor: 'off' } });

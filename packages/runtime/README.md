@@ -41,7 +41,7 @@ For an offline source distribution, copy this complete directory into the app as
 
 ## Rendering
 
-Each app chooses its own rendering quality in the panel (Settings > Render, stored as `rendering` in `app.json`); the
+Each app chooses its own rendering quality in the panel (Runtime > Render, stored as `rendering` in `app.json`); the
 runtime applies it to browser, desktop and 3D display runs, to each eye separately. Unset fields keep the defaults, so an
 app that never chose keeps rendering exactly as before.
 

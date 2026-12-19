@@ -988,7 +988,7 @@ The host SHALL step the page rate back up one level after 3 s of mean inference 
 
 ### Requirement: The frame-rate governor can be turned off
 
-The host SHALL leave the page at its configured rate and SHALL NOT request timing for the governor when the governor is off. The command line (`--frame-governor`) wins over the saved setting, which is `"frameGovernor": false` in the config file or its `plugins.desktop` block, written by the desktop Run setting **Frame-rate governor**.
+The host SHALL leave the page at its configured rate and SHALL NOT request timing for the governor when the governor is off. The command line (`--frame-governor`) wins over the saved setting, which is `"frameGovernor": false` in the config file or its `plugins.desktop` block, written by the desktop Run switch **Adaptive FPS** in Runtime's Render section.
 
 #### Scenario: Governor off
 - **WHEN** the host starts with `--frame-governor=off` and tracking is slow
@@ -1001,6 +1001,10 @@ The host SHALL leave the page at its configured rate and SHALL NOT request timin
 #### Scenario: Packaged app
 - **WHEN** the saved setting is off and the app is built or exported with any display
 - **THEN** the packaged host config keeps `frameGovernor: false`
+
+#### Scenario: Turn Adaptive FPS off
+- **WHEN** the person turns Adaptive FPS off in Render for a desktop app
+- **THEN** the app's saved `general.frameGovernor` is false and its next run starts with the governor off
 
 ### Requirement: Readers count each pinch once
 

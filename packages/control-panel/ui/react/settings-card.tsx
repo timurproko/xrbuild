@@ -1,12 +1,13 @@
-// The app's lower Settings cards. app.js publishes what the card shows, built from the panel's state by buildSettingsModel;
-// this file draws them: the Settings card, with its heading (tabs, Run presets slot, chevron) and one panel per
-// section the registry lists for the active Run platform, then the App card. Tabs, their saved drag order, status dots
-// and collapse all follow the registry.
-import { useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+// The app's lower settings cards. app.js publishes what the cards show, built from the panel's state by buildSettingsModel;
+// this file draws them: the Runtime card, with its heading (tabs, Run presets slot, chevron) and one panel per
+// section the registry lists for the active Run platform, then the Application card. Tabs, their saved drag order, status
+// dots and collapse all follow the registry.
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { settingsOrder, settingsTabSelection } from '../run-model.js';
+import { settingsOrder } from '../run-model.js';
 import { CollapseButton, Tabs, type TabModel } from './blocks.tsx';
+import { useFoldingTabs } from './folding-tabs.ts';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';
 import './sections/index.ts';
@@ -14,20 +15,6 @@ import { createStore, useStore } from './store.ts';
 import type { Recovery, SettingsModel } from './types.ts';
 
 export const settingsStore = createStore<SettingsModel>();
-
-const TAB_KEY = 'panel.appSettingsTab', COLLAPSED_KEY = 'panel.appSettingsCollapsed';
-const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
-const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this view only */ } };
-const orderKey = () => `xrb.tabOrder.${location.pathname}|Settings sections`;
-
-/** The saved order of the movable sections, read in today's terms (and saved so) whatever version saved it. */
-function savedOrder(): string[] {
-  let saved: unknown = null;
-  try { saved = JSON.parse(read(orderKey()) ?? 'null'); } catch { /* unreadable: the default order */ }
-  const order = settingsOrder(saved, sectionKeys());
-  if (JSON.stringify(order) !== JSON.stringify(saved)) write(orderKey(), JSON.stringify(order));
-  return order;
-}
 
 /** RUN became GENERAL; any other tab that is gone falls back to the first one. */
 const migrated = (stored: string | null) => stored === 'run' ? 'general' : undefined;
@@ -56,29 +43,19 @@ function RunSettingsRecovery({ recovery }: { recovery: Recovery }) {
 function SettingsCard({ host }: { host: HTMLElement }) {
   const { model, epoch } = useStore(settingsStore);
   const registry = useSyncExternalStore(subscribeSections, registeredSections, registeredSections);
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const anchor = useRef<HTMLSpanElement>(null), pane = useRef<HTMLDivElement>(null);
   const [attention, setAttention] = useState<Record<string, boolean>>({});
 
-  const collapsed = read(COLLAPSED_KEY) === '1';
-  let ordered: SectionEntry[] = [], tabs: TabModel[] = [], active: string | null = null, remember: string | null | undefined = null;
-  if (model) {
-    const shown = registry.filter(entry => entry.when(model.features, model));
-    const order = savedOrder();
-    const rank = (entry: SectionEntry) => { const at = order.indexOf(entry.key); return at < 0 ? order.length : at; };
-    ordered = [...shown].sort((a, b) => rank(a) - rank(b));
-    const stored = read(TAB_KEY), fallback = migrated(stored);
-    const selection = settingsTabSelection(ordered.map(entry => entry.key), fallback ?? stored);
-    active = selection.active;
-    remember = selection.remember ?? (fallback && selection.active);
-    tabs = ordered.map(entry => {
-      return { key: entry.key, label: entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' };
-    });
-  }
-
-  useLayoutEffect(() => {
-    if (remember) write(TAB_KEY, remember);
+  const shown = model ? registry.filter(entry => entry.when(model.features, model)) : [];
+  // The keys keep the names the Runtime card had as Settings, so a choice made then still holds.
+  const { collapsed, ordered: keys, active, select, toggle } = useFoldingTabs({
+    tabKey: 'panel.appSettingsTab', collapsedKey: 'panel.appSettingsCollapsed', stripLabel: 'Settings sections', stripClass: 'settings-section-tabs',
+    shown: shown.map(entry => entry.key), order: saved => settingsOrder(saved, sectionKeys()), renamed: migrated, host,
+    animateHeights: render => model ? model.actions.animateHeights(render) : render(),
   });
+  const ordered = keys.map(key => shown.find(entry => entry.key === key)!);
+  const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
+
   // A section needs attention while it shows an error badge or a Prerequisite one, whoever draws the badge: the tab's dot follows it.
   useLayoutEffect(() => {
     const panel = pane.current;
@@ -95,12 +72,6 @@ function SettingsCard({ host }: { host: HTMLElement }) {
     watch.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
     return () => watch.disconnect();
   }, [epoch, !!model]);
-  // Dragging a tab (or Alt+Arrow) has moved it already and saved the order; the sections follow it.
-  useLayoutEffect(() => {
-    const moved = (event: Event) => { if ((event.target as Element).matches('.settings-section-tabs')) redraw(); };
-    host.addEventListener('xrb-tabs-reordered', moved);
-    return () => host.removeEventListener('xrb-tabs-reordered', moved);
-  }, [host]);
   useLayoutEffect(() => {
     if (!model) return;
     const slot = model.presetsMenu ? model.actions.presetsSlot() : null;
@@ -110,11 +81,6 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   });
 
   if (!model) return null;
-  const select = (key: string) => { write(TAB_KEY, key); redraw(); };
-  const toggle = () => {
-    write(COLLAPSED_KEY, collapsed ? '0' : '1');
-    model.actions.animateHeights(() => flushSync(redraw));
-  };
   const showCard = ordered.length > 0 || !!model.recovery;
   return (
     <form key={epoch} id="component-settings" className="xrb-card-stack" data-dropdown-scope={model.scope}>
@@ -122,13 +88,13 @@ function SettingsCard({ host }: { host: HTMLElement }) {
         <section className="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible="" data-collapse-mode="tabs"
           data-settings-owner={model.ownerId} data-collapsed={ordered.length && collapsed ? '' : undefined}>
           <div className="settings-owner-heading xrb-card-heading" data-collapse-heading>
-            <h2 id="component-settings-title" className={ordered.length && collapsed ? 'xrb-visually-hidden' : undefined}>Settings</h2>
+            <h2 id="component-settings-title" className={ordered.length && collapsed ? 'xrb-visually-hidden' : undefined}>Runtime</h2>
             {ordered.length ? (
               <Tabs label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-" hidden={!collapsed}
                 tabs={tabs} selected={active} onSelect={select} />
             ) : null}
             <span ref={anchor} hidden data-run-presets-anchor="" />
-            {ordered.length ? <CollapseButton name="settings" controls="settings-sections" collapsed={collapsed} onToggle={toggle} label="settings" /> : null}
+            {ordered.length ? <CollapseButton name="settings" controls="settings-sections" collapsed={collapsed} onToggle={toggle} label="runtime" /> : null}
           </div>
           <div ref={pane} id="settings-sections" className="xrb-stack">
             {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}
@@ -146,7 +112,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
           </div>
         </section>
       ) : null}
-      <AppCard model={model} />
+      <AppCard model={model} host={host} />
     </form>
   );
 }
@@ -154,7 +120,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
 let mounted: { host: HTMLElement; root: Root } | null = null;
 
 /**
- * Shows the Settings cards in `host` (a React root) with `model`, drawn before this returns so
+ * Shows the Runtime and Application cards in `host` (a React root) with `model`, drawn before this returns so
  * the code after it finds the finished DOM. `remount` marks a redraw from the panel's state: its controls are made again.
  */
 export function showSettingsCard(host: HTMLElement, model: SettingsModel, { remount = true } = {}) {

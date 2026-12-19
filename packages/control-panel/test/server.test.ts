@@ -1142,7 +1142,7 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
 
 test('native Run reaches the host runner, while a WebXR Run must open the browser preview', async () => {
   for (const [id, target] of [['native-run', 'host'], ['browser-run', 'webxr']] as const) {
-    // Each app has its own cursor style (Settings > Cursor): two apps, two styles.
+    // Each app has its own cursor style (Runtime > Cursor): two apps, two styles.
     await write(`projects/Apps/${id}/xrb-project.json`, JSON.stringify({ name: id, kind: 'app', entry: 'dist', target,
       scripts: { dev: 'dev' }, inputs: ['mouse'], display: 'desktop', cursor: id === 'browser-run' ? 'ring' : 'ring-dot' }));
     await write(`projects/Apps/${id}/dist/index.html`, `<h1>${id}</h1>`);

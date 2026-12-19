@@ -138,7 +138,7 @@ export interface PackagerBuildOptions {
   handProfile?: import('@app/runtime/core').HandProfile;
   /** A headset build's declared hands and controllers inputs, stamped into its page; absent on other targets. */
   headsetInputs?: import('./hand-policy-document.ts').XrInputs;
-  /** The app's rendering settings (Settings > Rendering), stamped into its page as `__APP_RENDERING__`; absent: runtime defaults. */
+  /** The app's rendering settings (Runtime > Rendering), stamped into its page as `__APP_RENDERING__`; absent: runtime defaults. */
   rendering?: import('@app/runtime').RenderingChoice;
   /** Effective saved app-owned settings, only for a locally delivered page or a new publication. */
   appSettings?: import('@app/runtime').AppSettingValues;

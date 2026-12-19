@@ -2,22 +2,17 @@
 // The Hands page and the Hands dialog on the Apps page both mount it, each with its own requests.
 import { refreshDropdown } from './design-system.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
+import { drawLayersFrame } from './react/hands/layers.tsx';
 
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
-const MARKUP = `<div id="hands-post-empty" class="empty-note">No plugins installed.</div>
-<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer" data-default="Add layer" data-options="" data-labels="{}" data-groups="{}" data-checked="" hidden><input type="hidden" id="hands-layer-value" value=""><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Add layer">Add layer</button></div>
-<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden>No layers yet.</div>
-<div id="hands-correction-root" hidden></div>
-<div id="hands-postprocessing-root" hidden></div>`;
-
 /**
- * Mounts both layer sections and the shared picker in `container` (its markup is created when the page did not ship it).
+ * Mounts both layer sections and the shared picker in `container` (the frame is drawn when the container does not hold it yet).
  * `correction` and `mesh` are the options of each section's editor: load, save, retry, serialize, onLayer, onActivity.
  * `onNeedsSetup(needs)` hears whether any shown layer has an unmet prerequisite (its Prerequisite chip shows).
  */
 export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {}, onNeedsSetup = () => {} } = {}) {
   container.classList.add('hands-layers');
-  if (!container.querySelector('#hands-layer-picker')) container.innerHTML = MARKUP;
+  const disposeFrame = container.querySelector('#hands-layer-picker') ? null : drawLayersFrame(container);
   const find = id => container.querySelector(`#${id}`);
   const correctionRoot = find('hands-correction-root'), meshRoot = find('hands-postprocessing-root');
   const picker = find('hands-layer-picker'), pickerValue = find('hands-layer-value'), none = find('hands-post-empty'), empty = find('hands-layers-empty');
@@ -70,6 +65,6 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   sync();
   return {
     correction, mesh, correctionRoot, meshRoot, needsSetup,
-    dispose() { observer.disconnect(); pickerValue.removeEventListener('change', pick); correction.dispose?.(); mesh.dispose?.(); },
+    dispose() { observer.disconnect(); pickerValue.removeEventListener('change', pick); correction.dispose?.(); mesh.dispose?.(); disposeFrame?.(); },
   };
 }

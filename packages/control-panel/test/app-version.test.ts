@@ -79,8 +79,8 @@ test('a run carries the manifest version of its Build platform; a package build 
   assert.equal((portableHostConfig({ plugins: [], selection: config, config } as any) as { appVersion?: string }).appVersion, '0.1.7');
 });
 
-// The saved Frame-rate governor off choice reaches the packaged host config even when a stereo display drops the desktop block.
-test('a saved Frame-rate governor off survives packaging with a non-desktop display and adds nothing else', () => {
+// The saved Adaptive FPS (frame-rate governor) off choice reaches the packaged host config even when a stereo display drops the desktop block.
+test('a saved Adaptive FPS off survives packaging with a non-desktop display and adds nothing else', () => {
   const stereo = { input: 'mouse', inputs: ['mouse'], display: 'stereo-panel', platform: 'stereo-panel' };
   const pack = (plugins: object) => portableHostConfig({ plugins: ['stereo-panel'], selection: stereo, config: { ...stereo, plugins } } as any) as Record<string, any>;
   const off = pack({ desktop: { frameGovernor: false, fullscreen: true } });

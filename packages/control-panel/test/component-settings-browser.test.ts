@@ -4,7 +4,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsRead } from './run-settings.client.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Settings is its own card under Run on every tab, with shared dividers and normal dropdowns, autosaves and never changes platform settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Runtime is its own card under Run on every tab, with shared dividers and normal dropdowns, autosaves and never changes platform settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
@@ -13,8 +13,8 @@ test('Settings is its own card under Run on every tab, with shared dividers and 
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-surface]')).map(x=>x.textContent.trim())`), ['Run', 'Build']);
     await until(`!document.querySelector('#settings [aria-busy="true"]') && !!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]') && !!document.querySelector('#component-settings [data-settings-key="hands"]') && ${runSettingsRead('launcher')}`);
     const run = await evaluate(`document.querySelector('#settings').innerHTML`);
-    assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading h2').textContent`), 'Settings');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#settings-sections > .component-settings-group')).map(g=>g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render'], 'GENERAL leads Settings; App is separate');
+    assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading h2').textContent`), 'Runtime', 'the card is named Runtime');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#settings-sections > .component-settings-group')).map(g=>g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render'], 'GENERAL leads Runtime; Application is separate');
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     // Each section's own dropdowns: the Run values in General, no Run preset dropdown anywhere; UI Kit's Theme inside App.
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),

@@ -56,7 +56,7 @@ export function resolveRunSnapshot(declaration: Readonly<CheckedRunDeclarationV1
 export interface RunOptionSource { options: Array<{ value: string; label: string }>; value?: string; refreshing?: boolean; valueLabel?: string }
 export interface RunFieldDescriptor {
   id: string; label: string; control: 'dropdown' | 'multi-select' | 'switch';
-  group: 'dropdowns' | 'switches' | 'platform-row';
+  group: 'dropdowns' | 'switches' | 'platform-row' | 'render';
   /** `unavailable`: a saved choice not offered now, kept so it can be unchecked. */
   value: unknown; options: Array<{ value: string; label: string; unavailable?: boolean }> | null; tooltip: string | null;
   disabled: boolean; reason: string | null; forced: boolean; refreshing: boolean;

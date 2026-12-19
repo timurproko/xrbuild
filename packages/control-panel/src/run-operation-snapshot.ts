@@ -164,7 +164,7 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
   let hands: ResolvedRunHands | undefined;
   if (platform !== 'headset' && selection.inputs.includes('hand')) await check('hand', async () => {
     const reference = intent.hands;
-    if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Settings > Hands', 'hands');
+    if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
     const context = native ? 'native' : 'webxr', found = handAvailability({ exists: !!reference.provider, provider: reference.provider }, (await sources.hands()).providers, context);
     if (found.available) { hands = { ...reference, ...handSource(found.provider as HandProvider) }; return; }
     // Only a web page that is published may leave Hand out, and only because its tracker never runs in a browser.

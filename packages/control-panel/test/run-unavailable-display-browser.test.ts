@@ -31,7 +31,7 @@ test('a missing display provider reads "(not available)" in General, is not offe
       assert.equal(run.label, 'missing-display (not available)', 'General names the missing provider');
       assert.equal(run.offered.includes('missing-display'), false, 'the missing provider is not offered');
       await until(`${start}?.disabled===true`);
-      assert.equal(await evaluate(`${start}.dataset.tooltip`), 'missing-display (not available): choose another one in Settings > General to run', 'Start says why it is blocked');
+      assert.equal(await evaluate(`${start}.dataset.tooltip`), 'missing-display (not available): choose another one in Runtime > General to run', 'Start says why it is blocked');
       assert.equal(await evaluate(`!!document.querySelector('dialog[open], [role="alertdialog"]')`), false, 'no confirmation offers to run anyway');
     }
     assert.deepEqual(await saved(), before, 'nothing was chosen in its place');

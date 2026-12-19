@@ -1,7 +1,8 @@
 import { commitHandsFields } from './hands-commits.js';
-import { renderField, setFieldError, installNumberSteppers, enhanceHelpText, iconSvg, openFloating, positionFloating, openColorPopover, closeColorPopover } from './design-system.js';
+import { setFieldError, installNumberSteppers, enhanceHelpText, openFloating, positionFloating, openColorPopover, closeColorPopover } from './design-system.js';
 import { menuKeyboard } from './navigation.js';
 import { toast, closeToast } from './toast.js';
+import { drawAdjustmentsForm, drawAdjustmentTabs, drawColorMenu } from './react/hands/adjustments.tsx';
 
 export const linearToHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
 export const hexToLinear = hex => [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
@@ -22,65 +23,24 @@ const rememberedTab = () => { try { const saved = localStorage.getItem(HANDS_TAB
 const rememberTab = section => { try { localStorage.setItem(HANDS_TAB_KEY, section); } catch { /* Storage may be blocked; the tab still works. */ } };
 /** Root-scoped editor. Only finished values enter the serialized revision-safe save path. */
 export function mountHandAdjustments(root, { load, apply, serialize = operation => operation(), setup = null }) {
-  const prefix = `hands-adjustments-${++mounts}`;
-  const number = (key, label, min, max, step, hint = '', swatch = '') => renderField(label,
-    `<span class="hands-number-row${swatch ? ' hands-number-row--color' : ''}"><input type="number" data-field="${key}" aria-label="${label}" min="${min}" max="${max}" step="${step}" required><input class="xrb-range" type="range" data-range="${key}" aria-label="${label} slider" min="${min}" max="${max}" step="${step}">${swatch}</span>`, { hint, tag: 'div' });
-  // Presets: Default, saved presets, and Custom while the values match none. Saved in this browser.
-  const presetRow = section => renderField('Preset', `<span class="hands-preset-row" data-preset-row="${section}">
-      <select data-preset="${section}" aria-label="${section === 'geometry' ? 'Transform' : 'Display'} preset"></select>
-      <button type="button" class="xrb-icon-button" data-preset-save="${section}" aria-label="Save as preset" data-app-icon="plus" data-no-tooltip></button>
-      <button type="button" class="xrb-icon-button" data-preset-delete="${section}" aria-label="Delete preset" data-app-icon="trash" data-no-tooltip></button>
-    </span>
-    <span class="hands-preset-name" data-preset-name-row="${section}" hidden>
-      <input type="text" data-preset-name="${section}" aria-label="Preset name" placeholder="Preset name" maxlength="40">
-      <button type="button" class="xrb-icon-button" data-preset-confirm="${section}" aria-label="Save preset" data-app-icon="check" data-no-tooltip></button>
-      <button type="button" class="xrb-icon-button" data-preset-cancel="${section}" aria-label="Cancel" data-app-icon="close" data-no-tooltip></button>
-    </span>`, { tag: 'div' });
-  const DISPLAY = { showJoints: 'Joints', showBones: 'Bones', showPinchGrabIndicator: 'Pinch/grab' };
-  // Shown straight away as checkboxes; each one is an ordinary field and commits on change.
-  const displayField = () => renderField('Show', `<div class="hands-display-toggles" data-display-toggles role="group" aria-label="Show">${Object.keys(DISPLAY).map(key => `<label class="toggle"><input type="checkbox" data-field="appearance.${key}"> ${DISPLAY[key]}</label>`).join('')}</div>`);
-  const color = (key, label) => `<span class="xrb-inline-icons"><input type="color" data-field="appearance.${key}" aria-label="${label}" hidden><button type="button" class="xrb-swatch" data-color="appearance.${key}" aria-label="Choose ${label.toLowerCase()}" aria-haspopup="dialog" aria-pressed="true"></button></span>`;
-  const resetMenu = (section, label) => `<button type="button" class="xrb-icon-button" id="${prefix}-${section}-settings" data-reset-menu="${section}" aria-label="${label} settings" data-no-tooltip aria-haspopup="menu" aria-controls="${prefix}-${section}-menu" aria-expanded="false">${iconSvg('settings')}</button><div class="menu" id="${prefix}-${section}-menu" role="menu" aria-labelledby="${prefix}-${section}-settings" hidden><button type="button" role="menuitem" data-reset="${section}">Reset to defaults</button></div>`;
-  // Transform and Display are tabs in the card's tab bar; each tab's reset menu sits at the bar's end.
-  const tab = (section, label, selected) => `<button type="button" class="xrb-tab" role="tab" id="${prefix}-tab-${section}" data-tab="${section}" aria-controls="${prefix}-panel-${section}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${label}</button>`;
+  const prefix = `hands-adjustments-${++mounts}`, disposers = [];
   // The page may already hold the tab bar (shown before this editor loads); adopt it instead of rebuilding.
   const adopted = setup?.parentElement?.querySelector(':scope > .hands-adjustment-tabs') ?? null;
   const tabs = adopted ?? root.ownerDocument.createElement('div');
   if (!adopted) {
     tabs.className = 'xrb-tabs hands-adjustment-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Hand adjustments'); tabs.dataset.xrbTabsId = 'hands-adjustments';
-    tabs.innerHTML = `${setup ? tab('setup', 'Setup', true) : ''}${tab('geometry', 'Transform', !setup)}${tab('appearance', 'Display', false)}`;
+    disposers.push(drawAdjustmentTabs(tabs, prefix, !!setup));
   } else for (const item of tabs.querySelectorAll('[data-tab]')) { item.id = `${prefix}-tab-${item.dataset.tab}`; item.setAttribute('aria-controls', `${prefix}-panel-${item.dataset.tab}`); }
   if (setup) { setup.id ||= `${prefix}-panel-setup`; setup.setAttribute('role', 'tabpanel'); setup.setAttribute('aria-labelledby', `${prefix}-tab-setup`); tabs.querySelector('[data-tab="setup"]').setAttribute('aria-controls', setup.id); root.hidden = true; }
   if (!adopted) (setup ?? root).before(tabs);
   // Further page panels (such as Mesh) live beside Setup and switch with their tab.
   const pagePanels = adopted ? [...tabs.parentElement.querySelectorAll(':scope > [data-tab-panel]')] : [];
-  root.innerHTML = `<form class="xrb-stack hands-adjustment-sections" aria-label="Hand adjustments">
-    <section class="xrb-sidebar-section" role="tabpanel" id="${prefix}-panel-geometry" aria-labelledby="${prefix}-tab-geometry"${setup ? ' hidden' : ''}>
-      ${number('offsetMm.x', 'X (mm)', -150, 150, 1)}${number('offsetMm.y', 'Y (mm)', -150, 150, 1)}${number('offsetMm.z', 'Z (mm)', -150, 150, 1)}
-      ${number('sizeFactor', 'Size', .5, 1.5, .01)}
-    </section>
-    <section class="xrb-sidebar-section" role="tabpanel" id="${prefix}-panel-appearance" aria-labelledby="${prefix}-tab-appearance" hidden>
-      <!-- The skeleton's own options; dimmed and inert while the skeleton is not displayed. -->
-      <div class="hands-skeleton-group" data-skeleton-group>
-      <h2 class="hands-skeleton-heading">Skeleton</h2>
-      ${displayField()}
-      ${number('appearance.jointDiameterMm', 'Joint diameter (mm)', 1, 40, 1, '', color('jointColorLinear', 'Joint color'))}
-      ${number('appearance.boneDiameterMm', 'Bone diameter (mm)', 1, 30, 1, '', color('boneColorLinear', 'Bone color'))}
-      ${number('appearance.opacity', 'Skeleton opacity', 0, 1, .001)}
-      ${number('appearance.shininess', 'Skeleton shininess', 0, 1, .01)}
-      ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
-      ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
-      </div>
-      <!-- The preset's mesh colour and brightness: edited from the Mesh tab's layer card, saved and delivered like the rest. -->
-      <span class="hands-mesh-appearance" hidden><input type="color" data-field="appearance.meshColorLinear" aria-label="Mesh color" hidden><span data-color="appearance.meshColorLinear"></span><input type="number" data-field="appearance.meshBrightness" aria-label="Mesh brightness" min="0" max="2" step="any" required hidden></span>
-    </section>
-    <div class="xrb-stack hands-adjustments-recovery" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
-  </form>`;
+  disposers.push(drawAdjustmentsForm(root, prefix, !!setup));
   const form = root.querySelector('form'), status = root.querySelector('[data-status]'), recovery = root.querySelector('[data-recovery]');
   const retry = root.querySelector('[data-action="retry"]'), discard = root.querySelector('[data-action="discard"]');
   const fields = [...root.querySelectorAll('[data-field]')], edits = new Map();
   let state = null, busy = false, disposed = false, failure = null, conflict = null, retryDelivery = false, version = 0, deliveryEpoch = 0, inFlight = null;
-  const disposers = [installNumberSteppers(root), enhanceHelpText(root)];
+  disposers.push(installNumberSteppers(root), enhanceHelpText(root));
   const menuEvents = new AbortController(), document = root.ownerDocument;
   let activeMenu = null;
   function closeMenu(restoreFocus = false) {
@@ -355,7 +315,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
   let copiedColor = '', menuSwatch = null;
   const colorMenu = document.createElement('div');
   colorMenu.className = 'menu'; colorMenu.setAttribute('role', 'menu'); colorMenu.setAttribute('aria-label', 'Color'); colorMenu.hidden = true;
-  colorMenu.innerHTML = '<button type="button" role="menuitem" data-color-action="copy">Copy color</button><button type="button" role="menuitem" data-color-action="paste">Paste color</button>';
+  disposers.push(drawColorMenu(colorMenu));
   root.append(colorMenu);
   const hideColorMenu = () => { colorMenu.hidden = true; menuSwatch = null; };
   const contextmenu = event => {

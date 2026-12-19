@@ -1,4 +1,5 @@
-import { renderField, setFieldError, installNumberSteppers, iconSvg } from './design-system.js';
+import { setFieldError, installNumberSteppers } from './design-system.js';
+import { drawPostprocessingForm, drawSettingFields } from './react/hands/postprocessing.tsx';
 import { isPanelUnavailable } from './navigation.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
 import { handsActivity } from './hands-activity.js';
@@ -7,7 +8,6 @@ import { pendingSwitch } from './pending-switch.js';
 const key = p => p ? `${p.owner}/${p.id}` : '';
 const identity = value => value ? { owner: value.slice(0, value.lastIndexOf('/')), id: value.slice(value.lastIndexOf('/') + 1) } : null;
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 async function request(method, body, suffix = '') {
   const res = await fetch(`/api/hands/postprocessing${suffix}`, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const data = await res.json().catch(() => ({}));
@@ -18,17 +18,7 @@ async function request(method, body, suffix = '') {
 export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
-  root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="${correction ? 'Hand correction' : 'Hand post-processing'}">
-    <select data-mesh-selector aria-label="Hand mesh" hidden></select>
-    <div class="dropdown" data-mesh-layers data-default="Add layer" data-options="" data-labels="{}"><input type="hidden" data-mesh-layer-value value=""><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Add post-processing layer">Add layer</button></div>
-    <section class="hands-mesh-layer xrb-stack" data-mesh-layer hidden><div class="row hands-mesh-layer-header"><strong data-mesh-layer-title></strong><span class="spacer"></span><button type="button" class="xrb-setup-install" data-mesh-install hidden><span>Install</span></button><span class="state ok" data-mesh-ready hidden>Ready</span><button type="button" class="xrb-setup-install" data-mesh-delivery-retry hidden><span>Retry</span></button><label class="xrb-switch hands-mesh-layer-switch"><input type="checkbox" data-mesh-layer-enabled aria-label="Layer on"></label><button type="button" class="xrb-icon-button" data-mesh-layer-remove aria-label="Remove layer" data-no-tooltip>${iconSvg('close')}</button></div>
-    <div class="xrb-stack" data-mesh-fields></div>
-    ${correction ? '<div class="xrb-field-label">Color<span class="xrb-inline-icons"><button type="button" id="hands-correction-color" class="xrb-swatch" aria-label="Choose smoothing color" aria-haspopup="dialog"></button></span></div>' : '<div class="xrb-field-label">Mesh color<span class="hands-number-row"><input type="number" id="hands-mesh-brightness" aria-label="Mesh brightness" min="0" max="2" step="0.01"><input class="xrb-range" type="range" id="hands-mesh-brightness-range" aria-label="Mesh brightness slider" min="0" max="2" step="0.01"><span class="xrb-inline-icons"><button type="button" id="hands-mesh-color" class="xrb-swatch" aria-label="Choose mesh color" aria-haspopup="dialog"></button></span></span></div>'}
-    <p class="xrb-help" data-mesh-readiness hidden></p></section>
-    <p data-mesh-runtime role="status" hidden></p>
-    <div data-mesh-recovery hidden><p class="field-error" data-mesh-message role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-mesh-retry>Retry</button><button type="button" class="small" data-mesh-discard hidden>Use saved</button></div></div></form>`;
-  // Independent instances share controls and styling, not DOM identities.
-  if (correction) root.innerHTML = root.innerHTML.replaceAll('data-mesh-', 'data-correction-');
+  const disposeForm = drawPostprocessingForm(root, correction);
   const find = (selector, within = root) => within.querySelector(correction ? selector.replaceAll('data-mesh-', 'data-correction-') : selector);
   const form = find('form'), select = find('[data-mesh-selector]'), fields = find('[data-mesh-fields]');
   const message = find('[data-mesh-message]'), recovery = find('[data-mesh-recovery]');
@@ -57,7 +47,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   });
   const events = new AbortController(), document = root.ownerDocument, edits = new Map();
   let snapshot = null, selected = '', disposed = false, busy = false, reading = false, epoch = 0, version = 0, installing = false;
-  let failure = null, conflict = null, rendered = '', stepperDispose = () => {};
+  let failure = null, conflict = null, rendered = '', stepperDispose = () => {}, disposeFields = () => {};
   let delivery = null, observedRun = null, highestGeneration = -1, retrying = false, deliveryFailure = null;
   const retiredRuns = new Set(), deliveryRetry = find('[data-mesh-delivery-retry]');
   const plugin = (data = snapshot, id = selected) => data?.plugins.find(p => key(p) === id);
@@ -92,13 +82,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const rebuilt = signature !== rendered;
     if (rebuilt) {
       stepperDispose(); rendered = signature;
-      fields.innerHTML = (p?.declaration.settings ?? []).map(f => {
-        const attrs = `aria-label="${esc(f.label)}" data-mesh-field="${f.key}"`;
-        if (f.type === 'boolean') return `<label class="xrb-switch"><input type="checkbox" ${attrs}><span>${esc(f.label)}</span></label>${f.hint ? `<p class="xrb-help">${esc(f.hint)}</p>` : ''}`;
-        const control = f.type === 'select' ? `<select ${attrs}>${f.options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select>`
-          : `<span class="hands-number-row"><input type="number" ${attrs} min="${f.min}" max="${f.max}" step="${f.step ?? 'any'}" required><input type="range" class="xrb-range" data-mesh-range="${f.key}" aria-label="${esc(f.label)} slider" min="${f.min}" max="${f.max}" step="${f.step ?? 'any'}"></span>`;
-        return renderField(esc(f.label), control, { hint: f.hint ?? '' });
-      }).join('');
+      disposeFields(); disposeFields = drawSettingFields(fields, p?.declaration.settings ?? []);
       stepperDispose = installNumberSteppers(fields);
     }
     const options = [null, ...snapshot.plugins, ...(selected && !p ? [{ ...identity(selected), label: `${selected} (missing)`, available: false }] : [])];
@@ -450,6 +434,6 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   };
   return { ...presetApi, get presetReady() { return !!snapshot && !snapshot.problem; }, refresh, reload: () => { void read(true); }, dispose() {
     if (disposed) return;
-    disposed = true; epoch++; if (timer) clearInterval(timer); events.abort(); stepperDispose(); root.replaceChildren();
+    disposed = true; epoch++; if (timer) clearInterval(timer); events.abort(); stepperDispose(); disposeFields(); disposeForm();
   } };
 }

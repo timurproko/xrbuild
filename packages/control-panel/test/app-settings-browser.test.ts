@@ -39,11 +39,11 @@ test('generated App controls save idle values and overlay only the active run', 
     await until(`!!${card} && !!${field('palette')}`, 'App card generated');
     assert.deepEqual(await evaluate(`[${field('palette')}.value, ${field('music')}.checked, ${field('volume')}.type, ${field('volume')}.value, ${field('volume')}.step]`), ['warm', true, 'number', '0.5', '0.1']);
     assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`), true);
-    // One APP section: the app's own controls first, then each declared component group under its heading, divided.
-    assert.deepEqual(await evaluate(`(() => { const app = document.querySelector('[data-settings-key="app"]'), parts = [...app.querySelectorAll(':scope > .settings-subgroup')];
+    // APPLICATION: the app's own controls first, under General, then each declared component group under its heading, divided.
+    assert.deepEqual(await evaluate(`(() => { const app = document.querySelector('[data-settings-key="app"]'), parts = [...app.querySelectorAll('#app-sections > .settings-subgroup')];
       return { headings: [...app.querySelectorAll('h2')].map(h => h.textContent), parts: parts.map(g => [g.classList.contains('app-own-settings') ? 'own' : g.dataset.settingsLibrary, g.querySelector(':scope > h3')?.textContent ?? null, getComputedStyle(g).borderTopWidth]),
         own: !!parts[0]?.querySelector('[name="appSettings.palette"]'), theme: !!parts[1]?.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'), tabs: [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].filter(t => /ui kit|left|right/i.test(t.textContent)).length }; })()`),
-      { headings: ['App'], parts: [['own', null, '0px'], ['bundled:ui-kit', 'UI Kit', '1px']], own: true, theme: true, tabs: 0 });
+      { headings: ['Application'], parts: [['own', 'General', '0px'], ['bundled:ui-kit', 'UI Kit', '1px']], own: true, theme: true, tabs: 0 });
     assert.deepEqual(await evaluate(`(() => {
       const kit = document.querySelector('.app-settings-card .app-own-settings + .settings-subgroup');
       return [kit.getBoundingClientRect().top - kit.previousElementSibling.getBoundingClientRect().bottom, getComputedStyle(kit).paddingTop];

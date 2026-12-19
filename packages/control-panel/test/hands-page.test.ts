@@ -7,38 +7,39 @@ import { navigationItems } from '../ui/navigation.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {
-  const html = await fs.readFile(path.join(ui, 'hands.html'), 'utf8');
-  for (const id of ['hands-provider', 'hands-form', 'hands-postprocessing-root', 'hands-session-actions', 'hands-adjustments-root', 'hands-canvas', 'hands-view-reset', 'hands-fullscreen']) assert.ok(html.includes(`id="${id}"`), id);
+  const html = await handsMarkup();
+  for (const id of ['hands-provider', 'hands-form', 'hands-session-actions', 'hands-adjustments-root', 'hands-canvas', 'hands-view-reset', 'hands-fullscreen']) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(html.indexOf('id="hands-session-actions"') < html.indexOf('id="hands-provider"'));
   assert.doesNotMatch(html, /hands-save|hands-reload|hands-availability|hands-session-status|hands-previous-session|hands-record/);
-  assert.match(html, /id="hands-postprocessing-root" hidden/);
+  assert.match(html, /<div id="hands-adjustments-root"[^>]*hidden=""/);
   // The header's maintenance chips (Restart, Rebuild, Update) are shared navigation, not Hands controls.
   assert.doesNotMatch(html, /data-maintenance=/, 'Restart, Rebuild and Update live in the shared status bar');
   const handsOwn = html.replace(/<span [^>]*data-maintenance="[a-z]+"[^>]*>[^<]*<\/span>/g, '');
   assert.doesNotMatch(handsOwn, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
   assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');
-  assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button>/);
+  assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button>/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'only the Setup, Transform, Display and Layers tabs (Hands lines are in the console\'s Logs)');
-  assert.match(html, /data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Layers<\/button>/, 'Layers follows Display');
-  assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">No plugins installed\.<\/div>/, 'the Mesh tab has the concise shared empty-state wording');
+  assert.deepEqual([...html.matchAll(/role="tab"[^>]*data-tab-label="([^"]+)"/g)].map(match => match[1]), ['Setup', 'Transform', 'Display', 'Layers'], 'Layers follows Display');
+  assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden=""><\/div>/, 'the Layers panel starts empty; the layers view draws its frame');
   const live = await fs.readFile(path.join(ui, 'hands-live-controls.js'), 'utf8');
   assert.match(live, /next Start or app launch/);
   assert.match(live, /active session is not switched/);
   assert.doesNotMatch(live, /button\.title = state\.title/, 'Start and its status label have no hover hint');
-  const markup = await fs.readFile(path.join(ui, 'hands.html'), 'utf8');
+  const markup = html;
   for (const id of ['hands-view-reset', 'hands-fullscreen']) assert.match(markup, new RegExp(`id="${id}"[^>]*data-no-tooltip`));
   assert.match(markup, /aria-label="View options" data-no-tooltip/);
   assert.match(markup, /<section id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">/, 'setup moved into the single right card after the viewer');
   assert.equal((markup.match(/class="xrb-card hands-panel"/g) ?? []).length, 1);
-  assert.match(markup, /<div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
+  assert.match(markup, /<div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control="true"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled=""><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
   assert.match(live, /document\.getElementById\('hands-start-stop'\) \?\? document\.createElement\('button'\)/);
-  assert.match(markup, /<div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden><\/div>/, 'adjustments stay hidden until their editor mounts');
+  assert.match(markup, /<div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden=""><\/div>/, 'adjustments stay hidden until their editor mounts');
   assert.doesNotMatch(markup, /unavailable in this version/);
-  assert.match(markup, /class="xrb-tabs hands-adjustment-tabs" role="tablist"[^>]*>\s*<button[^>]*data-tab="setup"[^>]*>Setup<\/button>\s*<button[^>]*data-tab="geometry"[^>]*>Transform<\/button>\s*<button[^>]*data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Layers<\/button>/, 'tabs exist before the editor loads');
+  assert.match(markup, /class="xrb-tabs hands-adjustment-tabs" role="tablist"/, 'tabs exist before the editor loads');
   assert.doesNotMatch(markup, /hands-view-empty/, 'the viewer carries no centre text');
   assert.doesNotMatch(markup, /data-tab="log"|hands-log/, 'diagnostics live in the console\'s Logs (source Hands), not in a Hands tab');
   const activity = await fs.readFile(path.join(ui, 'hands-activity.js'), 'utf8');
@@ -46,7 +47,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(activity, /if \(last\.get\(subject\) === line\) return;/, 'the same line twice in a row is sent once');
   for (const file of ['hands.js', 'hands-live-controls.js', 'hands-postprocessing.js']) assert.doesNotMatch(await fs.readFile(path.join(ui, file), 'utf8'), /hands-log\.js/);
   assert.match(await fs.readFile(path.join(ui, 'hands-adjustments.js'), 'utf8'), /if \(saved === 'log'\) \{ localStorage\.removeItem\(HANDS_TAB_KEY\); return ''; \}/, 'a remembered Log tab opens the first tab');
-  assert.match(markup, /id="hands-view-options" type="hidden" value='\[\]'/, 'grid, axes and the object all start hidden');
+  assert.match(markup, /id="hands-view-options" type="hidden" value="\[\]"/, 'grid, axes and the object all start hidden');
   const viewSource = await fs.readFile(path.join(ui, 'hands-view.js'), 'utf8'), gizmo = await fs.readFile(path.join(ui, 'hands-axis-gizmo.js'), 'utf8');
   assert.match(viewSource, /renderer\.render\(scene, camera\); axes\.render\(renderer, camera\);/, 'axes render as a corner widget after the scene');
   assert.doesNotMatch(viewSource, /AxesHelper/);
@@ -71,7 +72,6 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(live, /button\.id = 'hands-start-stop'; button\.className = 'xrb-run-button';/);
   assert.doesNotMatch(live, /Press Start to track the saved provider/);
   assert.match(await fs.readFile(path.join(ui, 'hands.js'), 'utf8'), /setup: \$\('hands-setup'\)/);
-  assert.match(await fs.readFile(path.join(ui, 'hands-adjustments.js'), 'utf8'), /aria-label="\$\{label\} settings" data-no-tooltip/);
   const shell = await fs.readFile(path.join(ui, 'hands-shell.js'), 'utf8');
   assert.match(shell, /resetView\(\)/); assert.match(shell, /requestFullscreen\(\)/); assert.match(shell, /ArrowLeft/);
   assert.doesNotMatch(shell, /fetch\(|innerHTML\s*=.*tabpanel|replaceChildren/);
@@ -114,17 +114,15 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
 });
 
 test('adjustment groups are direct standard sections, retain controls without hint text', async () => {
+  const form = await renderHands('adjustments.tsx', 'AdjustmentsForm', { prefix: 'hands', setup: true });
+  assert.equal((form.match(/<section class="xrb-sidebar-section"/g) ?? []).length, 2);
+  assert.doesNotMatch(form, /class="card|Drawing only|X right/);
+  assert.doesNotMatch(form, /Changes where the hand touches/);
+  assert.match(form, /role="tabpanel" id="hands-panel-appearance" aria-labelledby="hands-tab-appearance" hidden=""/);
+  const tabs = await renderHands('adjustments.tsx', 'AdjustmentTabs', { prefix: 'hands', setup: true });
+  assert.deepEqual([...tabs.matchAll(/data-tab="([a-z]+)"/g)].map(match => match[1]), ['setup', 'geometry', 'appearance'], 'Transform and Display share the presets menu instead of per-tab gears');
   const component = await fs.readFile(path.join(ui, 'hands-adjustments.js'), 'utf8');
-  assert.equal((component.match(/<section class="xrb-sidebar-section"/g) ?? []).length, 2);
-  assert.doesNotMatch(component, /class="card|Drawing only|X right/);
-  assert.doesNotMatch(component, /Changes where the hand touches/);
-  assert.match(component, /role="menuitem" data-reset="\$\{section\}">Reset to defaults/);
-  assert.match(component, /\$\{setup \? tab\('setup', 'Setup', true\) : ''\}\$\{tab\('geometry', 'Transform', !setup\)\}\$\{tab\('appearance', 'Display', false\)\}/);
-  assert.match(component, /tabs\.className = 'xrb-tabs hands-adjustment-tabs'; tabs\.setAttribute\('role', 'tablist'\)/);
-  assert.doesNotMatch(component, /tabs\.insertAdjacentHTML\('beforeend', `\$\{tabAction/, 'Transform and Display share the presets menu instead of per-tab gears');
-  assert.match(component, /role="tabpanel" id="\$\{prefix\}-panel-appearance" aria-labelledby="\$\{prefix\}-tab-appearance" hidden/);
   assert.match(component, /tabs\.remove\(\)/);
-  assert.match(component, /class="xrb-icon-button"[^>]+aria-haspopup="menu"/);
   assert.doesNotMatch(component, /class="small" data-reset=/);
 });
 
@@ -149,11 +147,12 @@ test('adjustment save failures show as a toast with Retry instead of an inline b
 test('a post-processing layer at work shows after its name in Display, and Display hides a running mesh', async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
-  assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
+  assert.doesNotMatch(await handsMarkup(), /hands-view-activity/, 'no separate viewport label');
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
   assert.match(js, /const tracking = snapshot\?\.runtime \? \(snapshot\.handState === 'running' \? \{ text: 'Running', tone: 'ok' \} : null\) : displayTracking;/, 'managed Hands uses native provider status; standalone Hands keeps its acquisition status');
-  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : choice === \(displayCorrection \? 'raw' : 'skeleton'\) \? tracking : null;/, 'tracking stays on the provider row, the filter row is drawing-only, the mesh keeps its own state');
-  assert.match(js, /\{ const slot = document\.createElement\('span'\); slot\.className = 'hands-display-slot';[^\n]*state\.toggleAttribute\('data-empty', !badge\); slot\.append\(state\)/);
+  assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), choice\('skeleton', displayCorrection\.label \?\? 'Corrected skeleton', true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, the filter row is drawing-only, the mesh keeps its own state');
+  assert.match(js, /choice\('mesh', shortLayerName\(displayLayer\.label\), displayLayer\.ready, displayActivity, displayLayer\.label\)/);
+  assert.match(await fs.readFile(path.join(ui, 'react/hands/display.tsx'), 'utf8'), /<span className="hands-display-slot">\s*<span className="hands-display-state" data-tone=\{choice\.badge\?\.tone \?\? ''\} data-empty=\{choice\.badge \? undefined : ''\}>/, 'every row holds its badge slot');
   assert.match(post, /const shown = !layer\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
   assert.match(js, /onActivity: activity =>/);
@@ -166,8 +165,8 @@ test('a post-processing layer at work shows after its name in Display, and Displ
 
 test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
   const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8'), layersJs = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands-layers.js'), 'utf8');
-  assert.match(js, /const skeletons = displayCorrection \? \[\['raw', skeletonName\(\), true\], \['skeleton', displayCorrection\.label \?\? 'Corrected skeleton', true\]\] : \[\['skeleton', skeletonName\(\), true\]\];/, 'with a filter on, the provider row is the uncorrected skeleton and the filter adds its own row under its name');
-  assert.match(js, /const groups = \[\['Skeleton', skeletons\], \.\.\.\(displayLayer \? \[\['Hand mesh',/, 'provider and mesh groups are preserved');
+  assert.match(js, /const skeletons = displayCorrection \? \[choice\('raw', skeletonName\(\), true, tracking\), choice\('skeleton', displayCorrection\.label \?\? 'Corrected skeleton', true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\];/, 'with a filter on, the provider row is the uncorrected skeleton and the filter adds its own row under its name');
+  assert.match(js, /const groups = \[\{ heading: 'Skeleton', choices: skeletons \},\s*\.\.\.\(displayLayer \? \[\{ heading: 'Hand mesh',/, 'provider and mesh groups are preserved');
   const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
   assert.ok(layersJs.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
   assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);
@@ -180,17 +179,18 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   // The tab's wiring is the shared module that the Apps dialog mounts too.
   const layers = await readFile(new URL('../ui/hands-layers.js', import.meta.url), 'utf8');
   assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ onNeedsSetup: needs => setTabDot\(document\.querySelector\('\[role="tab"\]\[data-tab="post"\]'\), needs \? 'warning' : null, 'Needs setup'\), correction: \{/, 'the page mounts the shared Layers tab, its tab dot following the Prerequisite chip');
-  assert.match(html, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
-  assert.match(html, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden>No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
+  const frame = await renderHands('layers.tsx', 'LayersFrame');
+  assert.match(frame, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
+  assert.match(frame, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
   assert.match(layers, /empty\.hidden = picker\.hidden \|\| added;/, 'the empty state hides once a layer is added');
   const viewSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8'), cardSource = await readFile(new URL('../ui/hands-postprocessing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');
   assert.match(viewSource, /rawVisual\.applyAppearance\(\{ \.\.\.appearance, showPinchGrabIndicator: false \}\)/, 'the provider skeleton keeps every preset setting');
   assert.match(viewSource, /\{ \.\.\.appearance, jointColorLinear: color, boneColorLinear: color \}/, 'the corrected skeleton changes only its colour');
   assert.match(viewSource, /correctiveColor = '#facc15'/, 'the corrective colour defaults to yellow');
-  assert.match(cardSource, /id="hands-correction-color" class="xrb-swatch"/, 'the Smoothing card exposes its colour');
+  assert.match(await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true }), /id="hands-correction-color" class="xrb-swatch"/, 'the Smoothing card exposes its colour');
   assert.match(js, /view\?\.setCorrectiveColor\?\.\(correctiveColor\)/, 'the chosen colour reaches the view');
-  assert.match(html, /data-tab="post"[^>]*>Layers<\/button>/, 'the tab is named Layers');
+  assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');
   assert.match(layers, /title: 'Filters', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'filters come first, then hand meshes');
   assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
   assert.match(css, /\.hands-layers :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');

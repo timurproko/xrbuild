@@ -5,7 +5,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 
 // Browser (WebXR preview, no packager platform) runs from presets like Desktop and Headset: its own list, its own values.
-test('Run > Browser has its own Run presets in the Settings header, General first, and no value chips', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Run > Browser has its own Run presets in the Runtime header, General first, and no value chips', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
@@ -77,7 +77,7 @@ test('Run > Browser has its own Run presets in the Settings header, General firs
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && document.querySelector('.component-settings-card .run-presets [data-presets-button]')?.getAttribute('aria-label').startsWith('Desktop Run presets')`);
     assert.deepEqual(await options(), [], 'Desktop lists no Browser preset');
     // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
-    assert.deepEqual(await layout(), { ...expected, switches: [...expected.switches, 'Frame-rate governor'] }, 'Desktop: the same rule, plus its own Frame-rate governor switch');
+    assert.deepEqual(await layout(), expected, 'Desktop: the same rule (its Adaptive FPS switch sits in Render)');
     assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
       { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });

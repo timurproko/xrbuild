@@ -155,7 +155,7 @@ test('App and a library named App share one card and obsolete tab selections fal
       const tabs = [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.dataset.tab), app = document.querySelector('.app-settings-card');
       return { tabs, shown: !!app.getClientRects().length, headings: [...app.querySelectorAll('h2, h3')].map(h => h.textContent.trim()), music: !!app.querySelector('[name="appSettings.music"]'), theme: !!app.querySelector('[data-settings-library="bundled:ui-kit"] [name="componentSettings.bundled:ui-kit.theme"]') };
     })()`);
-    const expected = { tabs: ['general', 'mouse', 'hands', 'render'], shown: true, headings: ['App', 'App (library)'], music: true, theme: true };
+    const expected = { tabs: ['general', 'mouse', 'hands', 'render'], shown: true, headings: ['Application', 'General', 'App (library)'], music: true, theme: true };
     assert.deepEqual(await state(), expected);
     for (const obsolete of ['app', 'library:bundled:ui-kit', 'left']) {
       await evaluate(`localStorage.setItem('panel.appSettingsTab', '${obsolete}'); localStorage.setItem('xrb.tabOrder./|Settings sections', JSON.stringify(['render', 'general']))`);
