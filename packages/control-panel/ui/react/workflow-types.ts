@@ -119,7 +119,7 @@ export interface WorkflowActions {
   /** Wires the platform tabs' drag, once per element; returns what to undo on removal. */
   wirePlatform(group: HTMLElement): (() => void) | void;
   /** Wires a form's input, change and submit handling, once per element; returns what to undo on removal. */
-  wireForm(form: HTMLFormElement, kind: 'settings' | 'build'): (() => void) | void;
+  wireForm(form: HTMLFormElement): (() => void) | void;
   embed(input: HTMLInputElement): void;
   build(button: HTMLButtonElement): void;
   setup(): void;

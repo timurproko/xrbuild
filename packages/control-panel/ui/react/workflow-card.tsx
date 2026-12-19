@@ -133,7 +133,7 @@ function PublicationFields({ publication }: { publication: PublicationModel }) {
 
 function BuildForm({ model, form, remount }: { model: WorkflowModel; form: BuildFormModel; remount: number }) {
   const { actions } = model;
-  const wire = useCallback((element: HTMLFormElement | null) => (element ? actions.wireForm(element, 'build') : undefined), [actions]);
+  const wire = useCallback((element: HTMLFormElement | null) => (element ? actions.wireForm(element) : undefined), [actions]);
   const pkg = form.package;
   return (
     <form key={remount} ref={wire} id="build-settings" className={`xrb-stack${pkg ? ' has-package' : ''}`}>
@@ -156,7 +156,7 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
         </>
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}
-      <span className="field-error" />
+      <span className="field-error">{model.settingsForm ? '' : model.generalError}</span>
     </form>
   );
 }
@@ -238,7 +238,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
 function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const strip = useRef<HTMLDivElement>(null);
-  // Dragging a tab (or Alt+Arrow) has moved it already and saved the order; React's own order follows it.
+  // Dragging a tab has moved it already and saved the order; React's own order follows it.
   useLayoutEffect(() => {
     const node = strip.current;
     if (!node) return;
@@ -288,7 +288,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     if (duration) model!.actions.animating(duration);
   }, [heightFrom]);
   const actions = model?.actions;
-  const wireRun = useCallback((element: HTMLFormElement | null) => (element && actions ? actions.wireForm(element, 'settings') : undefined), [actions]);
+  const wireRun = useCallback((element: HTMLFormElement | null) => (element && actions ? actions.wireForm(element) : undefined), [actions]);
   if (!model || !actions) return null;
   const tools = (
     <IconButton icon="more-vertical" label="Project tools" tooltip="Project tools" id="project-tools" aria-haspopup="menu" aria-expanded="false"
@@ -352,7 +352,6 @@ export function showWorkflowCard(host: HTMLElement, model: WorkflowModel, { remo
     mounted = { host, root: createRoot(host) };
     flushSync(() => mounted!.root.render(<WorkflowCard hostRoot={projectContent} />));
   }
-  const content = projectContent();
   const next = animateFrom !== null ? { ...model, heightFrom: { before: animateFrom } } : model;
   flushSync(() => workflowStore.publish(next, { remount }));
 }

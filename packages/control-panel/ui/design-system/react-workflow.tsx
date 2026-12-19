@@ -45,7 +45,7 @@ const publishForm = {
 };
 const base = {
   projectId: 'sample/app', manifest: true, surface, tabs: { display: { disabled: false }, publish: true, build: { disabled: false } },
-  notices: { tags: [], errors: [] }, platform: null, toggles: [] as object[], scope: 'sample/app:desktop', generalError: '', settingsForm: false,
+  notices: { tags: [], errors: [] }, platform: null, toggles: [] as object[], scope: 'sample/app:desktop', generalError: state === 'publish-warning' ? 'The server refused a field this page does not draw.' : '', settingsForm: false,
   build: null, action: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions,
 };
 const run = { ...base, platform, settingsForm: true, toggles: [{ id: 'dev-server', label: 'Dev server', checked: true, runParam: 'dev', tooltip: 'Run the app from its dev server.' }] };

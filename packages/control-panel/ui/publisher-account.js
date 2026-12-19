@@ -53,7 +53,7 @@ export function publisherAccessExplains(status) {
 }
 
 /**
- * The Publish tab's result block. `tone` 'warn' (amber outline) says what is missing before a publisher can be used;
+ * A publication result block (the Publish tab draws its own copy as PublicationResult). `tone` 'warn' (amber outline) says what is missing before a publisher can be used;
  * 'error' (red outline) reports a failure. Both use the normal text colour; `configureHref` adds the Configure link.
  */
 export function publicationResultHtml({ tone, title, message, configureHref = null, attributes = '' }) {

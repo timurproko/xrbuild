@@ -4090,6 +4090,7 @@ const workflowActions = {
       // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
       const versionProblem = versionInputProblem(p, input);
       if (versionProblem) return showFieldErrors({ [input.name]: versionProblem });
+      delete state.fieldErrors[input.name];
       await saveSettings(p, new FormData(event.currentTarget), input.name);
     }));
   },
@@ -4223,7 +4224,7 @@ function wireComponentSettings(form) {
     clearAppSettingError(number);
     const run = appSettingRun(project);
     if (!rangeRun.has(input)) rangeRun.set(input, run);
-    if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name);
+    if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name, number);
   }));
   form.addEventListener('keydown', event => {
     beginRange(event);
@@ -4259,10 +4260,10 @@ function wireComponentSettings(form) {
       clearAppSettingError(input);
       input.defaultValue = input.value;
       syncNumberSlider(input);
-      await saveSettings(runProject(project), new FormData(form), input.name);
+      await saveSettings(runProject(project), new FormData(form), input.name, input);
       return;
     }
-    await saveSettings(p, new FormData(form), input.name);
+    await saveSettings(p, new FormData(form), input.name, input);
   }));
 }
 
@@ -4468,7 +4469,8 @@ async function saveRenderEdit(p, patch) {
     return { ...values, render: { preset: patch.preset } };
   }));
 }
-async function saveSettings(p, form, changedName) {
+/** `field` is the control that was edited: a number the page refuses stays on screen while it is the draft. */
+async function saveSettings(p, form, changedName, field = null) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
@@ -4530,9 +4532,10 @@ async function saveSettings(p, form, changedName) {
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
     const slider = hasAppSettingSlider(setting);
     if ((setting.type === 'text' || slider) && value === prior) return;
-    if (typeof value === 'number' && !Number.isFinite(value)) { invalidDraft = event.target; return showFieldErrors({ [changedName]: 'Enter a finite number' }); }
+    if (typeof value === 'number' && !Number.isFinite(value)) { invalidDraft = field; return showFieldErrors({ [changedName]: 'Enter a finite number' }); }
     // The card draws this error from state.fieldErrors, so a value that now passes must drop it before the card is drawn again.
     delete state.fieldErrors[changedName];
+    if (invalidDraft && invalidDraft === field) invalidDraft = null;
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
@@ -4847,12 +4850,18 @@ activity.configure({ report, debugSources: () => {
   return (state.plugins?.providers ?? []).filter((p) => p.role === 'input' && !p.builtin && inputs.includes(p.name)).map((p) => p.name);
 } });
 
-/** A list row's one-line title from its parts (already escaped), joined as every list row joins them. */
+/** A list row's one-line title from its parts, joined as every list row joins them. */
 const itemTitle = (...parts) => parts.filter(Boolean).join(' · ');
 
 // Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
 let progressFrame = 0;
-const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); refreshWorkflow(); }); };
+// A log line changes no job state the workflow card draws, so only a state change (linesOnly false) redraws the card.
+let cardStale = false;
+const renderJobsSoon = (linesOnly = false) => {
+  activity.jobsChanged();
+  if (!linesOnly) cardStale = true;
+  if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); if (cardStale) { cardStale = false; refreshWorkflow(); } });
+};
 
 /**
  * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
@@ -6242,7 +6251,7 @@ function connect() {
     if (!wasUp && s?.pageFps != null) { renderProjects(); renderDetail(); }
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
-  es.addEventListener('job-line', () => renderJobsSoon());
+  es.addEventListener('job-line', () => renderJobsSoon(true));
   on('packages-changed', () => loadPackages().catch(report));
   on('platform-slots-changed', saved => platformFlow.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {

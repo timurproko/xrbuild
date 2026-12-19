@@ -73,6 +73,7 @@ test('the Run, Build and Publish tabs draw their fields, action row and lists wi
 
     await open(browser, base, 'publish-warning');
     assert.equal(await evaluate(`document.querySelector('.publication-result.warn .publication-configure').getAttribute('href')`), '/settings/?module=publishers');
+    assert.equal(await evaluate(`document.querySelector('#build-settings > .field-error').textContent`), 'The server refused a field this page does not draw.', 'a general error shows on Publish');
   });
 });
 
