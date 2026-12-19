@@ -1021,6 +1021,12 @@ export class Panel {
   private rememberPluginCode(snapshot: DiscoverySnapshot): void {
     for (const [file, stamp] of snapshot.code) this.executedPluginCode.set(file, stamp);
   }
+  async prepareInitialServices(): Promise<DiscoverySnapshot> {
+    const snapshot = await this.discoverPluginServices(this.repo, this.workspace);
+    if (snapshot.problem) throw new Error(snapshot.problem);
+    return snapshot;
+  }
+
   async loadInitialServices(): Promise<void> {
     try { await this.refreshPluginServices(); }
     catch (error) {
