@@ -998,7 +998,7 @@ export class Panel {
     const busy = this.maintenanceActivity();
     const sameConfirmedRun = this.warmRestartRun !== null && this.runner.busy
       && this.runner.state().startedMs === this.warmRestartRun && busy.length === 1;
-    if (this.handSessions.busy || busy.length && !sameConfirmedRun) return false;
+    if (this.handSessions.busy || this.pluginDiscoveryRunning() || busy.length && !sameConfirmedRun) return false;
     this.restartPending = true;
     this.restartPreparing = false;
     return true;
@@ -4378,6 +4378,8 @@ ${target.identity.slug}`;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     await Promise.all([hands, mesh, extensions, recorded]);
+    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
     if (closeFailure) throw new Error(closeFailure);
     this.retainedServices.clear();
