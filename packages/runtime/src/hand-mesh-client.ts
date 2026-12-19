@@ -181,10 +181,10 @@ export class HandMeshClient {
       const fitHeld = age > this.maxAgeMs || motion.anchorHeld || motion.residualM! > this.maxResidualM
         || hand!.coasting || !!this.observedIds && !this.observedIds.has(id);
       // Fingers follow their own bones from the fit's skeleton to the current one; weights are derived once per fit.
-      held.skin ??= buildMeshSkin(input!.keypoints, held.surface.positions);
-      const positions = skinHeldMesh(held.skin, input!.keypoints, hand!.keypoints, motion.transform, held.surface.positions);
+      // With the palm anchor held, the current directions would be measured from unsafe joints, so the fit is drawn as the palm moves it.
+      const positions = motion.anchorHeld ? held.surface.positions : skinHeldMesh(held.skin ??= buildMeshSkin(input!.keypoints, held.surface.positions), input!.keypoints, hand!.keypoints, motion.transform, held.surface.positions);
       // Deformed vertices invalidate the fit's own normals; the visual recomputes them from the new positions.
-      meshes.push({ ...held.surface, ...motion, positions, normals: undefined, sourceAgeMs: age, fitHeld });
+      meshes.push({ ...held.surface, ...motion, ...(positions === held.surface.positions ? {} : { positions, normals: undefined }), sourceAgeMs: age, fitHeld });
       // Drawing-generation evidence describes a fresh fit, not indefinite held visual availability.
       if (!fitHeld && (!drawnFrame || age < this.sourceAge(drawnFrame))) { drawnFrame = held.frame; drawnId = id; }
     }

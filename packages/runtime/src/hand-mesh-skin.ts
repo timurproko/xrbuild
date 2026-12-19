@@ -100,7 +100,7 @@ export function skinHeldMesh(skin: MeshSkin, source: readonly Vec3[], current: r
     rot[s] = mulMat(rpT, r);
     const local = mulVec(rpT, [tr[0] - tp[0], tr[1] - tp[1], tr[2] - tp[2]]); trans[s] = local;
   }
-  if (rigid) return positions; // A rigid move of the source skeleton: keep the fit's own vertices, so a still hand costs no upload.
+  if (rigid) return positions; // Every bone within about 1.4 microradians of its palm-carried direction (an exact rigid move, such as a repeated sample): keep the fit's own vertices and normals.
   const out = new Float32Array(positions.length), count = positions.length / 3;
   for (let v = 0; v < count; v++) {
     const x = positions[3 * v], y = positions[3 * v + 1], z = positions[3 * v + 2];

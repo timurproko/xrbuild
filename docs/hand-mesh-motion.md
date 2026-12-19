@@ -22,13 +22,13 @@ A fit takes about 20 ms and one fit runs at a time, so a drawn frame shows a fit
 
 - Once per fit, each vertex gets weights on the 16 segments of the skeleton the fit was made from: the palm (wrist, finger bases and every palm bone) and three bones for each finger and the thumb. It keeps the nearest three segments with weight `exp(-(d - dmin) / 4 mm)`, normalised.
 - Each frame, the palm moves as before. Each finger bone rotates by the shortest swing from its palm-rotated source direction to its current direction and hangs from its parent bone's moved joint.
-- Vertices are blended by linear skinning on the CPU (about 2,900 vertices) and the visual recomputes normals. The result is expressed in the palm frame, so the mesh matrix stays the palm transform and the residual gate, retention and held-fit flags are unchanged. When no bone moved relative to the palm, the fit's own vertices are returned and nothing is uploaded.
+- Vertices are blended by linear skinning on the CPU (about 2,900 vertices) and the visual recomputes normals. The result is expressed in the palm frame, so the mesh matrix stays the palm transform and the residual gate, retention and held-fit flags are unchanged. When every bone moved exactly with the palm (a repeated sample), the fit's own vertices and normals are returned; live tracking noise on a still hand normally exceeds that, so a still hand is re-posed too.
 
 Measured on `packages/sdk/test/data/rig-2026-10-08.hands` (79 s, 3,403 samples) through the app's hand code and the production SOMA fitter (timing: tracker 30 ms, 60 Hz, sample time = frame + 8 ms, 20 ms fit, one fit in flight). Largest vertex gap between the drawn mesh and a SOMA fit of the shown frame, 95th percentile, wrist speed above 0.4 m/s:
 
 | Hands layer | Rigid palm only (before) | Per-bone (after) |
 | --- | ---: | ---: |
-| None (raw sampled skeleton) | 40.0 mm | 22.9 mm |
+| None (default SDK filter and prediction) | 40.0 mm | 22.9 mm |
 | Smoothing | 27.0 mm | 7.8 mm |
 
 Same replay, median of the largest gap at rest (wrist speed under 0.03 m/s): 2.4 → 2.0 mm with no layer and 1.9 → 1.0 mm with Smoothing. The median frame-to-frame shape change above 0.4 m/s rises slightly (no layer 2.2 → 2.9 mm, Smoothing 0.9 → 1.0 mm) because the mesh now follows the skeleton's own finger motion; the default filter's per-coordinate wobble is a separate source (see the Smoothing layer).
@@ -93,12 +93,12 @@ Bench outputs retain raw hand-render rows, omission supply counters, visible age
 current wrist error, transitions, dropout duration and actual transport distributions. Response-clone decoding
 instrumentation and shared workstation contention are included. Neither fixture measures anatomical fit or scanout.
 
-The SDK keeps the processor's immutable final-pose snapshot and its local creation time. Every render, skin is
-rigidly re-anchored from that snapshot's wrist/palm frame to the **current sampled** wrist/palm frame, and its finger bones are
-then re-anchored one by one (see above; this paragraph describes the historical rigid-only drawing). Rotation
-also transforms normals. Original geometry is uploaded only on a new result; the per-hand object matrix changes
-between results, without cumulative vertex deformation or a second global size/offset. Interaction still uses
-only skeleton joints.
+The SDK keeps the processor's immutable final-pose snapshot and its local creation time. In the rigid-only drawing this section
+describes, every render re-anchored the skin from that snapshot's wrist/palm frame to the **current sampled** wrist/palm frame, rotated
+normals through the object matrix, and uploaded original geometry only on a new result. Finger vertices are now also re-posed per bone
+(see Per-bone re-anchoring): when a finger moved relative to the palm, the re-posed vertices are uploaded and their normals recomputed on
+each frame they change, still from the immutable source without cumulative deformation or a second global size/offset. With a held
+palm anchor the fit is drawn rigidly as before. Interaction still uses only skeleton joints.
 
 ## Historical runtime retention policy (PR #99)
 
