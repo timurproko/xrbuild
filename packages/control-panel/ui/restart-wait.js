@@ -18,9 +18,11 @@ export async function waitForRestart(origin, previous, { onPreparing = () => {},
   while (now() - lastPreparing < unavailableMs) {
     await pause(250);
     const ping = await read('/api/ping');
-    if (isReplacementPanel(previous, ping)) return { state: 'ready' };
+    // A fresh panel that has not finished its first plugin discovery is not ready: swapping now would show a page waiting on it.
+    // An answer without the field comes from a panel that predates it and is ready as soon as it answers.
+    if (isReplacementPanel(previous, ping)) { if (ping.ready === false) continue; return { state: 'ready', ping }; }
     // Once the preparer has answered on this port the old server is gone: the next panel that answers is the fresh one.
-    if (preparerSeen && ping?.app === 'xrb-control-panel' && typeof ping.instanceId === 'string' && ping.instanceId) return { state: 'ready' };
+    if (preparerSeen && ping?.app === 'xrb-control-panel' && typeof ping.instanceId === 'string' && ping.instanceId) { if (ping.ready === false) continue; return { state: 'ready', ping }; }
     // The old process can still answer briefly while closing. Only the preparer's real response extends the wait.
     if (ping?.app === 'xrb-control-panel') continue;
     const preparing = await read('/api/preparing');
@@ -30,5 +32,5 @@ export async function waitForRestart(origin, previous, { onPreparing = () => {},
     lastPreparing = now(); preparerSeen = true;
     onPreparing(preparing);
   }
-  return { state: 'failed', message: 'The panel did not return after restart. Close this dialog and choose Restart to try again.' };
+  return { state: 'failed', message: 'The panel did not return after restart. Choose Restart to try again.' };
 }

@@ -367,10 +367,10 @@ test('Design system offers dependency cases on the normal page background with s
     assert.deepEqual(await evaluate(visibleMaintenance), ['Restart']);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(item=>item.textContent)`), ['Rebuild all']);
     await evaluate(`document.body.click();document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
-    await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
+    await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     // Once panel code is current, Rebuild alone is the next action even though Update is still needed.
-    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('restart',{needed:false})`);
+    await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(b=>b.textContent==='Close').click();document.xrbStatusBar.set('restart',{needed:false})`);
     assert.deepEqual(await evaluate(visibleMaintenance), ['Rebuild']);
     await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);

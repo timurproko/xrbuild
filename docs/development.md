@@ -638,10 +638,27 @@ a normal in-panel Restart intentionally replaces only its serving child and keep
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
-An explicit Restart follows a responsive snapshot preparer's real (X/5) phase and named step even if initial provisioning takes
-longer than 30 seconds. Only an explicit preparation failure or a missing replacement/preparer for the unavailable
-allowance shows Restart failed, with its recovery sentence fully wrapped. Once the new panel instance answers, the
-same page URL loads fresh browser assets. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
+An explicit Restart follows a responsive snapshot preparer's real (X/5) phase and named step (shown on the status-bar
+label's hover) even if initial provisioning takes longer than 30 seconds. Only an explicit preparation failure or a
+missing replacement/preparer for the unavailable allowance shows the Restart failed notice (Restart and Close), with its
+recovery sentence fully wrapped. Once the new panel instance answers `/api/ping` with `ready: true`, the page swaps to it.
+
+### Quiet restart
+
+No restart opens a dialog. Every path (status-bar Restart, the Restart needed prompt's Restart, Rebuild's restart when
+idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
+**Reloading automatically…**, in the left slot where Restart sits (`ui/panel-away.js`). The page stays visible,
+scrollable and readable; Run, Build, Publish, Update, Rebuild and saves wait, disabled with a tooltip, and a write the
+page would send meanwhile is refused, never queued. A restart that fails or takes over 30 s turns the label into the
+Restart failed notice with Restart and Close.
+
+`/api/ping` carries `ready` (true once the first plugin discovery after start settled; a ping starts it) and `uiRevision`
+(a hash of the served `ui/` files, `src/ui-revision.ts`). `waitForRestart` waits for `ready`. When the `uiRevision` the page
+loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
+keeps its document, opens its event stream again and reads its data again (`ui/panel-swap.js`). Otherwise, and always
+on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
+typed but not saved) to `sessionStorage`, reloads, and restores it once the startup reads settle (`page-loading.js`).
+A restart that would stop a running app still asks first. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
 workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output

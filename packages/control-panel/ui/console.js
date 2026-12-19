@@ -616,7 +616,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   function report(error) { hooks.report ? hooks.report(error) : console.warn(error); }
   const pageReady = whenPageReady(doc);
-  const jobsReady = pageReady.then(async () => {
+  const readJobs = async () => {
     const generation = clearGeneration;
     const { jobs: list, latestMaintenance } = await get('/api/jobs');
     // Clear removed the terminal rows against which a stale running snapshot would otherwise be compared.
@@ -624,16 +624,27 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     rememberMaintenance(latestMaintenance);
     for (const j of list) jobs.set(j.id, snapshotJob(j, jobs.get(j.id)));
     renderJobs(); renderLogs();
-  });
-  jobsReady.catch(() => {});
-  const runReady = pageReady.then(() => get('/api/run')).then(({ state, log }) => {
+  };
+  const readRun = () => get('/api/run').then(({ state, log }) => {
     run = state; debug.setRun(state); syncItems();
     // Lines that arrived over the stream while this read was in flight stay after the retained ones.
     runLines = [...(log ?? []).map(text => ({ text, at: null })), ...runLines];
     for (const fn of runLogListeners) fn(null);
     renderLogs();
-  }).catch(() => {});
-  const activityReady = pageReady.then(() => get('/api/activity')).then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); }).catch(() => {});
+  });
+  const readActivity = () => get('/api/activity').then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); });
+  const jobsReady = pageReady.then(readJobs);
+  jobsReady.catch(() => {});
+  const runReady = pageReady.then(readRun).catch(() => {});
+  const activityReady = pageReady.then(readActivity).catch(() => {});
+  /**
+   * Reads jobs, the run log and activity again after the panel restarted without the page reloading. The old process's
+   * log lines are dropped: the new panel starts with none, and its own lines arrive over the reopened stream.
+   */
+  async function refreshData() {
+    runLines = []; jobs.clear();
+    await Promise.all([readJobs(), readRun(), readActivity()]);
+  }
 
   let detach = () => {}, own = null, disposed = false, current = null;
   /** Listens to a live event stream (the console's own, or the page's when it has one). */
@@ -731,7 +742,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       for (const j of jobs.values()) if (isMaintenanceAttempt(j)) latest = newerMaintenance(latest, j);
       return latest;
     },
-    jobsReady, runReady, activityReady,
+    jobsReady, runReady, activityReady, refreshData,
     debug,
     get open() { return open; },
     get tab() { return tab; },

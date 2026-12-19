@@ -8,12 +8,16 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const label = `document.querySelector('[data-status-reloading]')`;
+const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading automatically…'`;
+const labelGone = `(!${label} || ${label}.hidden)`;
+const noDialog = `!document.querySelector('dialog[open]')`;
 const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
   for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(50); }
   assert.fail(js);
 };
 
-test('explicit Restart shows preparation past the old timeout, then replaces the current document', options, async t => {
+test('explicit Restart shows the label and the preparation step past the old timeout, then replaces the current document', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-progress' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
@@ -27,19 +31,18 @@ test('explicit Restart shows preparation past the old timeout, then replaces the
       if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:1,total:4,files:87872,step:'Copying workspace.',failed:null}));
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
-    await until(evaluate, `document.querySelector('[data-xrb-restart-message]')?.textContent==='Copying workspace.'`);
-    const title = await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`);
-    assert.equal(title, 'Preparing workspace (1/4)');
+    await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
+    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
     await evaluate(`__advance=45000`); await sleep(700);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), title, 'slow preparation is not failed');
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true);
+    assert.equal(await evaluate(labelShown), true, 'slow preparation is not failed');
+    assert.equal(await evaluate(`!document.querySelector('[data-toast-id="panel-restart-failed"]')`), true);
     await evaluate(`__mode='ready'`);
     await until(evaluate, `!window.__restartMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
     assert.equal(await evaluate('location.pathname'), '/design', 'same path loaded with a fresh document');
   });
 });
 
-test('a genuinely unavailable restart shows the whole recovery message without an ellipsis', options, async t => {
+test('a restart whose panel does not return in 30 s turns the label into the readable notice with Restart and Close', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-failure' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
@@ -53,13 +56,18 @@ test('a genuinely unavailable restart shows the whole recovery message without a
       if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
-    await until(evaluate, `!!document.querySelector('[data-xrb-restart-dialog][open]')`);
+    await until(evaluate, labelShown);
+    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
     await evaluate(`__advance=31000`);
-    await until(evaluate, `document.querySelector('[data-xrb-restart-title]')?.textContent==='Restart failed'`);
-    const message = await evaluate(`(()=>{const p=document.querySelector('[data-xrb-restart-message]');return {text:p.textContent,display:getComputedStyle(p).display,overflow:getComputedStyle(p).overflow,visible:p.clientHeight>=p.scrollHeight}})()`);
-    assert.equal(message.text, 'The panel did not return after restart. Close this dialog and choose Restart to try again.');
-    assert.equal(message.display, 'block'); assert.equal(message.overflow, 'visible'); assert.equal(message.visible, true);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), false);
+    await until(evaluate, `!!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
+    assert.equal(await evaluate(`${label}.hidden`), true, 'the label gives way to the notice');
+    assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'controls work again');
+    const notice = await evaluate(`(()=>{const n=document.querySelector('[data-toast-id="panel-restart-failed"]');return {text:n.textContent,buttons:[...n.querySelectorAll('button')].map(b=>b.textContent),dismiss:!!n.querySelector('[aria-label="Dismiss"]')}})()`);
+    assert.match(notice.text, /Restart failed/);
+    assert.match(notice.text, /The panel did not return after restart\. Choose Restart to try again\./);
+    assert.deepEqual(notice.buttons, ['Restart', 'Close']);
+    await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(b=>b.textContent==='Close').click()`);
+    await until(evaluate, `!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
   });
 });
 
@@ -86,13 +94,15 @@ test('Restart clicked while the panel is being prepared outside the browser foll
     await panel.prepare();
     // The open page still offers Restart (as the person saw), and the person clicks it.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
-    await until(evaluate, `document.querySelector('[data-xrb-restart-title]')?.textContent==='Preparing workspace (1/4)'`);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true, 'no failure Close button');
+    await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
+    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
     await sleep(600);
-    assert.notEqual(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), 'Restart failed');
+    assert.equal(await evaluate(`!document.querySelector('[data-toast-id="panel-restart-failed"]')`), true, 'a preparation is followed, not failed');
     await panel.finish();
-    await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-restart-dialog][open]')`), false, 'the fresh page opens without a dialog');
+    // The new panel serves the same files, so the Apps page keeps its document and resumes in place.
+    await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
+    assert.equal(await evaluate('window.__staleMarker'), true, 'same document');
+    assert.equal(await evaluate(noDialog), true, 'the fresh page opens without a dialog');
   });
 });
 
@@ -102,14 +112,15 @@ test('an open page whose server goes into preparation shows the progress by itse
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__staleMarker=true`);
     await panel.prepare();
-    await until(evaluate, `document.querySelector('[data-xrb-restart-dialog][open] [data-xrb-restart-title]')?.textContent==='Preparing workspace (1/4)'`);
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`), 'true', 'Restart is not offered while preparing');
+    await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
+    assert.equal(await evaluate(noDialog), true, 'no dialog opens');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'Restart gives its place to the label while preparing');
     await panel.finish();
-    await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
+    await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
   });
 });
 
-test('Restart is one continuous transition: the Restarting dialog stays up through the reload until the page is ready, with no Loading screen', options, async t => {
+test('a restart that reloads a page shows no dialog or Loading screen and restores typed text, focus and scroll', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-handoff' });
   const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort() });
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
@@ -117,29 +128,86 @@ test('Restart is one continuous transition: the Restarting dialog stays up throu
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // The reloaded page (it finds the restart's handoff mark) holds its projects until the test releases them, and records
-    // whether the Loading card or an uncovered page is ever shown.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{if(!sessionStorage.getItem('panel.restartHandoff'))return;window.__afterRestart=true;window.__loadingShown=false;window.__uncovered=false;
+    // whether the Loading card or a dialog is ever shown.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{if(!sessionStorage.getItem('panel.restartHandoff'))return;window.__afterRestart=true;window.__loadingShown=false;window.__dialogShown=false;
       const original=fetch,pending=[];window.releaseProjects=()=>pending.splice(0).forEach(go=>go());
       window.fetch=(url,init)=>new URL(url,location.href).pathname==='/api/projects'&&!window.__released?new Promise(go=>pending.push(go)).then(()=>original(url,init)):original(url,init);
-      const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;
-        const shell=document.querySelector('[data-page-content]');if(shell&&document.body.hasAttribute('data-page-shell-pending')&&!document.querySelector('dialog[open]')&&getComputedStyle(shell).visibility!=='hidden')window.__uncovered=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
-    await navigate(panel.url, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
-    await evaluate(`window.__oldPage=true;window.__dialogAtUnload=null;addEventListener('pagehide',()=>{window.opener;sessionStorage.setItem('dialogAtUnload',String(!!document.querySelector('[data-xrb-restart-dialog][open]')));});
+      const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;if(document.querySelector('dialog[open]'))window.__dialogShown=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
+    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
+    // Typed text, a scrolled sidebar and the focused field are what a reload would lose.
+    await evaluate(`(()=>{const field=document.querySelector('#example-text');field.focus();field.value='typed but not saved';field.dispatchEvent(new Event('input',{bubbles:true}));field.setSelectionRange(3,8);
+      document.querySelector('[class~=xrb-sidebar-list]').scrollTop=60;})()`);
+    await evaluate(`window.__oldPage=true;addEventListener('pagehide',()=>{sessionStorage.setItem('dialogAtUnload',String(!!document.querySelector('dialog[open]')));sessionStorage.setItem('labelAtUnload',String(!document.querySelector('[data-status-reloading]')?.hidden));});
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
         if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2}));
         return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `window.__afterRestart===true && !!document.body`);
-    assert.equal(await evaluate(`sessionStorage.getItem('dialogAtUnload')`), 'true', 'the old page keeps Restarting up until it is replaced');
-    // Well past the Loading delay (400 ms) the reloaded page still shows Restarting, never the Loading card.
-    await until(evaluate, `!!document.querySelector('dialog[data-xrb-restart-handoff][open]')`);
-    await sleep(900);
-    assert.equal(await evaluate(`document.querySelector('dialog[data-xrb-restart-handoff][open] h3')?.textContent`), 'Restarting');
-    assert.equal(await evaluate(`document.querySelector('[data-page-loading]')?.hidden ?? true`), true);
-    await evaluate(`window.__released=true;releaseProjects()`);
-    await until(evaluate, `!document.querySelector('dialog[data-xrb-restart-handoff]') && !document.body.hasAttribute('data-page-shell-pending')`);
-    assert.equal(await evaluate(`window.__loadingShown`), false, 'no Loading screen between Restarting and the ready page');
-    assert.equal(await evaluate(`window.__uncovered`), false, 'the loading page is never shown uncovered');
+    assert.equal(await evaluate(`sessionStorage.getItem('dialogAtUnload')`), 'false', 'the old page opened no dialog');
+    assert.equal(await evaluate(`sessionStorage.getItem('labelAtUnload')`), 'true', 'the old page showed the label until it was replaced');
+    await until(evaluate, `${labelGone} && !document.body.hasAttribute('data-page-shell-pending')`);
+    assert.equal(await evaluate(`window.__loadingShown`), false, 'no Loading screen between the label and the ready page');
+    assert.equal(await evaluate(`window.__dialogShown`), false, 'no dialog at any point');
     assert.equal(await evaluate(`sessionStorage.getItem('panel.restartHandoff')`), null, 'the handoff is used once');
+    await until(evaluate, `document.querySelector('#example-text').value==='typed but not saved'`);
+    assert.equal(await evaluate(`document.activeElement?.id`), 'example-text', 'focus returns to the field');
+    assert.deepEqual(await evaluate(`[document.querySelector('#example-text').selectionStart,document.querySelector('#example-text').selectionEnd]`), [3, 8]);
+    assert.equal(await evaluate(`document.querySelector('[class~=xrb-sidebar-list]').scrollTop`), 60, 'the sidebar scroll returns');
+    assert.equal(await evaluate(`sessionStorage.getItem('panel.viewState')`), null, 'the saved view is used once');
+  });
+});
+
+test('the reloaded Apps page keeps the label past the Loading delay while its projects load, with no dialog and no Loading card', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'restart-label-held' });
+  const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort() });
+  panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{if(!sessionStorage.getItem('panel.restartHandoff'))return;window.__afterRestart=true;window.__loadingShown=false;window.__dialogShown=false;
+      const original=fetch,pending=[];window.releaseProjects=()=>pending.splice(0).forEach(go=>go());
+      window.fetch=(url,init)=>new URL(url,location.href).pathname==='/api/projects'&&!window.__released?new Promise(go=>pending.push(go)).then(()=>original(url,init)):original(url,init);
+      const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;if(document.querySelector('dialog[open]'))window.__dialogShown=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
+    await navigate(panel.url, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
+    // A changed file set forces a reload rather than an in-place resume.
+    await evaluate(`document.xrbUiRevision='older-files';
+      const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+        if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
+        if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2,uiRevision:'new-files'}));
+        return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+    await until(evaluate, `window.__afterRestart===true && ${labelShown}`);
+    await sleep(900);
+    assert.equal(await evaluate(labelShown), true, 'the label is still up past the Loading delay');
+    assert.equal(await evaluate(`window.__loadingShown || window.__dialogShown`), false);
+    await evaluate(`window.__released=true;releaseProjects()`);
+    await until(evaluate, `${labelGone} && !document.body.hasAttribute('data-page-shell-pending')`);
+    assert.equal(await evaluate(`window.__loadingShown || window.__dialogShown`), false, 'no Loading card or dialog at any point');
+  });
+});
+
+test('while the label shows, controls that send to the panel wait with a tooltip and nothing is sent or queued; they work again after', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'restart-paused' });
+  const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port: await freePort() });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !!document.querySelector('.action-button')`);
+    await evaluate(`window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;window.__sent=[];window.__clicks=0;
+      document.querySelector('.action-button').addEventListener('click',()=>window.__clicks++);
+      const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+        if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
+        if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
+        window.__sent.push(route);return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+    await until(evaluate, labelShown);
+    const paused = await evaluate(`(()=>{const b=document.querySelector('.action-button');b.click();return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip,clicks:window.__clicks}})()`);
+    assert.deepEqual(paused, { aria: 'true', tip: 'Waiting for the panel to reload', clicks: 0 });
+    // A button the page draws while the panel is away is paused too.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="late" class="action-button">Late</button>')`);
+    await until(evaluate, `document.querySelector('#late').getAttribute('aria-disabled')==='true'`);
+    await evaluate(`__advance=31000`);
+    await until(evaluate, `!!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
+    const after = await evaluate(`(()=>{const b=document.querySelector('.action-button');return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip??null,late:document.querySelector('#late').getAttribute('aria-disabled')}})()`);
+    assert.deepEqual(after, { aria: null, tip: null, late: null }, 'controls work again once the restart failed');
+    assert.equal(await evaluate(`__clicks`), 0, 'the press while away never reached the control');
   });
 });

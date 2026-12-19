@@ -74,6 +74,12 @@ async function activationFixture(t: TestContext) {
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
 const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
 const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
+// The status-bar label that replaced the old Restarting notice and dialog.
+const label = `document.querySelector('[data-status-reloading]')`;
+const labelShown = `${label} && !${label}.hidden && ${label}.textContent.includes('Reloading automatically…')`;
+// Pages keep their document when the new panel serves the same files; these tests cover the reload, so the page
+// has been loaded from "older files".
+const olderFiles = `document.xrbUiRevision = 'older-files'; void 0`;
 const reconnecting = `document.querySelector('[data-toast-id="panel-reconnecting"]')`;
 const errorModal = `document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong'`;
 
@@ -117,17 +123,18 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
       await until(() => f.original.hub.size > 0, 'Apps event stream connected');
       await evaluate(observeRefreshFailures);
       await evaluate('window.__updateOldDocument = true');
+      await evaluate(olderFiles);
       hold = true;
       await f.start();
       await until(() => held.size > 0, 'Update job-end event triggered a real GET /api/projects refresh');
-      await until(async () => restarting && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'Update restart was announced');
+      await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
       const closing = f.original.close();
       for (const response of held) response.destroy();
       await closing;
       await until(() => evaluate(`window.failedRefreshes.includes('TypeError')`), 'the in-flight refresh saw a browser network error');
       assert.equal(await evaluate(errorModal), false, 'no generic modal over the Update restart notice');
       assert.equal(await evaluate(`!!${reconnecting}`), false, 'the restart already owns connectivity feedback');
-      assert.match(await evaluate(`${notice}.textContent`), /Updated core .*Restarting.*reload/);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false, 'no dialog while the panel restarts');
       await f.replace();
       await until(() => evaluate(`!window.__updateOldDocument && (${appsReady})`), 'Apps reloaded on the replacement');
       assert.equal(await evaluate(errorModal), false);
@@ -174,8 +181,9 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     const page = `${f.url}/design`;
     await navigate(page, '!!document.xrbStatusBar');
     await evaluate(`window.__updateOldDocument = true;
-      new MutationObserver(() => { if (${notice}?.textContent.includes('Restarting')) sessionStorage.setItem('test-update-restarting', ${notice}.textContent); })
-        .observe(document.body, { childList: true, subtree: true }); void 0;`);
+      ${olderFiles};
+      new MutationObserver(() => { if (${labelShown}) sessionStorage.setItem('test-update-restarting', ${label}.textContent); })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     const fetches = await f.start(mode === 'idle' ? undefined : 77);
     if (mode !== 'idle') {
       await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'non-blocking notice');
@@ -186,7 +194,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
         await evaluate(click('Later'));
         await navigate(page, '!!document.xrbStatusBar');
         assert.equal(await evaluate(`!!${notice}`), false);
-        await evaluate('window.__updateOldDocument = true; void 0;');
+        await evaluate(`window.__updateOldDocument = true; ${olderFiles};`);
         assert.equal(f.oldRestarts(), 0);
         const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
       } else if (mode === 'confirmed') {
@@ -207,7 +215,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     const continuation = panel.jobs.list().find(job => job.title === 'Finish workspace plugins after Update');
     assert.ok(continuation); assert.equal((await panel.jobs.wait(panel.jobs.get(continuation.id)!)).state, 'done');
     await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
-    if (mode === 'idle') assert.match(await evaluate(`sessionStorage.getItem('test-update-restarting')`), /Updated core .* Restarting/);
+    if (mode === 'idle') assert.equal(await evaluate(`sessionStorage.getItem('test-update-restarting')`), 'Reloading automatically…');
     assert.deepEqual(f.builds, ['core', 'workspace']);
     assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, fetches);
     assert.equal(f.oldRestarts(), mode === 'replaced' ? 0 : 1);
@@ -256,7 +264,7 @@ test('Apps reloads after Update with a selected broken manifest and missing host
       }` });
     await navigate(f.url, `!!${caption}`);
     // Leave the old page on the healthy app; the new document restores the persisted selection.
-    await evaluate(`window.__updateOldDocument = true;
+    await evaluate(`window.__updateOldDocument = true; ${olderFiles};
       sessionStorage.setItem('test-hold-debug', '1');
       localStorage.setItem('panel.selected', 'invalid');
       localStorage.setItem('panel.platformSlot.invalid', 'desktop');
@@ -279,6 +287,27 @@ test('Apps reloads after Update with a selected broken manifest and missing host
   });
 });
 
+test('Update activation keeps an Apps page whose files did not change: no dialog, same document, stream reopened on the new panel', options, async t => {
+  const f = await activationFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+    await until(() => evaluate('!!document.xrbUiRevision'), 'the page knows the files it runs');
+    await evaluate(`window.__updateOldDocument = true; window.__streams = 0; window.__dialogs = 0; window.__shown = false;
+      document.addEventListener('xrb-events', () => window.__streams++);
+      new MutationObserver(() => { if (${labelShown}) window.__shown = true; if (document.querySelector('dialog[open]')) window.__dialogs++; })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    await f.start();
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    await until(() => evaluate('window.__streams >= 1 && !document.xrbPanelRestarting'), 'the page resumed on the replacement');
+    assert.equal(await evaluate('!!window.__updateOldDocument'), true, 'the document was not replaced');
+    assert.equal(await evaluate('window.__shown'), true, 'the label showed while the panel was away');
+    assert.equal(await evaluate('window.__dialogs'), 0, 'no dialog opened');
+    assert.equal(await evaluate(`${label}.hidden`), true, 'the label cleared');
+    await until(async () => f.replacement()!.hub.size > 0 && await evaluate('document.xrbConsole.events.readyState === EventSource.OPEN'), 'the stream is open on the replacement');
+  });
+});
+
 test('a timed-out Update offers a durable Restart that acts on the reachable original panel', options, async t => {
   const f = await activationFixture(t), origin = f.original.panel.instanceId;
   let attempts = 0;
@@ -289,9 +318,9 @@ test('a timed-out Update offers a durable Restart that acts on the reachable ori
   };
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${f.url}/design`, '!!document.xrbStatusBar');
-    await evaluate(`(() => { const now = Date.now; Date.now = () => now() + (window.__restartClockOffset ?? 0); window.__updateOldDocument = true; })()`);
+    await evaluate(`(() => { const now = Date.now; Date.now = () => now() + (window.__restartClockOffset ?? 0); window.__updateOldDocument = true; document.xrbUiRevision = 'older-files'; })()`);
     await f.start();
-    await until(async () => attempts === 1 && await evaluate(`${notice}?.textContent.includes('Restarting')`), 'initial restart in progress');
+    await until(async () => attempts === 1 && await evaluate(labelShown), 'initial restart in progress');
     await evaluate('window.__restartClockOffset = 31_000');
     await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
     assert.equal(await evaluate(`!!${notice}.querySelector('[aria-label="Dismiss"]')`), false, 'the only working recovery action cannot be dismissed');

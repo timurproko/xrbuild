@@ -14,7 +14,7 @@ test('recognized preparation keeps waiting beyond thirty seconds and reports act
     now: () => time, pause: async () => { time += 15000; }, onPreparing: state => progress.push(preparationMessage(state)),
     read: async route => route === '/api/ping' ? ++polls > 6 ? replacement : null : { preparing: true, at: 1, total: 4, files: polls * 10000, step: 'Copying workspace.' },
   });
-  assert.deepEqual(result, { state: 'ready' });
+  assert.deepEqual(result, { state: 'ready', ping: replacement });
   assert.ok(time > 30000);
   assert.equal(progress.length, 6);
   assert.equal(progress[5], 'Copying workspace.');
@@ -28,7 +28,7 @@ test('an absent replacement fails only after the unavailable allowance since the
   });
   assert.equal(time, 31000);
   assert.equal(result.state, 'failed');
-  assert.match(result.message!, /panel did not return.*Close this dialog/);
+  assert.match(result.message!, /panel did not return.*Choose Restart/);
 });
 
 test('a real preparation failure is returned immediately with its complete reason', async () => {
@@ -55,4 +55,22 @@ test('preparation uses the shared build counter and a named step instead of a fi
   assert.equal(preparationMessage({ at: 3, step: 'Compile the host.' }), 'Compile the host.');
   assert.equal(progressLabel(preparationProgress({ at: 2 })), '(2/4)');
   assert.deepEqual(preparationProgress({ at: 99 }), { at: 1, total: 4 });
+});
+
+test('a replacement that has not finished its first plugin discovery is not ready until its ping says so', async () => {
+  let polls = 0;
+  const result = await waitForRestart('http://127.0.0.1:5192', previous, {
+    pause: async () => {}, read: async () => ({ ...replacement, ready: ++polls > 3, uiRevision: 'abc' }),
+  });
+  assert.equal(polls, 4, 'three pings with ready false are waited out');
+  assert.deepEqual(result, { state: 'ready', ping: { ...replacement, ready: true, uiRevision: 'abc' } });
+});
+
+test('a replacement that never becomes ready fails after the unavailable allowance', async () => {
+  let time = 0;
+  const result = await waitForRestart('http://127.0.0.1:5192', previous, {
+    now: () => time, pause: async () => { time += 1000; }, read: async () => ({ ...replacement, ready: false }),
+  });
+  assert.equal(result.state, 'failed');
+  assert.equal(time, 30000);
 });

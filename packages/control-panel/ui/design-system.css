@@ -795,8 +795,7 @@ dialog.xrb-progress-dialog { overflow-x: hidden; }
 dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
 .xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
-/* Restart progress and recovery must be readable in full, including a real preparation failure. */
-dialog[data-xrb-restart-dialog] .xrb-progress-status p,
+/* Rebuild progress and recovery must be readable in full, including a real preparation failure. */
 dialog[data-xrb-rebuild-dialog] [data-xrb-rebuild-message] { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
 /* Update's result lists one short line per repository plus the next step. */
 .xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
@@ -913,6 +912,12 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-status-more { padding: 0 4px; }
 .xrb-status-more svg { display: block; }
 .xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: .45; cursor: default; }
+/* Reloading automatically: where Restart sits while the panel restarts. Not a control, so no hover or pointer. */
+.xrb-status-reloading { cursor: default; color: var(--muted); }
+.xrb-status-reloading:hover { background: transparent; color: var(--muted); }
+.xrb-status-reloading-spinner { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
+/* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
+html[data-panel-away] [data-away-disabled] { opacity: .45; cursor: default; }
 .xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
 .xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
 .xrb-status-item[data-needed="true"][data-status-item="restart"] { color: var(--warn); background: var(--warn-soft); }

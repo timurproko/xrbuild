@@ -1030,6 +1030,20 @@ export class Panel {
 
   pluginDiscoveryRunning(): boolean { return this.servicesSync !== null || this.changingPlugins; }
 
+  private firstDiscoverySettled = false;
+  /**
+   * True once a plugin discovery has settled since the panel began answering. Asking starts that discovery when none is
+   * running: a restarted panel is polled before any page reads from it, so waiting for a page would never end.
+   */
+  pluginDiscoveryReady(): boolean {
+    if (this.firstDiscoverySettled) return true;
+    const scan = this.checkPluginServices(false);
+    if (scan) { const settle = () => { this.firstDiscoverySettled = true; }; scan.work.then(settle, settle); return false; }
+    if (this.changingPlugins) return false;
+    // Nothing to scan: one finished moments ago, or capture owns the devices and discovery waits for it.
+    return this.firstDiscoverySettled = true;
+  }
+
   /** A view can wait for discovery, or render from the loaded service descriptions after a short grace period. */
   async readPluginServices({ allowStale = false, afterDiscovery = false } = {}): Promise<boolean> {
     // A read refreshing a flagged response needn't trigger a second scan just to display the one that settled.

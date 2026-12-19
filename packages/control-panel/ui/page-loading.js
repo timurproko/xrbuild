@@ -1,3 +1,4 @@
+import { applyView, takeView } from './view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
 /** A Restart hands its overlay to the page it reloads: set just before the reload, read once by that page. */
 export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
@@ -7,25 +8,34 @@ function takeRestartHandoff(view) {
   try { const at = Number(view.sessionStorage.getItem(RESTART_HANDOFF_KEY)); view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); return at > 0 && Date.now() - at < RESTART_HANDOFF_MS; }
   catch { return false; }
 }
-/** The Restarting dialog as the restart shows it (navigation.js), so the reloaded page continues the same picture. */
-function restartingOverlay(doc) {
-  const dialog = doc.createElement('dialog');
-  dialog.className = 'xrb-dialog xrb-progress-dialog'; dialog.dataset.xrbRestartHandoff = '';
-  dialog.setAttribute('aria-labelledby', 'xrb-restart-handoff-title');
-  dialog.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="xrb-restart-handoff-title">Restarting</h3><p class="muted" role="status">The page will reload when it is ready.</p></div></div>';
-  dialog.addEventListener('cancel', event => event.preventDefault());
-  doc.body.append(dialog);
-  try { dialog.showModal(); } catch { dialog.setAttribute('open', ''); }
-  return dialog;
-}
-
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
-  // After a Restart: the Restarting dialog stays up over the page while it loads, and drops only when the page is ready,
-  // so Restart is one continuous transition with no Loading card in between.
-  let handoff = (restartHandoff ?? takeRestartHandoff(view)) ? restartingOverlay(doc) : null;
-  const dropHandoff = () => { if (doc.documentElement?.dataset) delete doc.documentElement.dataset.restartHandoff; if (!handoff) return; handoff.close?.(); handoff.remove(); handoff = null; };
+  // After a restart reload: the status bar shows "Reloading automatically…" (the mark below) until the page is ready, so
+  // there is no Loading card in between and no dialog. The page's saved view is applied once it has drawn.
+  let handoff = !!(restartHandoff ?? takeRestartHandoff(view));
+  if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = '';
+  let savedView = handoff ? takeView(doc) : null;
+  // The status bar mounts after the page's own startup reads; until then a placeholder bar carries the same label, and the
+  // real bar replaces it when it mounts (status-bar.js).
+  if (handoff && doc.body && !doc.xrbStatusBar) {
+    const bar = doc.createElement('footer');
+    bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
+    bar.innerHTML = '<span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>Reloading automatically…</span></span>';
+    doc.body.append(bar);
+  }
+  const dropHandoff = () => {
+    doc.querySelector('[data-status-bar-handoff]')?.remove();
+    if (doc.documentElement?.dataset) delete doc.documentElement.dataset.restartHandoff;
+    doc.xrbStatusBar?.syncBlocked();
+    handoff = false;
+  };
+  const restoreView = () => {
+    if (!savedView) return;
+    const saved = savedView; savedView = null;
+    // Startup reads may draw after the reveal: apply again shortly for whatever was not there yet.
+    if (!applyView(saved, doc)) view.setTimeout(() => applyView(saved, doc), 600);
+  };
   let disposed = false, active = 1, cycle = 1, timer = null, initialFinished = false;
   let loadListener = null;
   const documentReady = doc.readyState === 'complete' ? Promise.resolve() : new Promise(resolve => { loadListener = resolve; view.addEventListener('load', loadListener, { once: true }); });
@@ -37,7 +47,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     indicator.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
     doc.body.append(indicator);
   }
-  const reveal = () => { dropHandoff(); doc.body?.removeAttribute('data-page-shell-pending'); for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; } };
+  const reveal = () => { dropHandoff(); doc.body?.removeAttribute('data-page-shell-pending'); for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; } restoreView(); };
   const start = elapsed => {
     view.clearTimeout(timer); indicator.hidden = true; doc.body?.setAttribute('data-page-shell-pending','');
     for (const target of targets) { target.setAttribute('data-page-pending',''); target.setAttribute('aria-busy','true'); target.inert = true; }

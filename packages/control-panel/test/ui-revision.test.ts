@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { uiRevision } from '../src/ui-revision.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+
+// Intent: /api/ping carries uiRevision (a fingerprint of the served ui/ files) so a page can tell whether a restarted
+// panel serves the files it already runs (XR2-51 quiet restart).
+test('uiRevision is stable for unchanged files and changes with content, a new file or a rename', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'ui-revision' });
+  await fs.mkdir(path.join(dir, 'sub'));
+  await fs.writeFile(path.join(dir, 'app.js'), 'export const a = 1;\n');
+  await fs.writeFile(path.join(dir, 'sub', 'x.css'), 'body{}\n');
+  const first = uiRevision(dir);
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal(uiRevision(dir), first, 'same files, same revision');
+  // A touch that keeps the bytes is not a change: the page would be identical.
+  const now = new Date(Date.now() + 5000);
+  await fs.utimes(path.join(dir, 'app.js'), now, now);
+  assert.equal(uiRevision(dir), first);
+  await fs.writeFile(path.join(dir, 'app.js'), 'export const a = 2;\n');
+  const edited = uiRevision(dir);
+  assert.notEqual(edited, first);
+  await fs.writeFile(path.join(dir, 'sub', 'y.css'), 'p{}\n');
+  const added = uiRevision(dir);
+  assert.notEqual(added, edited);
+  await fs.rename(path.join(dir, 'sub', 'y.css'), path.join(dir, 'sub', 'z.css'));
+  assert.notEqual(uiRevision(dir), added, 'a rename changes what is served');
+});
+
+test('/api/ping reports ready once the first plugin discovery settled, and the revision of the served ui files', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'ping-ready' });
+  const ui = path.join(root, 'ui');
+  await fs.mkdir(ui);
+  await fs.writeFile(path.join(ui, 'index.html'), '<!doctype html>');
+  const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort(), uiDir: ui });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  t.after(() => panel.close());
+  const ping = () => fetch(new URL('/api/ping', panel.url)).then(r => r.json());
+  const settled = async () => { for (let i = 0; i < 200; i++) { if ((await ping()).ready === true) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never ready'); };
+  const first = await ping();
+  assert.equal(first.uiRevision, uiRevision(ui));
+  assert.equal(typeof first.ready, 'boolean');
+  await settled(); // a ping alone starts the discovery: nothing else reads from a restarted panel yet
+  assert.equal((await ping()).ready, true, 'stays ready');
+  await fs.writeFile(path.join(ui, 'index.html'), '<!doctype html><p>changed');
+  assert.notEqual((await ping()).uiRevision, first.uiRevision);
+});

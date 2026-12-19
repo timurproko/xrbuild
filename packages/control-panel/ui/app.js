@@ -257,6 +257,8 @@ function renderSettingsStatus() {
 }
 
 async function api(method, path, body) {
+  // The panel is away: a write waits for it to return and is never queued or replayed (panel-away.js disables its control).
+  if (method !== 'GET' && document.xrbPanelRestarting) throw new ApiError(503, { error: 'The panel is restarting' });
   const opts = { method, headers: {} };
   if (body instanceof Blob) {
     opts.body = body;
@@ -6276,6 +6278,17 @@ function connect() {
   on('publication-status', () => loadProjects().catch(report));
   es.onerror = () => { /* EventSource reconnects by itself */ };
 }
+/**
+ * After a panel restart whose browser files are the ones this page already runs (panel-swap.js), the page is kept: it
+ * opens its event stream again and reads what the new panel holds. Run, Hands and the other tool pages reload instead.
+ */
+document.xrbPanelResume = async () => {
+  connect();
+  await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {}), loadRemoteUpdates().catch(() => {})]);
+  await Promise.all([loadProjects(), loadRun()]);
+  await Promise.all([loadPackages(), loadHost(), loadPanelFreshness(), loadPlugins(), loadMonitors()]);
+  if (state.page === 'plugins' || state.page === 'settings') await loadManagedPlugins();
+};
 
 // Plugins and Settings are standalone routes; legacy ?page= links are consumed once.
 const navigationRequest=initialNavigationRequest;

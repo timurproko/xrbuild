@@ -12,6 +12,8 @@ import { iconSvg, openFloating } from './design-system.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
 import { toast } from './toast.js';
+import { RELOADING_LABEL } from './panel-away.js';
+import { rememberUiRevision, swapPage } from './panel-swap.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -86,6 +88,7 @@ export function requirePanelAssetsRestart(doc = document) {
 export function mountStatusBar(doc = document, { actions = {}, origin = null, console: consoleOptions = {} } = {}) {
   // One bar per document, shared by every mount; it goes away only when its last mount is disposed.
   if (doc.xrbStatusBar) { doc.xrbStatusBar.configure({ actions, origin, console: consoleOptions }); return doc.xrbStatusBar.share(); }
+  doc.querySelector('[data-status-bar-handoff]')?.remove();
   const bar = doc.createElement('footer');
   bar.className = 'xrb-status-bar';
   bar.setAttribute('aria-label', 'Status bar');
@@ -136,6 +139,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     items.set(item.id, { button, item, needed: false, reason: '', blocked: '', forced: null });
     bar.append(button);
   }
+  // While the panel restarts this takes the place of Restart; the page stays usable and no dialog opens (panel-away.js).
+  const reloading = doc.createElement('span');
+  reloading.className = 'xrb-status-item xrb-status-reloading'; reloading.dataset.statusReloading = ''; reloading.setAttribute('role', 'status');
+  const spinner = doc.createElement('span'); spinner.className = 'xrb-status-reloading-spinner'; spinner.setAttribute('aria-hidden', 'true');
+  const reloadingText = doc.createElement('span'); reloadingText.textContent = RELOADING_LABEL;
+  reloading.append(spinner, reloadingText);
+  reloading.hidden = true;
+  bar.append(reloading);
   doc.body.append(bar);
   doc.body.classList.add('xrb-has-status-bar');
   const paint = (entry) => {
@@ -166,7 +177,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged,
       rebuildFailed: last?.state === 'failed' && last.kind !== 'update', updateBlocked })
       .filter(id => !((rebuilding || settling) && id === 'rebuild'));
-    for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
+    // The reloaded page keeps the label until it is ready (page-loading.js sets the mark before this bar exists).
+    const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
+    for (const [id, entry] of items) entry.button.hidden = away || !visible.includes(id);
+    reloading.hidden = !away || closed;
+    if (away) reloading.dataset.tooltip = doc.xrbPanelAwayDetail || 'The page stays as it is and the panel returns in a moment';
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
@@ -311,10 +326,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
-      activation?.dispose(); activation = observeUpdateActivation(doc, source, reload);
+      activation?.dispose(); activation = observeUpdateActivation(doc, source, ping => swapPage(source, ping, doc));
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
       // The first read waits for the page's own content (whenPageReady): it must never queue behind these routes.
-      void whenPageReady(doc).then(() => refresh());
+      // The panel's uiRevision at load is what a later restart compares against to decide whether this page can stay.
+      void whenPageReady(doc).then(() => { void read('/api/ping').then(ping => rememberUiRevision(doc, ping)); return refresh(); });
     }
   };
   let mounts = 0;

@@ -2,6 +2,7 @@
 // XR Build control panel: a local server (127.0.0.1 only) with a browser UI for the
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
+import { uiRevision } from './ui-revision.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { useDevelopmentIdentityStore } from './plugin-service.ts';
 import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
@@ -655,7 +656,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation() });
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation(),
+      // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
+      ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir) });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.
