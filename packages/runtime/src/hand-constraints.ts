@@ -17,7 +17,8 @@ const module: HandCorrectionModule = {
     /** Which joints the last capture measured, so a display sample of the same hand does not rebuild a joint the tracker never saw. */
     const measured = new Map<number, readonly boolean[]>();
     const solveHand = (id: number, handedness: -1 | 0 | 1, keypoints: readonly CorrectionPoint[], supported: readonly boolean[]): CorrectionPoseHand => {
-      // Unknown handedness is treated as a right hand: the palm frame needs one chirality and the tracker named none.
+      // The palm frame needs one chirality; guessing it for a left hand bends a curled finger as if it were hyperextended, so a hand with no reported side is left as measured.
+      if (handedness === -1) return { id, handedness, keypoints, provenance: keypoints.map(() => ({ kind: 'unchanged', reason: 'handedness-unknown', residualM: 0 })) };
       const result = solver.solve(keypoints, handedness !== 0, supported, settings);
       if (!result) return { id, handedness, keypoints, provenance: keypoints.map(() => ({ kind: 'unchanged', reason: 'palm-unmeasured', residualM: 0 })) };
       const { positions, rotations, solved } = result;

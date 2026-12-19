@@ -42,6 +42,10 @@ The core module `core/constraints` SHALL declare `post-filter` and fix bone orie
 - **WHEN** a hand is mirrored and its handedness is left
 - **THEN** Constraints returns the mirror of the right hand's answer, thumb included
 
+#### Scenario: Unknown side
+- **WHEN** a hand's handedness is unknown
+- **THEN** Constraints leaves its joints as measured
+
 #### Scenario: Failure
 - **WHEN** Constraints throws, runs over the 2 ms allowance or fails three times
 - **THEN** the hand shows as if the layer were Off, and the third failure keeps it off until reset

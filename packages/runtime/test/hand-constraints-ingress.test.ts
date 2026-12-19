@@ -159,3 +159,13 @@ test('after the three-failure latch the layer keeps no rotations or constrained 
   assert.equal(stage.jointRotations(0), undefined);
   assert.equal(stage.constrainedCapture(0), null);
 });
+
+test('a hand whose tracker reports no side is shown as measured', () => {
+  const unknown = frames.map(f => ({ ...f, hands: f.hands.map(h => ({ ...h, handedness: -1 as never })) }));
+  const off = rig(null), on = rig(constraints), shownOff: number[][][] = [];
+  const feed = (r: ReturnType<typeof rig>, each: (shown: ReturnType<HandInput['sample']>) => void) => unknown.forEach(f => { const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); each(r.ingress.sample(t + 8)); });
+  feed(off, shown => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  feed(on, shown => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
+  assert.ok(n > 40);
+});

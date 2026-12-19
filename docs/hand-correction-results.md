@@ -118,7 +118,7 @@ stage's display call and measures each finger in its own frame (`fingerFrameMetr
 | Still-tip jitter, mean second difference (mm) | no worse than input | 0.230 | 0.239 | 0.287 | 0.298 |
 | Thumb hinge-axis step p95 while straight (°) | 5 | 60.6 | 6.3 | 39.5 | 5.8 |
 
-Bone lengths are preserved to rounding. A left hand gives the mirror image of the right hand's answer.
+Bone lengths are preserved to rounding. A left hand gives the mirror image of the right hand's answer. A hand whose tracker reports no side is left as measured, because the palm frame needs one chirality and a wrong guess would pull a left hand's curl open.
 
 ### Targets that were not met
 
