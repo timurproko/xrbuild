@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+test('approved warm handoff prepares a replacement process before creating its plugin service', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'panel-worker' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  const marker = path.join(root, 'service-started');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { writeFile } from 'node:fs/promises'; export async function createPackager() { await writeFile(${JSON.stringify(marker)}, 'started'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+  const worker = fork(fileURLToPath(new URL('../src/panel-worker.ts', import.meta.url)), [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, XRB_HOME: workspace } });
+  onTeardown(t, async () => { if (worker.exitCode === null && worker.signalCode === null) { worker.kill(); await once(worker, 'exit'); } });
+  const readMessage = () => Promise.race([once(worker, 'message'), once(worker, 'exit').then(([code]) => { throw new Error(`Worker exited before replying: ${code}`); })]);
+  const prepared = readMessage();
+  worker.send({ type: 'prepare', options: { repo: path.join(root, 'core'), workspace, projects: workspace, port: await freePort() } });
+  assert.equal((await prepared)[0].type, 'prepared');
+  await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+  const activated = readMessage();
+  worker.send({ type: 'activate' });
+  const [message] = await activated;
+  assert.equal(message.type, 'active');
+  assert.equal(await fs.readFile(marker, 'utf8'), 'started');
+  const stopped = once(worker, 'exit');
+  worker.send({ type: 'shutdown' });
+  assert.equal((await stopped)[0], 0);
+});

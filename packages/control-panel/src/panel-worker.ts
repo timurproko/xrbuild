@@ -1,0 +1,56 @@
+import { createServer, type PanelServer, type ServerOptions } from './server.ts';
+import { pluginEnvironment } from './plugin-api-location.ts';
+import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
+import { useDevelopmentIdentityStore } from './plugin-service.ts';
+
+let panel: PanelServer | null = null;
+let state: 'empty' | 'preparing' | 'prepared' | 'activating' | 'active' | 'stopping' = 'empty';
+const send = (message: object) => { if (process.connected) process.send?.(message); };
+
+async function stop() {
+  if (state === 'stopping') return;
+  const active = state === 'active';
+  state = 'stopping';
+  if (panel) {
+    if (active) await panel.close();
+    else { panel.assetWatcher?.close(); await panel.managedTools.close(); await panel.panel.dispose(); }
+  }
+  process.exit(0);
+}
+
+process.on('disconnect', () => { void stop(); });
+process.on('message', message => {
+  void (async () => {
+    const command = message as { type: string; options?: ServerOptions };
+    if (command.type === 'prepare' && state === 'empty' && command.options) {
+      state = 'preparing';
+      panel = createServer(command.options);
+      panel.panel.warmRestartEnabled = true;
+      Object.assign(process.env, pluginEnvironment(panel.panel.repo));
+      await panel.panel.prepareInitialServices();
+      state = 'prepared';
+      send({ type: 'prepared' });
+    } else if (command.type === 'activate' && state === 'prepared' && panel) {
+      state = 'activating';
+      useDevelopmentIdentityStore(await issueDevelopmentIdentityStore(process.env));
+      await panel.panel.rememberUpdateStartup();
+      await panel.panel.loadInitialServices();
+      await panel.managedTools.prepareConfigured();
+      await panel.panel.resumeActivatedWorkspace();
+      await new Promise<void>((resolve, reject) => {
+        panel!.server.once('error', reject);
+        panel!.server.listen(0, '127.0.0.1', () => resolve());
+      });
+      const address = panel.server.address();
+      if (!address || typeof address === 'string') throw new Error('The panel did not open a loopback listener');
+      panel.panel.onRestart = () => send({ type: 'restart' });
+      panel.panel.onQuit = () => { send({ type: 'quit' }); void stop(); };
+      state = 'active';
+      send({ type: 'active', port: address.port, instanceId: panel.panel.instanceId });
+    } else if (command.type === 'shutdown') {
+      await stop();
+    } else {
+      throw new Error(`Unexpected worker command ${command.type} in ${state}`);
+    }
+  })().catch(error => { send({ type: 'failed', message: (error as Error).message }); void stop(); });
+});
