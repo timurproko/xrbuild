@@ -9,7 +9,7 @@ export const SENDING_CONTROLS = [
   '.action-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',
   '[data-preset-store]', '[data-setup-install]', '[data-run-settings-reset]',
 ].join(',');
-/** A button that only closes or cancels a dialog never reaches the panel. */
+/** A button that only closes or cancels a dialog, or acts on the page alone (choosing a local file), never reaches the panel. */
 const LOCAL_ONLY = 'form[method="dialog"] button:not([type="submit"]), [data-away-safe], [data-setup-choose]';
 const MARK = 'data-away-disabled', SAVED = 'data-away-tooltip';
 
