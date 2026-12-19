@@ -94,7 +94,6 @@ export function renderRemoteUpdate(menu, status) {
 }
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
 async function readPreparation(safe){try{const response=await fetch(new URL('/api/preparing',safe),{cache:'no-store',signal:AbortSignal.timeout(2000)});if(!response.ok)return null;const state=await response.json();return state?.preparing===true?state:null;}catch{return null;}}
-/** The label's hover text while a preparation runs: its current step, so the wait is never silent. */
 /** The restart failed or took too long: the label gives way to the readable notice, with the one action that can help. */
 function restartFailed(message,origin){
   endAway(document);

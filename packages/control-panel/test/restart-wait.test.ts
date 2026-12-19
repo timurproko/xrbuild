@@ -74,3 +74,12 @@ test('a replacement that answers but stays not ready is swapped in after the dis
   assert.equal(result.state, 'ready');
   assert.equal(time, 11000, 'the first answer starts a 10 s grace; the next poll at 10 s later swaps');
 });
+
+test('a replacement that first answers not ready late in the allowance still gets its full grace', async () => {
+  let time = 0;
+  const result = await waitForRestart('http://127.0.0.1:5192', previous, {
+    now: () => time, pause: async () => { time += 1000; }, read: async () => time >= 25000 ? { ...replacement, ready: false } : null,
+  });
+  assert.equal(result.state, 'ready', 'the 30 s allowance does not cut the grace short');
+  assert.equal(time, 35000, 'first answer at 25 s, swapped after the 10 s grace');
+});

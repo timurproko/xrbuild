@@ -108,6 +108,22 @@ While Publish and Build are locked until a rebuild, Rebuild SHALL remain needed 
 - **WHEN** the person presses Rebuild
 - **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the Reloading automatically… label when they cannot be swapped
 
+### Requirement: Interrupted panel requests distinguish restart from disconnection
+
+The control panel SHALL suppress generic errors for lost network responses and explicit restart refusals during an announced restart. Unexpected network loss SHALL display a clear reconnecting notice instead of raw browser fetch errors; the notice SHALL clear after the connection returns or an expected restart takes over. Failed writes SHALL NOT be replayed automatically.
+
+#### Scenario: An Update restart interrupts an in-flight read
+
+- **GIVEN** Update announced that the panel is restarting to apply changes
+- **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
+- **THEN** the Reloading automatically… label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+
+#### Scenario: An API request loses its connection outside a restart
+
+- **WHEN** a panel API request loses its network connection without an expected restart
+- **THEN** the panel shows that it cannot be reached and is reconnecting, without a generic error modal or raw browser error
+- **AND** the notice clears when the panel answers again
+
 ## ADDED Requirements
 
 ### Requirement: Restarts are quiet
@@ -136,7 +152,7 @@ A restart that fails or takes over 30 seconds SHALL replace the label with a rea
 
 ### Requirement: A restarted panel reports readiness and its files
 
-`/api/ping` SHALL report `ready`, true once the first plugin discovery settled, and `uiRevision`, a fingerprint of the browser files the panel serves, including the SDK, chart and viewer modules it serves from outside `ui/`. The page SHALL swap to a replacement panel when it reports ready, or after a short grace if it answers but stays not ready, and SHALL NOT report a failed restart for a replacement that answered.
+`/api/ping` SHALL report `ready`, true once the first plugin discovery settled, and `uiRevision`, a fingerprint of the browser files the panel serves, including the SDK, chart, viewer, React and loaded panel-extension modules it serves from outside `ui/`. The page SHALL swap to a replacement panel when it reports ready, or after a short grace if it answers but stays not ready, and SHALL NOT report a failed restart for a replacement that answered.
 
 #### Scenario: Not ready yet
 - **WHEN** the replacement answers with ready false

@@ -18,7 +18,7 @@ export async function waitForRestart(origin, previous, { onPreparing = () => {},
   // A replacement that answers has returned. How long its first discovery takes is not a reason to call the restart failed,
   // so after a short grace the page swaps anyway and shows its own loading.
   const settled = ping => { if (ping.ready !== false) return true; answeredAt ||= now(); return now() - answeredAt >= discoveryGraceMs; };
-  while (now() - lastPreparing < unavailableMs) {
+  while (now() - lastPreparing < unavailableMs || answeredAt && now() - answeredAt < discoveryGraceMs) {
     await pause(250);
     const ping = await read('/api/ping');
     // A fresh panel that has not finished its first plugin discovery is not ready: swapping now would show a page waiting on it.

@@ -99,6 +99,8 @@ test('selected extension activation is passive, once per owner, and routes conta
   assert.deepEqual(a, b); assert.equal(a.extensions.length, 1);
   assert.equal(a.extensions[0].key, 'workspace:example');
   assert.match(a.extensions[0].entry, /^\/panel-extensions\/workspace%3Aexample\/browser\.mjs$/);
+  // Intent: a restart that changed an extension's browser code must change the page fingerprint (uiRevision), so the page reloads it.
+  assert.deepEqual(f.service.browserFiles(), [path.join(f.plugin, 'browser.mjs')]);
   await assert.rejects(fs.stat(path.join(f.workspace, 'config')), { code: 'ENOENT' });
   await assert.rejects(fs.stat(path.join(f.workspace, 'recordings')), { code: 'ENOENT' });
   await fs.writeFile(path.join(f.workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['example'] }));

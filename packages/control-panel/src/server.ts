@@ -86,7 +86,7 @@ export async function sdkModuleSource(core: string, sdkModule: string): Promise<
 const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js']);
 
 /** The browser files the panel serves from outside its ui folder, which an Update can change without touching ui/. */
-function servedOutsideUi(core: string): string[] {
+export function servedOutsideUi(core: string): string[] {
   const files = [...SDK_MODULES].map(m => path.join(core, 'packages', 'runtime', 'src', m.replace(/\.js$/, '.ts')));
   files.push(path.join(core, 'packages', 'charts', 'src', 'index.js'));
   try {
@@ -94,6 +94,11 @@ function servedOutsideUi(core: string): string[] {
     const three = path.dirname(require.resolve('three'));
     files.push(path.join(three, 'three.module.js'), path.join(three, 'three.core.js'), require.resolve('three/addons/controls/OrbitControls.js'));
   } catch { /* the viewer dependencies are not installed */ }
+  try {
+    // /vendor/react*.js is bundled from these packages once per process, so their manifests name what the bundle holds.
+    const own = createRequire(path.join(PANEL_DIR, 'package.json'));
+    files.push(own.resolve('react/package.json'), own.resolve('react-dom/package.json'));
+  } catch { /* React is not installed */ }
   return files;
 }
 
@@ -670,7 +675,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
-      ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, servedOutsideUi(core)) });
+      ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.

@@ -139,8 +139,7 @@ test('Restart that reaches neither the panel nor a preparation shows Session clo
     assert.deepEqual(action, { offered: true, enabled: true }, 'Restart is offered and enabled when activated');
     await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]')?.textContent==='Restart failed'`), false);
-    assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'the restart label cleared');
-    assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false);
+    assert.equal(await evaluate(`!!document.xrbPanelRestarting || !!document.querySelector('[data-status-reloading]:not([hidden])')`), false, 'the restart label is not showing');
     assert.deepEqual((await evaluate(closedState)).maintenance, ['more']);
     // The panel answers again: the page reloads from it by itself.
     await evaluate(`__down=false`);
