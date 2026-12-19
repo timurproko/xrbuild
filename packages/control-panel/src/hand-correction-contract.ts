@@ -21,7 +21,10 @@ export function handCorrectionDeclaration(value: unknown): HandCorrectionDeclara
     || v.version !== 1 || typeof v.module !== 'string' || !/\.(?:m?js)$/.test(v.module)) return fail();
   try {
     const parsed = handMeshDeclaration({ version: v.version, id: v.id, label: v.label, program: v.module, settingsVersion: v.settingsVersion, settings: v.settings });
-    return { filteringPolicy: correctionFilteringPolicy(v.filteringPolicy), version: 1, id: parsed.id, label: parsed.label, module: parsed.program, settingsVersion: parsed.settingsVersion, settings: parsed.settings };
+    // post-filter runs on the final joints inside the SDK's own push; only built-in layers may take that place.
+    const filteringPolicy = correctionFilteringPolicy(v.filteringPolicy);
+    if (filteringPolicy === 'post-filter') return fail();
+    return { filteringPolicy, version: 1, id: parsed.id, label: parsed.label, module: parsed.program, settingsVersion: parsed.settingsVersion, settings: parsed.settings };
   } catch { return fail(); }
 }
 export function handCorrectionSettings(declaration: HandCorrectionDeclaration, value: unknown): Record<string, SettingValue> {
