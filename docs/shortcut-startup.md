@@ -17,6 +17,12 @@ Listener identification reads the numeric Windows TCP owner tables for IPv4 and 
 
 The setup log is under `%LOCALAPPDATA%\XRBuild\startup\startup-<checkout>.log`. The log's copy icon includes its exact location with the diagnostic output; the dialog does not display separate Core or Startup log path labels. It is bounded and sanitized; copied output excludes credential values. Server diagnostics before normal logging starts also appear here. Normal panel logging remains under `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`.
 
+After startup, a long-lived front owns the selected loopback port and forwards requests to the serving panel worker.
+Restart prepares a replacement without opening plugin services while the current panel continues serving, then drains
+requests and releases the old worker's services before activating the replacement. A preparation failure leaves the
+current panel available and shows the existing Restart failed notice. Quit closes the front and its workers. The
+front retains the public process identity used by shortcut and snapshot checks.
+
 ## Scope and prerequisites
 
 Only this selected public core's `packages/*` and `tools/*` graph is installed. Setup uses the exact `packageManager` pin with a frozen lock and lifecycle hooks disabled. It does not change tracked manifests/workspace declarations/lockfiles, install another checkout's packages, enable a private graph, build native code, fetch models or activate devices. Managed-tool dependency setup remains separate from optional user-workspace initialization.
