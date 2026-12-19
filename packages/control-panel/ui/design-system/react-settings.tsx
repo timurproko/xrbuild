@@ -1,5 +1,5 @@
-// The React Settings card with sample data: every section, the compact tab view, a tab that needs attention, and the
-// fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
+// The React Runtime and Application cards with sample data: every section, the compact tab view, a tab that needs
+// attention, and the fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
 import { showSettingsCard } from '/react/settings-card.tsx';
 
@@ -9,6 +9,9 @@ const collapsed = state === 'compact';
 localStorage.setItem('panel.appSettingsCollapsed', collapsed ? '1' : '0');
 localStorage.setItem('panel.appSettingsTab', 'general');
 localStorage.removeItem(`xrb.tabOrder.${location.pathname}|Settings sections`);
+localStorage.setItem('panel.applicationCollapsed', collapsed ? '1' : '0');
+localStorage.setItem('panel.applicationTab', 'general');
+localStorage.removeItem(`xrb.tabOrder.${location.pathname}|Application sections`);
 
 const actions = {
   animateHeights: (render: () => void) => render(),
@@ -36,10 +39,16 @@ const model = {
     status: state === 'attention' ? { projectId: 'sample/app', tone: 'err', label: 'Prerequisite', tooltip: 'Install the tracking library first.' } : { projectId: 'sample/app', tone: 'ok', label: 'Ready', tooltip: 'The preset is ready.' },
     inUse: [{ text: 'Tracking 2.1', running: false }],
   } : null,
-  debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: false } : null,
-  render: full ? { selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }], resetDisabled: true } : null,
+  debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: true } : null,
+  render: full ? {
+    selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }],
+    switches: [{ labelId: 'sample-adaptive-fps-label', label: 'Adaptive FPS', checked: true, disabled: false, attributes: { id: 'sample-adaptive-fps' }, inverted: false, sides: null }],
+  } : null,
   app: full
-    ? { own: [{ kind: 'switch', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }],
+    ? { own: [
+        { key: 'general', title: 'General', controls: [{ kind: 'select', select: { label: 'Layout', ...select('appSettings.layout', 'left', ['left', 'right'], { left: 'Left hand', right: 'Right hand' }) } }] },
+        { key: 'own-sound', title: 'Sound', controls: [{ kind: 'switch', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }] },
+      ],
         libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false } }
     : { own: [], libraries: [], controllers: null },
   actions,

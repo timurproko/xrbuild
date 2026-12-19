@@ -42,8 +42,11 @@ interface RunParameterBaseV1 {
   preset?: boolean;
   /** Shown as a summary chip (default true). */
   summary?: boolean;
-  /** `platform-row`: beside the platform choice on Run only, never in the Run dialog. */
-  placement?: 'fields' | 'platform-row';
+  /**
+   * `platform-row`: beside the platform choice on Run only, never in the Run dialog. `render` (a switch only): in the
+   * Render section, or with the other switches where the app has no Render section.
+   */
+  placement?: 'fields' | 'platform-row' | 'render';
   binding?: RunStorageV1;
   record?: RunStorageV1;
   defaultSource?: RunDefaultSourceV1;
@@ -107,7 +110,7 @@ export type CheckedRunParameterV1 = RunParameterV1 & {
   disabledWhen: Array<{ when: RunConditionV1; reason: string }>;
   preset: boolean;
   summary: boolean;
-  placement: 'fields' | 'platform-row';
+  placement: 'fields' | 'platform-row' | 'render';
 };
 export interface CheckedRunDeclarationV1 extends PlatformRunDeclarationV1 {
   parameters: CheckedRunParameterV1[];

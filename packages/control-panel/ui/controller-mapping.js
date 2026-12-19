@@ -1,4 +1,4 @@
-// Settings > Controllers of a headset app: which controller mapping schema the app uses, and that schema drawn on both
+// Application > Controllers of a headset app: which controller mapping schema the app uses, and that schema drawn on both
 // controllers with a menu per input. Schemas are the workspace's (GET /api/controllers/mappings); built-ins are
 // read-only and a Duplicate makes an editable copy. The app's choice saves through the Settings form like every
 // setting (`controllerMapping`); a schema's edits save to the store at once, with its revision.

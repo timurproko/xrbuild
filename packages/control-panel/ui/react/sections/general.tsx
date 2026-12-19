@@ -3,7 +3,7 @@ import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../types.ts';
 
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
-function RunSwitch({ f }: { f: RunSwitchModel }) {
+export function RunSwitch({ f }: { f: RunSwitchModel }) {
   const tooltip = f.tooltip ?? undefined;
   return (
     <Field as="div" label={<span id={f.labelId} data-tooltip={tooltip}>{f.label}</span>}>

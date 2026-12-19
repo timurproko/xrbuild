@@ -9,8 +9,8 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-// Intent: the Frame-rate governor switch saved in a desktop app's Run settings is what the managed launch gives the host.
-test('the Frame-rate governor switch saved in Run settings reaches the host config of a managed launch', async t => {
+// Intent: the Adaptive FPS (frame-rate governor) switch saved in a desktop app's Run settings is what the managed launch gives the host.
+test('the Adaptive FPS switch saved in Run settings reaches the host config of a managed launch', async t => {
   const root = await temporaryDirectory(t, { prefix: 'governor-run' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture');

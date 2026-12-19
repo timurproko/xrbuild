@@ -95,7 +95,7 @@ Headset apps (a WebXR target with a platform) show **Controllers** in the **App*
 after the app's own settings and UI Kit, while Controllers is one of the Headset inputs in General:
 
 - The **schema menu** (the gear on the Controllers heading, named *Controller schemas*) chooses the app's schema. It
-  is not the Run presets icon in the Settings header; Run presets never change a schema or a binding. There is no
+  is not the Run presets icon in the Runtime header; Run presets never change a schema or a binding. There is no
   separate Schema dropdown in the content. The menu opens immediately from the cached schemas while any background
   refresh runs silently. Schemas and rendering dependencies load alongside project data before Settings first renders;
   cold startup uses the normal page loader, not a separate controller-loading part. A failed schema read shows a local

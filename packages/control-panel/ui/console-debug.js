@@ -144,7 +144,7 @@ export function createConsoleDebug({ origin, elements }) {
     const live = !!preset && running;
     view.client?.connect(live && run.phase === 'running' && run.channelUrl ? run.channelUrl : null);
     view.client?.setPaused?.(!!run?.paused);
-    // Layouts are chosen in the app's Settings > Debug; the console shows their widgets only.
+    // Layouts are chosen in the app's Runtime > Debug; the console shows their widgets only.
     if (profile.dataset.markup !== '') { profile.replaceChildren(); profile.dataset.markup = ''; }
     const key = live ? JSON.stringify([p.id, preset.cards, preset.camera]) : '';
     if (key !== view.key || live !== !!view.mounted) {

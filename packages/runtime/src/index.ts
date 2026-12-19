@@ -266,7 +266,7 @@ export class Runtime {
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
   /**
-   * The app's rendering settings for this run (Settings > Rendering): anti-aliasing, the samples and filter it means,
+   * The app's rendering settings for this run (Runtime > Rendering): anti-aliasing, the samples and filter it means,
    * and the render scale. Apps with their own post-processing follow these (create their targets with `samples`,
    * apply `filter`) and pass `rendering: { passes: false }`. A run from the panel follows Render changes live: listen
    * with `onRenderingChange`.

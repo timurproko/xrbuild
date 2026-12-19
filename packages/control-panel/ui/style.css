@@ -438,7 +438,7 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
 /* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
 .settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }
-/* Settings > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
+/* Runtime > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
    square one dropdown high), which ends on the column's right edge, so nothing moves between options or scales; Scale (number
    field and slider) fills the second column. Row 2, only for a cursor with options of its own (Ring's Dot), starts under
    Cursor. The preview is the cursor alone on the panel's surface, whole, centred on the dropdown's row by an empty label
@@ -473,6 +473,22 @@ dialog.ask .log { max-height: 200px; }
 }
 .settings-section-tabs > .xrb-tab { flex: none; }
 .settings-section-tabs > [draggable="true"] { cursor: grab; }
+/* APPLICATION folds like Runtime: folded, its section tabs fill the header row up to the chevron and only the selected
+   section shows, without its heading (the tab names it) or a divider above it. It has no section gear to leave room for. */
+.app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.app-settings-card > .settings-owner-heading > .app-section-tabs {
+  flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; border: 0; overflow-x: auto; scrollbar-width: none;
+  margin: 0 0 calc(-1 * var(--xrb-tab-underline-h)); padding: 0 0 var(--xrb-tab-underline-h); --xrb-tab-underline-bottom: 0px;
+}
+/* The sections' wrapper spaces them as the card spaces its children, so a divider keeps the insets it had as a card child. */
+#app-sections { display: flex; flex-direction: column; gap: var(--xrb-space-stack); min-width: 0; }
+.app-section-tabs[hidden], .app-settings-group[hidden] { display: none; }
+.app-section-tabs > .xrb-tab { flex: none; }
+.app-section-tabs > [draggable="true"] { cursor: grab; }
+.app-settings-card[data-collapsed] #app-sections > .app-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.app-settings-card[data-collapsed] .app-settings-group > h3, .app-settings-card[data-collapsed] .app-settings-group > .settings-subgroup-heading > h3 { display: none; }
+/* Folded Controllers keep their presets menu at the row's end. */
+.app-settings-card[data-collapsed] .app-settings-group > .settings-subgroup-heading { justify-content: flex-end; }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
 .settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 .settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }

@@ -315,7 +315,8 @@ const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondit
 
 /**
  * The Run fields as data, in declaration order: each with its layout group (`dropdowns` in half columns, `switches` on
- * the line below them, `platform-row` beside the platform choice and never in the Run dialog), its options (declared and
+ * the line below them, `platform-row` beside the platform choice and never in the Run dialog, `render` in the Render
+ * section), its options (declared and
  * offered, or from a supplied option source), shown value, tooltip and why it is disabled. Hidden fields are left out.
  * `live` holds values the running app reports, shown by `live` switches while it runs.
  * @param {object} declaration
@@ -333,7 +334,7 @@ export function runFields(declaration, { values, stored = null, facts = {}, sour
     const reason = forced ? forced.reason : firstHolding(p.disabledWhen, context, 'reason');
     const field = {
       id: p.id, label: p.label, control: p.control,
-      group: p.placement === 'platform-row' ? 'platform-row' : p.control === 'switch' ? 'switches' : 'dropdowns',
+      group: p.placement === 'platform-row' || p.placement === 'render' ? p.placement : p.control === 'switch' ? 'switches' : 'dropdowns',
       value: null, options: null, tooltip: forced ? forced.reason : firstHolding(p.tooltipWhen, context, 'text') ?? p.tooltip ?? null,
       disabled: !!reason, reason, forced: !!forced, refreshing: false,
     };

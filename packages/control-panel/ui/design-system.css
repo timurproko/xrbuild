@@ -329,8 +329,11 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
 /* Side labels (switchWithSides): each position named beside the control, subordinate to the field's title: smaller,
    regular weight and muted, one fixed style whatever the state. The switch alone shows which side is chosen. */
-.xrb-switch.xrb-switch-sides { gap: 6px; }
-.xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); }
+.xrb-switch.xrb-switch-sides, .xrb-switch.xrb-switch-on-off { gap: 6px; }
+.xrb-switch-state, .xrb-switch-side { font-size: .72rem; font-weight: 400; line-height: 1; color: var(--muted); }
+/* The state label (a switch with no side labels of its own): On or Off on its right, the word for the position it is in
+   now, in the side labels' style. */
+.xrb-switch-on-off > input:checked ~ .xrb-switch-state[data-state="off"], .xrb-switch-on-off > input:not(:checked) ~ .xrb-switch-state[data-state="on"] { display: none; }
 /* A reversed switch is mirrored (its on position sits left) yet looks exactly like a standard one in every state: the
    thumb on the right shows the accent track, on the left the grey one, with the same sizes, hover and disabled fade. */
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }

@@ -135,7 +135,7 @@ export interface RunRequest {
   cursor?: CursorStyle;
   /** the app's cursor scale; unset: the runtime default */
   cursorScale?: number;
-  /** the app's rendering settings (Settings > Rendering); unset fields: the runtime defaults */
+  /** the app's rendering settings (Runtime > Rendering); unset fields: the runtime defaults */
   rendering?: import('@app/runtime').RenderingChoice;
   appSettings?: AppSettingValues;
   /** The app's close X choice (Debug > Close button), passed as `app-close-button`; absent: the app's own option. */

@@ -38,7 +38,7 @@ test('the page registry resolves the server-served owners, never another schema,
   assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), []);
 });
 
-test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row', () => {
+test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row; Adaptive FPS in Render', () => {
   const v = view(DESKTOP, { preferences: { fullscreen: true, flat: false, dev: true } });
   const sources = runOptionSources(v, { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true });
   assert.deepEqual(shape(runFieldViews(v, { sources })), [
@@ -47,7 +47,7 @@ test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with 
     ['fullscreen', 'switches', true, false, 'Run borderless on the selected display.', { labelId: 'settings-run-fullscreen-label', id: 'act-fullscreen', attributes: {} }],
     ['flat', 'switches', false, false, BASELINE_FIELDS.desktop.switches[1].tip, { labelId: 'settings-run-flat-label', id: 'act-flat', attributes: {} }],
     ['dev', 'platform-row', true, false, 'Run from source with live reload instead of the last build.', { id: 'act-dev', attributes: {} }],
-    ['frameGovernor', 'switches', true, false, 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.', { labelId: 'settings-run-frame-governor-label', id: 'act-frameGovernor', attributes: {} }],
+    ['frameGovernor', 'render', true, false, 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.', { labelId: 'settings-run-frame-governor-label', id: 'act-frameGovernor', attributes: {} }],
   ]);
   assert.deepEqual(shape(runFieldViews(v, { sources, dialog: true })).map(([id, , , , , dom]) => [id, dom]), [
     ['display', { name: 'display', attributes: {} }], ['inputs', { name: 'inputs', attributes: {} }],
