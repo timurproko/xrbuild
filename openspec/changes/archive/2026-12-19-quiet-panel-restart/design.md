@@ -6,7 +6,7 @@ A panel restart replaces the whole server process. The page used to cover itself
 
 ## Goals / Non-Goals
 
-Show one status-bar label in place of Restart on every restart path, keep the page visible, and resume or reload it without a modal. Warm handoff of the server and the page swap itself are separate work and stay out of this change.
+Show one status-bar label in place of Restart on every restart path, keep the page visible, and resume or reload it without a modal. Warm handoff of the server, and swapping only the page without a server restart when just page files change, are separate work and stay out of this change.
 
 ## Decisions
 
