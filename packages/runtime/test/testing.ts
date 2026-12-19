@@ -3,6 +3,7 @@ export { recordedInputConformanceV1, createRecordedInputConformanceHarness } fro
 // Actual production mouse model/preflight for capture-owner round trips, never a parallel test oracle.
 export { RecordedMouseState, recordedMouseRefusal } from '../src/recorded-mouse-source.ts';
 export * from './fixtures.ts';
+export { rigidFit, rotate, sub as subPoints, norm as normPoint } from '../src/hand-refiner-math.ts';
 export * from './stability.ts';
 export { pointerProvenance } from '../src/pointer.ts';
 export { readHandsRecording, recordingReaderSource } from './recording.ts';
