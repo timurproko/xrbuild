@@ -35,10 +35,17 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
 
   function spawnWorker() {
     const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], {
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, XRB_PANEL_PUBLIC_PID: String(process.pid) },
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: process.env,
     });
     children.add(child);
-    child.once('exit', () => { children.delete(child); });
+    child.once('exit', code => {
+      children.delete(child);
+      if (child === active && !closing) {
+        active = null;
+        events.emit('fatal', `The panel worker exited unexpectedly (${code})`);
+        void close();
+      }
+    });
     child.on('message', value => {
       const message = value as Message;
       if (child !== active || closing) return;
