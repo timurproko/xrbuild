@@ -2,11 +2,15 @@
 
 ### Requirement: Independent per-preset correction choice
 
-Each hand preset SHALL store Off by default or an ordered list of skeleton layers (correction format version 2), each with a correction identity, enabled state and schema-versioned per-module settings, independently of mesh. The list SHALL hold at most one layer per place and be stored in run order, Smoothing before Constraints. A version 1 choice SHALL read as a list of one layer and SHALL be rewritten as version 2 only when correction is edited. Revision-safe writes SHALL preserve source, adjustments, unrelated fields and unselected settings. Missing/disabled selections SHALL remain saved without substitution. Reading or saving an idle preset SHALL NOT start a module, provider or installation.
+Each hand preset SHALL store Off by default or an ordered list of skeleton layers (correction format version 2), each with a correction identity, enabled state and schema-versioned per-module settings, independently of mesh. The list SHALL hold at most one layer per place, in run order, Smoothing before Constraints. Revision-safe writes SHALL preserve everything else, and reading or saving an idle preset SHALL NOT start anything.
 
 #### Scenario: Existing workspace
 - **WHEN** an existing preset has no correction choice
 - **THEN** correction is Off and reading the preset does not create or rewrite state
+
+#### Scenario: Unrelated fields and missing modules
+- **WHEN** correction is edited, or a saved module is missing or disabled
+- **THEN** source, adjustments, unrelated fields and unselected settings are preserved and nothing is substituted for the missing module
 
 #### Scenario: Version 1 preset
 - **WHEN** a preset saved with one correction choice at version 1 is read

@@ -2,7 +2,15 @@
 
 ### Requirement: Hands post-processing layers
 
-The Layers tab SHALL follow Display and offer one Add layer picker with a Skeleton group of installed correction modules (Smoothing, Constraints), a separator, then a Hand mesh group of installed post-processing plugins named without repeating "hand mesh". A pick SHALL go to its own section. Skeleton layers SHALL be added beside each other, at most one per place, and an added skeleton layer SHALL be greyed in the picker; one hand-mesh layer runs at a time. Each chosen layer SHALL show as a card with its settings, a live status badge, an on/off switch and a remove action, and a missing runtime SHALL stay selectable with Install.
+The Layers tab SHALL follow Display and offer one Add layer picker with a Skeleton group (Smoothing, Constraints), a separator, then a Hand mesh group of installed post-processing plugins. A pick SHALL go to its own section and show as a card with settings, a status badge, an on/off switch and a remove action. An added skeleton layer SHALL be greyed in the picker.
+
+#### Scenario: Skeleton layers beside each other
+- **WHEN** Smoothing is added and Constraints is picked
+- **THEN** Constraints is added as a second card, at most one per place, while a hand mesh layer runs one at a time
+
+#### Scenario: Missing runtime
+- **WHEN** a chosen layer has no installed runtime
+- **THEN** it stays selectable and shows Install
 
 #### Scenario: Adding a layer that needs prerequisites
 - **WHEN** the person adds a post-processing plugin whose runtime is not installed
