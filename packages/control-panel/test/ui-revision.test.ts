@@ -57,9 +57,17 @@ test('/api/ping reports ready once the first plugin discovery settled, and the r
   assert.notEqual(withCharts, changedUi);
   await fs.writeFile(path.join(charts, 'index.js'), 'export const a = 22;\n');
   assert.notEqual((await ping()).uiRevision, withCharts);
+  // A loaded panel extension's browser files are part of the page too: the ping fingerprints whatever the extensions report.
+  const extensionFile = path.join(root, 'extension-browser.mjs');
+  await fs.writeFile(extensionFile, 'export const v = 1;\n');
+  (panel.panel.extensions as any).browserFiles = () => [extensionFile];
+  const withExtension = (await ping()).uiRevision;
+  assert.notEqual(withExtension, withCharts, 'a listed extension file joins the fingerprint');
+  await fs.writeFile(extensionFile, 'export const v = 22;\n');
+  assert.notEqual((await ping()).uiRevision, withExtension, 'a changed extension browser file changes the fingerprint');
 });
 
-test('the fingerprint covers the React packages the /vendor/ bundle is built from, and the viewer modules', async t => {
+test('the fingerprint covers the React packages the /vendor/ bundle is built from, the SDK modules and the chart library', async t => {
   const root = await temporaryDirectory(t, { prefix: 'served' });
   const served = servedOutsideUi(path.join(root, 'core')).map(file => file.split(path.sep).join('/'));
   for (const needle of ['/react/package.json', '/react-dom/package.json']) assert.ok(served.some(file => file.endsWith(needle)), needle);

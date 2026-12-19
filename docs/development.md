@@ -653,7 +653,8 @@ page would send meanwhile is refused, never queued. A restart that fails or take
 Restart failed notice with Restart and Close.
 
 `/api/ping` carries `ready` (true once the first plugin discovery after start settled; a ping starts it) and `uiRevision`
-(a hash of the served `ui/` files and the SDK, chart and viewer modules served from outside it, `src/ui-revision.ts`).
+(a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
+outside it, `src/ui-revision.ts`).
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it

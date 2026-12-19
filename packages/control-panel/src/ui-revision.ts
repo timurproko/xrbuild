@@ -1,5 +1,5 @@
 // A fingerprint of the browser files the panel serves: its ui folder and the modules it serves from elsewhere (the SDK,
-// the chart library, the three.js vendor files). A page that survives a panel restart compares the value from before
+// the chart library, the three.js and React vendor packages, and the browser files of loaded panel extensions). A page that survives a panel restart compares the value from before
 // and after: equal means the page it already runs is what the new server would serve.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
