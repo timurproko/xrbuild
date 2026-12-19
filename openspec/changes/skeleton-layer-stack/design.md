@@ -8,7 +8,7 @@ Before this change a preset held one correction choice. Smoothing (a pre-filter 
 - A version 1 choice is read as a list of one layer and is rewritten as version 2 only when the person edits correction.
 - The live descriptor is a stack whose key joins its layers' keys; the runtime acknowledges that key. A version 1 descriptor parses as a stack of one.
 - Each frame's stages share one `CorrectionBudget` that resets at the start of every capture push and display sample. A layer that overruns the shared 2 ms allowance is bypassed with the existing failure state.
-- Joint rotations from Constraints travel in the viewer comparison only. The preview draws axes from them; apps never receive them.
+- The Hand an app reads carries no joint rotations. The preview draws axes from the Constraints rotations in the viewer comparison, and hand mesh plugins that declare `joint-frames-v1` get them from the chain's final output.
 - Finger hinge stays on Constraints only, as the hinge answer was move.
 - Hand mesh modules read the final skeleton and know nothing of which layers produced it.
 

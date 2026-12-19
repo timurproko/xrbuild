@@ -13,8 +13,9 @@ A preset's correction is an ordered list of skeleton layers (correction format v
 settings; a version 1 preset reads as one layer. There is one layer per place: the Smoothing place (any non-post-filter module)
 and the Constraints place (`core/constraints`). Layers run in a fixed order, Smoothing then Constraints, whatever order they are
 listed in, and share one 2 ms allowance per capture push and per display sample. The live descriptor is a stack of the enabled
-layers; its key joins the layers' keys and is what a run acknowledges. Joint rotations from Constraints reach only the Hands
-viewer's comparison, which draws them as the Joint axes display option; apps never receive them. Build and Publish leave every
+layers; its key joins the layers' keys and is what a run acknowledges. The Hand an app reads carries no rotations; the Hands
+viewer draws Constraints' joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that
+declare `joint-frames-v1` get them from the chain's final output. Build and Publish leave every
 layer out and the Build report names each one.
 
 ## Approved execution and temporal ownership
