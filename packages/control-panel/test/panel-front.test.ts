@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
@@ -33,4 +35,43 @@ test('approved warm handoff holds requests across the serving-panel switch', asy
   const result = await pending;
   assert.equal(result.status, 200);
   assert.equal(result.body.instanceId, next.panel.instanceId);
+  const wrongOrigin = await fetch(`http://127.0.0.1:${port}/api/restart`, { method: 'POST', headers: { origin: 'http://example.test', 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(wrongOrigin.status, 403);
+});
+
+test('approved warm handoff forwards a WebSocket upgrade and messages through the public port', { timeout: 10000 }, async t => {
+  const backend = http.createServer();
+  const backendSockets = new Set<import('node:net').Socket>();
+  backend.on('connection', socket => { backendSockets.add(socket); socket.once('close', () => backendSockets.delete(socket)); });
+  backend.on('upgrade', (request, socket) => {
+    const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    let input = Buffer.alloc(0);
+    const onData = (chunk: Buffer) => {
+      input = Buffer.concat([input, chunk]);
+      if (input.length < 6 || input.length < 6 + (input[1]! & 0x7f)) return;
+      socket.off('data', onData);
+      const length = input[1]! & 0x7f, mask = input.subarray(2, 6), payload = Buffer.alloc(length);
+      for (let i = 0; i < length; i++) payload[i] = input[6 + i]! ^ mask[i % 4]!;
+      if (payload.toString() !== 'hello') return socket.destroy();
+      socket.write(Buffer.from([0x81, 0x02, 0x6f, 0x6b]));
+    };
+    socket.on('data', onData);
+  });
+  await new Promise<void>(resolve => backend.listen(0, '127.0.0.1', resolve));
+  const address = backend.address();
+  if (!address || typeof address === 'string') throw new Error('Missing backend listener');
+  const port = await freePort(), front = createPanelFront(port);
+  onTeardown(t, async () => { for (const socket of backendSockets) socket.destroy(); await front.close(); await new Promise<void>((resolve, reject) => backend.close(error => error ? reject(error) : resolve())); });
+  await front.listen();
+  front.select(address.port);
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/events`);
+  const failed = once(socket, 'error').then(() => { throw new Error('WebSocket connection failed'); });
+  const opened = Promise.race([once(socket, 'open'), failed]);
+  const message = Promise.race([once(socket, 'message'), failed]);
+  await opened;
+  socket.send('hello');
+  const [event] = await message;
+  assert.equal(event.data, 'ok');
+  socket.close();
 });
