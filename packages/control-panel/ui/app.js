@@ -4531,11 +4531,12 @@ async function saveSettings(p, form, changedName, field = null) {
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
     const slider = hasAppSettingSlider(setting);
+    // The old value typed back is no longer a refused draft, even though it saves nothing.
+    if (invalidDraft && invalidDraft === field && !(typeof value === 'number' && !Number.isFinite(value))) invalidDraft = null;
     if ((setting.type === 'text' || slider) && value === prior) return;
     if (typeof value === 'number' && !Number.isFinite(value)) { invalidDraft = field; return showFieldErrors({ [changedName]: 'Enter a finite number' }); }
     // The card draws this error from state.fieldErrors, so a value that now passes must drop it before the card is drawn again.
     delete state.fieldErrors[changedName];
-    if (invalidDraft && invalidDraft === field) invalidDraft = null;
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
