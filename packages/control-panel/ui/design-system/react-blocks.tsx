@@ -35,7 +35,7 @@ function Controls() {
         <Field as="div" label="Switch with sides"><Switch sides={{ off: '3D', on: '2D' }} name="sample-sides" aria-label="Switch with sides" /></Field>
         <Field label="Number"><NumberInput label="number" name="sample-number" min={0} max={10} step={1} defaultValue={4} /></Field>
         <Field label="Range"><RangeInput name="sample-range" min={0} max={100} step={1} defaultValue={40} /></Field>
-        <Field as="div" label="Icons"><span><Icon name="settings" /> <IconButton icon="settings" label="Settings" tooltip="An icon button" /></span></Field>
+        <Field as="div" label="Icons"><span className="row xrb-inline-icons" style={{ lineHeight: 0 }}><Icon name="settings" /><IconButton icon="settings" label="Settings" tooltip="An icon button" /></span></Field>
       </div>
     </div>
   );
