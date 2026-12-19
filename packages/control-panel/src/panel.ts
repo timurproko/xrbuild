@@ -993,12 +993,16 @@ export class Panel {
     setTimeout(() => this.onRestart(), 50);
   }
 
-  tryWarmTransfer(): boolean {
+  canWarmTransfer(): boolean {
     if (!this.restartPreparing || this.restartPending) return false;
     const busy = this.maintenanceActivity();
     const sameConfirmedRun = this.warmRestartRun !== null && this.runner.busy
       && this.runner.state().startedMs === this.warmRestartRun && busy.length === 1;
-    if (this.handSessions.busy || this.pluginDiscoveryRunning() || busy.length && !sameConfirmedRun) return false;
+    return !this.handSessions.busy && !this.pluginDiscoveryRunning() && (!busy.length || sameConfirmedRun);
+  }
+
+  tryWarmTransfer(): boolean {
+    if (!this.canWarmTransfer()) return false;
     this.restartPending = true;
     this.restartPreparing = false;
     return true;
