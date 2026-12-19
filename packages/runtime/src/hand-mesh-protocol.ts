@@ -54,7 +54,7 @@ export function validMeshJointFrames(v: unknown): v is MeshQuaternion[] {
 
 export const MESH_MAX_BYTES = 2 * 1024 * 1024, MESH_MAX_VERTICES = 16384, MESH_MAX_INDICES = 32768 * 3;
 export interface MeshPose { id: number; handedness: string; keypoints: Vec3[]; observations?: HandObservations;
-  /** Only with the negotiated `joint-frames-v1`, and only while Constraints runs: absent otherwise, never fabricated. */
+  /** Only with the negotiated `joint-frames-v1`, and only when the layer chain's final output has them: absent otherwise, never fabricated. */
   jointFrames?: MeshQuaternion[] }
 export interface MeshFrame { type: 'frame'; epoch: string; sequence: number; revision: number; sentMs: number; sampleMs: number; hands: MeshPose[]; drawingStatus?: string;
   version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; stateCapabilities?: MeshStateCapability[]; maxAgeMs?: number }

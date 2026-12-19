@@ -155,7 +155,7 @@ export class HandMeshClient {
     this.revision++; this.pending = null; this.accepted = null; this.held.clear();
     this.drawing = null; this.topologies.clear(); this.associations.clear(); this.handTokens.clear();
   }
-  /** `jointFramesOf` supplies a hand's 21 joint quaternions while Constraints runs; it is read only when the gateway negotiated them. */
+  /** `jointFramesOf` supplies a hand's 21 joint quaternions from the layer chain's final output; it is read only when the gateway negotiated them. */
   update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true, jointFramesOf?: (id: number) => readonly (readonly number[])[] | undefined): MeshDrawSurface[] {
     this.jointFramesOf = jointFramesOf;
     if (this.runtime.version === 2 && !this.runtime.active()) this.close();

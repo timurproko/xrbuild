@@ -35,7 +35,7 @@ test('a declaring processor behind an offering consumer receives each hand\'s jo
   assert.deepEqual(f.hello.capabilities, everything);
   assert.match(await f.topology([f.hand(quaternions())]), /-frames$/);
 });
-test('Constraints off sends no joint frames, and the processor still fits the hand without a skeleton fallback', skip, async t => {
+test('No layer supplying frames sends no joint frames, and the processor still fits the hand without a skeleton fallback', skip, async t => {
   const f = await fixture(t, true, everything);
   assert.doesNotMatch(await f.topology([f.hand()]), /-frames$/); assert.doesNotMatch(f.run.status, /fallback/);
 });

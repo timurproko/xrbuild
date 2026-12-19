@@ -60,7 +60,7 @@ test('the client offers joint-frames-v1 and sends each shown hand its frames, ro
   } finally { client.close(); }
 });
 
-test('without Constraints running, or when the gateway did not answer joint-frames-v1, a frame carries none', async () => {
+test('with no layer supplying frames, or when the gateway did not answer joint-frames-v1, a frame carries none', async () => {
   const off = setup(bothAnswered);
   try { await tick(); off.client.update(off.hands, 1, 0, true, () => undefined); await tick(); assert.equal(off.sent[1].hands[0].jointFrames, undefined); } finally { off.client.close(); }
   const old = setup([...MESH_CAPABILITIES]);

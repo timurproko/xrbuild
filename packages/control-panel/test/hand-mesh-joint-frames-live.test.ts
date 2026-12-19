@@ -10,7 +10,7 @@ import { createXrbApp } from '@xr-build/sdk';
 import { FakeSocket, handsMessage, openHand } from '@xr-build/sdk/testing';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Intent: while Constraints runs, a real SDK app sends joint frames through the real gateway to a processor that declared
+// Intent: while a layer supplies frames (here Constraints), a real SDK app sends joint frames through the real gateway to a processor that declared
 // joint-frames-v1 (the fixture makes frames visible as three extra vertices), and to no processor that did not (the fixture exits if it is sent any).
 for (const declared of [true, false]) {
   test(`a real SDK app ${declared ? 'sends' : 'does not send'} joint frames to a processor that ${declared ? 'declares' : 'does not declare'} joint-frames-v1`, { skip: !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 15000 }, async () => {

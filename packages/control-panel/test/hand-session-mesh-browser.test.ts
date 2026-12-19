@@ -77,8 +77,8 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
   } finally { await run.stop(); await app.close(); }
 });
 
-// Intent: the Hands page sends joint frames to a processor that declares joint-frames-v1 while Constraints runs there.
-test('Hands viewport sends joint frames to a declaring processor while Constraints runs', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+// Intent: the Hands page sends joint frames to a processor that declares joint-frames-v1 while a layer supplies them there (here Constraints).
+test('Hands viewport sends joint frames to a declaring processor while a layer supplies frames', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-frames' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

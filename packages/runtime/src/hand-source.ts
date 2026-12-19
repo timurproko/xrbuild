@@ -74,7 +74,7 @@ export class HandFrameIngress {
   get correctionStage() { return this.correction; }
   /** The post-filter layer's stage, whose joint rotations and state are read from here. */
   get constraintsStage() { return this.constraints; }
-  /** The hand's 21 joint quaternions while the post-filter layer runs; undefined when it is off, latched, the side is unknown or the palm is unmeasured. Any other unsolved joint carries the palm frame. */
+  /** The hand's 21 joint quaternions from the layer chain's final output (the last layer, which today is the post-filter one); undefined when no layer supplies them, it is latched, the side is unknown or the palm is unmeasured. Any other unsolved joint carries the palm frame. */
   readonly jointFrames = (id: number) => this.constraints?.jointRotations(id);
   /**
    * Chooses the one correction a picker offers. A post-filter module runs as the constraints layer on its own; any
