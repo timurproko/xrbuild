@@ -205,10 +205,14 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     const paused = await evaluate(`(()=>{const b=document.querySelector('.action-button');b.click();return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip,clicks:window.__clicks}})()`);
     assert.deepEqual(paused, { aria: 'true', tip: 'Waiting for the panel to reload', clicks: 0 });
     // A control that sends to the panel: pressed while away it sends nothing, and nothing is kept to send later.
-    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="send" class="action-button">Send</button>');
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="send" class="action-button">Send</button><button id="run" class="xrb-run-button">Start</button>');
       document.querySelector('#send').addEventListener('click',()=>{void fetch('/api/jobs');});`);
     await evaluate(`document.querySelector('#send').click()`);
     assert.deepEqual(await evaluate(`__sent`), [], 'nothing was sent while the panel was away');
+    assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('#run');return [b.getAttribute('aria-disabled'),b.dataset.tooltip]})()`), ['true', 'Waiting for the panel to reload'], 'the Run button waits too');
+    // The run state redraws its button with a new label while the panel is away; the wait tooltip must stay.
+    await evaluate(`import('/design-system.js').then(m=>m.setRunButtonLabel(document.querySelector('#run'),'Stop'))`);
+    assert.equal(await evaluate(`document.querySelector('#run').dataset.tooltip`), 'Waiting for the panel to reload', 'a redraw keeps the wait tooltip');
     // A button that never reaches the panel (Close, Cancel, Show log) keeps working.
     await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="safe" class="action-button" data-away-safe>Close</button><button id="choose" class="action-button" data-setup-choose>Choose file</button>')`);
     await sleep(100);
@@ -221,6 +225,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     await until(evaluate, `!!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
     const after = await evaluate(`(()=>{const b=document.querySelector('.action-button');return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip??null,late:document.querySelector('#late').getAttribute('aria-disabled')}})()`);
     assert.deepEqual(after, { aria: null, tip: null, late: null }, 'controls work again once the restart failed');
+    assert.equal(await evaluate(`document.querySelector('#run').dataset.tooltip`), 'Stop', 'the redrawn label is shown once the panel is back');
     assert.equal(await evaluate(`__clicks`), 0, 'the press while away never reached the control');
     await evaluate(`document.querySelector('#send').click()`);
     assert.deepEqual(await evaluate(`__sent`), ['/api/jobs'], 'the press after the failed restart sends once; the earlier press was not kept');

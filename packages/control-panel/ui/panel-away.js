@@ -6,7 +6,7 @@ export const RELOADING_LABEL = 'Reloading automatically…';
 export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
 /** Controls whose press sends to the panel. A page may mark its own with `data-sends-to-panel`. */
 export const SENDING_CONTROLS = [
-  '.action-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',
+  '.action-button', '.xrb-run-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',
   '[data-preset-store]', '[data-setup-install]', '[data-run-settings-reset]',
 ].join(',');
 /** A button that only closes or cancels a dialog, or acts on the page alone (choosing a local file), never reaches the panel. */
@@ -22,6 +22,16 @@ function mark(doc) {
     if (element.hasAttribute('data-tooltip')) element.setAttribute(SAVED, element.getAttribute('data-tooltip'));
     element.setAttribute('data-tooltip', AWAY_TOOLTIP);
     element.setAttribute('aria-disabled', 'true');
+  }
+}
+// A control that redraws its own tooltip while away (the run button on each state change) must not lose the wait message;
+// its newest tooltip is kept for when the page returns.
+function keepWaitTooltip(doc) {
+  for (const element of doc.querySelectorAll(`[${MARK}]`)) {
+    const current = element.getAttribute('data-tooltip');
+    if (current === AWAY_TOOLTIP) continue;
+    if (current === null) element.removeAttribute(SAVED); else element.setAttribute(SAVED, current);
+    element.setAttribute('data-tooltip', AWAY_TOOLTIP);
   }
 }
 function unmark(doc) {
@@ -49,8 +59,8 @@ export function beginAway(doc = document, detail = '') {
   doc.xrbStatusBar?.syncBlocked();
   mark(doc);
   // Rows the page draws while away are paused too, from the moment they exist.
-  state.observer = new doc.defaultView.MutationObserver(() => mark(doc));
-  state.observer.observe(doc.body, { childList: true, subtree: true });
+  state.observer = new doc.defaultView.MutationObserver(() => { mark(doc); keepWaitTooltip(doc); });
+  state.observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tooltip'] });
   // A paused control also ignores a press that arrives before the mark (a keyboard Enter on a focused field submits).
   state.block = event => {
     const target = event.target instanceof Element ? event.target.closest(SENDING_CONTROLS) : null;
