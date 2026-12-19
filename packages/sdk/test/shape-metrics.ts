@@ -1,8 +1,8 @@
 // Skeleton shape change per frame and lag at speed of a recording replayed through HandInput, as the page
-// would show it: pushed at capture time, sampled at display time. Used by hand-shape.test.ts and the evidence scripts.
+// would show it: pushed at capture time, sampled at display time. Used by hand-shape.test.ts and shape-bench.ts.
 import { HandInput, KP, type Hand, type HandInputOptions } from '../src/hands.ts';
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
-import { rigidFit, rotate, sub, norm } from '@app/runtime/hand-refiner-math';
+import { rigidFit, rotate, subPoints as sub, normPoint as norm } from '@app/runtime/testing';
 
 export interface SpeedBand { name: string; min: number; max: number }
 export const BANDS: SpeedBand[] = [{ name: 'rest <0.05 m/s', min: 0, max: 0.05 }, { name: 'slow 0.05-0.25', min: 0.05, max: 0.25 }, { name: 'fast 0.25-0.4', min: 0.25, max: 0.4 }, { name: 'faster >0.4', min: 0.4, max: Infinity }];

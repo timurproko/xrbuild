@@ -17,7 +17,7 @@ evaluation or other same-thread hang. The core enforces the returned soft allowa
 A module declares `filteringPolicy`, never a user smoothing option:
 
 - `owns-smoothing`: the plugin owns constraint-preserving capture smoothing and display-time prediction;
-  SDK independent XYZ One Euro and prediction are skipped.
+  the SDK's One Euro filter and prediction are skipped.
 - `pre-filter`: the module cleans capture-time joints; the SDK retains its existing filters/prediction,
   then restores accepted capture bone lengths along the filtered directions, preserving the sampled wrist.
 - `post-filter`: core only (a plugin declaration with it is refused). The module runs on the final joints, after the SDK

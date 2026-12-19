@@ -1,6 +1,6 @@
 // The default HandInput keeps the hand's shape: skeleton shape change per frame stays near the tracked hand's
-// (XR2-89: the per-coordinate default changed it about twice as much), with no extra lag at speed and the same
-// pinch and grab timing (XR2-17). Replays the rig recording; the numbers are in test/shape-bench.ts.
+// (the per-coordinate filter changed it about twice as much), with no extra lag at speed and the same pinch and
+// grab timing. Replays the rig recording; test/shape-bench.ts prints the numbers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';

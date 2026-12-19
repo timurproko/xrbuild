@@ -23,7 +23,6 @@
     "./hand-correction-pose-settings": "./src/hand-correction-pose-settings.ts",
     "./react": "./src/react/index.ts",
     "./hand-refiner": "./src/hand-refiner.ts",
-    "./hand-refiner-math": "./src/hand-refiner-math.ts",
     "./hand-bone-stabilizer": "./src/hand-bone-stabilizer.ts",
     "./hand-joint-gate": "./src/hand-joint-gate.ts",
     "./ui": "./src/ui/index.ts",
