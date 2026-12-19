@@ -59,6 +59,8 @@ test('the picker offers Constraints, its card shows the six settings and the cho
   });
 });
 
+// Intent: hands-module spec, Correction mode agrees and Raw comparison. The uncorrected row is named by the skeleton
+// provider (scenario A filter is on), so the test finds it by its choice key, never by its wording.
 test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'correction-compare' }), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
@@ -75,7 +77,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="workspace:example/clean"]')`);
     await evaluate(`{const select=document.querySelector('[data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
-    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root').dataset.dirty==='false' && [...document.querySelectorAll('.hands-display-check')].some(x=>x.textContent.includes('Raw skeleton'))`)) break; await sleep(30); }
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root').dataset.dirty==='false' && !!document.querySelector('[data-show-choice="raw"]')`)) break; await sleep(30); }
     const raw = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
     const result = await evaluate(`(async()=>{
       const {handsPage}=await import('/hands.js'), {HandCorrectionLoader}=await import('/sdk/hand-correction-loader.js'), {HandInput}=await import('/sdk/hands.js'), {HandFrameIngress}=await import('/sdk/hand-source.js');
@@ -83,7 +85,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
       const input=new HandInput(), appIngress=new HandFrameIngress(input,'native'), profile={sizeFactor:.8,offsetMm:{x:10,y:0,z:0}};
       appIngress.profile=(await import('/sdk/hand-profile.js')).handProfile(profile);appIngress.configureCorrection(loader.module,{});
       const view=handsPage.view;await view.setProfile(profile,{correction:descriptor});view.beginSession({epoch:'comparison',source:{owner:'core',id:'test'}});
-      const toggleRaw=()=>[...document.querySelectorAll('.hands-display-check')].find(x=>x.textContent.includes('Raw skeleton')).querySelector('input').click();toggleRaw();
+      const toggleRaw=()=>document.querySelector('[data-show-choice="raw"]').click();toggleRaw();
       const frame=${JSON.stringify(raw)};
       for(let seq=1;seq<=18;seq++){const at=performance.now();frame.seq=seq;frame.captureTimeMs=at;frame.hostTimeMs=at+1;view.pushFrame({epoch:'comparison',sequence:seq,frame,capturePageMs:at});appIngress.push('native',frame,at,appIngress.generation,{provider:'core/test',epoch:'comparison',sequence:seq});await new Promise(requestAnimationFrame);}
       const pair=view.rawComparison, hands=structuredClone(view.currentHands), appHands=appIngress.sample(performance.now());
@@ -96,7 +98,6 @@ test('checked correction drives the same app/Hands pose and the existing raw che
     assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
     assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < 1e-12);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
-    const picture = await send('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(path.join(parent, 'correction-comparison.png'), Buffer.from(picture.data, 'base64'));
     assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
