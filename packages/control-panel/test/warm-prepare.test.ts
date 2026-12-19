@@ -21,3 +21,20 @@ test('approved warm handoff discovers plugin code without creating its service u
   await server.panel.loadInitialServices();
   assert.equal(await fs.readFile(marker, 'utf8'), 'started');
 });
+
+test('approved warm handoff keeps the old panel answering while replacement prepares', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'warm-serving' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port });
+  onTeardown(t, () => server.close());
+  server.panel.warmRestartEnabled = true;
+  const requested = new Promise<void>(resolve => { server.panel.onRestart = resolve; });
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(restart.status, 200);
+  await requested;
+  assert.equal(server.panel.restartPending, false);
+  const panel = await fetch(`${origin}/api/panel`);
+  assert.equal(panel.status, 200);
+  assert.equal((await fetch(`${origin}/api/ping`).then(response => response.json())).instanceId, server.panel.instanceId);
+});
