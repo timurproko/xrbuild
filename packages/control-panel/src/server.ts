@@ -43,8 +43,6 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
-import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
-import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -1254,12 +1252,12 @@ export function silentRestartInvocation(argv = process.argv.slice(1), cwd = proc
  * Single-instance start (design D2): when a panel already answers on the port, only open the
  * browser on it; when another program holds the port, give up with a message.
  */
-export async function launch(opts: { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void }): Promise<
-  { result: 'started'; server: PanelServer } | { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null }
-> {
+type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void };
+type LaunchRefusal = { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null };
+
+async function existingLaunch(opts: LaunchOptions, selectedProjects: string): Promise<LaunchRefusal | null> {
   const browser = opts.browser ?? openBrowser;
   const url = `http://127.0.0.1:${opts.port}/`;
-  const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   let found = await probePanel(opts.port);
   if (found.state === 'other' && opts.shortcutRecovery) {
     if (await recoverStaleShortcutPanel(opts.port, { ...opts.shortcutRecovery, probe: probePanel })) {
@@ -1286,6 +1284,15 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     log(`[panel] port ${opts.port} is used by another program; set XRB_PANEL_PORT to use another port`);
     return { result: 'port-taken', server: null };
   }
+  return null;
+}
+
+export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; server: PanelServer } | LaunchRefusal> {
+  const browser = opts.browser ?? openBrowser;
+  const url = `http://127.0.0.1:${opts.port}/`;
+  const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
+  const existing = await existingLaunch(opts, selectedProjects);
+  if (existing) return existing;
   const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
@@ -1302,6 +1309,19 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
   void s.panel.refreshEmbeddedWorkingCopies('after start');
   if (opts.open) browser(url);
   return { result: 'started', server: s };
+}
+
+async function launchFront(opts: LaunchOptions) {
+  const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
+  const existing = await existingLaunch(opts, projects);
+  if (existing) return existing;
+  const { createHandoffSupervisor } = await import('./panel-handoff.ts');
+  const supervisor = createHandoffSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  await supervisor.start();
+  const url = `http://127.0.0.1:${opts.port}/`;
+  log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
+  if (opts.open) (opts.browser ?? openBrowser)(url);
+  return { result: 'started' as const, supervisor };
 }
 
 async function main(): Promise<void> {
@@ -1335,7 +1355,7 @@ async function main(): Promise<void> {
   if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
   useDevelopmentIdentityStore(identityStore);
   if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
-  const r = await launch({
+  const r = await launchFront({
     port,
     open: process.argv.includes('--open'),
     workspace,
@@ -1346,34 +1366,13 @@ async function main(): Promise<void> {
     shortcutRecovery: shortcutLaunch ? { marker: shortcutLaunch } : undefined,
   });
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
-  if (r.server) {
-    const s = r.server;
-    // Bounded retention of this workspace's generated output: once after readiness when idle, after each producer
-    // commit and on the last reader lease release. Its results go to the cleanup ledger; it never delays the panel.
-    configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: s.panel.repo, workspace: s.panel.workspace, projects, log });
-    void scheduleOutputRetention({ kind: 'startup-idle' });
-    if (process.env.XRB_DEV_SNAPSHOT) {
-      // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
-      const stop = () => { void s.close().then(() => process.exit(0)); };
-      process.on('SIGINT', stop);
-      process.on('SIGTERM', stop);
-    }
-    s.panel.onQuit = () => {
-      void s.close().then(() => {
-        log('[panel] stopped');
-        process.exit(0);
-      });
-    };
-    s.panel.onRestart = () => {
-      void s.close().then(() => {
-        log('[panel] restarting');
-        // The development wrapper restarts the child while retaining its snapshot lease.
-        if (process.env.XRB_DEV_SNAPSHOT) process.exit(75);
-        const restart = silentRestartInvocation();
-        spawn(restart.command, restart.args, restart.options).unref();
-        process.exit(0);
-      });
-    };
+  if (r.result === 'started') {
+    const supervisor = r.supervisor;
+    supervisor.events.on('fatal', message => { log(`[panel] handoff failed: ${message}`); process.exitCode = 1; });
+    supervisor.events.on('closed', () => { log('[panel] stopped'); process.exit(process.exitCode ?? 0); });
+    const stop = () => { void supervisor.close(); };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
   }
 }
 
