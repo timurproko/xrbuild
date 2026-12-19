@@ -2,6 +2,7 @@ import type { Hand } from './hands.ts';
 import { meshDiagnostics, meshDiagnostic, meshDiagnosticClient, tagMeshDiagnostic } from './hand-mesh-diagnostics.ts';
 export { meshDiagnostics } from './hand-mesh-diagnostics.ts';
 import { meshMotion, retainedMeshMotion, rebaseRetainedMeshTransform } from './hand-mesh-motion.ts';
+import { buildMeshSkin, skinHeldMesh, type MeshSkin } from './hand-mesh-skin.ts';
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
 import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_OPTIONAL_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshJointFrames, type MeshQuaternion, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshTransport, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
 
@@ -78,7 +79,7 @@ export class HandMeshClient {
    * a repeated sample, or weak evidence) leaves that hand's surface in place: it is fitted to the current skeleton every
    * render until the sampled hand is lost or explicitly retired. Fit age never becomes fresh through reuse.
    */
-  private held = new Map<number, { frame: MeshFrame; surface: MeshSurface; transform?: number[] }>();
+  private held = new Map<number, { frame: MeshFrame; surface: MeshSurface; transform?: number[]; skin?: MeshSkin }>();
   private controller: AbortController | null = null;
   private topologies = new Map<number, MeshSurface>();
   // The browser's fetch must be called on the window: stored as a method it throws "Illegal invocation".
@@ -179,7 +180,11 @@ export class HandMeshClient {
       held.transform = motion.transform;
       const fitHeld = age > this.maxAgeMs || motion.anchorHeld || motion.residualM! > this.maxResidualM
         || hand!.coasting || !!this.observedIds && !this.observedIds.has(id);
-      meshes.push({ ...held.surface, ...motion, sourceAgeMs: age, fitHeld });
+      // Fingers follow their own bones from the fit's skeleton to the current one; weights are derived once per fit.
+      // With the palm anchor held, the current directions would be measured from unsafe joints, so the fit is drawn as the palm moves it.
+      const positions = motion.anchorHeld ? held.surface.positions : skinHeldMesh(held.skin ??= buildMeshSkin(input!.keypoints, held.surface.positions), input!.keypoints, hand!.keypoints, motion.transform, held.surface.positions);
+      // Deformed vertices invalidate the fit's own normals; the visual recomputes them from the new positions.
+      meshes.push({ ...held.surface, ...motion, ...(positions === held.surface.positions ? {} : { positions, normals: undefined }), sourceAgeMs: age, fitHeld });
       // Drawing-generation evidence describes a fresh fit, not indefinite held visual availability.
       if (!fitHeld && (!drawnFrame || age < this.sourceAge(drawnFrame))) { drawnFrame = held.frame; drawnId = id; }
     }

@@ -4,7 +4,7 @@
 
 A validated mesh now stays rendered for as long as its sampled SDK skeleton is shown. Missing, late, empty or rejected inference results do not remove it. Capture omissions and coasting are not loss until the existing skeleton path removes/resets that hand. Genuine sampled loss, identity/side replacement, explicit session/layer/configuration retirement and disposal still fence geometry and late replies.
 
-Every render places the original validated surface at the current wrist with current stable palm orientation. If support/orientation is temporarily unusable, its last valid rotation follows current finite wrist translation; source vertices and normals are never cumulatively deformed. Old finger articulation may visibly lag a current skeleton during a fit stall: continuity is not fresh anatomical accuracy.
+Every render places the original validated surface at the current wrist with current stable palm orientation. If support/orientation is temporarily unusable, its last valid rotation follows current finite wrist translation; source vertices are never cumulatively deformed. While that orientation is current (not while the palm anchor is held, when the fit is drawn rigidly), each finger and thumb bone follows its own motion from the skeleton the fit was made from to the current one ([per-bone re-anchoring](#per-bone-re-anchoring)), so finger bend no longer trails the skeleton by the fit's age. A fit stall still shows old articulation where the skeleton gives no bone motion to follow: continuity is not fresh anatomical accuracy.
 
 The 500-ms limit still bounds acceptance of newly arriving results and fresh drawing-generation evidence. The 20-mm residual remains a diagnostic held-fit threshold, not a deletion gate. Original source age and support are never refreshed by receipt or rendering. `Running (held fit)`, per-surface `fitHeld`/`anchorHeld` and opt-in [visibility diagnostics](hand-mesh-visibility.md) distinguish retained drawing from fresh fitting. Recovery/grace constants remain exported for compatibility and historical comparisons but no longer expire standard drawing. Legacy `setDrawLimits` configures fit admission/diagnostics; `carryMs` no longer limits visual lifetime.
 
@@ -15,6 +15,25 @@ Focused regression command:
 ```sh
 node --test packages/sdk/test/hand-mesh-continuity.test.ts packages/sdk/test/hand-mesh-retention.test.ts packages/sdk/test/hand-mesh-isolation.test.ts packages/sdk/test/hand-mesh-drawing-state.test.ts packages/control-panel/test/hand-mesh-policy.test.ts
 ```
+
+## Per-bone re-anchoring
+
+A fit takes about 20 ms and one fit runs at a time, so a drawn frame shows a fit made from a skeleton two or three frames (33-50 ms) old. Moving that fit as one rigid piece with the palm leaves the fingers as bent as they were, which looks like jelly on a fast move. `packages/runtime/src/hand-mesh-skin.ts` fixes this inside the core, from the final skeleton and the mesh vertices only (no plugin skin weights and no tie to a hands layer):
+
+- Once per fit, each vertex gets weights on the 16 segments of the skeleton the fit was made from: the palm (wrist, finger bases and every palm bone) and three bones for each finger and the thumb. It keeps the nearest three segments with weight `exp(-(d - dmin) / 4 mm)`, normalised.
+- Each frame, the palm moves as before. Each finger bone rotates by the shortest swing from its palm-rotated source direction to its current direction and hangs from its parent bone's moved joint.
+- Vertices are blended by linear skinning on the CPU (about 2,900 vertices) and the visual recomputes normals. The result is expressed in the palm frame, so the mesh matrix stays the palm transform and the residual gate, retention and held-fit flags are unchanged. When every bone moved exactly with the palm (a repeated sample), the fit's own vertices and normals are returned; live tracking noise on a still hand normally exceeds that, so a still hand is re-posed too.
+
+Measured on `packages/sdk/test/data/rig-2026-10-08.hands` (79 s, 3,403 samples) through the app's hand code and the production SOMA fitter (timing: tracker 30 ms, 60 Hz, sample time = frame + 8 ms, 20 ms fit, one fit in flight). Largest vertex gap between the drawn mesh and a SOMA fit of the shown frame, 95th percentile, wrist speed above 0.4 m/s:
+
+| Hands layer | Rigid palm only (before) | Per-bone (after) |
+| --- | ---: | ---: |
+| None (default rigid-frame filter and prediction) | 30.5 mm | 16.5 mm |
+| Smoothing | 27.0 mm | 7.8 mm |
+
+Same replay, median of the largest gap at rest (wrist speed under 0.03 m/s): 1.6 → 1.2 mm with no layer and 1.9 → 1.0 mm with Smoothing. The median frame-to-frame shape change above 0.4 m/s rises slightly (no layer 1.4 → 2.2 mm, against 1.6 mm for a fresh fit of every frame; Smoothing 0.9 → 1.0 mm) because the mesh now follows the skeleton's own finger motion. The no-layer rows use the default filter, which keeps the skeleton's shape (`rigid: true`); with the previous per-coordinate filter (`rigid: false`) the same replay gave 40.0 → 22.9 mm.
+
+This is an offline replay with modelled timing, not a headset capture.
 
 ## Recovery without losing retained drawing
 
@@ -74,11 +93,12 @@ Bench outputs retain raw hand-render rows, omission supply counters, visible age
 current wrist error, transitions, dropout duration and actual transport distributions. Response-clone decoding
 instrumentation and shared workstation contention are included. Neither fixture measures anatomical fit or scanout.
 
-The SDK keeps the processor's immutable final-pose snapshot and its local creation time. Every render, skin is
-rigidly re-anchored from that snapshot's wrist/palm frame to the **current sampled** wrist/palm frame. Rotation
-also transforms normals. Original geometry is uploaded only on a new result; the per-hand object matrix changes
-between results, without cumulative vertex deformation or a second global size/offset. Interaction still uses
-only skeleton joints.
+The SDK keeps the processor's immutable final-pose snapshot and its local creation time. In the rigid-only drawing this section
+describes, every render re-anchored the skin from that snapshot's wrist/palm frame to the **current sampled** wrist/palm frame, rotated
+normals through the object matrix, and uploaded original geometry only on a new result. Finger vertices are now also re-posed per bone
+(see Per-bone re-anchoring): when a finger moved relative to the palm, the re-posed vertices are uploaded and their normals recomputed on
+each frame they change, still from the immutable source without cumulative deformation or a second global size/offset. With a held
+palm anchor the fit is drawn rigidly as before. Interaction still uses only skeleton joints.
 
 ## Historical runtime retention policy (PR #99)
 

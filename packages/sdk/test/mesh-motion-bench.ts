@@ -81,7 +81,7 @@ export async function measureRetention(Client: typeof HandMeshClient, motion: Mo
       for (const p of poses) {
         const s = surfaces.find(s => s.id === p.id), latest = supplied.get(p.id);
         const held = (client as any).held.get(p.id);
-        if (s && held?.surface.positions === s.positions) drawn.set(s.positions, held.frame);
+        if (s && held) drawn.set(s.positions, held.frame);
         const source = s ? drawn.get(s.positions) : null;
         const pose = source?.hands.find(h => h.id === p.id) ?? latest?.pose;
         const ageMs = source ? now - source.sampleMs : latest ? now - latest.at : null;
