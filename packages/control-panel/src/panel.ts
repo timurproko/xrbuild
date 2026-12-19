@@ -999,7 +999,7 @@ export class Panel {
     const busy = this.maintenanceActivity();
     const sameConfirmedRun = this.warmRestartRun !== null && this.runner.busy
       && this.runner.state().startedMs === this.warmRestartRun && busy.length === 1;
-    if (this.handSessions.busy || busy.length && !sameConfirmedRun) return false;
+    if (this.handSessions.busy || this.pluginDiscoveryRunning() || busy.length && !sameConfirmedRun) return false;
     this.restartPending = true;
     this.restartPreparing = false;
     return true;
@@ -4380,6 +4380,8 @@ ${target.identity.slug}`;
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
     await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {})]);
+    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
     if (closeFailure) throw new Error(closeFailure);
     this.retainedServices.clear();
