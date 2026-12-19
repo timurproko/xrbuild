@@ -5,6 +5,8 @@ import type { CorrectionQuaternion } from './hand-correction.ts';
 
 export interface CorrectionContext { provider: string; epoch: string; sequence?: number; mappingUncertaintyMs?: number | null }
 export interface CorrectionState { state: 'off' | 'active' | 'bypassed' | 'failed'; reason: string; failures: number; status?: string; durationMs?: number }
+/** One frame's 2 ms allowance, shared by the stages that run on it: each spends what it used, the next gets what is left. */
+export interface CorrectionBudget { remainingMs(): number; spend(ms: number): void }
 export class HandCorrectionStage {
   state: CorrectionState = { state: 'off', reason: '', failures: 0 };
   readonly policy;
@@ -28,8 +30,9 @@ export class HandCorrectionStage {
   private readonly now: () => number;
   private readonly hasTrack: (id: number) => boolean;
   private readonly expireTracks: (capturePageMs: number) => void;
-  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1, hasTrack: (id: number) => boolean = () => false, expireTracks: (capturePageMs: number) => void = () => {}) {
-    this.boundary = boundary; this.now = now; this.hasTrack = hasTrack; this.expireTracks = expireTracks;
+  private readonly budget: CorrectionBudget | null;
+  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1, hasTrack: (id: number) => boolean = () => false, expireTracks: (capturePageMs: number) => void = () => {}, budget: CorrectionBudget | null = null) {
+    this.budget = budget; this.boundary = boundary; this.now = now; this.hasTrack = hasTrack; this.expireTracks = expireTracks;
     this.policy = correctionFilteringPolicy(privateModule.filteringPolicy);
     try {
       const instance = privateModule.create({ version: 1, settingsVersion, settings: Object.freeze({ ...settings }) });
@@ -39,6 +42,12 @@ export class HandCorrectionStage {
     catch { this.state = { state: 'failed', reason: 'Correction could not start', failures: 3 }; }
   }
   get captureInput() { return this.input; }
+  /** Charges `ms` to the shared allowance (or the stage's own) and says whether it was more than what was left. */
+  private overran(ms: number): boolean {
+    const allowance = this.budget?.remainingMs() ?? HAND_CORRECTION_ALLOWANCE_MS;
+    this.budget?.spend(ms);
+    return ms > allowance;
+  }
   /**
    * Applies new settings to the live instance without a reset. False means the module cannot take them in place
    * (no configure, a failed or retired instance, or configure threw) and the caller must rebuild the stage.
@@ -90,7 +99,7 @@ export class HandCorrectionStage {
       const start = this.now(), result = correctionProcessOutput(this.input, this.instance.process(this.input));
       if (!('available' in result)) this.checkHeld(result);
       const durationMs = this.now() - start;
-      if (durationMs > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if (this.overran(durationMs)) throw new Error('overrun');
       if ('available' in result) {
         this.transition(false); this.state = { state: 'bypassed', reason: 'Insufficient measurements', failures: this.failures, status: result.status, durationMs };
         return this.raw;
@@ -115,7 +124,7 @@ export class HandCorrectionStage {
     try {
       const start = this.now(), result = correctionSampleOutput(this.input, this.instance.sample({ token: this.input.token, samplePageMs }), samplePageMs);
       this.checkHeld(result);
-      if (this.now() - start > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if (this.overran(this.now() - start)) throw new Error('overrun');
       this.failures = 0; this.state = { ...this.state, failures: 0 };
       return this.poseFrame(result.hands);
     } catch { this.fail(); return null; }
@@ -135,7 +144,7 @@ export class HandCorrectionStage {
         }) }] });
       const start = this.now(), result = correctionProcessOutput(input, this.instance.process(input));
       const durationMs = this.now() - start;
-      if (durationMs > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if (this.overran(durationMs)) throw new Error('overrun');
       if ('available' in result) return null;
       if (result.hands[0].provenance.some(p => p.kind === 'held')) throw new Error('Invalid held reference');
       this.failures = 0; this.state = { state: 'active', reason: '', failures: 0, status: result.status, durationMs };
@@ -157,7 +166,7 @@ export class HandCorrectionStage {
         providerCaptureMs: this.raw?.captureTimeMs ?? capture, providerPublicationMs: this.raw?.hostTimeMs ?? capture,
         hands: hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, observations: h.keypoints.map(() => ({ score: 1, supported: true, supportedCapturePageMs: capture })) })) });
       const start = this.now(), result = correctionSampleOutput(input, this.instance.sample({ token: this.token, samplePageMs, hands: input.hands }), samplePageMs);
-      if (this.now() - start > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if (this.overran(this.now() - start)) throw new Error('overrun');
       if (result.hands.some(h => h.provenance.some(p => p.kind === 'held'))) throw new Error('Invalid held reference');
       this.failures = 0; this.state = { ...this.state, state: 'active', failures: 0 };
       for (const h of result.hands) { if (h.rotations) this.rotations.set(h.id, h.rotations); else this.rotations.delete(h.id); }

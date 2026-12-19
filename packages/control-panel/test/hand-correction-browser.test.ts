@@ -26,7 +26,7 @@ test('correction reuses layer controls, stays Off by default and saves without c
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
     await evaluate(`{ const draft=document.querySelector('[data-field="sizeFactor"]');draft.value='.9';draft.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('[data-correction-selector]');select.value='core/experimental-refiner';select.dispatchEvent(new Event('change',{bubbles:true})); }`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
-    let state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).selected, { owner: 'core', id: 'experimental-refiner' });
+    let state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key), [{ owner: 'core', id: 'experimental-refiner' }]);
     assert.equal(state.profile.sizeFactor, 1); assert.equal(state.raw.postprocessing, undefined);
     assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '.9');
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root .hands-mesh-layer')!==null`), true);
@@ -34,13 +34,13 @@ test('correction reuses layer controls, stays Off by default and saves without c
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root #hands-mesh-color')===null`), true);
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('[data-correction-selector]').value==='' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
-    state = await readHandsState(core, workspace); assert.equal((state.raw.correction as any).selected, null);
+    state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers, []);
     assert.equal(await evaluate('captureCalls'), 0); assert.equal(app.panel.handSessions.busy, false); assert.equal(app.panel.runner.busy, false);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });
 
-// Intent: Constraints works alone through today's picker, with its six settings and a saved choice.
+// Intent: Constraints works alone through its own card, with its six settings and a saved choice.
 test('the picker offers Constraints, its card shows the six settings and the choice saves', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'constraints-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
@@ -48,12 +48,12 @@ test('the picker offers Constraints, its card shows the six settings and the cho
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/constraints"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/constraints"]').textContent`), 'Constraints');
-    await evaluate(`{const select=document.querySelector('[data-correction-selector]');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
-    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
-    const state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).selected, { owner: 'core', id: 'constraints' });
-    const labels = await evaluate(`[...document.querySelectorAll('#hands-correction-root label, #hands-correction-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    assert.equal(await evaluate(`document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]').textContent`), 'Constraints');
+    await evaluate(`{const select=document.querySelector('#hands-constraints-root [data-correction-selector]');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-constraints-root').dataset.dirty==='false' && document.querySelector('#hands-constraints-root').dataset.saving==='false'`)) break; await sleep(30); }
+    const state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key), [{ owner: 'core', id: 'constraints' }]);
+    const labels = await evaluate(`[...document.querySelectorAll('#hands-constraints-root label, #hands-constraints-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
     for (const label of ['Finger hinge', 'Joint limits', 'Spread limit', 'DIP follows PIP', 'Thumb hinges', 'Fingertip hold']) assert.ok(labels.includes(label), `${label} in ${labels}`);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
@@ -70,27 +70,27 @@ test('checked correction drives the same app/Hands pose and the existing raw che
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   const live = new LiveHands(handProfile(), 'a'.repeat(64)); panel.liveHands = live;
-  const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 1, selected: { owner: 'workspace:example', id: 'clean' }, settings: {} }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
+  const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 2, layers: [{ key: { owner: 'workspace:example', id: 'clean' }, enabled: true, settings: null }] }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
   assert.equal(descriptor.problem, undefined);
   onTeardown(t, async () => { await app.close(); live.close(); });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="workspace:example/clean"]')`);
-    await evaluate(`{const select=document.querySelector('[data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-selector] option[value="workspace:example/clean"]')`);
+    await evaluate(`{const select=document.querySelector('#hands-correction-root [data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root').dataset.dirty==='false' && !!document.querySelector('[data-show-choice="raw"]')`)) break; await sleep(30); }
     const raw = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
     const result = await evaluate(`(async()=>{
       const {handsPage}=await import('/hands.js'), {HandCorrectionLoader}=await import('/sdk/hand-correction-loader.js'), {HandInput}=await import('/sdk/hands.js'), {HandFrameIngress}=await import('/sdk/hand-source.js');
       const loader=new HandCorrectionLoader(location.origin), descriptor=${JSON.stringify(descriptor)}; await loader.load(descriptor); if(loader.problem)throw Error(loader.problem);
       const input=new HandInput(), appIngress=new HandFrameIngress(input,'native'), profile={sizeFactor:.8,offsetMm:{x:10,y:0,z:0}};
-      appIngress.profile=(await import('/sdk/hand-profile.js')).handProfile(profile);appIngress.configureCorrection(loader.module,{});
+      appIngress.profile=(await import('/sdk/hand-profile.js')).handProfile(profile);appIngress.configureCorrectionLayers(loader.layers);
       const view=handsPage.view;await view.setProfile(profile,{correction:descriptor});view.beginSession({epoch:'comparison',source:{owner:'core',id:'test'}});
       const toggleRaw=()=>document.querySelector('[data-show-choice="raw"]').click();toggleRaw();
       const frame=${JSON.stringify(raw)};
       for(let seq=1;seq<=18;seq++){const at=performance.now();frame.seq=seq;frame.captureTimeMs=at;frame.hostTimeMs=at+1;view.pushFrame({epoch:'comparison',sequence:seq,frame,capturePageMs:at});appIngress.push('native',frame,at,appIngress.generation,{provider:'core/test',epoch:'comparison',sequence:seq});await new Promise(requestAnimationFrame);}
       const pair=view.rawComparison, hands=structuredClone(view.currentHands), appHands=appIngress.sample(performance.now());
       const state={status:view.correctionState.state,visible:view.rawComparisonVisible,pair:pair?structuredClone(pair):null,hands,appHands};
-      toggleRaw();await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
+      toggleRaw();for(let i=0;i<30&&view.rawComparisonVisible;i++)await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
       toggleRaw();window.comparisonFixture={view,appIngress,loader};return state;
     })()`);
     assert.equal(result.status, 'active'); assert.equal(result.visible, true); assert.equal(result.hidden, true);
@@ -99,6 +99,36 @@ test('checked correction drives the same app/Hands pose and the existing raw che
     assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < 1e-12);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
     assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
+// Intent: Smoothing and Constraints run together from the Layers tab; Display names the last enabled layer and offers Joint axes.
+test('Smoothing and Constraints are added side by side and the Display row follows the last layer', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-browser' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
+    const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
+    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
+    await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
+    const state = await readHandsState(core, workspace);
+    assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved, Smoothing first');
+    for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
+    assert.deepEqual((await rows()).slice(0, 3), ['Skeleton', 'Constraints', 'Joint axes'], 'the corrected row takes the last enabled layer and Joint axes is offered');
+    const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };
+    assert.deepEqual(picker.groups.slice(0, 2), ['Skeleton', 'Skeleton']);
+    assert.equal(picker.disabled, 'core/experimental-refiner|core/constraints', 'an added layer is greyed in the picker');
+    await evaluate(`document.querySelector('#hands-constraints-root [data-correction-layer-remove]').click()`); await settle('#hands-constraints-root');
+    for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
+    const after = await rows();
+    assert.ok(after.includes('Smoothing') && !after.includes('Joint axes'), `Display falls back to Smoothing: ${after}`);
+    assert.deepEqual(((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner']);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });

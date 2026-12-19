@@ -15,10 +15,10 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
-  const disposeForm = drawPostprocessingForm(root, correction);
+  const disposeForm = drawPostprocessingForm(root, correction, swatchId);
   const find = (selector, within = root) => within.querySelector(correction ? selector.replaceAll('data-mesh-', 'data-correction-') : selector);
   const form = find('form'), select = find('[data-mesh-selector]'), fields = find('[data-mesh-fields]');
   const message = find('[data-mesh-message]'), recovery = find('[data-mesh-recovery]');

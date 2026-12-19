@@ -1,4 +1,4 @@
-import { correctionDescriptor, type HandCorrectionDescriptor } from './hand-correction-loader.ts';
+import { correctionDescriptor, type HandCorrectionStack } from './hand-correction-loader.ts';
 import { handProfile, object, sameHandGeometry, type HandProfile } from './hand-profile.ts';
 export const MSG_HAND_PROFILE = 7, MSG_HAND_PROFILE_ACK = 8, MSG_SET_HAND_PROFILE = 104, MSG_ACK_HAND_PROFILE = 105;
 export const PROFILE_MAX_BYTES = 8192;
@@ -11,7 +11,7 @@ export function handDrawing(value: unknown): HandDrawing {
     || typeof style.brightness !== 'number' || !Number.isFinite(style.brightness) || style.brightness < 0 || style.brightness > 2)) throw new Error('Invalid mesh color or brightness');
   return { skeleton: value.skeleton, mesh: value.mesh, meshStyle: style === null ? null : { color: style.color as string, brightness: style.brightness as number } };
 }
-export interface HandProfileEnvelope { version: 1; runId: string; sequence: number; revision: string; profile: HandProfile; drawing?: HandDrawing; correction?: HandCorrectionDescriptor | null }
+export interface HandProfileEnvelope { version: 1; runId: string; sequence: number; revision: string; profile: HandProfile; drawing?: HandDrawing; correction?: HandCorrectionStack | null }
 export type HandProfileAck = Pick<HandProfileEnvelope, 'runId' | 'sequence' | 'revision'> & { correction?: { version: 1; key: string; generation: number; state: string; reason: string; status?: string } };
 export function profileEnvelope(value: unknown): HandProfileEnvelope {
   if (!object(value) || value.version !== 1 || typeof value.runId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(value.runId)

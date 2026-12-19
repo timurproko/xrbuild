@@ -5,19 +5,45 @@ import type { HandProviderKey } from './hand-providers.ts';
 import { handCorrectionSettings, type HandCorrectionDeclaration } from './hand-correction-contract.ts';
 import { discoverHandCorrectionPlugins } from './hand-correction-plugins.ts';
 import { handCorrectionModules, migrateCorrectionSettings } from '@app/runtime/hand-correction-modules';
-import type { MeshChoice } from './hand-mesh-state.ts';
 export const correctionKey = (v: HandProviderKey) => `${v.owner}/${v.id}`;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-export function correctionChoice(value: unknown): MeshChoice {
-  if (value === undefined) return { version: 1, selected: null, settings: {} };
-  if (!object(value) || value.version !== 1 || value.selected !== null && !validHandProviderKey(value.selected)
-    || value.enabled !== undefined && typeof value.enabled !== 'boolean' || !object(value.settings) || Buffer.byteLength(JSON.stringify(value)) > 8192) throw new HttpError(409, 'Invalid correction settings');
-  for (const [key, entry] of Object.entries(value.settings)) if (!/^(core|(?:bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*)\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(key)
-    || !object(entry) || !Number.isSafeInteger(entry.version) || Number(entry.version) < 1 || !object(entry.values) || Buffer.byteLength(JSON.stringify(entry.values)) > 2048) throw new HttpError(409, 'Invalid correction settings record');
+/** One layer of the skeleton stack: which module, whether it runs, and its saved settings (null: the module's defaults). */
+export interface CorrectionLayer { key: HandProviderKey; enabled: boolean; settings: { version: number; values: Record<string, unknown> } | null }
+/** Preset correction, format 2: the skeleton layers in run order. Format 1 (one selected module) reads as a stack of one. */
+export interface CorrectionChoice { version: 2; layers: CorrectionLayer[] }
+const CONSTRAINTS_KEY = 'core/constraints';
+const MAX_LAYERS = 2;
+/** A layer's place in the fixed run order: Smoothing and the other filters first, the post-filter Constraints layer after. */
+const slotOf = (key: string): 0 | 1 => key === CONSTRAINTS_KEY ? 1 : 0;
+const keyPattern = /^(core|(?:bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*)\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+function layerSettings(key: string, entry: unknown): CorrectionLayer['settings'] {
+  if (!object(entry) || !Number.isSafeInteger(entry.version) || Number(entry.version) < 1 || !object(entry.values) || Buffer.byteLength(JSON.stringify(entry.values)) > 2048) throw new HttpError(409, 'Invalid correction settings record');
   // Saved settings of an older schema are brought forward here, so every reader (the page, a run, a preset) sees the current one.
-  const settings = Object.fromEntries(Object.entries(value.settings as Record<string, { version: number; values: Record<string, unknown> }>).map(([key, entry]) => [key, migrateCorrectionSettings(key, entry)]));
-  return { ...value, settings } as unknown as MeshChoice;
+  const { version, values } = migrateCorrectionSettings(key, entry as { version: number; values: Record<string, unknown> });
+  return { version, values };
 }
+export function correctionChoice(value: unknown): CorrectionChoice {
+  if (value === undefined) return { version: 2, layers: [] };
+  if (!object(value) || Buffer.byteLength(JSON.stringify(value)) > 8192) throw new HttpError(409, 'Invalid correction settings');
+  let layers: CorrectionLayer[];
+  if (value.version === 1) {
+    if (value.selected !== null && !validHandProviderKey(value.selected) || value.enabled !== undefined && typeof value.enabled !== 'boolean' || !object(value.settings)) throw new HttpError(409, 'Invalid correction settings');
+    for (const [key, entry] of Object.entries(value.settings)) if (!keyPattern.test(key) || !object(entry)) throw new HttpError(409, 'Invalid correction settings record');
+    const settings = value.settings as Record<string, unknown>, selected = value.selected as HandProviderKey | null;
+    layers = selected ? [{ key: selected, enabled: value.enabled !== false, settings: settings[correctionKey(selected)] ? layerSettings(correctionKey(selected), settings[correctionKey(selected)]) : null }] : [];
+  } else if (value.version === 2) {
+    if (!Array.isArray(value.layers) || value.layers.length > MAX_LAYERS) throw new HttpError(409, 'Invalid correction settings');
+    layers = value.layers.map((raw: unknown) => {
+      if (!object(raw) || !validHandProviderKey(raw.key) || typeof raw.enabled !== 'boolean') throw new HttpError(409, 'Invalid correction layer');
+      return { key: raw.key, enabled: raw.enabled, settings: raw.settings === null || raw.settings === undefined ? null : layerSettings(correctionKey(raw.key), raw.settings) };
+    });
+  } else throw new HttpError(409, 'Invalid correction settings');
+  const places = layers.map(l => slotOf(correctionKey(l.key)));
+  if (new Set(places).size !== places.length) throw new HttpError(409, 'Invalid correction settings');
+  return { version: 2, layers: layers.sort((a, b) => slotOf(correctionKey(a.key)) - slotOf(correctionKey(b.key))) };
+}
+/** The layers a run applies: enabled ones, in run order. */
+export const runningCorrectionLayers = (choice: CorrectionChoice): CorrectionLayer[] => choice.layers.filter(l => l.enabled);
 export async function liveCorrectionRegistry(core: string, workspace: string) {
   const discovered = await discoverHandCorrectionPlugins(core, workspace);
   const builtins = handCorrectionModules().map(m => ({ owner: m.owner, id: m.id, label: m.label, available: true, reason: '', closure: null,
@@ -25,20 +51,31 @@ export async function liveCorrectionRegistry(core: string, workspace: string) {
   const plugins = [...builtins, ...discovered.plugins];
   return { plugins, revision: createHash('sha256').update(JSON.stringify([discovered.revision, builtins])).digest('hex') };
 }
-export async function saveCorrectionChoice(core: string, workspace: string, registry: Awaited<ReturnType<typeof liveCorrectionRegistry>>, request: { selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null, write = writeHandsState) {
+/**
+ * Saves one change to the skeleton stack. With `layer` the request edits that layer alone: `selected` equal to it adds
+ * or updates it (replacing the other layer of its place), `selected: null` removes it. Without `layer` it is the
+ * format-1 request, one module chosen for the whole stack (`null` clears it).
+ */
+export async function saveCorrectionChoice(core: string, workspace: string, registry: Awaited<ReturnType<typeof liveCorrectionRegistry>>, request: { selected?: unknown; layer?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null, write = writeHandsState) {
   if (request.registryRevision !== registry.revision) throw new HttpError(409, 'Correction modules changed; reload before saving');
   if (request.selected !== null && !validHandProviderKey(request.selected)) throw new HttpError(400, 'Choose Off or an available correction');
-  const selected = request.selected as HandProviderKey | null;
+  if (request.layer !== undefined && !validHandProviderKey(request.layer)) throw new HttpError(400, 'Choose a skeleton layer');
+  const selected = request.selected as HandProviderKey | null, layer = request.layer as HandProviderKey | undefined;
+  if (layer && selected && correctionKey(layer) !== correctionKey(selected)) throw new HttpError(400, 'The layer to edit and the module chosen differ');
   const plugin = selected && registry.plugins.find(p => correctionKey(p) === correctionKey(selected));
   if (request.enabled !== undefined && typeof request.enabled !== 'boolean') throw new HttpError(400, 'Layer on/off must be true or false');
   let values: Record<string, unknown> = {};
   if (plugin?.available) { try { values = handCorrectionSettings(plugin.declaration, request.values ?? {}); } catch (e) { throw new HttpError(400, (e as Error).message); } }
+  const slot = (key: HandProviderKey) => registry.plugins.find(p => correctionKey(p) === correctionKey(key))?.declaration.filteringPolicy === 'post-filter' ? 1 : slotOf(correctionKey(key));
   return write(core, workspace, request.revision, state => {
-    const previous = correctionChoice(state.raw.correction), same = JSON.stringify(previous.selected) === JSON.stringify(selected);
-    if (selected && !plugin?.available && (!same || request.enabled !== false)) throw new HttpError(409, 'Selected correction is unavailable');
-    const enabled = typeof request.enabled === 'boolean' ? request.enabled : same ? previous.enabled ?? true : true;
-    const correction = { ...previous, selected, enabled, settings: { ...previous.settings,
-      ...(plugin?.available ? { [correctionKey(plugin)]: { version: plugin.declaration.settingsVersion, values } } : {}) } };
+    const previous = correctionChoice(state.raw.correction), before = selected && previous.layers.find(l => correctionKey(l.key) === correctionKey(selected));
+    if (selected && !plugin?.available && (!before || request.enabled !== false)) throw new HttpError(409, 'Selected correction is unavailable');
+    const entry: CorrectionLayer | null = selected ? { key: selected, enabled: typeof request.enabled === 'boolean' ? request.enabled : before?.enabled ?? true,
+      settings: plugin?.available ? { version: plugin.declaration.settingsVersion, values } : before?.settings ?? null } : null;
+    // Another layer of the same place gives way; the run order is Smoothing first whatever the order saved.
+    const kept = layer ? previous.layers.filter(l => correctionKey(l.key) !== correctionKey(layer) && (!entry || slot(l.key) !== slot(entry.key))) : [];
+    const layers = [...kept, ...(entry ? [entry] : [])].sort((a, b) => slot(a.key) - slot(b.key));
+    const correction: CorrectionChoice = { version: 2, layers };
     correctionChoice(correction); return { provider: state.exists ? state.provider : initialProvider, correction };
   });
 }

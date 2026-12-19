@@ -1887,7 +1887,7 @@ async function openHandsAdjust(presetId, presetName) {
     presetId = id;
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
-    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true });
+    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });
     presetsMenu?.refresh();
     await saving;
   }
@@ -1981,15 +1981,16 @@ async function openHandsAdjust(presetId, presetName) {
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
-  // Smoothing's colour is the Hands view's own preference, kept per browser as on the Hands page.
-  { const correctiveSwatch = panel.querySelector('#hands-correction-color');
-    if (correctiveSwatch) {
+  // The corrected skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page; each skeleton layer's card has the swatch.
+  { const swatches = [...panel.querySelectorAll('[data-corrective-swatch]')];
+    if (swatches.length) {
       let color = '#facc15';
       try { color = localStorage.getItem('xrb.hands.correctiveColor') || color; } catch { /* storage unavailable */ }
-      correctiveSwatch.style.backgroundColor = color;
-      correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
-        onInput: next => { correctiveSwatch.style.backgroundColor = color = next; },
-        onClose: next => { correctiveSwatch.style.backgroundColor = color = next; try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
+      const paint = () => { for (const swatch of swatches) swatch.style.backgroundColor = color; };
+      paint();
+      for (const correctiveSwatch of swatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
+        onInput: next => { color = next; paint(); },
+        onClose: next => { color = next; paint(); try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
     } }
   // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');

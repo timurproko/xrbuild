@@ -95,7 +95,7 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   await request('POST', { presetId: oldId, drawing: { skeleton: false } }, '/api/hands/drawing');
   assert.equal(sent.at(-1).drawing.mesh, true, 'skeleton and mesh switches are independent');
   let correction = await request('GET', null, '/api/hands/correction');
-  assert.equal(correction.presetId, oldId); assert.deepEqual(correction.choice.selected, corrector, 'run editor includes launch correction snapshot');
+  assert.equal(correction.presetId, oldId); assert.deepEqual(correction.choice.layers.map((l: any) => l.key), [corrector], 'run editor includes launch correction snapshot');
   assert.equal(correction.delivery.runId, panel.liveHands.envelope.runId);
   await assert.rejects(() => request('PUT', { presetId: idle.presetId, selected: null, revision: idle.revision, registryRevision: correction.registryRevision }, '/api/hands/correction'), /controlling the running app/);
   correction = { ...correction, ...await request('PUT', { presetId: oldId, selected: corrector, enabled: false, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };

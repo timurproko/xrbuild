@@ -10,6 +10,7 @@ import { PanelFrame } from '/sdk/stereo.js';
 import { toSceneHand } from '/sdk/scene-hands.js';
 import { Interactor } from '/sdk/interaction/core/interactor.js';
 import { createHandStream } from './hands-stream.js';
+import { jointAxisSegments } from './hands-joint-axes.js';
 import { createHandTestTargets } from './hands-targets.js';
 import { createAxisGizmo } from './hands-axis-gizmo.js';
 
@@ -63,9 +64,14 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const rawVisual = new HandVisual({ pinchDiameterM: 0 }); rawVisual.name = 'raw-provider-hands'; rawVisual.visible = false;
   for (const child of rawVisual.children) child.renderOrder = 19;
   scene.add(rawVisual);
-  let showRaw = false, rawComparison = null;
+  // Joint axes: viewer-only lines, one colour per axis (x red, y green, z blue); apps never receive them.
+  const axisLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+  axisLines.name = 'joint-axes'; axisLines.visible = false; axisLines.frustumCulled = false; axisLines.renderOrder = 21;
+  scene.add(axisLines);
+  const AXIS_COLORS = [[1, .25, .25], [.25, 1, .35], [.3, .5, 1]];
+  let showRaw = false, showAxes = false, rawComparison = null;
   let appearance = null, correctiveColor = '#facc15', tinted = false;
-  const correcting = () => !!correctionLoader.module && !recordedSession;
+  const correcting = () => correctionLoader.layers.length > 0 && !recordedSession;
   function paintSkeletons() {
     if (!appearance) return;
     tinted = correcting();
@@ -80,7 +86,20 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const correctionLoader = new HandCorrectionLoader(location.origin);
   let correctionConfiguration = '', correctionRequest = 0;
   function closeMesh() { meshClient?.close(); meshClient = null; meshDescriptor = null; visual.disposeMeshes(); }
-  function clearHands() { rawComparison = null; rawVisual.visible = false; rawVisual.update([], panel); currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
+  function drawAxes(comparison) {
+    const positions = [], colors = [];
+    for (const hand of comparison ? currentHands.filter(h => h.lastSeen === comparison.capturePageMs) : []) {
+      const rotations = comparison.hands.find(p => p.id === hand.id)?.jointRotations;
+      if (!rotations) continue;
+      for (const { axis, from, to } of jointAxisSegments(hand.keypoints, rotations, .012)) {
+        for (const end of [from, to]) { const world = panel.pointToWorld({ x: end[0], y: end[1], z: end[2] }, new THREE.Vector3()); positions.push(world.x, world.y, world.z); colors.push(...AXIS_COLORS[axis]); }
+      }
+    }
+    axisLines.visible = positions.length > 0;
+    axisLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    axisLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+  function clearHands() { axisLines.visible = false; rawComparison = null; rawVisual.visible = false; rawVisual.update([], panel); currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
   ingress.onReset = clearHands;
   const stream = createHandStream({ ingress, clear: clearHands });
   const recordedSource = new RecordedHandSource(ingress, { resetInteraction: () => interaction.resetRecordedInput() });
@@ -114,7 +133,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (closed || request !== profileRequest || !isCurrent() || !allowed()) { resolve(false); return; }
       if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(ingress.inputClock(), 'geometry'); interaction.resetRecordedInput(); clearHands(); }
       if (correction !== undefined && JSON.stringify(correction) !== correctionConfiguration) {
-        ingress.configureCorrection(correctionLoader.module, correction?.settings, undefined, correction?.settingsVersion);
+        ingress.configureCorrectionLayers(correctionLoader.layers);
         ingress.providerIdentity = correction?.provider ?? null; correctionConfiguration = JSON.stringify(correction);
       }
       ingress.profile = next; appearance = next.appearance; paintSkeletons(); profile = next; stream.setReady(true);
@@ -165,8 +184,10 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     if (!frozen && !inputReplay) interaction.update(sceneHands, 1, { sequence: liveCapture, visible: liveCapture !== null });
     if (appearance && tinted !== correcting()) paintSkeletons();
     visual.update(currentHands, panel);
-    rawComparison = showRaw && !recordedSession ? ingress.comparison(inputReplay ? recordedSource.inputTime : now) : null;
+    const comparison = (showRaw || showAxes) && !recordedSession ? ingress.comparison(inputReplay ? recordedSource.inputTime : now) : null;
+    rawComparison = showRaw ? comparison : null;
     rawVisual.visible = !!rawComparison;
+    drawAxes(showAxes ? comparison : null);
     rawVisual.update(rawComparison ? currentHands.filter(h => h.lastSeen === rawComparison.capturePageMs).map(h => {
       const pair = rawComparison.hands.find(p => p.id === h.id);
       return pair ? { ...h, keypoints: pair.offKeypoints ?? pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
@@ -202,7 +223,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     get rawComparisonVisible() { return rawVisual.visible; },
     /** The corrected skeleton's colour (a viewer preference); everything else follows the preset. */
     setCorrectiveColor(color) { correctiveColor = color; paintSkeletons(); },
-    get correctionState() { const state = ingress.correctionState; return correctionLoader.problem ? { state: 'failed', reason: correctionLoader.problem } : { ...state, state: state.state === 'off' && correctionLoader.module ? 'ready' : state.state }; },
+    get correctionState() { const state = ingress.correctionState; return correctionLoader.problem ? { state: 'failed', reason: correctionLoader.problem } : { ...state, state: state.state === 'off' && correctionLoader.layers.length ? 'ready' : state.state }; },
     get meshState() { return meshClient?.state ?? null; },
     get meshStatus() { return meshClient?.status ?? 'None'; },
     get meshConnectError() { return meshClient?.connectError ?? null; },
@@ -235,7 +256,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     setObject(kind) { return tests.setShape(kind); },
     setObjectPosition(x, y, z) { tests.setPosition(x, y, z); },
     /** Grid line color (hex) and opacity (0-1). */
-    setDisplay(options) { visual.setDisplay(options); if (options.raw !== undefined) showRaw = !!options.raw; if (!showRaw) { rawVisual.visible = false; rawComparison = null; } },
+    setDisplay(options) { visual.setDisplay(options); if (options.raw !== undefined) showRaw = !!options.raw; if (options.axes !== undefined) showAxes = !!options.axes; if (!showAxes) axisLines.visible = false; if (!showRaw) { rawVisual.visible = false; rawComparison = null; } },
     setMeshStyle(style) { visual.setMeshStyle(style); },
     setGrid({ color, opacity }) { if (color) grid.material.uniforms.color.value.set(color); if (Number.isFinite(opacity)) grid.material.uniforms.opacity.value = opacity; },
     /** Moves the drawing into `element` of `win` (a view window), or back to the page's viewer with no arguments. */

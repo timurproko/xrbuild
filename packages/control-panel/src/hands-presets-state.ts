@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '@app/runtime/core';
-import { correctionChoice } from './hand-correction-state.ts';
+import { correctionChoice, type CorrectionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
 import type { Manifest } from './projects.ts';
@@ -14,7 +14,7 @@ import type { HandProviderKey } from './hand-providers.ts';
  * `owner`: an app's own Custom values (the project id), hidden from every preset list: an edit or a deletion in that
  * app's Hands dialog lands there, so no other app's values and not the workspace's Custom values or choice move.
  */
-export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: MeshChoice; owner?: string }
+export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: CorrectionChoice; owner?: string }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId, APP_CUSTOM_HANDS } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
@@ -108,7 +108,7 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
 }
 /** One app operation's Hands choice, all from the same library read: `base` is the editable profile, used only while no preset is named. */
 export interface OperationHands {
-  presetId: string; presetName: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction: MeshChoice;
+  presetId: string; presetName: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction: CorrectionChoice;
   libraryRevision: string; baseRevision?: string;
 }
 /**

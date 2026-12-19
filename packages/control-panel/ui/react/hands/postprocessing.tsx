@@ -21,7 +21,7 @@ export interface MeshSetting {
 const flag = (kind: string, name: string): Record<string, string> => ({ [`data-${kind}-${name}`]: '' });
 
 /** The section's form. `correction` draws the filter layer (a colour swatch) instead of the hand mesh (colour and brightness). */
-export function PostprocessingForm({ correction }: { correction: boolean }): ReactNode {
+export function PostprocessingForm({ correction, swatchId = 'hands-correction-color' }: { correction: boolean; swatchId?: string }): ReactNode {
   const kind = correction ? 'correction' : 'mesh';
   const a = (name: string) => flag(kind, name);
   return (
@@ -42,7 +42,7 @@ export function PostprocessingForm({ correction }: { correction: boolean }): Rea
         </div>
         <div className="xrb-stack" {...a('fields')} />
         {correction
-          ? <div className="xrb-field-label">Color<span className="xrb-inline-icons"><button type="button" id="hands-correction-color" className="xrb-swatch" aria-label="Choose smoothing color" aria-haspopup="dialog" /></span></div>
+          ? <div className="xrb-field-label">Color<span className="xrb-inline-icons"><button type="button" id={swatchId} data-corrective-swatch="" className="xrb-swatch" aria-label="Choose corrected skeleton color" aria-haspopup="dialog" /></span></div>
           : (
             <div className="xrb-field-label">Mesh color
               <span className="hands-number-row">
@@ -91,5 +91,5 @@ export function SettingFields({ settings }: { settings: MeshSetting[] }): ReactN
   return settings.map(setting => <SettingField key={setting.key} setting={setting} />);
 }
 
-export const drawPostprocessingForm = (root: Element, correction: boolean) => drawInto(root, <PostprocessingForm correction={correction} />);
+export const drawPostprocessingForm = (root: Element, correction: boolean, swatchId?: string) => drawInto(root, <PostprocessingForm correction={correction} swatchId={swatchId} />);
 export const drawSettingFields = (fields: Element, settings: MeshSetting[]) => drawInto(fields, <SettingFields settings={settings} />);
