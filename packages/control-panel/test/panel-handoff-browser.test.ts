@@ -12,6 +12,7 @@ const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 
 test('approved warm handoff keeps the Apps document and reconnects its event stream once', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-browser' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const core = path.join(root, 'core');
   await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
@@ -44,6 +45,7 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
 
 test('approved warm handoff shows preparation failure while the old panel stays usable', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-failure-browser' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });

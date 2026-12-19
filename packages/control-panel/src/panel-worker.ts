@@ -4,7 +4,7 @@ import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { useDevelopmentIdentityStore } from './plugin-service.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
-import { log } from './env.ts';
+import { log, openLog } from './env.ts';
 
 let panel: PanelServer | null = null;
 let state: 'empty' | 'preparing' | 'prepared' | 'activating' | 'active' | 'stopping' = 'empty';
@@ -21,12 +21,14 @@ async function stop() {
   process.exit(0);
 }
 
+process.on('SIGINT', () => {});
 process.on('disconnect', () => { void stop(); });
 process.on('message', message => {
   void (async () => {
     const command = message as { type: string; options?: ServerOptions; message?: string; recoverInitial?: boolean };
     if (command.type === 'prepare' && state === 'empty' && command.options) {
       state = 'preparing';
+      openLog(false);
       panel = createServer(command.options);
       panel.panel.warmRestartEnabled = true;
       Object.assign(process.env, pluginEnvironment(panel.panel.repo));
