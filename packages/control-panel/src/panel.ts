@@ -4380,5 +4380,8 @@ ${target.identity.slug}`;
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
     await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {})]);
+    const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
+    if (closeFailure) throw new Error(closeFailure);
+    this.retainedServices.clear();
   }
 }
