@@ -174,8 +174,9 @@ import { digest, plainPath } from './package-content.ts';
 // hands.css (bundled for the setup view's look) re-targets the Hands header rule to a descendant selector and adds
 // `#hands-app { display: contents; }` for the element React draws the Hands page into, and one loading rule for the
 // header inside it; the rule's two selectors (.xrb-app-bar, .xrb-brand) are the only added markers (46 -> 48), none visible.
+// setup.mjs bundles workspace-layout.js, which also finds the header inside #hands-app; the bytes change, the markers do not (63).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['9b0c208d7b81956100681c3a5813fa584721f0c1c4c3f577a233db65c166bc4d', 63, 'ba7ec22196cdce18c483cfbab32a2a9b0ab6463bb8cf8580938607f86d641691'],
+  'setup.mjs': ['40376deeb11689004842022b40f0145cccd7529ae6ae8546076c448363aa5583', 63, '3f84eb276085f1feb62f91da8855eb974669d2f369c0fda9cafae966b191f377'],
   'design-system.css': ['d5077d2d2723ed8b3e2be7a6f559aab9e2012bcf045c4370b46c378e6a09fc1e', 1132, '20e13658e0b8de9aff35ad9d87270d4a2a77b89b7f006fbc3516f3be89cd2b62'],
   'style.css': ['da7b6a5423769214744446bc117f3ccfd826cb88811ff50d534ffab0637598e3', 87, '046f130d638ef67b41ea26c65fbbbfe68577351d961fd34b0b56d4c3d83379e4'],
   'hands.css': ['6640066b92b0be49825e4f0952e5dd318ae4e9f2d1b4e46a602c8dc2cb3ae38e', 48, '42712e07e753cd823e48a11e1b5cd674e14d4103463e0f9f1bcceda26cc0e0ba'],

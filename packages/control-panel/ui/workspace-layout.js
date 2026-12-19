@@ -2,7 +2,7 @@
 const mounted = new WeakMap();
 export function installWorkspaceLayout(doc = document) {
   if (mounted.has(doc)) return mounted.get(doc);
-  const win = doc.defaultView, header = doc.body?.querySelector(':scope > .xrb-app-bar, :scope > #hands-app > .xrb-app-bar');
+  const win = doc.defaultView, header = doc.body?.querySelector([':scope >', ':scope > #hands-app >'].map(from => `${from} .xrb-app-bar`).join());
   if (!header || !win?.ResizeObserver) return () => {};
   const update = () => {
     const value = `${header.getBoundingClientRect().height}px`;
