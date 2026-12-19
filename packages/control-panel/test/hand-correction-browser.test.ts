@@ -40,6 +40,48 @@ test('correction reuses layer controls, stays Off by default and saves without c
   });
 });
 
+// Intent: a saved format 1 preset opens on the Hands page as one Smoothing card with its saved values (XR2-50 layer-stack); an Off, empty or missing-module record never adds a second layer or breaks the page.
+const v1Library = (correction: object) => ({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, correction }] });
+async function openWithV1(t: import('node:test').TestContext, correction: object) {
+  const workspace = await temporaryDirectory(t, { prefix: 'correction-v1' }), core = path.resolve(import.meta.dirname, '../../..');
+  await fs.mkdir(path.join(workspace, 'config/hands'), { recursive: true });
+  await fs.writeFile(path.join(workspace, 'config/hands/presets.json'), JSON.stringify(v1Library(correction)));
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  return { port, workspace };
+}
+const smoothingKey = { owner: 'core', id: 'experimental-refiner' };
+test('a format 1 preset opens as one Smoothing card with its saved values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { port } = await openWithV1(t, { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } });
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
+    await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-layer-title]').textContent.trim()`), 'Smoothing');
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]').value`), '20');
+    assert.equal(await evaluate(`[...document.querySelectorAll('[data-correction-layer-title]')].filter(e => e.getClientRects().length > 0).length`), 1, 'one layer, no Constraints card');
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+test('a format 1 preset with correction Off keeps one switched-off card, no module adds none and a missing module shows one card marked missing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const cases = [{ correction: { version: 1, selected: smoothingKey, enabled: false, settings: {} }, cards: ['Smoothing'] }, { correction: { version: 1, selected: null, settings: {} }, cards: [] }, { correction: { version: 1, selected: { owner: 'workspace:gone', id: 'missing' }, settings: {} }, cards: ['workspace:gone/missing (missing)'] }];
+  for (const { correction, cards } of cases) {
+    const { port } = await openWithV1(t, correction);
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-layer-picker')`);
+      await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+      const shown = () => evaluate(`[...document.querySelectorAll('[data-correction-layer-title]')].filter(e => e.getClientRects().length > 0).map(e => e.textContent.trim())`) as Promise<string[]>;
+      for (let i = 0; i < 50 && JSON.stringify(await shown()) !== JSON.stringify(cards); i++) await sleep(100);
+      assert.deepEqual(await shown(), cards, JSON.stringify(correction));
+      await sleep(300);
+      assert.deepEqual(await shown(), cards, 'and it stays so');
+      if (cards[0] === 'Smoothing') assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-layer-enabled]').checked`), false);
+      await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    });
+  }
+});
+
 // Intent: Constraints works alone through its own card, with its six settings and a saved choice.
 test('the picker offers Constraints, its card shows the six settings and the choice saves', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'constraints-browser' }), core = path.resolve(import.meta.dirname, '../../..');
@@ -128,7 +170,35 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
     const after = await rows();
     assert.ok(after.includes('Smoothing') && !after.includes('Joint axes'), `Display falls back to Smoothing: ${after}`);
-    assert.deepEqual(((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner']);
+    const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id);
+    for (let i = 0; i < 100 && (await saved()).length !== 1; i++) await sleep(30);
+    assert.deepEqual(await saved(), ['experimental-refiner']);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
+// Intent: picking one skeleton layer while the other is still saving keeps both (add-layer-picker's adverse case).
+test('picking Constraints while Smoothing is still saving keeps both layers', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-race' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    // Each save is held open for 300 ms, so the second pick arrives while the first is certainly in flight.
+    await evaluate(`{const saved=window.fetch;window.inFlight=0;window.mostInFlight=0;window.fetch=async(url,options={})=>{if(options.method!=='PUT'||!String(url).includes('/api/hands/correction'))return saved(url,options);mostInFlight=Math.max(mostInFlight,++inFlight);try{await new Promise(r=>setTimeout(r,300));return await saved(url,options)}finally{inFlight--}};}`);
+    await evaluate(`{for(const [root,key] of [['#hands-correction-root','core/experimental-refiner'],['#hands-constraints-root','core/constraints']]){const select=document.querySelector(root+' [data-correction-selector]');select.value=key;select.dispatchEvent(new Event('change',{bubbles:true}));}}`);
+    let ids: string[] = [];
+    for (let i = 0; i < 150; i++) {
+      await sleep(40);
+      try { ids = ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? []; } catch { ids = []; }
+      if (ids.length === 2) break;
+    }
+    assert.deepEqual(ids, ['experimental-refiner', 'constraints']);
+    assert.equal(await evaluate('mostInFlight'), 1, 'the page sends one save at a time, so the second pick waits for the first');
+    await sleep(500);
+    assert.deepEqual(((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'and nothing is lost afterwards');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });

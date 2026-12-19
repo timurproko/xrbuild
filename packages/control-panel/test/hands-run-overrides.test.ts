@@ -103,6 +103,14 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   correction = { ...correction, ...await request('PUT', { presetId: oldId, selected: corrector, enabled: true, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
   assert.equal(sent.at(-1).correction.key, 'core/experimental-refiner'); assert.equal(panel.liveHands.deliveryState, 'applied', 'delivery consumes SDK correction evidence, not the request');
   await request('POST', { presetId: oldId, revision: correction.revision, runId: correction.delivery.runId }, '/api/hands/correction/retry');
+  // Intent (layer stack, Apps dialog): while the app runs, a layer is added to the run's copy and the workspace preset stays locked and unchanged.
+  const constraintsKey = { owner: 'core', id: 'constraints' };
+  await assert.rejects(() => request('PUT', { presetId: idle.presetId, layer: constraintsKey, selected: constraintsKey, values: {}, revision: idle.revision, registryRevision: correction.registryRevision }, '/api/hands/correction'), /controlling the running app/);
+  correction = { ...correction, ...await request('PUT', { presetId: oldId, layer: constraintsKey, selected: constraintsKey, enabled: true, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
+  assert.deepEqual(sent.at(-1).correction.layers.map((l: any) => l.key), ['core/experimental-refiner', 'core/constraints'], 'the run applies both layers, Smoothing first');
+  assert.deepEqual(correction.choice.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints']);
+  correction = { ...correction, ...await request('PUT', { presetId: oldId, layer: constraintsKey, selected: null, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
+  assert.deepEqual(sent.at(-1).correction.layers.map((l: any) => l.key), ['core/experimental-refiner'], 'removing the layer leaves the run with Smoothing only');
   await request('POST', { presetId: oldId, drawing: { mesh: false } }, '/api/hands/drawing');
   assert.equal(sent.at(-1).correction.key, 'core/experimental-refiner', 'drawing preserves correction descriptor');
   assert.equal(panel.liveHands.deliveryState, 'applied');

@@ -74,6 +74,36 @@ test('both layers spend one 2 ms allowance: Constraints, the later layer, is byp
   assert.deepEqual(states, ['bypassed', 'bypassed', 'failed', 'failed']);
 });
 
+// Intent: with both layers on, the joints a person sees keep to the Constraints limits, and Smoothing alone does not.
+test('the joints out of both layers keep to the Constraints limits that Smoothing alone breaks', () => {
+  const both = rig(), smoothed = rig(), solvedAlone = rig();
+  solvedAlone.ingress.configureCorrectionLayers([{ module: constraints }], () => 0);
+  both.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], () => 0);
+  smoothed.ingress.configureCorrectionLayers([{ module: pose }], () => 0);
+  // Solving joints that already keep to the limits moves them little, so how far the solver still moves a joint measures its limit violation.
+  const solver = constraints.create({ version: 1, settingsVersion: 1, settings: {} });
+  const solve = (hand: { id: number; handedness: -1 | 0 | 1; keypoints: readonly (readonly number[])[] }) => {
+    const out = solver.sample!({ token: 't', samplePageMs: 0, hands: [{ id: hand.id, handedness: hand.handedness, keypoints: hand.keypoints }] } as never) as { hands: { keypoints: number[][] }[] };
+    return Math.max(...out.hands[0].keypoints.flatMap((p, i) => [0, 1, 2].map(axis => Math.abs(p[axis]! - hand.keypoints[i]![axis]!))));
+  };
+  let checked = 0, brokenAlone = 0, worstBoth = 0, worstAlone = 0, worstSolo = 0;
+  frames.filter(f => f.hands.length === 1).forEach(f => {
+    const t = f.captureTimeMs + 5;
+    both.ingress.push('native', f, t); smoothed.ingress.push('native', f, t); solvedAlone.ingress.push('native', f, t);
+    const sa = solvedAlone.ingress.comparison(t + 1); if (sa) worstSolo = Math.max(worstSolo, solve({ id: 1, handedness: f.hands[0].handedness as 0 | 1, keypoints: sa.hands[0].correctedAdjustedKeypoints }));
+    const full = both.ingress.comparison(t + 1), one = smoothed.ingress.comparison(t + 1);
+    if (!full || !one) return;
+    checked++;
+    worstBoth = Math.max(worstBoth, solve({ id: 1, handedness: f.hands[0].handedness as 0 | 1, keypoints: full.hands[0].correctedAdjustedKeypoints }));
+    const alone = solve({ id: 1, handedness: f.hands[0].handedness as 0 | 1, keypoints: one.hands[0].correctedAdjustedKeypoints }); worstAlone = Math.max(worstAlone, alone); if (alone > 3e-3) brokenAlone++;
+  });
+  assert.ok(checked > 20, `${checked} frames checked`);
+  assert.ok(brokenAlone > 5, `${brokenAlone} frames where Smoothing alone breaks a limit`);
+  // The solver is not exactly idempotent (about 1.7 mm on this recording even alone), so the stack is held to Constraints alone, not to zero.
+  assert.ok(worstBoth <= worstSolo + 5e-4, `both layers leave ${worstBoth} m of limit violation, Constraints alone ${worstSolo} m`);
+  assert.ok(worstBoth < worstAlone / 3, `both layers ${worstBoth} m against Smoothing alone ${worstAlone} m`);
+});
+
 test('the viewer comparison with both layers draws the constrained joints and carries the joint rotations', () => {
   const r = rig();
   r.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], () => 0);
