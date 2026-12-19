@@ -94,7 +94,11 @@ export class HandFrameIngress {
     this.constraints?.close(); this.constraints = null; this.configuration++; this.offViewer = null;
     this.constraintsModule = module; this.constraintsSettingsVersion = settingsVersion;
     this.boundary();
-    if (module) this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {});
+    this.input.finalizer = null;
+    if (module) {
+      const stage = this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {});
+      this.input.finalizer = (id, handedness, keypoints, scores, capturePageMs) => stage.constrainCapture({ id, handedness, keypoints, scores }, capturePageMs);
+    }
   }
   private configureCorrectionStage(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
     if (this.closed || !module && !this.correction) return;
@@ -119,7 +123,6 @@ export class HandFrameIngress {
   silently<T>(work: () => T): T { return this.input.silently(work); }
   constructor(input: HandInput, policy: HandSourcePolicy, inputNow = () => performance.now()) {
     this.input = input; this.policy = policy; this.inputNow = inputNow;
-    this.input.finalizer = (id, handedness, keypoints, scores, capturePageMs) => this.constraints?.constrainCapture({ id, handedness, keypoints, scores }, capturePageMs) ?? null;
     this.stopRetirement = input.on(event => {
       if (event.type === 'lost' && !this.resettingInput) {
         this.constraints?.retireIdentity(event.hand.id);
@@ -138,7 +141,7 @@ export class HandFrameIngress {
       effective = processed;
     }
     const prepared = prepareHandFrame(effective, this.profile);
-    if (this.correction && this.offViewerWanted) {
+    if ((this.correction || this.constraints) && this.offViewerWanted) {
       this.offViewer ??= new HandInput();
       this.offViewer.push(prepareHandFrame(frame, this.profile), capturePageMs);
     }
@@ -151,6 +154,7 @@ export class HandFrameIngress {
   }
   /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
   comparison(samplePageMs = this.inputNow()) {
+    if (!this.correction && this.constraints) return this.constraintsComparison(samplePageMs);
     const stage = this.correction, input = stage?.captureInput, output = stage?.output;
     if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
     const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
@@ -161,6 +165,24 @@ export class HandFrameIngress {
       id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: output.hands[i].keypoints,
       rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(correctedAdjusted.hands[i].keypoints),
       provenance: output.hands[i].provenance,
+      offKeypoints: ((k) => k ? points(k) : null)(off.find(o => o.id === h.id)?.keypoints),
+    }))) });
+  }
+  /** Constraints alone: the provider's frame against the joints the layer made of the newest capture. */
+  private constraintsComparison(samplePageMs: number) {
+    const stage = this.constraints, raw = stage?.raw;
+    if (!stage || !raw?.hands.length) return null;
+    const captured = raw.hands.map(h => stage.constrainedCapture(h.id));
+    const first = captured[0];
+    if (captured.some(c => !c) || !first || !this.input.hasCapture(first.capturePageMs, samplePageMs)) return null;
+    const rawAdjusted = prepareHandFrame(raw, this.profile);
+    const points = (values: readonly Vec3[]) => Object.freeze(values.map(p => Object.freeze([...p] as Vec3)));
+    this.offViewerWanted = true;
+    const off = this.offViewer?.sample(samplePageMs) ?? [];
+    return Object.freeze({ token: first.token, capturePageMs: first.capturePageMs, hands: Object.freeze(raw.hands.map((h, i) => Object.freeze({
+      id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: captured[i]!.keypoints,
+      rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(captured[i]!.keypoints),
+      provenance: captured[i]!.provenance,
       offKeypoints: ((k) => k ? points(k) : null)(off.find(o => o.id === h.id)?.keypoints),
     }))) });
   }
@@ -193,5 +215,5 @@ export class HandFrameIngress {
     });
   }
   reset(now = this.inputNow(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.constraints?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = this.inputNow()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.constraints?.close(); this.constraints = null; this.reset(now, 'stop'); }
+  close(now = this.inputNow()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.constraints?.close(); this.constraints = null; this.input.finalizer = null; this.reset(now, 'stop'); }
 }

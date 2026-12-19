@@ -20,6 +20,8 @@ export class HandCorrectionStage {
   private sides = new Map<number, number>();
   /** Post-filter only: the newest joint rotations per hand, from the newest capture constrained. */
   private rotations = new Map<number, readonly CorrectionQuaternion[]>();
+  /** Post-filter only: each hand's newest constrained capture joints, which the viewer's comparison draws as the corrected skeleton. */
+  private constrained = new Map<number, { keypoints: Vec3[]; provenance: CheckedCorrectionCapture['hands'][number]['provenance'] }>();
   private references = new Map<number, Map<number, { at: number; supported: boolean[] }>>();
   private token: CorrectionToken = { provider: 'unstarted', epoch: 'unstarted', sequence: 0, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 0 };
   private readonly boundary: () => void;
@@ -138,9 +140,13 @@ export class HandCorrectionStage {
       if (result.hands[0].provenance.some(p => p.kind === 'held')) throw new Error('Invalid held reference');
       this.failures = 0; this.state = { state: 'active', reason: '', failures: 0, status: result.status, durationMs };
       if (result.hands[0].rotations) this.rotations.set(hand.id, result.hands[0].rotations);
-      return result.hands[0].keypoints.map(p => [...p] as Vec3);
+      const keypoints = result.hands[0].keypoints.map(p => [...p] as Vec3);
+      this.constrained.set(hand.id, { keypoints, provenance: result.hands[0].provenance });
+      return keypoints;
     } catch { this.fail(); return null; }
   }
+  /** Post-filter only: the newest capture the layer constrained for a hand, with the capture time and token it belongs to. */
+  constrainedCapture(id: number) { const c = this.constrained.get(id); return c ? { ...c, token: this.token, capturePageMs: this.capture } : null; }
   /** Post-filter only: the joints shown at `samplePageMs`, each hand constrained; null keeps them as they are. */
   constrainSample(hands: readonly { id: number; handedness: -1 | 0 | 1; keypoints: readonly (readonly number[])[] }[], samplePageMs: number): Map<number, Vec3[]> | null {
     if (this.policy !== 'post-filter' || !this.instance || this.failures >= 3 || this.state.state === 'failed' || !hands.length) return null;
@@ -174,14 +180,14 @@ export class HandCorrectionStage {
   /** Called by SDK retirement, not inferred only from the most recent packet's hand set. */
   retireIdentity(handId: number): boolean {
     if (!this.sides.delete(handId)) return false;
-    this.references.delete(handId); this.rotations.delete(handId); this.output = null; this.input = null;
+    this.references.delete(handId); this.rotations.delete(handId); this.constrained.delete(handId); this.output = null; this.input = null;
     if (this.state.state !== 'failed') this.invokeReset('identity', handId);
     return true;
   }
   reset(reason: CorrectionReset['reason'] = 'epoch'): void {
     const recovery = reason === 'epoch' || reason === 'source' || reason === 'configuration' || reason === 'stop';
     // Loss/geometry clears temporal data, never re-enters a latched module's callbacks.
-    if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.rotations.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
+    if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.rotations.clear(); this.constrained.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
     this.owner = ''; this.epoch = '';
     if (recovery) {
       if (this.instance) { this.failures = 0; this.state = { state: 'off', reason: '', failures: 0 }; }

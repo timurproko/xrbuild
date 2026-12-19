@@ -10,7 +10,7 @@ export interface ConstraintsSettings {
   dipFollowsPip: number;
   /** Treat the thumb's knuckle and end joint as hinges too. */
   thumbHinges: boolean;
-  /** 0 treats the fingertip like any other joint, 1 holds it where it was measured. */
+  /** 0 weights the fingertip half as much as the joint behind it, 1 weights it ten times as much and holds it where it was measured. */
   fingertipHold: number;
 }
 export const CONSTRAINTS_DEFAULTS: Readonly<ConstraintsSettings> = Object.freeze({

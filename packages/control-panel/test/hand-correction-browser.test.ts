@@ -40,6 +40,25 @@ test('correction reuses layer controls, stays Off by default and saves without c
   });
 });
 
+// Intent: Constraints works alone through today's picker, with its six settings and a saved choice.
+test('the picker offers Constraints, its card shows the six settings and the choice saves', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'constraints-browser' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/constraints"]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/constraints"]').textContent`), 'Constraints');
+    await evaluate(`{const select=document.querySelector('[data-correction-selector]');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
+    const state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).selected, { owner: 'core', id: 'constraints' });
+    const labels = await evaluate(`[...document.querySelectorAll('#hands-correction-root label, #hands-correction-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
+    for (const label of ['Finger hinge', 'Joint limits', 'Spread limit', 'DIP follows PIP', 'Thumb hinges', 'Fingertip hold']) assert.ok(labels.includes(label), `${label} in ${labels}`);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
 test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'correction-compare' }), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });

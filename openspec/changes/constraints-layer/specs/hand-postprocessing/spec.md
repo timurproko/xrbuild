@@ -2,7 +2,7 @@
 
 ### Requirement: Extensible experimental correction module
 
-The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with eight declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default.
+The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with seven declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default.
 
 #### Scenario: First available module
 - **WHEN** the person explicitly selects Smoothing in a compatible live consumer
@@ -28,7 +28,7 @@ The shared registration path SHALL expose Smoothing as an engine that owns smoot
 
 ### Requirement: Constraints module
 
-The core module `core/constraints` SHALL declare `post-filter` and fix bone orientations on the joints it is given. The wrist, the knuckles and the thumb base SHALL stay where they were. Each finger SHALL be solved in a frame made from the palm frame turned by that finger's own MCP spread and flex, never from its bent bones; the thumb frame SHALL be the palm frame with a fixed opposition turn. Joint positions SHALL keep the incoming bone lengths. A finger with an unmeasured joint and a hand with an unmeasured palm SHALL keep their incoming joints. The module SHALL return 21 unit rotations per hand, which the runtime keeps. A plugin declaring `post-filter` SHALL be refused.
+The core module `core/constraints` SHALL declare `post-filter` and fix bone orientations on the joints it is given. The wrist, the knuckles and the thumb base SHALL stay where they were, and joint positions SHALL keep the incoming bone lengths. A plugin declaring `post-filter` SHALL be refused.
 
 #### Scenario: Sideways and backward bends
 - **WHEN** Constraints runs on the rig recording after Off or after Smoothing
@@ -45,3 +45,15 @@ The core module `core/constraints` SHALL declare `post-filter` and fix bone orie
 #### Scenario: Failure
 - **WHEN** Constraints throws, runs over the 2 ms allowance or fails three times
 - **THEN** the hand shows as if the layer were Off, and the third failure keeps it off until reset
+
+### Requirement: Constraints frames and rotations
+
+Each finger SHALL be solved in a frame made from the palm frame turned by that finger's own MCP spread and flex, never from its bent bones, and the thumb frame SHALL be the palm frame with a fixed opposition turn. A finger with an unmeasured joint and a hand with an unmeasured palm SHALL keep their incoming joints. The module SHALL return 21 unit rotations per hand, which the runtime keeps.
+
+#### Scenario: Unmeasured joint
+- **WHEN** one joint of a finger was not measured
+- **THEN** that finger keeps its incoming joints and the other fingers are still solved
+
+#### Scenario: Rotations
+- **WHEN** Constraints solves a hand
+- **THEN** each of the 21 rotations is a unit quaternion whose hinge axis is square to its bone

@@ -77,3 +77,66 @@ test('a layer slower than the 2 ms allowance is bypassed', () => {
   run(slow, (_, shown) => shown.forEach(h => assert.deepEqual(keypoints(h), shownOff[n++])));
   assert.equal(slow.ingress.constraintsStage!.state.state, 'failed');
 });
+
+test('with two hands in view, a hand whose finger was not measured keeps that finger when shown', () => {
+  const side = (f: (typeof frames)[number]) => {
+    const h = f.hands[0], mirrored = { ...h, id: 2, handedness: 0 as const, keypoints: h.keypoints.map(p => [-p[0], p[1], p[2]] as [number, number, number]) };
+    const scores = [...h.scores]; scores[7] = 0;
+    return { ...f, hands: [{ ...h, scores }, mirrored] };
+  };
+  const off = rig(null), on = rig(constraints), shownOff: number[][][] = [];
+  const both = (r: ReturnType<typeof rig>, each: (shown: ReturnType<HandInput['sample']>) => void) => frames.forEach(f => {
+    const t = f.captureTimeMs + 5; r.ingress.push('native', side(f), t); each(r.ingress.sample(t + 8));
+  });
+  both(off, shown => shownOff.push(...shown.map(keypoints)));
+  let n = 0;
+  both(on, shown => shown.forEach(h => {
+    const base = shownOff[n++];
+    if (h.id !== 2) for (const j of [5, 6, 7, 8]) assert.deepEqual(keypoints(h)[j], base[j], `index joint ${j}`);
+  }));
+  assert.ok(n > 100);
+});
+
+test('Smoothing then Constraints: the layer runs on the joints Smoothing made, at capture and when shown', async () => {
+  const pose = (await import('../src/hand-correction-pose.ts')).default;
+  const alone = rig(null), both = rig(constraints);
+  alone.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureConstraints(constraints, {}, () => 0);
+  const smoothed: number[][][] = [];
+  run(alone, (_, shown) => shown.forEach(h => smoothed.push(keypoints(h))));
+  let n = 0, changed = 0;
+  const solver = new HandConstraintSolver(), settings = constraintsSettings({});
+  run(both, (_, shown) => shown.forEach(h => {
+    const base = smoothed[n++], got = keypoints(h);
+    assert.deepEqual(got[0], base[0]);
+    if (!near(got, base)) changed++;
+    const again = solver.solve(got as [number, number, number][], h.handedness !== 'left', Array(21).fill(true), settings)!;
+    assert.ok(Math.hypot(again.positions[24] - got[8][0], again.positions[25] - got[8][1], again.positions[26] - got[8][2]) < 5e-3, 'the shown fingertip already sits where the layer puts it');
+  }));
+  assert.ok(changed > 20, `${changed} frames changed`);
+  assert.equal(both.ingress.constraintsStage!.state.state, 'active');
+});
+
+test('the appear event carries the constrained joints', () => {
+  const off = rig(null), on = rig(constraints), seen = (r: ReturnType<typeof rig>) => { const out: number[][][] = []; r.input.on(e => { if (e.type === 'appear') out.push(keypoints({ keypoints: e.hand.rawKeypoints })); }); run(r, () => {}); return out; };
+  const a = seen(off), b = seen(on);
+  assert.equal(a.length, 1); assert.equal(b.length, 1);
+  assert.ok(!near(a[0], b[0]), 'the first capture differs from the unconstrained one');
+  const solved = new HandConstraintSolver().solve(a[0] as [number, number, number][], true, Array(21).fill(true), constraintsSettings({}))!;
+  assert.ok(near(b[0], Array.from({ length: 21 }, (_, j) => [solved.positions[3 * j], solved.positions[3 * j + 1], solved.positions[3 * j + 2]])));
+});
+
+test('with Constraints alone the viewer comparison pairs the provider joints with the constrained ones and the Off joints', () => {
+  const on = rig(constraints), solver = new HandConstraintSolver(), settings = constraintsSettings({});
+  let pairs = 0;
+  run(on, (t) => {
+    const c = on.ingress.comparison(t + 8);
+    if (!c) return;
+    for (const h of c.hands) {
+      const solved = solver.solve(h.rawAdjustedKeypoints as [number, number, number][], h.handedness !== 0, Array(21).fill(true), settings)!;
+      assert.ok(h.correctedAdjustedKeypoints.some((p, j) => Math.hypot(p[0] - h.rawAdjustedKeypoints[j][0], p[1] - h.rawAdjustedKeypoints[j][1], p[2] - h.rawAdjustedKeypoints[j][2]) > 1e-5));
+      assert.ok(solved.solved[8] === 1);
+      if (h.offKeypoints) pairs++;
+    }
+  });
+  assert.ok(pairs > 40, `${pairs} comparisons carried the Off joints`);
+});

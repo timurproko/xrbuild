@@ -227,7 +227,7 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
   return out;
 }
 
-/** This capture's own constrained pose (learned lengths, palm shape, hinge), anchored on the tracked wrist and not filtered. */
+/** This capture's own constrained pose (learned lengths and palm shape), anchored on the tracked wrist and not filtered. */
 export function captureJoints(st: PoseState, trackedWrist: V3, s: PoseCorrectorSettings): V3[] {
   const joints = poseJoints({ ...st, origin: st.measuredOrigin, rotation: st.measuredRotation, shape: st.measuredShape, dirs: st.measuredDirs, followedLength: st.measuredLength }, 0, s);
   const shift = sub(trackedWrist, joints[0]);

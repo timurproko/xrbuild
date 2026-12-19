@@ -59,7 +59,7 @@ to 0.4 %; that work now belongs to Constraints, which also acts after Off.
 
 The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
 
-- **Still jitter** is 0.299 mm on the rig against 0.29 mm. Without prediction it is 0.280 mm.
+- **Still jitter** is 0.301 mm on the rig against 0.29 mm. Without prediction it is 0.282 mm.
 - **Display error at 30 ms lead** is 5.81 mm against 5.5 mm.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
@@ -129,7 +129,8 @@ Bone lengths are preserved to rounding. A left hand gives the mirror image of th
   60.6° and 39.5°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
   axis of two near-parallel bones flips. The bench asserts at most a quarter of the input's step.
 - **Cost** per hand per call through the stage is 0.048 ms mean at capture and 0.048 ms at display (p95 0.074 ms), which
-  meets 0.05 ms for either call and not for both together. The solver alone takes 0.017 to 0.025 ms; the rest is the
+  meets 0.05 ms for one call. After Off a hand makes three calls per frame (the raw and the filtered joints at capture,
+  and the shown joints at display; after Smoothing the capture call runs once), so about 0.14 ms per hand per frame. The solver alone takes 0.017 to 0.025 ms; the rest is the
   contract's input validation.
 
 ### Differences from the plan this was built on

@@ -60,17 +60,17 @@ test('a mirrored left hand gives the mirror of the right hand answer, the thumb 
   }
 });
 
-test('each joint rotation is a unit quaternion with its hinge axis square to the bone', () => {
+test('each joint rotation, the knuckles and thumb base included, is a unit quaternion with its hinge axis square to its bone', () => {
   for (const h of hands.filter((_, i) => i % 40 === 0)) {
     const r = solver.solve(h.k, h.right, h.supported, settings)!, out = points(r);
     for (let j = 0; j < 21; j++) {
       const q = Array.from(r.rotations.slice(4 * j, 4 * j + 4));
       assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-6, `norm of joint ${j}`);
-      if (!r.solved[j] || j % 4 === 0 && j > 0) continue;
+      if (j === 0 || j % 4 === 0) continue;
       const bone = rotate(q, [0, 1, 0]), hinge = rotate(q, [1, 0, 0]);
       assert.ok(Math.abs(dot(bone, hinge)) < 1e-6);
       const next = sub(out[j + 1], out[j]);
-      if (j % 4 !== 0) assert.ok(dot(bone, next) / len(next) > .999, `joint ${j} bone axis follows its bone`);
+      assert.ok(dot(bone, next) / len(next) > .999, `joint ${j} bone axis follows its bone`);
     }
   }
 });

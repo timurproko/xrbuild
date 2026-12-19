@@ -39,7 +39,6 @@ const module: HandCorrectionModule = {
           measured.set(hand.id, supported);
           return solveHand(hand.id, hand.handedness, hand.keypoints, supported);
         });
-        for (const id of [...measured.keys()]) if (!input.hands.some(h => h.id === id)) measured.delete(id);
         return { version: 1, token: input.token, hands, status: 'converged' };
       },
       sample({ token, samplePageMs, hands }): CorrectionSampleOutput {

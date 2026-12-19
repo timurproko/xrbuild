@@ -5,7 +5,7 @@
  * rotations (flex, then sideways) at the knuckle and at each hinge, which is exactly enough to describe any bone
  * direction, so the measured pose is the starting point and damped least squares only trades the joint limits, the
  * hinge, the DIP coupling and the fingertip hold against each other (a few iterations, a 6x6 solve per chain).
- * Plain typed arrays and no allocation per call. Lengths are those of the incoming joints, so scale never matters.
+ * Plain typed arrays, with small per-call objects (ranges, penalties) left to the allocator: the measured cost is 0.017 to 0.025 ms per hand. Lengths are those of the incoming joints, so scale never matters.
  */
 import type { ConstraintsSettings } from './hand-constraints-settings.ts';
 
