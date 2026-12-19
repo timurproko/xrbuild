@@ -679,7 +679,8 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
+      // A detached Windows host can be stopped cleanly by the replacement after forced panel recovery.
+      host = spawn(req.hostExe, args, { detached: process.platform === 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
       const child = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
