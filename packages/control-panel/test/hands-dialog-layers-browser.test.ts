@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { IMPORT_MAP, serveUiFile } from './helpers/ui-files.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('the Hands dialog Layers tab adds and removes a filter and a hand mesh like the Hands page', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
@@ -13,12 +14,9 @@ test('the Hands dialog Layers tab adds and removes a filter and a hand mesh like
       const pathname = new URL(req.url!, 'http://localhost').pathname;
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css"><dialog open class="xrb-dialog hands-adjust-dialog" style="width:420px"><section class="xrb-sidebar-section"><div class="hands-adjust-mesh xrb-stack" id="layers"></div></section></dialog>'); return;
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css"><dialog open class="xrb-dialog hands-adjust-dialog" style="width:420px"><section class="xrb-sidebar-section"><div class="hands-adjust-mesh xrb-stack" id="layers"></div></section></dialog>'); return;
       }
-      const file = path.resolve(ui, '.' + pathname);
-      if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
-      res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css');
-      res.end(await fs.readFile(file));
+      await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }
   });
   server.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));

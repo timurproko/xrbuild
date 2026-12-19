@@ -2,6 +2,7 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { IMPORT_MAP, serveUiFile } from './ui-files.ts';
 import { withBrowser } from '../browser-fixture.ts';
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
@@ -13,12 +14,9 @@ export async function withPostprocessing(run: (browser: Browser) => Promise<void
       const pathname = new URL(req.url!, 'http://localhost').pathname;
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
       }
-      const file = path.resolve(ui, '.' + pathname);
-      if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
-      res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css');
-      res.end(await fs.readFile(file));
+      await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }
   });
   server.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));

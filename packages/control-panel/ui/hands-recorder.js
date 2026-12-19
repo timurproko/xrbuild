@@ -43,11 +43,13 @@ export function createProviderRecording({ producer, format, onComplete = () => {
   };
 }
 
-/** Live PR supplies producer + format {validate(document), replay(document,{view}) -> disposer}. */
+/**
+ * Live PR supplies producer + format {validate(document), replay(document,{view}) -> disposer}.
+ * `actions` holds the controls react/hands/recorder.tsx draws.
+ */
 export function mountProviderRecorder({ actions, status, view, restoreProfile = () => {} }) {
   let capture = null, producer = null, format = null, documentFormat = null, document = null, saved = true, stopReplay = null, replayBusy = false, disposed = false, disposeLifecycle = null;
   const events = new AbortController(), signal = events.signal;
-  actions.innerHTML = '<button type="button" data-record hidden>Start recording</button><button type="button" data-save hidden>Export</button><button type="button" data-replay hidden>Replay</button><button type="button" data-import hidden>Import hand session</button><input type="file" data-file accept=".xrbhands,.json" hidden>';
   const $ = selector => actions.querySelector(selector);
   const say = text => { status.textContent = text; };
   function refresh() {

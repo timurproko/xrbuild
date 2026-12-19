@@ -134,7 +134,7 @@ test('the Hands gear in an app Settings opens the preset Transform and Display a
   assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
   assert.match(app, /projectRunning\(selected\(\)\) \? request\('GET', null, '\/api\/hands'\)/);
-  const hands = await fs.readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
+  const hands = await fs.readFile(new URL('../ui/react/hands/display.tsx', import.meta.url), 'utf8');
   assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
 });
 
