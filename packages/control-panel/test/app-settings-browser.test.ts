@@ -120,7 +120,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       const app = `document.querySelector('#projects [data-id="${id}"]')`;
       await navigate(f.server.url, `!!${app}`);
       await evaluate(`${app}.click()`);
-      await until(() => evaluate(`!!${slider}?.getClientRects().length`), 'App settings visible');
+      await until(() => evaluate(`!!${slider}?.getClientRects().length && document.body.dataset.panelLoaded !== undefined`), 'App settings visible');
     };
     const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${number}.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
     const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
@@ -232,7 +232,7 @@ test('App slider number drafts survive project refresh and late rejection; a val
     };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-    await until(`!!${number}?.closest('.app-settings-card') && !${number}.disabled`);
+    await until(`!!${number}?.closest('.app-settings-card') && !${number}.disabled && document.body.dataset.panelLoaded !== undefined`);
     await evaluate(`(() => {
       const actual = window.fetch;
       window.writes = [];
@@ -304,7 +304,7 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
     const launcher = `document.querySelector('#projects [data-id="launcher"]')`;
     await navigate(f.server.url, `!!${launcher}`);
     await evaluate(`${launcher}.click()`);
-    await until(`!!${volume} && !${button}.disabled && window.appsEvents?.readyState === EventSource.OPEN`, 'app settings and event stream are ready');
+    await until(`!!${volume} && !${button}.disabled && window.appsEvents?.readyState === EventSource.OPEN && document.body.dataset.panelLoaded !== undefined`, 'app settings and event stream are ready');
     await evaluate(`${volume}.focus(); ${volume}.select();`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
@@ -343,7 +343,7 @@ test('a rejected App number shows one sentence-cased error drawn by the card, wi
     };
     await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
     await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
-    await until(`!!${volume}`, 'the App card shows Volume');
+    await until(`!!${volume} && document.body.dataset.panelLoaded !== undefined`, 'the App card shows Volume');
     await evaluate(`${volume}.focus(); ${volume}.select();`);
     await key('Backspace', 'Backspace', 8);
     await evaluate(`${volume}.blur()`);
@@ -426,7 +426,7 @@ test('text App inputs commit once on blur or Enter, preserve spaces and reject a
     const open = async (id: string) => {
       await navigate(f.server.url, `!!document.querySelector('[data-id="${id}"]')`);
       await evaluate(`document.querySelector('[data-id="${id}"]').click()`);
-      await until(`!!${caption}?.getClientRects().length`, 'text settings visible');
+      await until(`!!${caption}?.getClientRects().length && document.body.dataset.panelLoaded !== undefined`, 'text settings visible');
     };
     const type = async (selector: string, text: string) => {
       await evaluate(`(() => { const input = ${selector}; input.focus(); input.select(); })()`);

@@ -6266,7 +6266,8 @@ void projectDataReady.then(async () => {
   await Promise.all([loadPackages(), loadHost(), loadPanelFreshness()]);
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
-  // The reads above each redraw the detail view, which takes focus from a field the person is already using; this marks the last.
+  // Marks the end of the startup reads. Browser tests wait on it before typing: until then a redraw (loadHost's plugin
+  // read, or the call above) can take focus from a field already in use, which XR2-46 tracks.
   document.body.dataset.panelLoaded = '';
 }).catch(report);
 const initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
