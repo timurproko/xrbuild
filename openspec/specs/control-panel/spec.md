@@ -416,7 +416,7 @@ Restart and confirmed Quit SHALL refuse active desktop setup, installs, Rebuild 
 
 #### Scenario: Requests during a restart
 - **WHEN** a page request is refused with the restarting response or cannot reach the restarting panel
-- **THEN** no error dialog, Retry or Failed status appears and the page reloads when the panel returns
+- **THEN** no error dialog, Retry or Failed status appears and the page resumes or reloads when the panel returns
 
 #### Scenario: Confirmed Quit during Rebuild
 - **WHEN** Quit is requested with confirmation while Rebuild is active

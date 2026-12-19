@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "Unchanged pages keep their document; other pages reload with scroll, focus and typed text restored.",
     "A failed or over-30-second restart shows a notice with Restart and Close; a running app still asks first."
   ],
-  "archiveDigest": "7426d80830d94ab759127c2968a21abba573c12e201789071b16beb606af89df",
-  "specDigest": "56f698b2e0fe0028062831347141b4dd09063a09a151fbb16bb9a56c86ea6a2e",
+  "archiveDigest": "a6812afd87bb1c3d942e88f22eb3989430e01710798aafb4e5c72d4a374bc4cd",
+  "specDigest": "dc91d57d0624aba651c7734cc53f67f8fc71928caf290181e6fb9019b851335c",
   "tasksDigest": "6af467705d24f31f98e24a2901f2701bc67f42339b2d4aaa19569b0e3037910d",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
