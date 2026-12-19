@@ -630,13 +630,14 @@ Some things stay on purpose:
 - A destination tracked by Git, or in a checkout Git cannot read, is never replaced.
 - The core's `.cache/native-deps` downloads keep their own owner.
 
-On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
-visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
-same hidden, cancellable process runner. Updating launcher code requires a clean Quit and relaunch of the wrapper;
-a normal in-panel Restart intentionally replaces only its serving child and keeps the snapshot lease.
+On Windows, the launcher starts the panel front and its serving workers hidden without creating a new visible
+console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the same
+hidden, cancellable process runner. A normal in-panel Restart replaces the serving worker while the front and wrapper
+keep the snapshot lease. The wrapper still accepts exit code 75 from an older serving child. Changes to the front or
+wrapper itself require Quit and a fresh launch.
 
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
-then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
+then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and replaces the serving worker.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
 An explicit Restart follows a responsive snapshot preparer's real named step (shown on the status-bar
 label's hover) even if initial provisioning takes longer than 30 seconds. Only an explicit preparation failure or a
@@ -661,8 +662,13 @@ loaded with equals the new panel's and the page registered `document.xrbPanelRes
 keeps its document, opens its event stream again and reads its data again (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
 typed but not saved) to `sessionStorage`, reloads, and restores it once the startup reads settle (`page-loading.js`).
-A restart that would stop a running app still asks first. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
-workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
+A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards
+HTTP, event streams and WebSocket upgrades to a private worker, preserving the public Host and Origin checks. A
+replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
+requests and drains admitted requests before the old worker rechecks activity, closes its services and exits. Only then
+does the replacement activate. If preparation fails, the old worker stays available and the label becomes a failure
+notice. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning or an
+explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
@@ -763,7 +769,8 @@ Its header comment lists the cases, options and output format; speed changes com
 `XRB_REBUILD_SCOPE=units` to measure the development panel's per-package fingerprints; the header names the scope. It runs
 plain Rebuild's recipe (the native step only when it is outdated), including the panel's in-place `plugin services
 reload` after application components, and once per run times a `panel restart` (a new panel process until its first
-`/api/panel` answer; `XRB_BENCH_RESTART=0` skips it), the cost that reload saves; the measured results of each speed change are in
+`/api/panel` answer) and a warm handoff gap (last old ping to first replacement ping, with failed probes counted).
+`XRB_BENCH_RESTART=0` skips both; the measured results of each speed change are in
 its OpenSpec design file.
 
 ### Development reload of the panel UI
