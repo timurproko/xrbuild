@@ -28,10 +28,10 @@ Measured on `packages/sdk/test/data/rig-2026-10-08.hands` (79 s, 3,403 samples) 
 
 | Hands layer | Rigid palm only (before) | Per-bone (after) |
 | --- | ---: | ---: |
-| None (default SDK filter and prediction) | 40.0 mm | 22.9 mm |
+| None (default rigid-frame filter and prediction) | 30.5 mm | 16.5 mm |
 | Smoothing | 27.0 mm | 7.8 mm |
 
-Same replay, median of the largest gap at rest (wrist speed under 0.03 m/s): 2.4 → 2.0 mm with no layer and 1.9 → 1.0 mm with Smoothing. The median frame-to-frame shape change above 0.4 m/s rises slightly (no layer 2.2 → 2.9 mm, Smoothing 0.9 → 1.0 mm) because the mesh now follows the skeleton's own finger motion; the default filter's per-coordinate wobble is a separate source (see the Smoothing layer).
+Same replay, median of the largest gap at rest (wrist speed under 0.03 m/s): 1.6 → 1.2 mm with no layer and 1.9 → 1.0 mm with Smoothing. The median frame-to-frame shape change above 0.4 m/s rises slightly (no layer 1.4 → 2.2 mm, against 1.6 mm for a fresh fit of every frame; Smoothing 0.9 → 1.0 mm) because the mesh now follows the skeleton's own finger motion. The no-layer rows use the default filter, which keeps the skeleton's shape (`rigid: true`); with the previous per-coordinate filter (`rigid: false`) the same replay gave 40.0 → 22.9 mm.
 
 This is an offline replay with modelled timing, not a headset capture.
 
