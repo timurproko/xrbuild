@@ -7,7 +7,8 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-// Intent: the layer once called Corrective skeleton is now named Smoothing, and presets saved before the rename still select it with their values.
+// Intent: the layer once called Corrective skeleton is now named Smoothing, and presets saved before the rename still select it with their values;
+// Finger hinge moved to Constraints, so a version 1 saved choice loses that one value and nothing else.
 test('a preset saved before the rename still selects core/experimental-refiner, shown as Smoothing with its values intact', async t => {
   const root = await temporaryDirectory(t, { prefix: 'smoothing-rename' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   await fs.mkdir(core); await fs.mkdir(path.join(workspace, 'config/hands'), { recursive: true });
@@ -22,7 +23,10 @@ test('a preset saved before the rename still selects core/experimental-refiner, 
   assert.equal(response.status, 200);
   const snapshot = await response.json() as any;
   assert.deepEqual(snapshot.choice.selected, { owner: 'core', id: 'experimental-refiner' });
-  assert.deepEqual(snapshot.choice.settings['core/experimental-refiner'], { version: 1, values: { predictionMs: 20, outlierRejection: false, fingerHinge: 0.25 } });
+  assert.deepEqual(snapshot.choice.settings['core/experimental-refiner'], { version: 2, values: { predictionMs: 20, outlierRejection: false } });
   const plugin = snapshot.plugins.find((p: any) => p.owner === 'core' && p.id === 'experimental-refiner');
-  assert.equal(plugin.label, 'Smoothing'); assert.equal(plugin.declaration.label, 'Smoothing'); assert.equal(plugin.declaration.settingsVersion, 1);
+  assert.equal(plugin.label, 'Smoothing'); assert.equal(plugin.declaration.label, 'Smoothing'); assert.equal(plugin.declaration.settingsVersion, 2);
+  const layer = snapshot.plugins.find((p: any) => p.owner === 'core' && p.id === 'constraints');
+  assert.equal(layer.label, 'Constraints'); assert.equal(layer.declaration.settingsVersion, 1);
+  assert.deepEqual(layer.declaration.settings.map((d: any) => d.key), ['fingerHinge', 'jointLimits', 'spreadLimit', 'dipFollowsPip', 'thumbHinges', 'fingertipHold']);
 });

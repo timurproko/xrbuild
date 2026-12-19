@@ -41,16 +41,23 @@ export interface CorrectionJointProvenance {
   /** Present only for held coordinates; does not replace acquisition evidence. */
   readonly heldFrom?: { readonly sequence: number; readonly capturePageMs: number };
 }
+export type CorrectionQuaternion = readonly [number, number, number, number];
 export interface CorrectionPoseHand {
   readonly id: number;
   readonly handedness: -1 | 0 | 1;
   readonly keypoints: readonly CorrectionPoint[];
   readonly provenance: readonly CorrectionJointProvenance[];
+  /** Optional: one unit rotation (x, y, z, w) per joint in the keypoints' space, kept by the runtime beside the positions. */
+  readonly rotations?: readonly CorrectionQuaternion[];
 }
-export type CorrectionFilteringPolicy = 'owns-smoothing' | 'pre-filter';
+/**
+ * owns-smoothing and pre-filter modules sit before the SDK input; post-filter modules (core only) run on the final
+ * joints, after the SDK filter or after an owns-smoothing module, and see capture poses and predicted display poses.
+ */
+export type CorrectionFilteringPolicy = 'owns-smoothing' | 'pre-filter' | 'post-filter';
 export type CorrectionOutcome = 'converged' | 'stalled' | 'budget-exhausted' | 'insufficient-measurements';
 export function correctionFilteringPolicy(value: unknown = 'owns-smoothing'): CorrectionFilteringPolicy {
-  if (value !== 'owns-smoothing' && value !== 'pre-filter') throw new Error('Invalid hand correction filtering policy');
+  if (value !== 'owns-smoothing' && value !== 'pre-filter' && value !== 'post-filter') throw new Error('Invalid hand correction filtering policy');
   return value;
 }
 export interface CorrectionUnavailable {
@@ -68,6 +75,8 @@ export interface CorrectionCaptureOutput {
 export interface CorrectionSampleRequest {
   readonly token: CorrectionToken;
   readonly samplePageMs: number;
+  /** Post-filter modules only: the joints shown at this time, which the module returns constrained. */
+  readonly hands?: readonly { readonly id: number; readonly handedness: -1 | 0 | 1; readonly keypoints: readonly CorrectionPoint[] }[];
 }
 export interface CorrectionSampleOutput extends CorrectionCaptureOutput {
   /** Target pose time only. Acquisition ages still refer to the original supported capture. */
@@ -164,7 +173,7 @@ function checkedPose(input: CorrectionCaptureInput, value: unknown, predicted: b
   if (value.version !== 1 || !tokenKeys.every(k => resultToken[k] === input.token[k]) || !items(value.hands, input.hands.length)) return fail();
   const hands = value.hands.map((raw, i) => {
     if (!object(raw)) return fail();
-    keys(raw, ['id', 'handedness', 'keypoints', 'provenance']);
+    keys(raw, ['id', 'handedness', 'keypoints', 'provenance', 'rotations']);
     const source = input.hands[i], id = identity(raw);
     if (id.id !== source.id || id.handedness !== source.handedness || !items(raw.keypoints, 21) || !items(raw.provenance, 21)) return fail();
     const keypoints = raw.keypoints.map(point);
@@ -186,7 +195,15 @@ function checkedPose(input: CorrectionCaptureInput, value: unknown, predicted: b
       } else if (v.heldFrom !== undefined) return fail();
       return Object.freeze({ kind: v.kind, reason: v.reason, residualM: v.residualM, ...(heldFrom ? { heldFrom } : {}) }) as CorrectionJointProvenance;
     });
-    return Object.freeze({ ...id, keypoints: Object.freeze(keypoints), provenance: Object.freeze(provenance), displacementM: Object.freeze(displacementM) });
+    let rotations: readonly CorrectionQuaternion[] | undefined;
+    if (raw.rotations !== undefined) {
+      if (!items(raw.rotations, 21)) return fail();
+      rotations = Object.freeze(raw.rotations.map(q => {
+        if (!items(q, 4) || !q.every(finite) || Math.abs(Math.hypot(...(q as number[])) - 1) > 1e-3) return fail();
+        return Object.freeze([q[0], q[1], q[2], q[3]] as [number, number, number, number]);
+      }));
+    }
+    return Object.freeze({ ...id, keypoints: Object.freeze(keypoints), provenance: Object.freeze(provenance), displacementM: Object.freeze(displacementM), ...(rotations ? { rotations } : {}) });
   });
   return Object.freeze({ version: 1, token: resultToken, hands: Object.freeze(hands), ...(value.status === undefined ? {} : { status: value.status as CorrectionOutcome }) });
 }

@@ -12,17 +12,18 @@ Correction stays off by default. Definitions of the shared metrics are in [the s
 2. The pose is the wrist, the palm's rotation, the knuckles in the palm frame and 15 world-space bone directions. The
    palm is one rigid body: its pose is the best fit of a learned palm shape to six measured points, and a point more than
    3 cm from that fit is dropped and the palm is fit again.
-3. Constraints: bone lengths (learned by the shared bone-length learner, blended with this frame's measured length by
-   **Bone length lock**), palm shape (**Palm rigidity**) and a hinge projection of the middle and end finger joints and the
-   thumb end joint (**Finger hinge**).
+3. Constraints on the skeleton's size and shape: bone lengths (learned by the shared bone-length learner, blended with
+   this frame's measured length by **Bone length lock**) and palm shape (**Palm rigidity**). Finger hinges and joint
+   limits are not here: they moved to the separate [Constraints layer](#constraints-measured-results).
 4. One Euro filters on the wrist vector, the palm rotation and each unit bone direction (**Palm steadiness**,
    **Finger steadiness**, **Responsiveness**).
 5. Sampling predicts the pose to the display time (**Prediction**, 0 to 50 ms) with window-style velocity gating, and never
    re-derives lengths from the predicted points. **Outlier rejection** turns the gate off.
 
-All eight settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset.
+All seven settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset.
 Defaults: steadiness 1.5 Hz for palm and fingers, responsiveness 1, prediction 50 ms, bone length lock 0.75, palm
-rigidity 0.3, finger hinge 0.5, outlier rejection on.
+rigidity 0.3, outlier rejection on. Smoothing settings version 2 dropped **Finger hinge**; a saved version 1 choice is
+migrated by removing that one value.
 
 ## Reproduction
 
@@ -37,28 +38,29 @@ Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants
 
 ## Quality (distances in mm, bone variation in percent)
 
-| Recording / metric | SDK, correction Off | Smoothing | Hinge 0 |
-| --- | --- | --- | --- |
-| Rig still jitter | 0.291 | 0.299 | 0.301 |
-| Rig angle jumps | 18 | 10 | 11 |
-| Rig median bone variation | 7.7 | 3.6 | 3.6 |
-| Rig sideways bend over 15° | 6.3 % | 0.4 % | 6.7 % |
-| Rig still distance, worst joint group | 1.1 | 4.5 | 4.5 |
-| Rig display error with 30 ms lead | 4.50 | 7.13 | 5.81 |
-| Touch still jitter | 0.561 | 1.30 | 1.28 |
-| Touch angle jumps | 0 | 0 | 0 |
-| Touch sideways bend over 15° | 7.1 % | 0.0 % | 6.9 % |
-| Touch still distance, worst joint group | 2.3 | 3.8 | 3.5 |
+| Recording / metric | SDK, correction Off | Smoothing |
+| --- | --- | --- |
+| Rig still jitter | 0.291 | 0.301 |
+| Rig angle jumps | 18 | 11 |
+| Rig median bone variation | 7.7 | 3.6 |
+| Rig sideways bend over 15° (knuckle line) | 6.3 % | 6.7 % |
+| Rig still distance, worst joint group | 1.1 | 4.5 |
+| Rig display error with 30 ms lead | 4.50 | 5.81 |
+| Touch still jitter | 0.561 | 1.275 |
+| Touch angle jumps | 0 | 0 |
+| Touch sideways bend over 15° (knuckle line) | 7.1 % | 6.9 % |
+| Touch still distance, worst joint group | 2.3 | 3.5 |
 
-Hinge 0 removes the sideways-bend constraint, which is why its sideways fraction is the provider's and its lag is lower:
-the hinge projection costs about 1.3 mm of display error at a 30 ms lead.
+Smoothing no longer straightens the fingers, so its sideways fraction is the provider's. Before version 2 the engine's
+default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm) and brought sideways bend
+to 0.4 %; that work now belongs to Constraints, which also acts after Off.
 
 ## Targets that were not met
 
 The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
 
 - **Still jitter** is 0.299 mm on the rig against 0.29 mm. Without prediction it is 0.280 mm.
-- **Display error at 30 ms lead, hinge 0** is 5.81 mm against 5.5 mm. At the default hinge it is 7.13 mm.
+- **Display error at 30 ms lead** is 5.81 mm against 5.5 mm.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
   toward its high-water mark. The defaults are 0.75 and 0.3 instead.
@@ -71,3 +73,71 @@ The module's own cost is about 0.015 ms mean per hand for `process` and under 0.
 (`packages/sdk/test/hand-refiner-cost.ts` now also times `display`). Run through the cost harness, which restarts the stage whenever the set of hands changes, the same stream reports 0.29 ms
 mean and 0.45 ms P95 per hand. That is about twenty times the direct measurement and the cause was not found, so the
 mean target of 0.1 ms is met by the direct measurement only. The 2 ms allowance and its failure latch are unchanged.
+
+## Constraints: measured results
+
+Constraints is a separate layer (`core/constraints`) that fixes bone orientations on the final joints: after Smoothing, or
+after the SDK filter when Smoothing is not selected. It runs at capture, so gestures, apps, recordings and meshes see
+it, and again on every shown frame's predicted joints. The wrist, the knuckles and the thumb base never move; each
+finger's middle and end joints are rebuilt from solved angles at the incoming bone lengths.
+
+Each finger has a frame, the palm frame (handedness-aware, from the wrist and the index, middle and pinky knuckles)
+turned by that finger's own MCP spread and flex, never built from its bent bones. The thumb frame is the palm frame with a
+fixed opposition turn. The solver is damped least squares over six angles per finger (MCP flex and spread, PIP flex and
+side, DIP flex and side) for three iterations, started from the angles measured in the incoming joints. Penalty rows carry
+the soft limits (MCP flex -30 to 90°, spread within the **Spread limit** and shrinking to half at 90° flex, PIP -5 to
+110°, DIP -10 to 90°), the pull of DIP toward two thirds of PIP (**DIP follows PIP**) and the removal of side angles
+(**Finger hinge**). PIP, DIP and the fingertip are the targets; the fingertip's weight comes from **Fingertip hold**. A hard
+stop 8° beyond a soft limit holds after the last iteration. The thumb has two angles at its base joint, one at its knuckle
+and one at its end joint (**Thumb hinges**), in the frame whose rest direction and hinge axis were measured on the rig.
+The 21 joint rotations of each hand are kept in the runtime beside the positions.
+
+Defaults: Finger hinge 1, Joint limits on, Spread limit 20°, DIP follows PIP 0.3, Thumb hinges on, Fingertip hold 1.
+
+### Reproduction
+
+```sh
+node --test packages/sdk/test/hand-constraints-bench.test.ts
+node packages/sdk/test/hand-constraints-cost.ts
+```
+
+The bench replays the rig recording (3,403 right-hand frames) with Off and with Smoothing, applies the layer through the
+stage's display call and measures each finger in its own frame (`fingerFrameMetrics`, beside the knuckle-line
+`sidewaysBend`). Fractions are over finger samples; `reference` for distance is the same shown frame without the layer.
+
+### Results
+
+| Metric (rig) | Target | Off, input | Off + Constraints | Smoothing, input | Smoothing + Constraints |
+| --- | --- | --- | --- | --- | --- |
+| Side angle over 15° | at most 0.5 % | 5.29 % | 0.02 % | 5.51 % | 0.02 % |
+| DIP backward over 20° | 0 | 0.43 % | 0 | 1.35 % | 0 |
+| MCP spread over 30° | 0 | 3.38 % | 0 | 3.06 % | 0 |
+| DIP more than 30° from 2/3 PIP | at most 10 % | 14.06 % | 0.01 % | 20.89 % | 0.04 % |
+| Fingertips moved p50 / p95 (mm) | 2 / 6 | | 0.06 / 4.75 | | 0.07 / 4.55 |
+| All finger joints moved p50 / p95 (mm) | | | 2.30 / 9.38 | | 2.29 / 10.70 |
+| Still-tip jitter, mean second difference (mm) | no worse than input | 0.230 | 0.239 | 0.287 | 0.298 |
+| Thumb hinge-axis step p95 while straight (°) | 5 | 60.6 | 6.3 | 39.5 | 5.8 |
+
+Bone lengths are preserved to rounding. A left hand gives the mirror image of the right hand's answer.
+
+### Targets that were not met
+
+- **Still-tip jitter** is about 4 % above the input (0.239 against 0.230 mm; 0.298 against 0.287 mm). A tip held at a limit
+  follows the clamp, which adds a kink to a path that was noise. Raising the fingertip weight to 30 did not help and
+  pushed sideways bend over the target. The bench asserts at most 5 % above the input.
+- **Thumb axis step while straight** is 6.3° after Off and 5.8° after Smoothing against 5°; the unconstrained thumb steps
+  60.6° and 39.5°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
+  axis of two near-parallel bones flips. The bench asserts at most a quarter of the input's step.
+- **Cost** per hand per call through the stage is 0.048 ms mean at capture and 0.048 ms at display (p95 0.074 ms), which
+  meets 0.05 ms for either call and not for both together. The solver alone takes 0.017 to 0.025 ms; the rest is the
+  contract's input validation.
+
+### Differences from the plan this was built on
+
+- The Jacobian is analytic, from each joint's rotation axis, and the solve is 6 by 6, not a 9 by 4 system. The start is the
+  angles measured in the incoming joints, which is the warm start without state, so a lost frame cannot leave a stale start.
+- A hard stop 8° past the soft limits was added; soft limits alone left up to 0.13 % of DIP joints bent back past 20°.
+- Side angles are part of the model (six angles per finger) so that **Finger hinge** can scale them.
+- The thumb's rest direction and hinge axis are constants in palm coordinates, taken from the rig recording's medians.
+- Gestures and the SDK's raw keypoints now carry the constrained joints when the layer is on. The SDK's prediction velocity
+  uses the unconstrained previous joints so a clamp never reads as motion.

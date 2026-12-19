@@ -1,6 +1,7 @@
 import { correctionCaptureInput, correctionProcessOutput, correctionSampleOutput, correctionFilteringPolicy, HAND_CORRECTION_ALLOWANCE_MS,
   type HandCorrectionModule, type HandCorrectionInstance, type CorrectionCaptureInput, type CheckedCorrectionCapture, type CorrectionReset, type CorrectionToken } from './hand-correction.ts';
 import type { HandsMessage, Vec3 } from './protocol.ts';
+import type { CorrectionQuaternion } from './hand-correction.ts';
 
 export interface CorrectionContext { provider: string; epoch: string; sequence?: number; mappingUncertaintyMs?: number | null }
 export interface CorrectionState { state: 'off' | 'active' | 'bypassed' | 'failed'; reason: string; failures: number; status?: string; durationMs?: number }
@@ -17,6 +18,8 @@ export class HandCorrectionStage {
   private owner = '';
   private epoch = '';
   private sides = new Map<number, number>();
+  /** Post-filter only: the newest joint rotations per hand, from the newest capture constrained. */
+  private rotations = new Map<number, readonly CorrectionQuaternion[]>();
   private references = new Map<number, Map<number, { at: number; supported: boolean[] }>>();
   private token: CorrectionToken = { provider: 'unstarted', epoch: 'unstarted', sequence: 0, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 0 };
   private readonly boundary: () => void;
@@ -64,9 +67,10 @@ export class HandCorrectionStage {
     if ([...present.keys()].some(id => !this.sides.has(id) && this.hasTrack(id))) this.boundary();
     this.sides = present;
     this.output = null; this.input = null;
-    this.raw = structuredClone(frame);
+    // A post-filter module never rewrites the frame, so the stage reads it in place instead of copying every frame.
+    this.raw = this.policy === 'post-filter' ? frame : structuredClone(frame);
     if (!frame.hands.length) { this.reset('identity'); return this.raw ?? frame; }
-    if (!this.instance || this.failures >= 3 || this.state.state === 'failed') return this.raw;
+    if (!this.instance || this.failures >= 3 || this.state.state === 'failed' || this.policy === 'post-filter') return this.raw;
     try {
       const previous = this.references;
       this.input = correctionCaptureInput({ version: 1, token: this.token, capturePageMs, arrivalPageMs: this.now(), mappingUncertaintyMs: context.mappingUncertaintyMs ?? null,
@@ -114,8 +118,49 @@ export class HandCorrectionStage {
       return this.poseFrame(result.hands);
     } catch { this.fail(); return null; }
   }
+  /**
+   * Post-filter only: one hand's joints at capture, after the SDK filter or after Smoothing. Returns the constrained
+   * joints, or null to keep the incoming ones (module bypassed, latched, or it had nothing to say about this hand).
+   */
+  constrainCapture(hand: { id: number; handedness: number; keypoints: readonly (readonly number[])[]; scores: readonly number[] }, capturePageMs: number): Vec3[] | null {
+    if (this.policy !== 'post-filter' || !this.instance || this.failures >= 3 || this.state.state === 'failed') return null;
+    try {
+      const input = correctionCaptureInput({ version: 1, token: this.token, capturePageMs, arrivalPageMs: this.now(), mappingUncertaintyMs: null,
+        providerCaptureMs: this.raw?.captureTimeMs ?? capturePageMs, providerPublicationMs: this.raw?.hostTimeMs ?? capturePageMs,
+        hands: [{ id: hand.id, handedness: hand.handedness, keypoints: hand.keypoints, observations: hand.scores.map(score => {
+          const supported = Number.isFinite(score) && score > 0;
+          return { score: Number.isFinite(score) ? score : null, supported, supportedCapturePageMs: supported ? capturePageMs : null };
+        }) }] });
+      const start = this.now(), result = correctionProcessOutput(input, this.instance.process(input));
+      const durationMs = this.now() - start;
+      if (durationMs > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if ('available' in result) return null;
+      if (result.hands[0].provenance.some(p => p.kind === 'held')) throw new Error('Invalid held reference');
+      this.failures = 0; this.state = { state: 'active', reason: '', failures: 0, status: result.status, durationMs };
+      if (result.hands[0].rotations) this.rotations.set(hand.id, result.hands[0].rotations);
+      return result.hands[0].keypoints.map(p => [...p] as Vec3);
+    } catch { this.fail(); return null; }
+  }
+  /** Post-filter only: the joints shown at `samplePageMs`, each hand constrained; null keeps them as they are. */
+  constrainSample(hands: readonly { id: number; handedness: -1 | 0 | 1; keypoints: readonly (readonly number[])[] }[], samplePageMs: number): Map<number, Vec3[]> | null {
+    if (this.policy !== 'post-filter' || !this.instance || this.failures >= 3 || this.state.state === 'failed' || !hands.length) return null;
+    try {
+      const capture = Number.isFinite(this.capture) ? this.capture : samplePageMs;
+      const input = correctionCaptureInput({ version: 1, token: this.token, capturePageMs: capture, arrivalPageMs: this.now(), mappingUncertaintyMs: null,
+        providerCaptureMs: this.raw?.captureTimeMs ?? capture, providerPublicationMs: this.raw?.hostTimeMs ?? capture,
+        hands: hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, observations: h.keypoints.map(() => ({ score: 1, supported: true, supportedCapturePageMs: capture })) })) });
+      const start = this.now(), result = correctionSampleOutput(input, this.instance.sample({ token: this.token, samplePageMs, hands: input.hands }), samplePageMs);
+      if (this.now() - start > HAND_CORRECTION_ALLOWANCE_MS) throw new Error('overrun');
+      if (result.hands.some(h => h.provenance.some(p => p.kind === 'held'))) throw new Error('Invalid held reference');
+      this.failures = 0; this.state = { ...this.state, state: 'active', failures: 0 };
+      return new Map(result.hands.map(h => [h.id, h.keypoints.map(p => [...p] as Vec3)]));
+    } catch { this.fail(); return null; }
+  }
+  /** Post-filter only: the newest 21 joint rotations (x, y, z, w; the keypoints' space) of a hand, kept in the runtime. */
+  jointRotations(handId: number): readonly CorrectionQuaternion[] | undefined { return this.rotations.get(handId); }
   private transition(active: boolean): void {
-    if ((this.state.state === 'active') !== active) this.boundary();
+    // A post-filter stage runs inside the SDK's own push, which a boundary would reset mid-frame; it never changes the pose's owner.
+    if (this.policy !== 'post-filter' && (this.state.state === 'active') !== active) this.boundary();
   }
   private fail(): void {
     this.transition(false); this.output = null; this.failures++;
@@ -129,14 +174,14 @@ export class HandCorrectionStage {
   /** Called by SDK retirement, not inferred only from the most recent packet's hand set. */
   retireIdentity(handId: number): boolean {
     if (!this.sides.delete(handId)) return false;
-    this.references.delete(handId); this.output = null; this.input = null;
+    this.references.delete(handId); this.rotations.delete(handId); this.output = null; this.input = null;
     if (this.state.state !== 'failed') this.invokeReset('identity', handId);
     return true;
   }
   reset(reason: CorrectionReset['reason'] = 'epoch'): void {
     const recovery = reason === 'epoch' || reason === 'source' || reason === 'configuration' || reason === 'stop';
     // Loss/geometry clears temporal data, never re-enters a latched module's callbacks.
-    if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
+    if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.rotations.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
     this.owner = ''; this.epoch = '';
     if (recovery) {
       if (this.instance) { this.failures = 0; this.state = { state: 'off', reason: '', failures: 0 }; }

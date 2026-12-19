@@ -56,6 +56,10 @@ export class HandFrameIngress {
   private correction: HandCorrectionStage | null = null;
   private correctionModule: HandCorrectionModule | null = null;
   private correctionSettingsVersion = 0;
+  /** The post-filter layer (Constraints): runs on the final joints, after the SDK filter or after the correction above. */
+  private constraints: HandCorrectionStage | null = null;
+  private constraintsModule: HandCorrectionModule | null = null;
+  private constraintsSettingsVersion = 0;
   private configuration = 0;
   private epoch = 0;
   private geometry = 0;
@@ -66,9 +70,33 @@ export class HandFrameIngress {
   private readonly stopRetirement: () => void;
   onReset: (() => void) | null = null;
   providerIdentity: string | null = null;
-  get correctionState(): CorrectionState { return this.correction?.state ?? { state: 'off', reason: '', failures: 0 }; }
+  get correctionState(): CorrectionState { return (this.correction ?? this.constraints)?.state ?? { state: 'off', reason: '', failures: 0 }; }
   get correctionStage() { return this.correction; }
+  /** The post-filter layer's stage, whose joint rotations and state are read from here. */
+  get constraintsStage() { return this.constraints; }
+  /**
+   * Chooses the one correction a picker offers. A post-filter module runs as the constraints layer on its own; any
+   * other module replaces both layers, as selecting it always has.
+   */
   configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
+    if (module?.filteringPolicy === 'post-filter') {
+      if (this.correction) this.configureCorrectionStage(null);
+      this.configureConstraints(module, settings, now, settingsVersion);
+      return;
+    }
+    this.configureConstraints(null);
+    this.configureCorrectionStage(module, settings, now, settingsVersion);
+  }
+  /** Sets or clears the constraints layer alone, leaving the smoothing or pre-filter correction as it is. */
+  configureConstraints(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
+    if (this.closed || !module && !this.constraints) return;
+    if (module && module === this.constraintsModule && settingsVersion === this.constraintsSettingsVersion && this.constraints?.configure(settings)) return;
+    this.constraints?.close(); this.constraints = null; this.configuration++; this.offViewer = null;
+    this.constraintsModule = module; this.constraintsSettingsVersion = settingsVersion;
+    this.boundary();
+    if (module) this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {});
+  }
+  private configureCorrectionStage(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
     if (this.closed || !module && !this.correction) return;
     // Same module and settings schema: only values changed, so keep the hands, learned data and filters.
     if (module && module === this.correctionModule && settingsVersion === this.correctionSettingsVersion && this.correction?.configure(settings)) return;
@@ -91,9 +119,11 @@ export class HandFrameIngress {
   silently<T>(work: () => T): T { return this.input.silently(work); }
   constructor(input: HandInput, policy: HandSourcePolicy, inputNow = () => performance.now()) {
     this.input = input; this.policy = policy; this.inputNow = inputNow;
+    this.input.finalizer = (id, handedness, keypoints, scores, capturePageMs) => this.constraints?.constrainCapture({ id, handedness, keypoints, scores }, capturePageMs) ?? null;
     this.stopRetirement = input.on(event => {
-      if (event.type === 'lost' && !this.resettingInput && this.correction?.retireIdentity(event.hand.id)) {
-        this.onReset?.(); this.generation++;
+      if (event.type === 'lost' && !this.resettingInput) {
+        this.constraints?.retireIdentity(event.hand.id);
+        if (this.correction?.retireIdentity(event.hand.id)) { this.onReset?.(); this.generation++; }
       }
     }, true);
   }
@@ -101,6 +131,7 @@ export class HandFrameIngress {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
     // Off deliberately remains the original path: no correction capture copy or callback.
     let effective = frame;
+    if (this.constraints && this.constraints.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry) === false) return false;
     if (this.correction) {
       const processed = this.correction.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
       if (processed === false) return false;
@@ -112,8 +143,8 @@ export class HandFrameIngress {
       this.offViewer.push(prepareHandFrame(frame, this.profile), capturePageMs);
     }
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
-    const corrected = this.correction?.output;
-    if (corrected) this.input.push(prepared, capturePageMs, { policy: this.correction!.policy,
+    const corrected = this.correction?.output, policy = this.correction?.policy;
+    if (corrected && policy && policy !== 'post-filter') this.input.push(prepared, capturePageMs, { policy,
       held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
     else this.input.push(prepared, capturePageMs, undefined, observation);
     return true;
@@ -134,6 +165,18 @@ export class HandFrameIngress {
     }))) });
   }
   sample(samplePageMs: number, observe?: HandObservationSink): Hand[] {
+    const shown = this.sampleCorrected(samplePageMs, observe), layer = this.constraints;
+    if (!layer || !shown.length) return shown;
+    const constrained = layer.constrainSample(shown.map(h => ({ id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1, keypoints: h.keypoints })), samplePageMs);
+    if (!constrained) return shown;
+    return shown.map(h => {
+      const keypoints = constrained.get(h.id);
+      if (!keypoints) return h;
+      const a = keypoints[4], b = keypoints[8];
+      return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
+    });
+  }
+  private sampleCorrected(samplePageMs: number, observe?: HandObservationSink): Hand[] {
     const stage = this.correction, hands = this.input.sample(samplePageMs, stage ? undefined : observe);
     if (!stage?.output || stage.policy !== 'owns-smoothing' || !hands.length) return hands;
     const sampled = stage.sample(samplePageMs);
@@ -149,6 +192,6 @@ export class HandFrameIngress {
       return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
     });
   }
-  reset(now = this.inputNow(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = this.inputNow()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
+  reset(now = this.inputNow(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.constraints?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
+  close(now = this.inputNow()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.constraints?.close(); this.constraints = null; this.reset(now, 'stop'); }
 }
