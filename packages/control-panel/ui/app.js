@@ -6266,6 +6266,8 @@ void projectDataReady.then(async () => {
   await Promise.all([loadPackages(), loadHost(), loadPanelFreshness()]);
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
+  // The reads above each redraw the detail view, which takes focus from a field the person is already using; this marks the last.
+  document.body.dataset.panelLoaded = '';
 }).catch(report);
 const initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
 await Promise.race([initialContentReady, legacyDiscovery]);
