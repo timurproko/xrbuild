@@ -26,6 +26,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
     assert.ok(seen.has('/sdk/launch-parameters.js'), 'source policy includes its bounded launch-compatibility helper');
     assert.ok(seen.has('/sdk/native-channel.js'), 'the shared channel includes its document-bound native transport');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
+    assert.ok(seen.has('/sdk/hand-mesh-skin.js'), 'the per-bone mesh skinning module is in the checked browser closure');
     assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
     for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-pose', 'hand-correction-kernel', 'hand-correction-settings', 'hand-correction-pose-settings', 'hand-joint-gate', 'hand-refiner-math', 'hand-rigid-filter'])
       assert.ok(seen.has(`/sdk/${name}.js`), 'the correction ingress and lazy registration closure coexist with mesh retention');
