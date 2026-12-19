@@ -41,3 +41,34 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
     assert.equal(after.dialog, false);
   });
 });
+
+test('approved warm handoff shows preparation failure while the old panel stays usable', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-failure-browser' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
+  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar`);
+    const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+    const plugin = path.join(workspace, 'plugins', 'station');
+    await fs.mkdir(plugin, { recursive: true });
+    await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+    await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+    await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+    await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
+    await evaluate(`window.__failureMarker = true; import('/navigation.js').then(m => m.restartPanelInPlace(location.origin))`);
+    const notice = await evaluate(`(()=>{const n=document.querySelector('[data-toast-id="panel-restart-failed"]');return { text:n?.textContent, label:document.querySelector('[data-status-reloading]')?.hidden, marker:window.__failureMarker, restarting:!!document.xrbPanelRestarting };})()`);
+    assert.match(notice.text, /Restart failed/);
+    assert.match(notice.text, /hard link/);
+    assert.equal(notice.label, true);
+    assert.equal(notice.marker, true);
+    assert.equal(notice.restarting, false);
+    const after = await fetch(`${origin}/api/ping`).then(response => response.json());
+    assert.equal(after.instanceId, before.instanceId);
+    assert.equal((await fetch(`${origin}/api/panel`)).status, 200);
+  });
+});
