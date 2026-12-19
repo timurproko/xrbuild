@@ -170,7 +170,7 @@ export class HandCorrectionStage {
   }
   private fail(): void {
     this.transition(false); this.output = null; this.failures++;
-    this.invokeReset('failure'); this.references.clear();
+    this.invokeReset('failure'); this.references.clear(); this.rotations.clear(); this.constrained.clear();
     this.state = { state: this.failures >= 3 ? 'failed' : 'bypassed', reason: this.failures >= 3 ? 'Correction failed; using raw skeleton' : 'Correction bypassed; using raw skeleton', failures: this.failures };
   }
   private invokeReset(reason: CorrectionReset['reason'], handId?: number): void {

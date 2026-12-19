@@ -101,7 +101,9 @@ test('Smoothing then Constraints: the layer runs on the joints Smoothing made, a
   const pose = (await import('../src/hand-correction-pose.ts')).default;
   const alone = rig(null), both = rig(constraints);
   alone.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureCorrection(pose, {}, () => 0); both.ingress.configureConstraints(constraints, {}, () => 0);
-  const smoothed: number[][][] = [];
+  const smoothed: number[][][] = [], appeared = { alone: [] as number[][][], both: [] as number[][][] };
+  const watch = (r: ReturnType<typeof rig>, into: number[][][]) => r.input.on(e => { if (e.type === 'appear') into.push(keypoints({ keypoints: e.hand.rawKeypoints })); });
+  watch(alone, appeared.alone); watch(both, appeared.both);
   run(alone, (_, shown) => shown.forEach(h => smoothed.push(keypoints(h))));
   let n = 0, changed = 0;
   const solver = new HandConstraintSolver(), settings = constraintsSettings({});
@@ -114,6 +116,9 @@ test('Smoothing then Constraints: the layer runs on the joints Smoothing made, a
   }));
   assert.ok(changed > 20, `${changed} frames changed`);
   assert.equal(both.ingress.constraintsStage!.state.state, 'active');
+  assert.equal(appeared.alone.length, 1); assert.equal(appeared.both.length, 1);
+  const atCapture = solver.solve(appeared.alone[0] as [number, number, number][], true, Array(21).fill(true), settings)!;
+  assert.ok(near(appeared.both[0], Array.from({ length: 21 }, (_, j) => [atCapture.positions[3 * j], atCapture.positions[3 * j + 1], atCapture.positions[3 * j + 2]])), 'the joints events carry are Smoothing\'s, constrained');
 });
 
 test('the appear event carries the constrained joints', () => {
@@ -125,18 +130,32 @@ test('the appear event carries the constrained joints', () => {
   assert.ok(near(b[0], Array.from({ length: 21 }, (_, j) => [solved.positions[3 * j], solved.positions[3 * j + 1], solved.positions[3 * j + 2]])));
 });
 
-test('with Constraints alone the viewer comparison pairs the provider joints with the constrained ones and the Off joints', () => {
-  const on = rig(constraints), solver = new HandConstraintSolver(), settings = constraintsSettings({});
-  let pairs = 0;
+test('with Constraints alone the viewer comparison pairs the provider joints with the constrained capture and the Off joints', () => {
+  const on = rig(constraints), captured: number[][][] = [];
+  on.input.on(e => { if (e.type === 'appear') captured.push(keypoints({ keypoints: e.hand.rawKeypoints })); });
+  let first: ReturnType<HandFrameIngress['comparison']> = null, withOff = 0;
   run(on, (t) => {
     const c = on.ingress.comparison(t + 8);
     if (!c) return;
-    for (const h of c.hands) {
-      const solved = solver.solve(h.rawAdjustedKeypoints as [number, number, number][], h.handedness !== 0, Array(21).fill(true), settings)!;
-      assert.ok(h.correctedAdjustedKeypoints.some((p, j) => Math.hypot(p[0] - h.rawAdjustedKeypoints[j][0], p[1] - h.rawAdjustedKeypoints[j][1], p[2] - h.rawAdjustedKeypoints[j][2]) > 1e-5));
-      assert.ok(solved.solved[8] === 1);
-      if (h.offKeypoints) pairs++;
-    }
+    first ??= c;
+    if (c.hands.every(h => h.offKeypoints)) withOff++;
   });
-  assert.ok(pairs > 40, `${pairs} comparisons carried the Off joints`);
+  assert.equal(captured.length, 1);
+  assert.ok(near(keypoints({ keypoints: first!.hands[0].correctedAdjustedKeypoints }), captured[0]), 'the corrected side is the capture the input events carried');
+  assert.ok(!near(keypoints({ keypoints: first!.hands[0].rawAdjustedKeypoints }), captured[0]), 'and differs from the unconstrained provider joints');
+  assert.ok(withOff > 40, `${withOff} comparisons carried the Off joints`);
+});
+
+test('after the three-failure latch the layer keeps no rotations or constrained capture from before it failed', () => {
+  let calls = 0;
+  const failing: HandCorrectionModule = { filteringPolicy: 'post-filter', create: (init) => {
+    const inner = constraints.create(init);
+    return { ...inner, process(c) { if (++calls > 4) throw new Error('late failure'); return inner.process(c); }, sample(c) { if (calls > 4) throw new Error('late failure'); return inner.sample(c); } };
+  } };
+  const r = rig(failing);
+  run(r, () => {});
+  const stage = r.ingress.constraintsStage!;
+  assert.equal(stage.state.state, 'failed');
+  assert.equal(stage.jointRotations(0), undefined);
+  assert.equal(stage.constrainedCapture(0), null);
 });
