@@ -261,7 +261,7 @@ function mountViewPreferences() {
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
-  // The corrective skeleton's colour is a viewer preference (this browser only): it tells the corrected skeleton apart
+  // Smoothing's colour is a viewer preference (this browser only): it tells the corrected skeleton apart
   // from the provider's own, which keeps the preset's colours. Apps draw only the corrected skeleton, in preset colours.
   const correctiveSwatch = $('hands-correction-color');
   if (correctiveSwatch) {

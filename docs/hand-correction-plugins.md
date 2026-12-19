@@ -30,7 +30,7 @@ In owns-smoothing mode, display samples are checked separately (their predicted 
 age/grace and cannot refresh provider scores/support. A failed sample uses the retained current raw capture after
 safe reset, once, without rerunning process or manufacturing additional gesture captures.
 
-The **Corrective skeleton** (id `experimental-refiner`) is a pose-space engine that declares `owns-smoothing`: it filters
+The **Smoothing** (id `experimental-refiner`) is a pose-space engine that declares `owns-smoothing`: it filters
 the palm pose and the bone directions itself and predicts the display pose, so the SDK's axis filter and prediction are skipped.
 It is not enabled by default. The earlier capture-only refiner (`hand-refiner.ts`, `hand-correction-refiner.ts`) stays in the
 repository for offline benchmarks only; no live registration loads it. See [measured results](hand-correction-results.md).
@@ -65,7 +65,7 @@ The qualified catalog owner plus local ID identifies the correction, for example
 modules do not win by directory order or borrow another owner's module. Availability means declaration/closure
 checked, **not runtime ready**, selected in a preset or active. `discoverHandCorrectionPlugins` and
 `handCorrectionRegistry` remain server-side passive APIs. The live catalog adds explicit lazy core registrations,
-including Corrective skeleton. A module exports its `HandCorrectionModule` as the ES-module default export.
+including Smoothing. A module exports its `HandCorrectionModule` as the ES-module default export.
 
 A registration may carry `settingsVersion` and `settings` (the declarations the Layers card draws), and an instance may
 implement `configure(settings)`. When only setting values change, the module is the same and `settingsVersion` is unchanged,

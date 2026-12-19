@@ -1,4 +1,4 @@
-// The Layers tab: one Add layer picker for filters (corrective skeletons) and hand meshes, a card per added layer.
+// The Layers tab: one Add layer picker for filters (smoothing) and hand meshes, a card per added layer.
 // The Hands page and the Hands dialog on the Apps page both mount it, each with its own requests.
 import { refreshDropdown } from './design-system.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';

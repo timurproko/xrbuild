@@ -25,6 +25,6 @@ export function registerHandCorrection(registration: CorrectionRegistration): ()
   return () => { if (registrations.get(key)?.load === registration.load) registrations.delete(key); };
 }
 export function handCorrectionModules(): readonly CorrectionRegistration[] { return [...registrations.values()]; }
-registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Corrective skeleton', filteringPolicy: 'owns-smoothing',
+registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Smoothing', filteringPolicy: 'owns-smoothing',
   settingsVersion: POSE_CORRECTOR_SETTINGS_VERSION, settings: POSE_CORRECTOR_SETTING_DECLARATIONS,
   load: async () => (await import('./hand-correction-pose.ts')).default });

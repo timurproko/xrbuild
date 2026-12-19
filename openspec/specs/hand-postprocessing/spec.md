@@ -411,10 +411,10 @@ Hands and managed live apps SHALL share validated correction delivery and proces
 
 ### Requirement: Extensible experimental correction module
 
-The shared registration path SHALL expose Corrective skeleton as an engine that owns smoothing and prediction, with eight declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default.
+The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with eight declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default.
 
 #### Scenario: First available module
-- **WHEN** the person explicitly selects Corrective skeleton in a compatible live consumer
+- **WHEN** the person explicitly selects Smoothing in a compatible live consumer
 - **THEN** its adapter runs through the same validated ingress as other modules, subject to the same runtime allowance and raw-bypass policy
 
 #### Scenario: Independent corrector registration
@@ -422,7 +422,7 @@ The shared registration path SHALL expose Corrective skeleton as an engine that 
 - **THEN** it can be selected without rewriting source-specific transport or adding a new control
 
 #### Scenario: Lazily loaded module in the panel
-- **WHEN** Hands loads Corrective skeleton from the panel's SDK
+- **WHEN** Hands loads Smoothing from the panel's SDK
 - **THEN** every module it imports, statically or on demand, is served, so adding the layer never fails on a missing file
 
 #### Scenario: Settings change without rebuilding
@@ -430,7 +430,7 @@ The shared registration path SHALL expose Corrective skeleton as an engine that 
 - **THEN** the running instance receives them without a new stage, reset or boundary, and a module that cannot configure itself is rebuilt as before
 
 #### Scenario: Pose-space engine
-- **WHEN** Corrective skeleton processes a hand
+- **WHEN** Smoothing processes a hand
 - **THEN** it gates outliers, fits the palm as one rigid body, filters unit bone directions, enforces learned bone lengths and finger hinges, and predicts the pose to display time
 
 ### Requirement: Correction distribution remains explicitly deferred

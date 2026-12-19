@@ -33,9 +33,9 @@ test('registry is lazy and extensible; duplicate identities do not win by order'
   assert.ok(handCorrectionModules().some(m => m.id === 'test-module')); assert.equal(loaded, 0);
   assert.throws(() => registerHandCorrection(handCorrectionModules().find(m => m.id === 'test-module')!)); remove();
 });
-test('Corrective skeleton is a registered engine that owns smoothing and declares its eight settings', async () => {
+test('Smoothing is a registered engine that owns smoothing and declares its eight settings', async () => {
   const entry = handCorrectionModules().find(m => m.id === 'experimental-refiner')!;
-  assert.equal(entry.label, 'Corrective skeleton'); assert.equal(entry.filteringPolicy, 'owns-smoothing');
+  assert.equal(entry.label, 'Smoothing'); assert.equal(entry.filteringPolicy, 'owns-smoothing');
   assert.deepEqual(entry.settings!.map(d => d.key), ['palmSteadiness', 'fingerSteadiness', 'responsiveness', 'predictionMs', 'boneLengthLock', 'palmRigidity', 'fingerHinge', 'outlierRejection']);
   assert.equal((await entry.load()).filteringPolicy, 'owns-smoothing');
 });

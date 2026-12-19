@@ -573,39 +573,6 @@ Hands SHALL have no Log tab. Session start, running provider, diagnostics, failu
 - **WHEN** a session starts, runs and stops
 - **THEN** the console's Logs show, under Hands, one starting, one running and one stopped line for that session
 
-### Requirement: Post-processing layers
-
-The Layers tab SHALL follow Display and offer one Add layer picker with a Filters group of installed correction modules, a separator, then a Hand mesh group of installed post-processing plugins named without repeating "hand mesh". A pick SHALL go to its own section; one hand-mesh layer runs at a time. Each chosen layer SHALL show as a card with its settings, a live status badge, an on/off switch and a remove action, and a missing runtime SHALL stay selectable with Install.
-
-#### Scenario: Adding a layer that needs prerequisites
-- **WHEN** the person adds a post-processing plugin whose runtime is not installed
-- **THEN** it becomes the saved layer with an Install action instead of an unavailable label
-
-#### Scenario: Switching a layer off
-- **WHEN** the person turns off a layer's switch in its card corner
-- **THEN** the layer and its settings stay saved, no mesh runs, and turning it on again resumes it
-
-#### Scenario: Cancelling an install
-- **WHEN** the person presses Cancel while an install runs
-- **THEN** the install stops, its downloads are kept, and the next Install continues where it stopped
-
-#### Scenario: Installing prerequisites
-- **WHEN** the person presses Install and accepts the shown downloads, sizes and licences
-- **THEN** the plugin's setup runs as a panel job with live output, Restart waits for it, and the layer becomes ready when it finishes
-- **AND** progress follows one core contract for every plugin: the title counts the steps the plugin's plan declares, such as Install prerequisites (2/3), never backwards and never past the total, and names the current step below it; a plan without declared steps shows no counter, and no title shows a time or a percentage
-
-#### Scenario: One picker for both layer kinds
-- **WHEN** the person opens Add layer with correction modules and mesh plugins installed
-- **THEN** the list shows Filters with Corrective skeleton, a separator, then Hand mesh with MANO and SOMA, and the button keeps reading Add layer
-
-#### Scenario: No layer added
-- **WHEN** plugins are installed but no layer is added
-- **THEN** the tab shows "No layers yet." under the picker and no empty section space
-
-#### Scenario: Corrective skeleton card
-- **WHEN** Corrective skeleton is added
-- **THEN** its card matches the mesh card layout, with its title wrapping under narrow widths, the remove action after the switch, and a Color swatch
-
 ### Requirement: Resizable side panel
 
 Hands and Debug SHALL share a 340-pixel default sidebar width independent of initial stacked layout measurements and retain independent saved widths, with the shared 270-pixel compact minimum. Hands tabs SHALL use labels when they fit, then gear, 3D-axes, eye and layers icons for Setup, Transform, Display and Layers. Only when icons cannot fit SHALL tabs overflow into the more menu, retaining the selected tab and accessible names.
@@ -624,7 +591,7 @@ Hands and Debug SHALL share a 340-pixel default sidebar width independent of ini
 
 ### Requirement: Viewer display menu
 
-DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/brightness. Managed apps SHALL receive acknowledged run-bound drawing overrides without changing profiles, browser preferences, acquisition, gestures or layer settings. Idle preferences and scene controls SHALL stay browser-local. A corrective layer SHALL add a viewer-only Corrective skeleton row beside the provider's skeleton row, never affecting app drawing, adjustments or layer execution.
+DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/brightness. Managed apps SHALL receive acknowledged run-bound drawing overrides without changing profiles, browser preferences, acquisition, gestures or layer settings. Idle preferences and scene controls SHALL stay browser-local. A corrective layer SHALL add a viewer-only Smoothing row beside the provider's skeleton row, never affecting app drawing, adjustments or layer execution.
 
 #### Scenario: Hiding the skeleton
 - **WHEN** Skeleton is unchecked while a mesh runs
@@ -653,7 +620,7 @@ DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/b
 - **THEN** no stale raw/corrected pair is drawn and the raw comparison does not imply correction succeeded
 
 #### Scenario: Corrective colour
-- **WHEN** the person picks a colour in the Corrective skeleton card
+- **WHEN** the person picks a colour in the Smoothing card
 - **THEN** only the corrected skeleton's joints and bones change colour in Hands, the choice is remembered in this browser, and the default is yellow
 - **AND** presets and app drawing stay unchanged
 
@@ -1056,9 +1023,9 @@ When Hands applies, Settings SHALL expose the existing Hands preset dropdown on 
 - **THEN** the dropdown is locked for the running owner or absent on the unsupported platform, respectively
 - **AND** standalone Hands preset management and session ownership do not change
 
-### Requirement: Corrective skeleton settings adjust live
+### Requirement: Smoothing settings adjust live
 
-The Corrective skeleton layer card SHALL show the engine's eight declared settings (palm steadiness, finger steadiness, responsiveness, prediction, bone length lock, palm rigidity, finger hinge and outlier rejection). A finished edit SHALL redraw the corrected skeleton within half a second without resetting tracked hands or learned lengths. Edits SHALL save to the current Hands preset when idle and stay run-only during a managed app run.
+The Smoothing layer card SHALL show the engine's eight declared settings (palm steadiness, finger steadiness, responsiveness, prediction, bone length lock, palm rigidity, finger hinge and outlier rejection). A finished edit SHALL redraw the corrected skeleton within half a second without resetting tracked hands or learned lengths. Edits SHALL save to the current Hands preset when idle and stay run-only during a managed app run.
 
 #### Scenario: Dragging a slider while hands are tracked
 - **WHEN** the person drags a setting while a hand is tracked
@@ -1067,3 +1034,36 @@ The Corrective skeleton layer card SHALL show the engine's eight declared settin
 #### Scenario: Managed run
 - **WHEN** a setting is edited while a managed app runs
 - **THEN** the running app's correction changes and the saved preset stays unchanged
+
+### Requirement: Hands post-processing layers
+
+The Layers tab SHALL follow Display and offer one Add layer picker with a Filters group of installed correction modules, a separator, then a Hand mesh group of installed post-processing plugins named without repeating "hand mesh". A pick SHALL go to its own section; one hand-mesh layer runs at a time. Each chosen layer SHALL show as a card with its settings, a live status badge, an on/off switch and a remove action, and a missing runtime SHALL stay selectable with Install.
+
+#### Scenario: Adding a layer that needs prerequisites
+- **WHEN** the person adds a post-processing plugin whose runtime is not installed
+- **THEN** it becomes the saved layer with an Install action instead of an unavailable label
+
+#### Scenario: Switching a layer off
+- **WHEN** the person turns off a layer's switch in its card corner
+- **THEN** the layer and its settings stay saved, no mesh runs, and turning it on again resumes it
+
+#### Scenario: Cancelling an install
+- **WHEN** the person presses Cancel while an install runs
+- **THEN** the install stops, its downloads are kept, and the next Install continues where it stopped
+
+#### Scenario: Installing prerequisites
+- **WHEN** the person presses Install and accepts the shown downloads, sizes and licences
+- **THEN** the plugin's setup runs as a panel job with live output, Restart waits for it, and the layer becomes ready when it finishes
+- **AND** progress follows one core contract for every plugin: the title counts the steps the plugin's plan declares, such as Install prerequisites (2/3), never backwards and never past the total, and names the current step below it; a plan without declared steps shows no counter, and no title shows a time or a percentage
+
+#### Scenario: One picker for both layer kinds
+- **WHEN** the person opens Add layer with correction modules and mesh plugins installed
+- **THEN** the list shows Filters with Smoothing, a separator, then Hand mesh with MANO and SOMA, and the button keeps reading Add layer
+
+#### Scenario: No layer added
+- **WHEN** plugins are installed but no layer is added
+- **THEN** the tab shows "No layers yet." under the picker and no empty section space
+
+#### Scenario: Smoothing card
+- **WHEN** Smoothing is added
+- **THEN** its card matches the mesh card layout, with its title wrapping under narrow widths, the remove action after the switch, and a Color swatch

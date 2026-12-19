@@ -2119,7 +2119,7 @@ async function openHandsAdjust(presetId, presetName) {
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
-  // The corrective skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page.
+  // Smoothing's colour is the Hands view's own preference, kept per browser as on the Hands page.
   { const correctiveSwatch = panel.querySelector('#hands-correction-color');
     if (correctiveSwatch) {
       let color = '#facc15';
