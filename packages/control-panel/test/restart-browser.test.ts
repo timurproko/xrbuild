@@ -210,9 +210,10 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     await evaluate(`document.querySelector('#send').click()`);
     assert.deepEqual(await evaluate(`__sent`), [], 'nothing was sent while the panel was away');
     // A button that never reaches the panel (Close, Cancel, Show log) keeps working.
-    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="safe" class="action-button" data-away-safe>Close</button>')`);
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="safe" class="action-button" data-away-safe>Close</button><button id="choose" class="action-button" data-setup-choose>Choose file</button>')`);
     await sleep(100);
     assert.equal(await evaluate(`document.querySelector('#safe').getAttribute('aria-disabled')`), null, 'a local-only button is not paused');
+    assert.equal(await evaluate(`document.querySelector('#choose').getAttribute('aria-disabled')`), null, 'the setup Choose file button picks a local file and is not paused');
     // A button the page draws while the panel is away is paused too.
     await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="late" class="action-button">Late</button>')`);
     await until(evaluate, `document.querySelector('#late').getAttribute('aria-disabled')==='true'`);
