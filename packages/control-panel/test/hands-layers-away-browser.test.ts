@@ -30,6 +30,8 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
     await sleep(500);
     assert.equal(await layers(), 1);
+    await evaluate(`document.querySelector('#hands-layer-picker .dropdown-btn').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`);
+    assert.equal(await evaluate(`document.querySelector('#hands-layer-picker .dropdown-btn').getAttribute('aria-expanded')`), 'false');
     // A slow read ahead of every write keeps a queued write alive until after the panel is back, as a preceding save would.
     await evaluate(`(()=>{const f=window.fetch.bind(window);window.fetch=(u,o)=>String(u).includes('/api/hands/correction')&&(!o||o.method==='GET')?new Promise(r=>setTimeout(r,1000)).then(()=>f(u,o)):f(u,o)})()`);
     // Keyboard, native change and an already-open picker are not clicks: none may queue a write, and resuming alone sends nothing.

@@ -72,7 +72,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       shownProblem = key;
       if (!problem) closeToast(toastId);
       else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
-        { label: 'Retry', onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
+        { label: 'Retry', onClick: () => { if (away()) queueMicrotask(() => { shownProblem = ''; buttons(); }); else retryButton.click(); } }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
     }
     discard.hidden = !conflict; discard.disabled = busy;
     renderRuntime();
@@ -403,10 +403,11 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   on(retryButton, 'click', retrySave);
   on(deliveryRetry, 'click', () => { void retryDelivery(); });
   on(discard, 'click', () => {
-    if (!conflict || busy || away()) return;
+    if (!conflict || busy) return;
     const current = conflict.current;
     for (const name of conflict.keys) edits.delete(name);
-    failure = conflict = null; incorporate(current); void flush();
+    // Use saved resolves the local conflict; other pending edits wait for a fresh action once the panel is back.
+    failure = conflict = null; incorporate(current); if (!away()) void flush();
   });
   on(document.defaultView, 'beforeunload', event => { if (edits.size || busy) { event.preventDefault(); event.returnValue = ''; } });
   const timer = pollMs ? setInterval(() => { void read(); }, pollMs) : null;
@@ -431,7 +432,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     matchesPreset: values => (!Object.hasOwn(values, 'layer') || values.layer === selected)
       && Object.entries(values.settings ?? {}).every(([name, value]) => !meshSettings().some(f => f.key === name) || equal(value, meshValue(selected, name))),
     applyPreset(values) {
-      if (!snapshot || snapshot.problem || disposed) return;
+      if (!snapshot || snapshot.problem || disposed || away()) return;
       if (Object.hasOwn(values, 'layer') && values.layer !== selected && !select.disabled) { select.value = values.layer ?? ''; choose(); }
       if (values.settings && selected && (plugin()?.available || plugin()?.needsSetup)) applyMeshSettings(values.settings);
       render(); if (!conflict) { failure = null; return flush(); }

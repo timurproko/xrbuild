@@ -1999,6 +1999,7 @@ async function openHandsAdjust(presetId, presetName) {
   const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
   const field = key => root.querySelector(`[data-field="appearance.${key}"]`);
   const commitMesh = commit => {
+    if (document.xrbPanelRestarting) return;
     const colorField = field('meshColorLinear'), lightField = field('meshBrightness'); if (!colorField || !lightField) return;
     colorField.value = meshColor; lightField.value = String(meshLight);
     for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }

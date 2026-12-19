@@ -58,6 +58,7 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
       return listedPresets(await api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision }));
     },
     reset: async () => {
+      if (document.xrbPanelRestarting) return;
       // Stage all sections before yielding; their shared writer drains revisions in order.
       await Promise.all(providers.map(provider => { const editor = provider.get(); return editor?.applyPreset(editor.presetDefaults()); }));
     },

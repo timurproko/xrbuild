@@ -228,6 +228,7 @@ function mountViewPreferences() {
     let meshColor = '#e8b796', meshLight = 1;
     const meshField = key => $('hands-adjustments-root').querySelector(`[data-field="appearance.${key}"]`);
     const commitMesh = (commit) => {
+      if (document.xrbPanelRestarting) return;
       const colorField = meshField('meshColorLinear'), lightField = meshField('meshBrightness');
       if (!colorField || !lightField) return;
       colorField.value = meshColor; lightField.value = String(meshLight);
