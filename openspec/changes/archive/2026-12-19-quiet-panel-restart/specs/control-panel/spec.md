@@ -124,6 +124,30 @@ The control panel SHALL suppress generic errors for lost network responses and e
 - **THEN** the panel shows that it cannot be reached and is reconnecting, without a generic error modal or raw browser error
 - **AND** the notice clears when the panel answers again
 
+### Requirement: Restart waits for rebuilding work
+
+Restart and confirmed Quit SHALL refuse active desktop setup, installs, Rebuild or Update, including after request-body awaits. Rebuild SHALL refuse admission once restart is pending. Browser maintenance actions SHALL be blocked while following Restart; transient restarting responses during Rebuild preflight SHALL NOT become failed-build dialogs. Explicit server shutdown SHALL cancel and drain its owned maintenance cleanup. Real build failure summaries SHALL remain fully readable.
+
+#### Scenario: Restart during Rebuild
+- **WHEN** the person requests Restart while Rebuild runs
+- **THEN** the panel asks to wait for Rebuild to finish and leaves the rebuild running
+
+#### Scenario: Requests during a restart
+- **WHEN** a page request is refused with the restarting response or cannot reach the restarting panel
+- **THEN** no error dialog, Retry or Failed status appears and the page resumes or reloads when the panel returns
+
+#### Scenario: Confirmed Quit during Rebuild
+- **WHEN** Quit is requested with confirmation while Rebuild is active
+- **THEN** the panel refuses rather than abandoning its build lock or owned commands
+
+#### Scenario: Rebuild races restart preflight
+- **WHEN** Restart begins while the browser is checking Rebuild prerequisites or the server has already admitted a restart
+- **THEN** Rebuild does not start a job or show a failed-build dialog for the transient restarting response
+
+#### Scenario: Real failure summary
+- **WHEN** Rebuild fails with a recovery explanation
+- **THEN** the entire summary wraps without an ellipsis, including on a narrow viewport
+
 ## ADDED Requirements
 
 ### Requirement: Restarts are quiet
