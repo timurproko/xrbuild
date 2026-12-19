@@ -88,10 +88,22 @@ export function SelectField({ label, hint, labelId, after, ...select }: { label:
 
 export interface SwitchSides { off?: string; on?: string; reversed?: boolean }
 
-/** A switch; with `sides` it names both positions beside it. */
+/**
+ * A switch. It names its state on its right, On or Off; `sides` gives it labels of its own instead. The stylesheet shows
+ * whichever of the two words matches `:checked`, so the word follows a click and a value set by script alike, with no
+ * redraw (the controls are uncontrolled).
+ */
 export function Switch({ sides, className, hint, ...input }: { sides?: SwitchSides | null; className?: string; hint?: string } & Record<string, unknown>) {
   const control = <input type="checkbox" role="switch" {...input} />;
-  if (!sides) return <span className={`xrb-switch${className ? ` ${className}` : ''}`} {...tip(hint)}>{control}</span>;
+  if (!sides) {
+    return (
+      <span className={`xrb-switch xrb-switch-on-off${className ? ` ${className}` : ''}`} {...tip(hint)}>
+        {control}
+        <span className="xrb-switch-state" data-state="on" aria-hidden="true">On</span>
+        <span className="xrb-switch-state" data-state="off" aria-hidden="true">Off</span>
+      </span>
+    );
+  }
   const side = (which: 'on' | 'off', text?: string) => text ? <span className="xrb-switch-side" data-side={which} aria-hidden="true">{text}</span> : null;
   const [left, right] = sides.reversed ? [side('on', sides.on), side('off', sides.off)] : [side('off', sides.off), side('on', sides.on)];
   return <span className={`xrb-switch xrb-switch-sides${sides.reversed ? ' xrb-switch-reversed' : ''}`}>{left}{control}{right}</span>;

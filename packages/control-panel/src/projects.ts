@@ -8,6 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
+import { appSettingSectionErrors, type AppSettingSection } from '../ui/app-setting-sections.js';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
@@ -57,7 +58,7 @@ export interface Manifest extends ComponentMetadata {
   controllerActions?: AppControllerAction[];
   /** The app's mouse cursor style (the runtime's CURSOR_STYLES); unset: the runtime default. */
   cursor?: string;
-  /** The app's cursor size factor (Settings > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */
+  /** The app's cursor size factor (Runtime > Mouse > Scale), 1 to 5 in steps of 0.1; unset: 1 (one stored below 1, from before, reads as 1). */
   cursorScale?: number;
   /** The optional close X in the app's top-right corner (fullscreen desktop runs and station builds); off when absent. */
   closeButton?: boolean;
@@ -67,6 +68,8 @@ export interface Manifest extends ComponentMetadata {
   /** App-owned baseline for managed runs and delivery, separate from user overrides. */
   renderingDefaults?: RenderingChoice;
   appSettings?: AppSetting[];
+  /** The APPLICATION card's tabs for the app's own settings, after General (the settings no section names). Panel only. */
+  appSettingSections?: AppSettingSection[];
   appSettingValues?: AppSettingValues;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
@@ -171,6 +174,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   const appSettingsErrors = appSettingDeclarationErrors(o.appSettings);
   errors.push(...appSettingsErrors);
   if (!appSettingsErrors.length && o.appSettingValues !== undefined) errors.push(...appSettingValueErrors((o.appSettings as AppSetting[] | undefined) ?? [], o.appSettingValues));
+  if (!appSettingsErrors.length) errors.push(...appSettingSectionErrors(o.appSettingSections, ((o.appSettings as AppSetting[] | undefined) ?? []).map(s => s.id)));
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');

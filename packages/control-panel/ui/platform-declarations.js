@@ -69,7 +69,7 @@ const DESKTOP_RUN = {
     { ...PERSPECTIVE,
       disabledWhen: [{ when: { any: [{ all: [RUNNING, { not: { equals: [{ fact: 'viewSwitchable' }, true] } }] }, { all: [{ not: RUNNING }, BUSY] }] }, reason: 'The view can change only while the app runs and can switch.' }] },
     DEV,
-    { id: 'frameGovernor', label: 'Frame-rate governor', control: 'switch', default: true, summary: false, tooltip: 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.',
+    { id: 'frameGovernor', label: 'Adaptive FPS', control: 'switch', default: true, summary: false, placement: 'render', tooltip: 'Lower the page frame rate while camera tracking falls behind, so tracking stays steady.',
       disabledWhen: notWhile, binding: { path: 'plugins.desktop.frameGovernor' }, record: { path: 'frameGovernor' } },
   ],
   tabs: TABS,

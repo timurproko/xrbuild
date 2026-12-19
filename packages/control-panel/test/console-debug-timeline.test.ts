@@ -36,10 +36,10 @@ function fixture(blocker: string | null) {
 }
 
 test('Run with hand timeline is disabled with the Start blocker\'s reason and sends nothing', async () => {
-  const f = fixture('Wall (not available): choose another one in Settings > General to run');
+  const f = fixture('Wall (not available): choose another one in Runtime > General to run');
   await f.debug.load();
   assert.equal(f.timeline.hidden, false);
-  assert.match(f.timeline.innerHTML, /data-hand-timeline-run disabled data-tooltip="Wall \(not available\): choose another one in Settings &gt; General to run"/);
+  assert.match(f.timeline.innerHTML, /data-hand-timeline-run disabled data-tooltip="Wall \(not available\): choose another one in Runtime &gt; General to run"/);
   await f.click();
   assert.deepEqual(f.started, [], 'a blocked Run starts nothing');
 });

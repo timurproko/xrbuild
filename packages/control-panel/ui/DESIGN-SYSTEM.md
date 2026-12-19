@@ -63,6 +63,10 @@ Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error
   switch in every state (same sizes, thumb, hover and disabled fade; thumb on the right shows the accent track, on the
   left the grey one), so Camera on 3D matches Fullscreen on. The labels are `aria-hidden`; give the input an accessible
   description of both positions. Run switches use it through the declaration's `sides`. Gallery case: **Components**.
+- `xrb-switch` state words: the React `Switch` block draws **On** or **Off** on the switch's right, in the side labels'
+  style, by default (`xrb-switch-on-off`). Both words are in the markup and the stylesheet shows the one matching
+  `:checked`, so a click changes the word before any redraw. They are `aria-hidden`: the input states its checked state.
+  A switch given side labels shows those instead.
 - `xrb-switch` thumb: a usable switch always has a white thumb (`--switch-thumb`, with a soft shadow), off on its track and on its accent track, so it reads as clickable in either position. Only a disabled switch is greyed: muted thumb, faded control, muted label, default cursor.
 - Field labels align content at the top and field grids top-align each label/control group, so validation help never stretches title-to-control spacing or shifts the neighboring control. Checkbox grids use an 8px row gap and the shared stack gap between columns. Color groups have no leading divider.
 - Layout: spacing tokens (`--xrb-space-field`, `--xrb-space-stack`, `--xrb-space-section`) feed `xrb-stack`, `xrb-control-group`, `xrb-button-row`, `xrb-field-grid`, `xrb-toggle-grid`, `xrb-sidebar-content`, and `xrb-sidebar-section`; products should not add margins between component children.
@@ -94,4 +98,4 @@ classes and data attributes as the plain components above, so the stylesheet and
 version. A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`,
 `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip
 asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **React blocks** and
-**Settings card (React)** show each block and each Settings state.
+**Runtime and Application cards (React)** show each block and each state of the Runtime and Application cards.

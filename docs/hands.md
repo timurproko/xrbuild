@@ -52,9 +52,9 @@ Idle edits stay in the selected preset, which remains checked at the right edge,
 imported once into the workspace; successful import removes the browser copy, and duplicate names get a number.
 Other browsers connected to the same workspace see the same presets and selection.
 
-An app whose Run platform runs its hands has a **Hands** section in its lower Settings (Desktop, and Browser when the chosen
+An app whose Run platform runs its hands has a **Hands** section in its Runtime card (Desktop, and Browser when the chosen
 tracker runs there; never Headset). Its gear opens the preset's Transform and Display adjustments; there is no second
-presets menu: the sliders icon in the Settings header is the Run presets menu.
+presets menu: the sliders icon in the Runtime header is the Run presets menu.
 Every app with that section has **Settings → Hands → Preset**. Its choices exactly match the names and
 order in the Hands preset menu, with no separate Default entry. The choice is disabled while that app runs. It is part
 of the app's Run settings, by the preset's id, and so of its Run presets. An app that never chose one shows and uses the first listed Hands preset,

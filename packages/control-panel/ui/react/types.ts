@@ -41,7 +41,8 @@ export interface DebugModel {
   closeButton: boolean;
 }
 
-export interface RenderModel { selects: Array<SelectModel & { label: string }> }
+/** `switches`: the Run declaration's switches placed in Render (Adaptive FPS), under the dropdowns. */
+export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[] }
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }
@@ -55,7 +56,8 @@ export type LibraryField =
   | { kind: 'select'; select: SelectModel & { label: string } };
 
 export interface AppModel {
-  own: AppControl[];
+  /** The app's own settings: General (settings no section names), then each section its app.json declares. */
+  own: Array<{ key: string; title: string; controls: AppControl[] }>;
   libraries: Array<{ id: string; title: string; fields: LibraryField[] }>;
   /** Present where the platform declares controller sides; the map itself is an imperative island. */
   controllers: { running: boolean } | null;

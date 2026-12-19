@@ -78,13 +78,13 @@ import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '..
 const brief = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.forced]);
 const PROJECTION_TIP = BASELINE_FIELDS.desktop.switches[1].tip;
 
-test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only', () => {
+test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only; Adaptive FPS in Render', () => {
   for (const [d, kind] of [[desktop, 'desktop'], [browser, 'browser']] as const) {
     const values = freeze(runSnapshot(d, { manifest: { kind: 'app' }, preferences: { fullscreen: true } }).values);
     assert.deepEqual(brief(runFields(d, { values, facts: { devAvailable: true } })), [
       ['display', 'dropdowns', 'desktop:0', false, false], ['inputs', 'dropdowns', ['mouse', 'keyboard'], false, false],
       ['fullscreen', 'switches', true, false, false], ['flat', 'switches', false, false, false], ['dev', 'platform-row', false, false, false],
-      ...(kind === 'desktop' ? [['frameGovernor', 'switches', true, false, false]] : [])], kind);
+      ...(kind === 'desktop' ? [['frameGovernor', 'render', true, false, false]] : [])], kind);
     assert.deepEqual(runFields(d, { values, facts: { devAvailable: true }, dialog: true }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat', ...(kind === 'desktop' ? ['frameGovernor'] : [])], 'the Run dialog never shows Dev server');
     assert.deepEqual(runFields(d, { values, facts: { devAvailable: false } }).map(f => f.id), ['display', 'inputs', 'fullscreen', 'flat', ...(kind === 'desktop' ? ['frameGovernor'] : [])], 'no Dev server where the app cannot run from source');
   }

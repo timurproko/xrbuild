@@ -8,6 +8,7 @@ import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedP
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
 import { createPlatformAdapters } from './platform-adapters.js';
 import { matchingQuality, patchRenderIntent, renderIntent, renderValues } from './render-settings.js';
+import { appSettingTabs } from './app-setting-sections.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from './run-page-model.js';
 import { runEntryFor } from './run-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
@@ -3300,7 +3301,7 @@ function runBlocker(p) {
   const param = view?.entry.declaration.parameters.find((candidate) => ['display-monitor', 'monitor'].includes(candidate.binding?.projection) && view.unavailable?.[candidate.id]);
   if (!param) return null;
   const label = runParameterFields(rp, view).find((f) => f.id === param.id)?.valueLabel ?? `${view.unavailable[param.id][0]} (not available)`;
-  return `${label}: choose another one in Settings > General to run`;
+  return `${label}: choose another one in Runtime > General to run`;
 }
 /** What sits on the Platform row (Dev server): a compact pill beside the platform choice. */
 function runRowHtml(p) {
@@ -3677,12 +3678,16 @@ function hasAppSettingSlider(setting) {
   return probe.valueAsNumber > min;
 }
 /** Own app settings as the APP section's controls: each setting's type picks its control (settings-model data, never markup). */
-function appOwnControls(rp) {
+/**
+ * The app's own settings as APPLICATION tabs: General (the settings no section names), then the sections its app.json
+ * declares in `appSettingSections` (Sound), each with its controls.
+ */
+function appOwnSections(rp) {
   const settings = rp.manifest?.appSettings;
   if (!settings?.length) return [];
   const values = { ...rp.manifest.appSettingValues, ...runOverrides(rp)?.appSettings };
   const disabled = !!rp.readOnly, title = disabled ? 'Duplicate this app to change its app settings' : '';
-  return settings.map(setting => {
+  const control = setting => {
     const name = `appSettings.${setting.id}`, label = setting.label, value = values[setting.id] ?? setting.default;
     if (setting.type === 'enum') return { kind: 'select', select: { label, ...selectModel(name, value, { raw: true, disabled, title,
       options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) }) } };
@@ -3693,12 +3698,13 @@ function appOwnControls(rp) {
     const bounds = { min: setting.min, max: setting.max, step: setting.step };
     if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
     return { kind: 'number', label, name, value, ...bounds, disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
-  });
+  };
+  return appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
 }
 /**
- * APP, pinned last and always present: the app's own settings, then the settings of each library it exposes (UI Kit's Theme),
- * then its controller mapping where the platform has controllers. Each keeps its own storage and live behaviour; none is a
- * Run value.
+ * APPLICATION, the card under Runtime, always present: the app's own settings (General and its declared sections), then the
+ * settings of each library it exposes (UI Kit's Theme), then its controller mapping where the platform has controllers, each
+ * a tab. Each keeps its own storage and live behaviour; none is a Run value.
  */
 function appModel(p, rp, hands) {
   const m = rp.manifest, live = runOverrides(rp)?.componentSettings;
@@ -3716,7 +3722,7 @@ function appModel(p, rp, hands) {
         : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
     }) };
   });
-  return { own: appOwnControls(rp), libraries, controllers: hands.length ? { running: projectRunning(p) } : null };
+  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p) } : null };
 }
 /** Hands settings belong to apps that take hand input where the platform runs the preset's hands; its readiness shows beside it. */
 function handsModel(p, rp) {
@@ -3748,15 +3754,26 @@ function debugModel(rp) {
     closeButton: rp.manifest?.closeButton === true,
   };
 }
-/** The GENERAL section's dropdowns and the switches under them, from the Run declaration; null when it declares none. */
-function generalModel(rp) {
+/**
+ * The GENERAL section's dropdowns and the switches under them, from the Run declaration; null when it declares none.
+ * Switches placed in Render (Adaptive FPS) join them only where the app has no RENDER section (`renderShown` false).
+ */
+function generalModel(rp, { renderShown = true } = {}) {
   const view = projectRunView(rp);
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel), switches = fields.filter(f => f.group === 'switches').map(f => runSwitchModel(f, core));
+  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel);
+  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f => runSwitchModel(f, core));
   // Fullscreen and Camera Projection each take a grid cell; plugin switches keep their own line.
   return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
+}
+/** The Run declaration's switches placed in the RENDER section (Adaptive FPS), under its dropdowns. */
+function renderSwitchModels(rp) {
+  const view = projectRunView(rp);
+  if (!view) return [];
+  const core = view.entry.runPlatform.startsWith('core:');
+  return runParameterFields(rp, view).filter(f => f.group === 'render').map(f => runSwitchModel(f, core));
 }
 
 /**
@@ -3785,10 +3802,11 @@ function buildSettingsModel(p, rp) {
   Object.assign(settingsView, { p, rp, hands });
   const handsPart = usesHands ? handsModel(p, rp) : null;
   settingsView.handsKey = JSON.stringify(handsPart);
+  const render = renderModel(rp);
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
-    general: generalModel(rp), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
-    debug: features.includes('debug') ? debugModel(rp) : null, render: renderModel(rp), app: appModel(p, rp, hands), actions: settingsActions,
+    general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
+    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, switches: renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }
 /**

@@ -377,9 +377,9 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
   const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; frameGovernor?: unknown };
   const startup = { ...(start.view === '2d' || start.view === '3d' ? { view: start.view } : {}), ...(start.cameraProjection === 'perspective' || start.cameraProjection === 'orthographic' ? { cameraProjection: start.cameraProjection } : {}),
     ...(start.displayFallback === 'desktop' && selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}),
-    // The app's cursor style and scale (Settings > Mouse), so the packaged app starts with them.
+    // The app's cursor style and scale (Runtime > Mouse), so the packaged app starts with them.
     ...(isCursorStyle(start.cursor) ? { cursor: start.cursor } : {}), ...(isCursorScale(start.cursorScale) ? { cursorScale: start.cursorScale } : {}),
-    // The saved Frame-rate governor off choice survives packaging whatever display is selected: the desktop block is dropped for
+    // The saved Adaptive FPS (frame-rate governor) off choice survives packaging whatever display is selected: the desktop block is dropped for
     // other providers, so only this Boolean is carried, as the host's top-level `frameGovernor`.
     ...(start.frameGovernor === false || (o.config.plugins.desktop as { frameGovernor?: unknown } | undefined)?.frameGovernor === false ? { frameGovernor: false as const } : {}),
     // The package version it is built with, for the app to show (host info `appVersion`).

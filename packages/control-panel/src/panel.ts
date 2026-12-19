@@ -292,7 +292,7 @@ export interface RuntimeSettings {
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
-/** An app's cursor style and scale as runs and packages start it (Settings > Mouse). */
+/** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
 interface AppCursor { cursor?: string; cursorScale?: number }
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
@@ -1484,7 +1484,7 @@ export class Panel {
   }
   private async savedHandInput(m: Manifest, context: HandContext) {
     const hands = await resolveOperationHands(this.repo, this.workspace, m.handPreset);
-    if (!hands) throw new HttpError(409, 'The selected Hands preset was deleted; choose another one in Settings > Hands', { reason: 'hands-unavailable' });
+    if (!hands) throw new HttpError(409, 'The selected Hands preset was deleted; choose another one in Runtime > Hands', { reason: 'hands-unavailable' });
     return resolveHandInput(selectionOf(m).inputs ?? [], { exists: hands.provider !== null, provider: hands.provider, profile: hands.profile, revision: hands.libraryRevision, raw: {} }, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), context);
   }
 
@@ -3037,7 +3037,7 @@ ${target.identity.slug}`;
     }
     const route = projectPreviewRoute(p, bundledOutput ?? undefined);
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    // The app's own cursor style and scale (Runtime > Mouse); unset, the runtime defaults.
     const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     const session = randomUUID();
     await this.runSettings.recheck(settings);
@@ -3184,7 +3184,7 @@ ${target.identity.slug}`;
       if (p.workingRoot) await this.ensureEffectiveDevInstalled(p); else await this.ensureDevInstalled();
     }
     const attemptedAt = Date.now();
-    // The app's own cursor style and scale (Settings > Mouse); unset, the runtime defaults.
+    // The app's own cursor style and scale (Runtime > Mouse); unset, the runtime defaults.
     const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
     this.activeRun = { projectId: p.id, manifest: m };
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
@@ -4197,7 +4197,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET cursor-styles':
-        // The runtime's cursor styles with their names, for an app's Settings > Cursor.
+        // The runtime's cursor styles with their names, for an app's Runtime > Cursor.
         sendJson(res, 200, cursorStyleChoices());
         return true;
       case 'GET run':

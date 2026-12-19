@@ -83,7 +83,7 @@ Preset rows are draggable, support Alt+Up/Down, and use the first row as the imp
 The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
 are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
 the server's `/vendor/` route through the import map in `ui/index.html`. Import another module with its extension
-(`./blocks.tsx`, `../design-system.js`). The first page to draw with React is the app's lower Settings card (`ui/react/`).
+(`./blocks.tsx`, `../design-system.js`). The first page to draw with React is the app's lower Runtime and Application cards (`ui/react/`).
 
 How React and the existing scripts share a page:
 
