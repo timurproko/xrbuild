@@ -44,6 +44,7 @@ export function createPanelFront(port: number) {
     }, remove => res.once('close', remove));
   });
   server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
     upgrades.add(socket);
     socket.once('close', () => upgrades.delete(socket));
     dispatch(target => {
@@ -76,7 +77,7 @@ export function createPanelFront(port: number) {
       closing = true;
       waiting.clear();
       for (const socket of upgrades) socket.destroy();
-      server.close(error => error ? reject(error) : resolve());
+      server.close(error => error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING' ? reject(error) : resolve());
       server.closeAllConnections();
     }),
   };

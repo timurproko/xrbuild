@@ -6,9 +6,9 @@ import type { ServerOptions } from './server.ts';
 
 type Message = { type: string; port?: number; message?: string; instanceId?: string };
 
-function request(child: ChildProcess, command: object, accepted: string[]): Promise<Message> {
+function request(child: ChildProcess, command: object, accepted: string[], timeoutMs = 30_000): Promise<Message> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('The panel worker did not respond')), 30_000);
+    const timer = timeoutMs ? setTimeout(() => finish(new Error('The panel worker did not respond')), timeoutMs) : undefined;
     const finish = (error?: Error, message?: Message) => {
       clearTimeout(timer);
       child.off('message', onMessage); child.off('exit', onExit); child.off('error', onError);
@@ -35,7 +35,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
 
   function spawnWorker() {
     const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], {
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: process.env,
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: process.env, windowsHide: true,
     });
     children.add(child);
     child.once('exit', code => {
@@ -66,22 +66,22 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     stopping.set(child, work);
     return work;
   }
-  async function prepare(child: ChildProcess, recoverInitial = false) { await request(child, { type: 'prepare', options: { ...options, frontPid: process.pid }, recoverInitial }, ['prepared']); }
+  async function prepare(child: ChildProcess, recoverInitial = false) { await request(child, { type: 'prepare', options: { ...options, frontPid: process.pid }, recoverInitial }, ['prepared'], 0); }
   async function activate(child: ChildProcess): Promise<number> {
-    const result = await request(child, { type: 'activate' }, ['active']);
+    const result = await request(child, { type: 'activate' }, ['active'], 0);
     if (!Number.isInteger(result.port) || !result.port) throw new Error('The replacement panel did not report its port');
     return result.port;
   }
   async function start() {
     if (started) throw new Error('Panel front is already started');
     started = true;
-    await front.listen();
     const child = spawnWorker();
     try {
       await prepare(child, true);
       activePort = await activate(child);
       active = child;
       front.select(activePort);
+      await front.listen();
     } catch (error) {
       await close();
       throw error;
