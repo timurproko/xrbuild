@@ -14,4 +14,4 @@ Correction modules were either `owns-smoothing` or `pre-filter`; both run before
 ## Risks
 
 - Still tips jitter about 4 percent above the input, and the thumb axis step while straight is 6 degrees against 5 degrees. Both are recorded with their numbers in the results document.
-- Cost is 0.048 to 0.054 ms per hand per call through the stage, at the 0.05 ms target for one call within run-to-run noise; after Off a hand makes three calls per frame, about 0.14 to 0.16 ms per hand per frame.
+- Cost is 0.044 to 0.055 ms per hand per call through the stage, at the 0.05 ms target for one call within run-to-run noise; after Off a hand makes three calls per frame, about 0.13 to 0.17 ms per hand per frame.
