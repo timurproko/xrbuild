@@ -32,7 +32,9 @@
  * are loaded) and is reported as the `plugin services reload` part, as a Rebuild's job log writes it. Once per
  * benchmark run, after the cases, `panel restart` times what the restart that reload replaces costs: a new panel
  * process on the last workspace, from its spawn until its first `/api/panel` answer (after loadInitialServices), the
- * same steps a restarted panel takes before its page can reload. XRB_BENCH_RESTART=0 skips it.
+ * same steps a restarted panel takes before its page can reload. `panel handoff gap` then measures the interval from the
+ * last successful old-instance ping to the first successful replacement-instance ping through the public front, and
+ * counts failed probes. XRB_BENCH_RESTART=0 skips both.
  *
  * Output: a header (machine, Node, real-time virus scanning), then per case one Markdown table with a row per step
  * label in order of appearance (top-level steps in bold, their parts indented) and one column per run plus the median,
@@ -57,6 +59,7 @@ import { rebuildScope } from '../../src/embedded-inputs.ts';
 import { parseDurationLine, rebuildSummaryLine, timed, type StepDuration } from '../../src/step-timing.ts';
 import { Panel } from '../../src/panel.ts';
 import { EventHub } from '../../src/http.ts';
+import { createHandoffSupervisor } from '../../src/panel-handoff.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../../..');
 const ROOT = process.env.XRB_BENCH_ROOT ? path.resolve(process.env.XRB_BENCH_ROOT) : '';
@@ -283,8 +286,38 @@ s.server.listen(${port}, '127.0.0.1');`;
   }
 }
 
+async function panelHandoff(workspace: string): Promise<{ gapMs: number; failures: number }> {
+  const port = await new Promise<number>((resolve, reject) => { const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => { const address = probe.address() as net.AddressInfo; probe.close(() => resolve(address.port)); }); });
+  const origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace, projects: workspace });
+  try {
+    await supervisor.start();
+    const before = await fetch(`${origin}/api/ping`).then(response => response.json()) as { instanceId: string };
+    const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+    if (!restart.ok) throw new Error(`Restart refused with HTTP ${restart.status}`);
+    let lastOld = performance.now(), failures = 0;
+    const deadline = performance.now() + 120_000;
+    while (performance.now() < deadline) {
+      try {
+        const response = await fetch(`${origin}/api/ping`, { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) failures++;
+        else {
+          const ping = await response.json() as { instanceId: string };
+          const now = performance.now();
+          if (ping.instanceId !== before.instanceId) return { gapMs: now - lastOld, failures };
+          lastOld = now;
+        }
+      } catch { failures++; }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error(`The replacement did not answer within 120 s (${failures} failed probes)`);
+  } finally { await supervisor.close(); }
+}
+
 let failure: unknown = null;
-let restartMs: number | null = null, restartSkipped: string | null = process.env.XRB_BENCH_RESTART === '0' ? 'XRB_BENCH_RESTART=0' : null;
+let restartMs: number | null = null, handoff: { gapMs: number; failures: number } | null = null;
+let restartSkipped: string | null = process.env.XRB_BENCH_RESTART === '0' ? 'XRB_BENCH_RESTART=0' : null;
+let handoffSkipped: string | null = restartSkipped;
 try {
   for (const benchCase of CASES) {
     if (selected && !selected.has(benchCase.id)) continue;
@@ -310,9 +343,13 @@ try {
     process.stdout.write('Panel restart… ');
     restartMs = await panelRestart(workspace).catch((error: Error) => { restartSkipped = error.message; return null; });
     console.log(restartMs === null ? `not measured: ${restartSkipped}` : `${s(restartMs)} s`);
+    process.stdout.write('Panel handoff gap… ');
+    handoff = await panelHandoff(workspace).catch((error: Error) => { handoffSkipped = error.message; return null; });
+    console.log(handoff ? `${s(handoff.gapMs)} s, ${handoff.failures} failed probes` : `not measured: ${handoffSkipped}`);
   }
   const restartLine = restartMs !== null ? `Panel restart (spawn until the first /api/panel answer, once): ${s(restartMs)} s. A Rebuild that reloads plugin services in place does not pay it.` : `Panel restart: not measured (${restartSkipped}).`;
-  const report = [header.join('\n'), hostSkip ? `Skipped: the host and plugins step and case 5, because ${hostSkip}.` : '', ...results.map(result => result.skipped ? `### Case ${result.id}: ${result.title}\n\nSkipped: ${result.skipped}.` : table(result)), restartLine].filter(Boolean).join('\n\n');
+  const handoffLine = handoff ? `Panel handoff gap (last old ping to first new ping, once): ${s(handoff.gapMs)} s; ${handoff.failures} failed probes.` : `Panel handoff gap: not measured (${handoffSkipped}).`;
+  const report = [header.join('\n'), hostSkip ? `Skipped: the host and plugins step and case 5, because ${hostSkip}.` : '', ...results.map(result => result.skipped ? `### Case ${result.id}: ${result.title}\n\nSkipped: ${result.skipped}.` : table(result)), restartLine, handoffLine].filter(Boolean).join('\n\n');
   console.log(`
 ${report}
 `);
@@ -331,7 +368,7 @@ if (!checkoutUnchanged) {
   const before = new Set(statusBefore.split('\n')), after = new Set(statusAfter.split('\n'));
   for (const entry of [...new Set([...before, ...after])].filter(entry => entry && before.has(entry) !== after.has(entry))) console.log(`  git status ${before.has(entry) ? 'before' : 'after'}: ${entry}`);
 }
-if (OUT) await fs.writeFile(OUT, JSON.stringify({ header, hostSkip, failure: failure ? String((failure as Error).message ?? failure) : null, results: results.map(result => ({ ...result, runs: result.runs.map(run => ({ totalMs: run.totalMs, steps: run.steps })) })), panelRestartMs: restartMs, checkoutUnchanged, librariesUnchanged }, null, 2));
+if (OUT) await fs.writeFile(OUT, JSON.stringify({ header, hostSkip, failure: failure ? String((failure as Error).message ?? failure) : null, results: results.map(result => ({ ...result, runs: result.runs.map(run => ({ totalMs: run.totalMs, steps: run.steps })) })), panelRestartMs: restartMs, panelHandoff: handoff, handoffSkipped, checkoutUnchanged, librariesUnchanged }, null, 2));
 if (process.env.XRB_BENCH_KEEP === '1') console.log(`Kept ${ROOT}`);
 else await fs.rm(ROOT, { recursive: true, force: true });
 if (failure) { console.error((failure as Error).message ?? failure); process.exitCode = 1; }
