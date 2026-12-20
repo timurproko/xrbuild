@@ -1,9 +1,6 @@
-// What a page does once the restarted panel is ready: nothing visible. Where the files the page runs are the files the
-// new panel serves (equal `uiRevision`) and the page can reopen its own connections, it keeps its document and reads
-// its data again. Otherwise it saves its view and loads the page from the new panel.
+// With the same served files, a page that can reopen its connections keeps its document. Otherwise it loads the fresh view.
 import { endAway } from './panel-away.js';
-import { saveView } from './view-state.js';
-import { markRestartHandoff } from './page-loading.js';
+import { replacePanelDocument } from './page-loading.js';
 
 /** The panel's `uiRevision` when this page loaded, remembered once so a later restart can compare against it. */
 export function rememberUiRevision(doc, ping) {
@@ -20,9 +17,7 @@ export async function swapPage(origin, ping, doc = document) {
     const view = doc.defaultView;
     // Warm the page from the new server first, so the replacement document paints at once.
     await view.fetch(view.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});
-    saveView(doc);
-    markRestartHandoff(view);
-    view.location.replace(view.location.href);
+    replacePanelDocument(doc);
     return 'reloading';
   };
   if (canResume(doc, ping)) {

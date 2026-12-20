@@ -234,6 +234,16 @@ jobs:
           pnpm --filter @xr-build/control-panel test:run-wiring
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/run-wiring
+      - name: Panel document reload in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the document reload check' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/reload-view-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/panel-reload
       - name: Project settings save in Chrome
         shell: pwsh
         timeout-minutes: 3

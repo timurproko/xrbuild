@@ -661,7 +661,11 @@ answered has returned, so only a missing replacement fails a restart. When the `
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
 keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
-typed but not saved) to `sessionStorage`, reloads, and restores it once the startup reads settle (`page-loading.js`).
+typed but not saved) to `sessionStorage`, replaces the document at the same address, and restores the view once the
+startup reads settle (`page-loading.js`). When the browser supports a same-origin view transition, it keeps the outgoing
+frame and **Reloading...** status visible until then, without a fade. If the browser skips the transition or the view
+still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
+reloads the panel initiates; it does not intercept the browser’s Refresh command.
 A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards
 HTTP, event streams and WebSocket upgrades to a private worker, preserving the public Host and Origin checks. A
 replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
@@ -788,9 +792,10 @@ fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it 
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
 if the new copy fails to load, the page keeps the old one and marks **Restart** in the existing bottom-left status
 bar. A stylesheet not loaded by the current page also marks Restart. Page, script and data changes instead swap the
-page automatically after dialogs, menus, job starts and pointer drags finish. The status bar shows **Reloading
-automatically…** during the swap, and the saved view, including typed text and scroll, is restored. The panel server
-continues running; each open tab swaps independently. A server-code change still marks Restart and restarts the server.
+page automatically after dialogs, menus, job starts and pointer drags finish. The status bar shows **Reloading...**
+during the swap. The same document handoff as Restart holds the outgoing frame until the replacement is ready and
+restores the saved view, including typed text and scroll. The server continues running; each open tab swaps independently.
+A server-code change still marks Restart and restarts the server.
 There is no module hot replacement. Server code (`src/`) still needs **Restart**, and plugin tools served from
 elsewhere are not watched. An ordinary launch has no watcher. The shared `assets-changed` signal still names changed
 browser assets; the client listens on the stream the page's console already uses and opens no connection or job-status
