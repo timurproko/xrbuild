@@ -485,7 +485,7 @@ export async function replaceFile(temporary: string, file: string, rename: (from
  * Validates and writes a manifest. With `expectedMtimeMs`, refuses when the file changed on
  * disk since it was read (hand edits win; the panel reloads instead of overwriting).
  */
-export async function saveManifest(dir: string, manifest: Manifest, expectedMtimeMs?: number, beforeCommit?: () => void): Promise<{ errors: FieldError[]; mtimeMs: number }> {
+export async function saveManifest(dir: string, manifest: Manifest, expectedMtimeMs?: number): Promise<{ errors: FieldError[]; mtimeMs: number }> {
   const errors = validateManifest(manifest, dir);
   if (errors.length) return { errors, mtimeMs: expectedMtimeMs ?? 0 };
   manifest = canonicalInputs(manifest);
@@ -500,7 +500,7 @@ export async function saveManifest(dir: string, manifest: Manifest, expectedMtim
     try { await handle.writeFile(JSON.stringify(manifest, null, 2) + '\n'); await handle.sync(); }
     finally { await handle.close(); }
     if (expectedMtimeMs !== undefined && (await fs.stat(file)).mtimeMs !== expectedMtimeMs) throw new ManifestConflictError(`${file} changed during save; reload the project`);
-    await replaceFile(temporary, file, (from, to) => { beforeCommit?.(); return fs.rename(from, to); });
+    await replaceFile(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   return { errors: [], mtimeMs: (await fs.stat(file)).mtimeMs };
 }

@@ -51,7 +51,7 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
   });
 });
 
-test('approved warm restart leaves the page usable until the worker locks transfer', options, async t => {
+test('approved warm restart keeps the page usable and lets a later Restart confirm new work', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-transfer-label' });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const panel = createServer({ port, repo: path.join(root, 'core'), workspace: path.join(root, 'workspace') });
@@ -72,6 +72,11 @@ test('approved warm restart leaves the page usable until the worker locks transf
     assert.deepEqual(before, { status: 200, away: false, label: false });
     const entries = await fetch(`${origin}/api/activity`).then(response => response.json());
     assert.equal(entries.entries.at(-1)?.text, 'Worked before the transfer');
+    const { promise: building, resolve: finishBuild } = Promise.withResolvers<null>();
+    onTeardown(t, () => finishBuild(null));
+    panel.panel.jobs.start('web-build', null, 'Build station preview', async () => building);
+    assert.equal(panel.panel.canWarmTransfer(), false);
+    await evaluate(`import('/navigation.js').then(m => m.restartPanelInPlace())`);
     // The full launcher journey above owns the replacement; this journey controls exactly when the old worker locks.
     const until = Date.now() + 5000;
     while (!panel.panel.tryWarmTransfer()) {
