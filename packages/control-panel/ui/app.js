@@ -9,6 +9,7 @@ import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unre
 import { hideProjectText, showProjectText } from './react/sidebar-project-text.tsx';
 import { hideProjectProblems, showProjectProblems } from './react/sidebar-problems.tsx';
 import { hideSectionNames, showSectionNames } from './react/sidebar-section-names.tsx';
+import { hideSidebarTabs, showSidebarTabs } from './react/sidebar-tabs.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -903,13 +904,16 @@ function watchProjectFooter(nav, list, footer) {
 
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
+  const nav = $('#projects');
+  const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
+  const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   stopWatchingProjectFooter?.();
   stopWatchingProjectFooter = undefined;
+  hideSidebarTabs();
   hideUnregisteredRows();
   hideProjectText();
   hideProjectProblems();
   hideSectionNames();
-  const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
@@ -971,22 +975,16 @@ function renderProjects() {
       '<div class="unregistered row" data-react-root></div>').join(''), { heading: 'Without manifest' }) : '');
     add = sidebarAdd('+ New project', { id: 'new-project' });
   }
-  // Projects | Archive tabs in the column's heading row; the list scrolls under them.
-  const tab = (view, label, count) => `<button type="button" role="tab" class="xrb-tab" data-view="${view}" aria-selected="${state.view === view}">${label} <span class="xrb-tab-count">${count}</span></button>`;
-  // The search button swaps the tabs for a search field; Esc or × brings the tabs back.
-  const searchIcon = iconSvg('search');
-  const head = emptyUserProjectWorkspace()
-    ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact"><span class="xrb-tab">Active</span></div>'
+  const empty = emptyUserProjectWorkspace();
+  const head = empty
+    ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact" data-react-root></div>'
     : state.search === null
-    ? `<div class="nav-tabs xrb-tabs xrb-tabs-compact" role="tablist" data-xrb-tabs-id="project-inventory">${tab('projects', 'Active', state.projects.length)}${tab('archive', 'Archive', state.archived.length)}
-        <button type="button" class="xrb-icon-button" id="search-open" title="Search projects" aria-label="Search">${searchIcon}</button></div>`
-    : `<div class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-id="project-inventory" data-xrb-tabs-search><span class="xrb-search-icon" aria-hidden="true">${searchIcon}</span><input type="search" class="xrb-search-input" placeholder="Search projects and archive" value="${esc(state.search)}" aria-label="Search projects and archive">
-        <button type="button" class="xrb-icon-button xrb-search-close" id="search-close" title="Close search (Esc)" aria-label="Close">${iconSvg('close')}</button></div>`;
-  const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
-  const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
+    ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact" role="tablist" data-xrb-tabs-id="project-inventory" data-react-root data-react-enhance></div>'
+    : '<div class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-id="project-inventory" data-xrb-tabs-search data-react-root data-react-enhance></div>';
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const warnings = state.projectProblems.map(() => '<div class="empty-note xrb-sidebar-list-empty errors" role="alert" data-react-root></div>').join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
+  showSidebarTabs(nav, { empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length });
   showProjectProblems(nav, state.projectProblems);
   showSectionNames(nav, sectionNames);
   if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);

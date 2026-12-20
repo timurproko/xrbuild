@@ -1,0 +1,35 @@
+import { drawInto } from './draw.tsx';
+
+type SidebarTabsModel = { empty: boolean; search: string | null; view: string; activeCount: number; archiveCount: number };
+let disposeTabs: (() => void) | null = null;
+
+function SearchIcon() {
+  return <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M10.4 10.4 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
+}
+
+function CloseIcon() {
+  return <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
+}
+
+function SidebarTabs({ empty, search, view, activeCount, archiveCount }: SidebarTabsModel) {
+  if (empty) return <span className="xrb-tab">Active</span>;
+  if (search !== null) return <>
+    <span className="xrb-search-icon" aria-hidden="true"><SearchIcon /></span>
+    <input type="search" className="xrb-search-input" placeholder="Search projects and archive" defaultValue={search} aria-label="Search projects and archive" />
+    <button type="button" className="xrb-icon-button xrb-search-close" id="search-close" title="Close search (Esc)" aria-label="Close" data-react-island=""><CloseIcon /></button>
+  </>;
+  return <>
+    <button type="button" role="tab" className="xrb-tab" data-view="projects" aria-selected={view === 'projects'}>Active <span className="xrb-tab-count">{activeCount}</span></button>
+    <button type="button" role="tab" className="xrb-tab" data-view="archive" aria-selected={view === 'archive'}>Archive <span className="xrb-tab-count">{archiveCount}</span></button>
+    <button type="button" className="xrb-icon-button" id="search-open" title="Search projects" aria-label="Search" data-react-island=""><SearchIcon /></button>
+  </>;
+}
+
+export function hideSidebarTabs() {
+  disposeTabs?.();
+  disposeTabs = null;
+}
+
+export function showSidebarTabs(nav: Element, model: SidebarTabsModel) {
+  disposeTabs = drawInto(nav.querySelector('.nav-tabs')!, <SidebarTabs {...model} />);
+}

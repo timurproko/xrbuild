@@ -5,6 +5,7 @@
 - [x] Draw project names and manifest-error metadata with React.
 - [x] Draw project discovery warnings with React.
 - [x] Draw section names with React and preserve inline renaming.
+- [x] Draw inventory tabs and search controls with React, retaining focus and keyboard behavior.
 - [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
 - [ ] Verify list, search, archive, reorder and recovery in Chrome.
 
