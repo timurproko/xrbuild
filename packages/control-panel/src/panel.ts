@@ -4096,11 +4096,12 @@ ${target.identity.slug}`;
         const body = await readJson<{ presetId?: unknown; runId?: unknown; revision?: unknown }>(req);
         const preset = await this.handsPreset(body.presetId), state = preset.state, run = this.meshRunForPreset(preset.id);
         if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-        if (!run || body.runId !== run.state().runId || body.revision !== state.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
+        if (!run || !run.descriptor || body.runId !== run.state().runId || body.revision !== state.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
         const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-        if (run !== this.meshRunForPreset(preset.id) || (await this.handsPreset(preset.id)).state.revision !== body.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
+        if (run !== this.meshRunForPreset(preset.id) || !run.descriptor || (await this.handsPreset(preset.id)).state.revision !== body.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
         const available = this.applyMeshChoice(state, registry, run);
-        if (available && run === this.meshRunForPreset(preset.id) && run.state().phase === 'Failed' && run.state().owner) run.retry();
+        if (available && run === this.meshRunForPreset(preset.id) && run.state().phase === 'Failed'
+          && (run.state().owner || run.state().reason === 'mesh view disconnected')) run.retry();
         sendJson(res, 200, { delivery: run.state() }); return true;
       }
       case 'PUT hands/postprocessing': {
