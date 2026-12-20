@@ -41,7 +41,14 @@ function checked(value, id) {
   return value;
 }
 export class RecordingLibrary {
+  #sidecarOperations = new Map();
   constructor(home, { active = () => null } = {}) { this.root = path.join(path.resolve(home), 'recordings'); this.active = active; }
+  #withSidecar(file, operation) {
+    // Windows refuses replacement while our inventory has the destination open. Queue only I/O for that sidecar.
+    const work = (this.#sidecarOperations.get(file) ?? Promise.resolve()).then(operation, operation);
+    this.#sidecarOperations.set(file, work);
+    return work.finally(() => { if (this.#sidecarOperations.get(file) === work) this.#sidecarOperations.delete(file); });
+  }
   paths(id) {
     if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
     return { raw: path.join(this.root, `${id}.json`), meta: path.join(this.root, `${id}.meta.json`) };
@@ -50,7 +57,7 @@ export class RecordingLibrary {
   async entry(id) {
     const files = this.paths(id);
     if (!await this.ensure()) throw new LibraryError('Recording no longer exists', 404);
-    const state = await metadata(files.meta), value = checked(state.value, id);
+    const state = await this.#withSidecar(files.meta, () => metadata(files.meta)), value = checked(state.value, id);
     await fileInfo(files.raw, MAX_CLIP_BYTES);
     return { ...value, revision: state.revision };
   }
@@ -93,7 +100,7 @@ export class RecordingLibrary {
     try { await handle.writeFile(JSON.stringify(checked(value, id), null, 2) + '\n'); await handle.sync(); }
     finally { await handle.close(); }
     try {
-      if (replace) await fs.rename(temp, meta);
+      if (replace) await this.#withSidecar(meta, () => fs.rename(temp, meta));
       else { await fs.link(temp, meta); await fs.unlink(temp); }
     } catch (error) { await fs.rm(temp, { force: true }); throw error; }
   }
