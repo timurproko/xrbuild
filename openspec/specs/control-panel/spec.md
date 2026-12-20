@@ -4364,7 +4364,7 @@ On a window wider than the maximum content width, a page SHALL keep its content 
 
 ### Requirement: First tabs identify their cards
 
-When Runtime or Application is folded, its first tab SHALL be named Runtime or Application, respectively. When either card is expanded, its first section SHALL have no General subheading.
+When Runtime or Application is folded, its first tab SHALL be named Runtime or App, respectively. When either card is expanded, its first section SHALL have no General subheading.
 
 #### Scenario: Folded Runtime
 - **WHEN** the Runtime card is folded
@@ -4372,7 +4372,7 @@ When Runtime or Application is folded, its first tab SHALL be named Runtime or A
 
 #### Scenario: Folded Application
 - **WHEN** the Application card is folded
-- **THEN** its General section tab is named Application
+- **THEN** its General section tab is named App
 
 #### Scenario: Expanded first sections
 - **WHEN** either card is expanded
