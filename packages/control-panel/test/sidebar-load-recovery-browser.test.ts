@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Apps sidebar preserves first-load error and retry recovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'sidebar-recovery' });
-  const port = await freePort(), panel = createServer({ repo: process.cwd(), workspace, port });
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ send, evaluate, navigate }) => {

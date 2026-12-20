@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -12,7 +13,7 @@ test('Apps sidebar offers manifest creation for an unregistered project', { skip
   const dir = path.join(workspace, 'projects', 'unsorted', 'plain');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'plain', scripts: { build: 'vite build', dev: 'vite' } }));
-  const port = await freePort(), panel = createServer({ repo: process.cwd(), workspace, port });
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ send, evaluate, navigate }) => {

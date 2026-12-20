@@ -7,6 +7,7 @@ import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from '.
 import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
 import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unregistered.tsx';
 import { hideProjectText, showProjectText } from './react/sidebar-project-text.tsx';
+import { hideProjectProblems, showProjectProblems } from './react/sidebar-problems.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -905,6 +906,7 @@ function renderProjects() {
   stopWatchingProjectFooter = undefined;
   hideUnregisteredRows();
   hideProjectText();
+  hideProjectProblems();
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
@@ -979,8 +981,9 @@ function renderProjects() {
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
+  const warnings = state.projectProblems.map(() => '<div class="empty-note xrb-sidebar-list-empty errors" role="alert" data-react-root></div>').join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
+  showProjectProblems(nav, state.projectProblems);
   if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);
   showProjectText(nav, projectTexts);
   keepProjectIcons(nav);
