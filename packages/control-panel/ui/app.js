@@ -1885,17 +1885,19 @@ async function openHandsAdjust(presetId, presetName) {
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
   // Choosing a preset runs in the write queue, after any save already started, so its reads and refresh are the last thing the editors
-  // adopt; `latest` additionally drops the results of a choice that a newer one overtook while its reads were out.
-  function usePreset(id, name, options) { const run = () => applyPreset(id, name, options); return queue = queue.then(run, run); }
-  let latest = 0;
+  // adopt. From the choice until then the layer editors take no new edit: one made now would capture the old preset.
+  let switching = 0;
+  function usePreset(id, name, options) {
+    switching += 1; document.xrbHandsSwitching = true;
+    const run = async () => { try { await applyPreset(id, name, options); } finally { if (--switching === 0) document.xrbHandsSwitching = false; } };
+    return queue = queue.then(run, run);
+  }
   async function applyPreset(id, name, { save = true } = {}) {
-    const mine = ++latest;
     // The dialog shows the chosen values at once; the app's choice saves alongside.
     const saving = save ? saveAppHandPreset(projectId, id) : null;
     presetId = id; if (save) moved.clear();
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
-    if (mine !== latest) { await saving; return; }
     editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });
     presetsMenu?.refresh();
     await saving;

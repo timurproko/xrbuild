@@ -27,13 +27,15 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   const ready = find('[data-mesh-ready]'), install = find('[data-mesh-install]'), layerOn = find('[data-mesh-layer-enabled]');
   // While the panel reloads nothing is queued: each entry point to a write returns here, so resuming sends nothing (panel-away.js).
   const away = () => !!root.ownerDocument.xrbPanelRestarting;
+  // A preset is being chosen: an action taken now would capture the old preset's identity, so the layer controls take none until the chosen one is shown.
+  const paused = () => away() || !!root.ownerDocument.xrbHandsSwitching;
   let shownProblem = '';
   // The layer switch moves and locks on click, the badge follows the request, and it unlocks once the saved state matches.
   const layerSwitch = pendingSwitch(layerOn, {
     onPending: () => { if (!disposed) render(); },
     onError: error => { if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); } },
     commit: next => {
-      if (away()) throw new Error('The panel is restarting');
+      if (paused()) throw new Error(away() ? 'The panel is restarting' : 'A preset is being chosen');
       const presetId = snapshot?.presetId;
       epoch++; // Capture the originating preset before waiting for another editor's write.
       return serialize(async () => {
@@ -227,7 +229,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     finally { reading = false; }
   }
   function editField(field, committed = false) {
-    if (away()) { render(); return; }
+    if (paused()) { render(); return; }
     if (!snapshot || snapshot.problem || !(plugin()?.available || plugin()?.needsSetup)) return;
     const id = selected, name = field.dataset.meshField ?? field.dataset.meshRange;
     const f = plugin().declaration.settings.find(f => f.key === name); if (!f) return;
@@ -248,7 +250,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   }
   function choose() {
     if (!snapshot || select.disabled || disposed) return;
-    if (away()) { select.value = selected ?? ''; render(); return; }
+    if (paused()) { select.value = selected ?? ''; render(); return; }
     const next = select.value, previous = edits.get('$selection');
     if (next === selected) return;
     selected = next;
@@ -432,7 +434,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     matchesPreset: values => (!Object.hasOwn(values, 'layer') || values.layer === selected)
       && Object.entries(values.settings ?? {}).every(([name, value]) => !meshSettings().some(f => f.key === name) || equal(value, meshValue(selected, name))),
     applyPreset(values) {
-      if (!snapshot || snapshot.problem || disposed || away()) return;
+      if (!snapshot || snapshot.problem || disposed || paused()) return;
       if (Object.hasOwn(values, 'layer') && values.layer !== selected && !select.disabled) { select.value = values.layer ?? ''; choose(); }
       if (values.settings && selected && (plugin()?.available || plugin()?.needsSetup)) applyMeshSettings(values.settings);
       render(); if (!conflict) { failure = null; return flush(); }

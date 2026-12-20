@@ -384,6 +384,7 @@ async function reloadPreset(data = null) {
   closeColorPopover(); refreshDrawing(next);
   await applyViewProfile(next);
 }
+const endSwitch = () => { document.xrbHandsSwitching = false; };
 // One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
@@ -393,7 +394,8 @@ async function reloadPreset(data = null) {
     { id: 'correction', get: () => correction?.presetReady ? correction : null },
     { id: 'constraints', get: () => constraints?.presetReady ? constraints : null },
   ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
-    onSelected: () => { moved.clear(); return enqueue(async () => { if (!disposed) await reloadPreset(); }); }, beforeChange: async () => {
+    onSwitch: () => { document.xrbHandsSwitching = true; return endSwitch; },
+    onSelected: () => { moved.clear(); return enqueue(async () => { try { if (!disposed) await reloadPreset(); } finally { endSwitch(); } }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
     if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');

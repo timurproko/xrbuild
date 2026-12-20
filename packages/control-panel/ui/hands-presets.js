@@ -36,7 +36,7 @@ export async function importBrowserPresets(api = request, storage = globalThis.l
 export const BASE_PRESET = 'default';
 export const listedPresets = data => ({ ...data, presets: data.presets.filter(p => p.id !== BASE_PRESET) });
 /** Workspace persistence adapter; the shared menu owns presentation, never editor write queues. */
-export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, canImport = async () => true } = {}) {
+export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, onSwitch = () => () => {}, canImport = async () => true } = {}) {
   const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action hands-presets'; tabs.append(slot);
   const fail = error => toast({ title: 'Hand presets', message: error.message, tone: 'err', id: 'hands-presets' });
   let importing=null,imported=false,runContext=null;
@@ -48,7 +48,11 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
     mutate: async (operation, args, state) => {
       await beforeChange();
       const revision = state.revision;
-      if (operation === 'select') return listedPresets(await api('PUT', '/selected', { id: args.id, revision }));
+      if (operation === 'select') {
+        // The caller ends the switch once the editors show the chosen preset; a refused choice ends it here.
+        const end = onSwitch();
+        try { return listedPresets(await api('PUT', '/selected', { id: args.id, revision })); } catch (error) { end(); throw error; }
+      }
       // The base settings stay first, so deleting the selected preset returns to them.
       if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...order], revision })); }
       if (operation === 'rename') return listedPresets(await api('PATCH', `/${args.id}`, { name: args.name, revision }));
