@@ -15,7 +15,11 @@ test('Calibration refreshes after the shared progress dialog Retry succeeds', { 
   try { await withBrowser(async browser => {
     const until = async (expression: string) => {
       for (let i = 0; i < 100; i++) { if (await browser.evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
-      assert.fail(`Timed out: ${expression}`);
+      const state = await browser.evaluate(`({ views:sessionStorage.views, builds:sessionStorage.builds, recovered:sessionStorage.recovered,
+        pending:!!document.querySelector('[data-page-pending]'), visible:document.getElementById('calibration-root')?.hidden===false,
+        status:document.getElementById('cal-capture-status')?.textContent,
+        toasts:[...document.querySelectorAll('.xrb-toast:not([data-leaving])')].map(toast=>toast.innerText) })`);
+      assert.fail(`Timed out: ${expression}\n${JSON.stringify(state)}`);
     };
     const shot = async (name: string) => {
       if (!process.env.XRB_PROOF_DIR) return;
@@ -34,7 +38,9 @@ test('Calibration refreshes after the shared progress dialog Retry succeeds', { 
         if(url.pathname==='/api/host/setup')return reply({canBuild:true});
         if(url.pathname==='/api/host/rebuild'){sessionStorage.builds=String(Number(sessionStorage.builds||0)+1);return reply({id:Number(sessionStorage.builds),kind:'host-rebuild',state:'running',lines:[]});}
         if(url.pathname==='/api/jobs'){
-          const id=Number(sessionStorage.builds),failed=id===1;
+          const id=Number(sessionStorage.builds||0);
+          if(!id)return reply({jobs:[]});
+          const failed=id===1;
           if(!failed)sessionStorage.recovered='yes';
           return reply({jobs:[{id,kind:'host-rebuild',state:failed?'failed':'done',error:failed?'Fixture transient build error':null,lines:['Fixture build result']}]});
         }
@@ -48,7 +54,8 @@ test('Calibration refreshes after the shared progress dialog Retry succeeds', { 
     assert.equal(await browser.evaluate('Number(sessionStorage.views)'), 1, 'failed builds must not reload');
     await shot('retry-first-build-failed');
     await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
-    await until("Number(sessionStorage.views)===2 && document.getElementById('cal-connect')?.disabled === false && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])') && document.getElementById('calibration-loading')?.hidden === true");
+    await until("Number(sessionStorage.views)===2 && document.getElementById('calibration-root')?.hidden === false && !document.querySelector('[data-page-pending]') && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])') && document.getElementById('calibration-loading')?.hidden === true");
+    assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"), false);
     assert.equal(await browser.evaluate('Number(sessionStorage.builds)'), 2);
     assert.equal(await browser.evaluate('sessionStorage.recovered'), 'yes');
     assert.equal(await browser.evaluate('location.pathname'), '/calibration/');

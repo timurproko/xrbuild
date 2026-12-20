@@ -11,20 +11,13 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 type Seed = 'missing' | 'empty' | 'uninitialized' | 'initialized';
-async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false, split = false) {
-  const root = await temporaryDirectory(t, { prefix: 'workspace-onboarding' });
-  const core = path.join(root, 'core'), workspace = path.join(root, 'user'), projects = split ? path.join(root, 'projects-home') : workspace;
-  let close = async () => {};
-  onTeardown(t, () => close());
-  const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+async function seedCore(core: string, embedded: boolean) {
   for (const template of ['workspace', 'projects', 'app']) await fs.cp(path.join(REPO, 'templates', template), path.join(core, 'templates', template), { recursive: true });
   await fs.cp(path.join(REPO, 'third_party/fonts'), path.join(core, 'third_party/fonts'), { recursive: true });
   await fs.mkdir(path.join(core, 'packages'), { recursive: true });
   await copyAppRuntime(REPO, core, path.join(core, 'packages/runtime'));
-  if (seed !== 'missing') await fs.mkdir(projects, { recursive: true });
-  if (seed === 'uninitialized') await write(path.join(projects, 'notes.txt'), 'preserve my folder');
-  if (seed === 'initialized') await fs.mkdir(path.join(projects, 'projects'));
-  const source = path.join(core, 'embedded/projects/core/sample/xrb-project.json');
+  const source = samplePath(core);
   if (embedded) {
     await write(source, { name: 'Embedded sample', kind: 'app', target: 'webxr', entry: 'dist' });
     await write(path.join(path.dirname(source), 'dist/index.html'), '<html><head></head><body>sample</body></html>');
@@ -34,16 +27,26 @@ async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false,
   await write(path.join(plugin, 'xrb-plugin.json'), { title: 'Fixture', type: 'publisher', version: '0.1.0', config: [{ key: 'enabled', label: 'Enabled', type: 'boolean', default: false }] });
   await write(path.join(plugin, 'package.json'), { type: 'module', xrBuild: { publisher: './publisher.mjs' } });
   await write(path.join(plugin, 'publisher.mjs'), `export function createPublisher(context) { return { name:'fixture', label:context.config.values.enabled?'Enabled':'Default', origin:'https://example.test', validate:()=>[], status:async()=>({state:'unpublished',selectedUrl:''}), publish:async()=>({}), unpublish:async()=>({}) }; }`);
+}
+const samplePath = (core: string) => path.join(core, 'embedded/projects/core/sample/xrb-project.json');
+
+async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false, split = false, sharedCore?: string) {
+  const root = await temporaryDirectory(t, { prefix: 'workspace-onboarding' });
+  const core = sharedCore ?? path.join(root, 'core'), workspace = path.join(root, 'user'), projects = split ? path.join(root, 'projects-home') : workspace;
+  if (!sharedCore) await seedCore(core, embedded);
+  if (seed !== 'missing') await fs.mkdir(projects, { recursive: true });
+  if (seed === 'uninitialized') await write(path.join(projects, 'notes.txt'), 'preserve my folder');
+  if (seed === 'initialized') await fs.mkdir(path.join(projects, 'projects'));
   const server = createServer({ repo: core, workspace, projects, workspaceKind: 'user', port: await freePort() });
+  onTeardown(t, () => server.close());
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  close = () => server.close();
   const request = async (method: string, route: string, body?: unknown) => {
     const response = await fetch(new URL(route, server.url), { method, headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await response.text(); let json: any;
     try { json = JSON.parse(text); } catch { /* document route */ }
     return { status: response.status, json, text };
   };
-  return { root, core, workspace, projects, source, server, request, write };
+  return { root, core, workspace, projects, source: samplePath(core), server, request, write };
 }
 
 async function tree(root: string) {
@@ -160,21 +163,29 @@ const until = async (evaluate: (expression: string) => Promise<any>, expression:
 };
 
 test('browser opens missing/empty/initialized roots and direct routes without setup or auto-creation', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'onboarding-cores' });
+  const cores = [path.join(root, 'plain'), path.join(root, 'embedded')];
+  // Read-only launches share product inputs, never a user root or a running panel.
+  await seedCore(cores[0], false);
+  await seedCore(cores[1], true);
   await withBrowser(async ({ navigate, evaluate }) => {
     for (const seed of seeds) for (const embedded of [false, true]) {
-      const f = await fixture(t, seed, embedded), before = await tree(f.projects);
-      for (const [route, title] of [['', 'Apps'], ['plugins/', 'Plugins'], ['settings/', 'Settings']]) {
-        await navigate(f.server.url + route, `document.querySelector('#panel-menu-button')?.textContent === '${title}'`);
-        assert.equal(await evaluate(`!!document.querySelector('dialog[open], #workspace-setup')`), false);
-        assert.deepEqual(await tree(f.projects), before);
-      }
-      await navigate(f.server.url, `document.querySelector('#panel-menu-button')?.textContent === 'Apps'`);
-      assert.equal(await evaluate(`document.querySelectorAll('.proj[data-id="bundled:sample"]').length`), embedded ? 1 : 0);
-      if (!embedded) {
-        assert.equal(await evaluate(`document.querySelector('#empty-projects')?.textContent`), '+ New project');
-        assert.equal(await evaluate(`document.querySelector('#project-content').hidden`), true);
-      }
-      assert.deepEqual(await tree(f.projects), before);
+      const f = await fixture(t, seed, embedded, false, cores[Number(embedded)]);
+      try {
+        const before = await tree(f.projects), label = `${seed}, embedded=${embedded}`;
+        for (const [route, title] of [['', 'Apps'], ['plugins/', 'Plugins'], ['settings/', 'Settings']]) {
+          await navigate(f.server.url + route, `document.querySelector('#panel-menu-button')?.textContent === '${title}'`);
+          assert.equal(await evaluate(`!!document.querySelector('dialog[open], #workspace-setup')`), false, `${label}: ${title}`);
+          if (title === 'Apps') {
+            assert.equal(await evaluate(`document.querySelectorAll('.proj[data-id="bundled:sample"]').length`), embedded ? 1 : 0, label);
+            if (!embedded) {
+              assert.equal(await evaluate(`document.querySelector('#empty-projects')?.textContent`), '+ New project', label);
+              assert.equal(await evaluate(`document.querySelector('#project-content').hidden`), true, label);
+            }
+          }
+          assert.deepEqual(await tree(f.projects), before, `${label}: ${title} leaves the root unchanged`);
+        }
+      } finally { await f.server.close(); }
     }
   });
 });

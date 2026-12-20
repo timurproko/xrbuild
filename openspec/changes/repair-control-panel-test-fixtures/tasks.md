@@ -2,18 +2,18 @@
 
 ## 1. Calibration fixtures cover mounted notices and explicit Rebuild recovery
 
-- [ ] 1.1 Resolve the passive Calibration page, prerequisite notice and Rebuild Retry failures without starting a compiler or touching a device.
-- [ ] 1.2 Preserve the observed warning, result access, failed-build state and successful reload assertions.
+- [x] 1.1 Resolve the passive Calibration page, prerequisite notice and Rebuild Retry failures without starting a compiler or touching a device.
+- [x] 1.2 Preserve the observed warning, result access, failed-build state and successful reload assertions.
 
 ## 2. Publication and console fixtures assert settled user-visible states
 
-- [ ] 2.1 Reproduce and repair the retained publication, Build-to-Publish and workflow fixture failures without weakening the action, status or styling assertions.
-- [ ] 2.2 Repair the console, job log and associated layout checks where the recorded failures still reproduce; scope any fix to its established owner.
+- [x] 2.1 Reproduce and repair the retained publication, Build-to-Publish and workflow fixture failures without weakening the action, status or styling assertions.
+- [x] 2.2 Repair the console, job log and associated layout checks where the recorded failures still reproduce; scope any fix to its established owner.
 
 ## 3. Shared page readiness and onboarding checks complete within existing deadlines
 
-- [ ] 3.1 Isolate the shared readiness and Settings navigation timeouts; verify affected callers rather than only the helper.
-- [ ] 3.2 Make the 60-second Chrome onboarding case pass while preserving the original root, route, catalog and no-write checks.
+- [x] 3.1 Isolate the shared readiness and Settings navigation timeouts; verify affected callers rather than only the helper.
+- [x] 3.2 Make the 60-second Chrome onboarding case pass while preserving the original root, route, catalog and no-write checks.
 
 ## 4. Launcher renders its own component from an installed embedded workspace
 

@@ -23,6 +23,7 @@ test('builds list below the Build button; a package row is one plain line of fil
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       // The package list comes from the page itself, so the test decides when a new build appears.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
