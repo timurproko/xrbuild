@@ -47,7 +47,6 @@ test('correction omission is separate from CPU policy and the pill has no packag
   const source = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   const readiness = source.slice(source.indexOf('function handPresetReadiness('), source.indexOf('const handPresetStatus'));
   assert.doesNotMatch(readiness, /packageSupport|Not supported|handBuildReason/);
-  assert.match(source, /data-build-hand-guard data-tooltip=/);
   assert.match(source, /handPresetStatus\.get\(id\) !== request/);
 });
 async function fixture(t: TestContext) {

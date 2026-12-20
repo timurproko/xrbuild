@@ -3,6 +3,7 @@
 import { pageLoading } from './page-loading.js';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
+import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -22,7 +23,7 @@ import { mountNameEditor } from './name-editor.js';
 import { sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog} from './job-log.js';
 import {showErrorDialog} from './error-dialog.js';
-import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
+import { defaultProjectSlug, hasProjectPublishers } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { mountRunPresets } from './run-presets.js';
@@ -43,10 +44,10 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {busyAfter,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,fieldFocusSelector,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {fieldFocusSelector,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setPageIdentity,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
-import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
+import { publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
 const $ = (sel) => document.querySelector(sel);
@@ -706,7 +707,7 @@ function setView(view) {
   renderProjects();
   renderDetail(true);
 }
-const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; renderPackages(); };
+const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; refreshBuilds(); };
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
 const loadRemoteUpdates = async () => {
   state.remoteUpdates = await api('GET', '/api/update/available');
@@ -1628,7 +1629,6 @@ async function applyAppRunSetting(p, id, value, slider) {
   };
   const ticket = edits.begin({ app: { [id]: value } });
   show();
-  state.dirty = false;
   if (!slider) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
   // Send in gesture order so an older value cannot reach the server last.
   held.running = (held.running ?? Promise.resolve()).then(async () => {
@@ -1677,7 +1677,6 @@ async function applyRunOverride(p, kind, changed) {
   };
   const base = previous ?? savedRunValues(p, kind);
   show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline) : { ...base, ...changed });
-  state.dirty = false;
   renderDetailAfterPress(true);
   try {
     const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
@@ -1790,32 +1789,6 @@ const headsetChoice = choice => choice?.startsWith('webxr:') && choice !== 'webx
  * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
-// Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
-// chevron. Only the chevron toggles; the choice is remembered in this browser. The builds list folds away; Settings
-// (React) folds to its compact view, one section at a time under tabs on the header row.
-const COLLAPSIBLE = { builds: { key: 'panel.buildsCollapsed', label: 'builds' }, live: { key: 'panel.liveCollapsed', label: 'live' } };
-const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
-/** A collapsible section's chevron button, for the content element `controls` names. */
-const collapseButton = (name, controls) => {
-  const collapsed = sectionCollapsed(name);
-  return `<button type="button" class="xrb-icon-button card-collapse" data-collapse="${name}" aria-controls="${controls}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button>`;
-};
-document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-collapse]');
-  // The Settings card is React's: its chevron folds the card itself (react/settings-card.tsx).
-  if (!button || inReactRoot(button)) return;
-  const name = button.dataset.collapse;
-  const next = !sectionCollapsed(name);
-  try { localStorage.setItem(COLLAPSIBLE[name].key, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
-  animateDetailHeights(() => {
-    const section = button.closest('[data-collapsible]');
-    section.toggleAttribute('data-collapsed', next);
-    document.getElementById(button.getAttribute('aria-controls')).hidden = next;
-    button.setAttribute('aria-expanded', String(!next));
-    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}`);
-    button.dataset.tooltip = next ? 'Expand' : 'Collapse';
-  });
-});
 // A dropdown's summary chips (the RUN values, the Hands readiness) stay on one line beside it, centred on it. When they do
 // not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) shows every label as the
 // same chips, in order; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
@@ -2176,17 +2149,11 @@ function syncPlatformSlotWidths() {
   const labels = Object.assign({}, ...['display', 'build'].map(surface => platformChoices(p.manifest, pluginsView(), surface).labels));
   sizePairedPlatformSlots(group, platformSlotMapping(), Object.fromEntries(Object.entries(labels).map(([id, label]) => [id, String(label).replace(/ \(unavailable\)$/, '')])));
 }
-/** Change presentation order in place, keeping the same buttons, selection, handlers and focus. */
-function syncPlatformOrderDOM() {
-  const group = document.querySelector('#settings .platform-options'), p = selected();
-  if (!group || !p?.manifest) return;
-  const buttons = [...group.querySelectorAll('button[data-choice]')], focused = document.activeElement;
-  const byChoice = new Map(buttons.map(button => [button.dataset.choice, button]));
-  const defaults = [...new Set([...choicesForSurface(p, projectSurface(p)), ...byChoice.keys()])];
-  const wanted = orderedPlatforms(defaults, projectSurface(p)).filter(choice => byChoice.has(choice));
-  if (buttons.every((button, index) => button.dataset.choice === wanted[index])) return;
-  for (const choice of wanted) group.append(byChoice.get(choice));
-  if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+/** The saved platform order changed: the card is drawn again in it, and a focused tab keeps its focus. */
+function syncPlatformOrder() {
+  const focused = document.activeElement;
+  refreshWorkflow();
+  if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 /** Native platform drag visuals, shared horizontal geometry, and an immediate anywhere drop. */
 function wirePlatformDrag(group) {
@@ -2232,8 +2199,10 @@ function wirePlatformDrag(group) {
     platformFlow.reorder({ type: 'order-drop', slots: platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()) });
   };
   const cancel = event => { if (event.key === 'Escape') end(); };
-  for (const button of buttons()) {
-    button.addEventListener('dragstart', event => {
+  // Delegated: the card may add or make again the buttons while it stays drawn.
+  group.addEventListener('dragstart', event => {
+      const button = event.target.closest?.('button[data-choice]');
+      if (!button) return;
       dragSurface = platformOrderSurface(projectSurface(selected()));
       if (!platformSlotFor(button.dataset.choice, dragSurface, platformSlotMapping())) { event.preventDefault(); dragSurface = null; return; }
       dragged = button;
@@ -2243,8 +2212,7 @@ function wirePlatformDrag(group) {
       document.addEventListener('drop', drop, true); document.addEventListener('dragend', end, true);
       document.addEventListener('keydown', cancel, true); window.addEventListener('blur', end);
     });
-    button.addEventListener('dragend', end);
-  }
+  group.addEventListener('dragend', end);
 }
 
 /** Platform choices in the workspace's saved tab order (xrb-panel.json); new ones keep their place after them. */
@@ -2252,35 +2220,46 @@ function orderedPlatforms(options, surface) {
   return orderedPlatformChoices(options, state.layout, surface, platformSlotMapping());
 }
 
-function platformField(m, surface) {
+/** A dropdown of the Build and Publish forms as the model the React card draws. */
+function dropdownModel(label, name, value, opts) {
+  const locked = !!(opts.disabled || opts.readonly);
+  return {
+    label, name, value: value ?? '', options: opts.options, labels: { ...opts.labels, ...opts.optionLabels }, raw: !!opts.raw,
+    defaultLabel: opts.defaultLabel ?? '', marks: opts.marks, details: opts.optionDetails, disabled: !!opts.disabled,
+    error: locked ? null : state.fieldErrors[name] ?? null, busy: busyFields.has(name),
+  };
+}
+/** A text field of the Build and Publish forms as the model the React card draws. */
+function textModel(label, name, value, opts = {}) {
+  const locked = !!(opts.disabled || opts.readonly);
+  return {
+    label, name, value: value ?? '', className: opts.className, disabled: !!opts.disabled, readOnly: !!opts.readonly, title: opts.title || undefined,
+    error: locked ? null : state.fieldErrors[name] ?? null, autoComplete: opts.autocomplete, busy: busyFields.has(name),
+  };
+}
+
+function platformModel(m, surface) {
   const { options: choices, labels, selected, warning } = platformChoices(m, pluginsView(), surface);
   // An unavailable chosen platform stays in place as a disabled tab (its reason is the tooltip), never a separate message.
   const unavailable = warning && !choices.includes(selected) ? selected : null;
   const options = orderedPlatforms(unavailable ? [...choices, selected] : choices, surface);
   const tabLabel = (value) => String(labels[value] ?? value).replace(/ \(unavailable\)$/, '');
-  // Titled like the fields beside it (Display, Package title): the tabs are the surface's Platform choice.
-  return `<div class="platform-switch xrb-field-label">
-    <span class="platform-title">Platform</span>
-    <input type="hidden" name="platform-choice" value="${esc(selected)}">
-    <div class="platform-options xrb-segmented" role="group" aria-label="Platform">${options.map((value) => `<button type="button" data-choice="${esc(value)}" draggable="true"
-      aria-pressed="${value === selected}" ${warning && value === selected ? `disabled data-tooltip="${esc(warning)}"` : ''}>${esc(tabLabel(value))}</button>`).join('')}</div>
-  </div>`;
+  return { selected, options: options.map((value) => ({ value, label: tabLabel(value) })), warning: warning || null };
 }
 
 /** The identity fields the platform's packager declares (version excepted: it sits next to Build package). */
-function identityFields(p, titleOnly = false) {
+function identityModels(p, titleOnly = false) {
   const pk = p.packaging, m = p.manifest;
-  if (!pk?.available) return '';
+  if (!pk?.available) return [];
   const id = m.plugins?.[pk.platform] ?? {};
-  return pk.fields.filter((f) => f.kind !== 'version' && (f.key === 'title') === titleOnly
-    && !f.hidden).map((f) => {
-    const fixed = f.fixed && id.lastPackaged;
+  return pk.fields.filter((f) => f.kind !== 'version' && (f.key === 'title') === titleOnly && !f.hidden).map((f) => {
+    const fixed = !!(f.fixed && id.lastPackaged);
     const label = f.key === 'title' ? 'Package title' : f.label;
     // The saved package title, as packaging uses it; the app name until one is set.
-    return field(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' ? (id.title || m.name) : (id[f.key] ?? ''), {
+    return textModel(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' ? (id.title || m.name) : (id[f.key] ?? ''), {
       readonly: fixed, title: fixed ? `${label} is fixed after the first package` : (f.hint ?? ''),
     });
-  }).join('');
+  });
 }
 
 /**
@@ -2571,37 +2550,33 @@ function publishedDestinations(p) {
  * The Publish tab's Live section: every publisher where the app is published now, whatever publisher the form above
  * selects, in the Builds list's look. Each row names the publisher, the version live there and how long ago it was
  * published, links the address (new tab), and says whether it is served right now, with the reason when it is not.
- * Hidden when the app is published nowhere, as Builds is when there is no build.
+ * Null when the app is published nowhere, as Builds is hidden when there is no build.
  */
-function liveSection(p) {
+function liveRows(p) {
   const destinations = publishedDestinations(p);
-  if (!destinations.length) return '';
+  if (!destinations.length) return null;
   const selected = p.manifest?.publication?.publisher ?? '';
   const catalog = effectiveReleases(p, selected, releasesOf(p));
   const selectedLive = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) ?? null : null;
-  const collapsed = sectionCollapsed('live');
   // An unpublish started from a row: that row is busy (its button disabled, the spinner after it) until it resolves.
   const job = activePublicationJob(p.id), view = state.publicationJobViews.get(p.id);
   const unpublishing = job?.operation === 'unpublish' ? view?.target ?? publicationJobTarget(job, p.manifest?.publication).target ?? selected : null;
   const locked = !!job || state.savingPublication.has(p.id);
-  const rows = destinations.map(({ name, label, url, reachable, error }) => {
+  return destinations.map(({ name, label, url, reachable, error }) => {
     const destination = p.publicationDestinations?.[name];
     // The selected publisher's version follows its release list as the form shows it; another one's comes with its status.
     const version = name === selected && selectedLive ? selectedLive.version : destination?.liveVersion ?? null;
     const publishedMs = (destination?.status ?? (name === selected ? p.publication?.status : null))?.publishedMs;
     const reason = error ?? 'The published app is not reachable';
-    return item({
-      // The row's edge bar alone says whether it is served: green, or the warning tone with the reason as the row's
-      // tooltip (and on its address, for the keyboard). One line, as a Builds row: the address itself (no scheme; the
-      // full URL in its link and tooltip), then the version and age; a long address shortens, never the version or age.
-      // The right side holds only the row's Unpublish button.
-      tone: reachable ? 'ok' : 'warn',
+    // The row's edge bar alone says whether it is served: green, or the warning tone with the reason as the row's tooltip
+    // (and on its address, for the keyboard). The address shows without its scheme; the full URL is in its link and tooltip.
+    return {
+      publisher: name, label, url, host: url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''), tone: reachable ? 'ok' : 'warn',
       tooltip: reachable ? '' : `Not served right now. ${reason}`,
-      title: `<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="${esc(reachable ? url : `${url}\nNot served right now. ${reason}`)}">${esc(url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))}</a>${version || publishedMs ? `<span class="publication-live-tail">${itemTitle('', version ? esc(version) : '', publishedMs ? esc(ago(publishedMs)) : '').replace(/^/, ' · ')}</span>` : ''}`,
-      value: `<button type="button" class="xrb-icon-button package-delete publication-live-unpublish" data-publisher="${esc(name)}" data-tooltip="Unpublish" aria-label="${esc(`Unpublish from ${label}`)}" ${unpublishing === name ? 'aria-busy="true" ' : ''}${locked ? 'disabled' : ''}>${iconSvg('trash')}</button>${unpublishing === name ? busyAfter('Unpublishing…') : ''}`,
-    });
-  }).join('');
-  return `<section class="package-history publication-live-section" aria-labelledby="publication-live-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="publication-live-title">Live <span class="xrb-tab-count">${destinations.length}</span></h2>${collapseButton('live', 'publication-live-list')}</div><div id="publication-live-list" class="list" ${collapsed ? 'hidden' : ''}>${rows}</div></section>`;
+      linkTooltip: reachable ? url : `${url}\nNot served right now. ${reason}`,
+      tail: itemTitle(version, publishedMs ? ago(publishedMs) : ''), busy: unpublishing === name, locked,
+    };
+  });
 }
 
 /**
@@ -2687,11 +2662,10 @@ function projectFolderAction(p) {
     ? { id: 'out-path', label: 'Open package folder…', open: () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }) }
     : { id: 'open-dir', label: 'Open project folder…', open: () => api('POST', `${projectUrl(p.id)}/open-folder`) };
 }
-function mountProjectTools(p, hadFocus = false) {
+/** The tools menu stays open across a redraw: it is anchored to the button again, which React keeps in place. */
+function reanchorProjectTools() {
   const button = $('#project-tools'), menu = $('#project-tools-menu');
-  button?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
   if (button && !menu.hidden) { openFloating(menu, { anchor: button, align: 'end', focus: false }); button.setAttribute('aria-expanded', 'true'); }
-  else if (button && hadFocus) button.focus({ preventScroll: true });
 }
 function openProjectTools(button, p) {
   const menu = $('#project-tools-menu');
@@ -2716,9 +2690,10 @@ function openProjectTools(button, p) {
   button.setAttribute('aria-expanded', 'true');
 }
 
-function publicationFields(p) {
+/** The Publish tab: its fields and its action, as the model the React card draws. Null for anything but an app. */
+function publicationModel(p) {
   // Publication is a WebXR deployment workflow, independent of the package target selected above.
-  if (p.manifest?.kind !== 'app') return { button: '', fields: '' };
+  if (p.manifest?.kind !== 'app') return null;
   const pub = p.manifest.publication ?? {};
   const info = p.publicationStandalone ?? p.publication ?? { publishers: [], status: null };
   const publisherNames = info.publishers.map((item) => item.name);
@@ -2756,27 +2731,23 @@ function publicationFields(p) {
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
   // The button keeps its name while the publisher is checked: disabled, with the spinner after it saying Checking…
-  const actionLabel = ACTION_LABELS[actionName];
   const preparing = state.preparingPublication.has(p.id);
   const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
-  const busy = (on) => (on ? 'aria-busy="true" ' : '');
-  const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && !preparing && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
+  const actionButton = { id: `act-${actionName}`, label: ACTION_LABELS[actionName], disabled: !(!pending && !preparing && actionEnabled), busy: primaryBusy };
   // An unpublish shows busy on its Live row, not here.
-  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : preparing ? busyAfter('Preparing…') : '';
+  const spinner = pending && busyOperation !== 'unpublish' ? (OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? 'Checking…' : preparing ? 'Preparing…' : null;
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
-  // Both blocks use the normal text colour: amber outline for what is missing, red outline for a failure.
-  const failure = status?.error && !pending ? publicationResultHtml({ tone: 'error', title: statusTitle, message: status.error, attributes: 'data-publication-status' }) : '';
+  const failure = status?.error && !pending ? { tone: 'error', title: statusTitle, message: status.error, status: true } : null;
   const selectedItem = info.publishers.find((item) => item.name === selectedPublisher);
-  const configure = selectedItem?.configured === false ? publicationResultHtml({ tone: 'warn', title: 'Publisher not configured', message: selectedItem.configurationProblem ?? info.reason ?? 'This publisher is not configured',
-    configureHref: selectedItem.settingsModule ? `/settings/?module=${encodeURIComponent(selectedItem.settingsModule)}` : null }) : '';
-  const result = configure || failure;
+  const configure = selectedItem?.configured === false ? { tone: 'warn', title: 'Publisher not configured', message: selectedItem.configurationProblem ?? info.reason ?? 'This publisher is not configured',
+    configureHref: selectedItem.settingsModule ? `/settings/?module=${encodeURIComponent(selectedItem.settingsModule)}` : null } : null;
   const selectedSlug = published && typeof status?.deployedSlug === 'string'
     ? status.deployedSlug
     : typeof pub.slug === 'string' ? pub.slug : defaultProjectSlug(p.id);
   // Next version is a draft: editing it (or Patch/Minor/Major from its context menu) deploys nothing. Live version
-  // comes only from verified status. Publish/Update sits in the hero below the title.
+  // comes only from verified status. Publish/Update sits below the fields.
   const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
   const liveLabel = !versioned ? ''
     : published && live ? releaseLabel(live)
@@ -2796,31 +2767,25 @@ function publicationFields(p) {
   const inspected = selection && selection !== (catalog?.liveReleaseId ?? null) ? retained.find((release) => release.releaseId === selection) ?? null : null;
   // The action row is Publish with the live version chosen and Activate with an older one; Open… and Delete are that
   // version's own menu (right-click, or the context-menu key or Shift+F10), Unpublish is the Live list's row button.
-  const inspectActions = inspected && (!pending || jobRelease) ? `<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>` : '';
-  const liveField = retained.length
-    // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
-    ? field('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
-      optionLabels: Object.fromEntries(retained.map((release) => [release.releaseId, releaseLabel(release)])),
-      optionDetails: Object.fromEntries(retained.map((release) => [release.releaseId, ago(release.createdMs)])),
-      marks: releaseMarks, raw: true, defaultLabel: liveLabel, disabled: locked || !info.available })
-    : `<label>Live version<input value="${esc(liveLabel)}" readonly aria-disabled="true" tabindex="-1" class="publication-live"></label>`;
-  const versionRow = versioned ? `<div class="publication-version">
-        ${liveField}
-        <div class="version-field"${fieldBusy('publication.version')}>${field('Next version', 'publication.version', nextVersion, { autocomplete: 'off', className: 'version', disabled: locked || !!inspected })}</div>
-      </div>` : '';
-  const historyError = releases?.error ? `<span class="xrb-help field-error">${esc(releases.error)}</span>` : '';
+  const inspectAction = inspected && (!pending || jobRelease) ? { id: 'act-make-live', label: 'Activate', disabled: locked || !info.available, busy: busyOperation === 'activate' } : null;
+  const versions = versioned ? {
+    live: retained.length
+      // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
+      ? { select: dropdownModel('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
+        optionLabels: Object.fromEntries(retained.map((release) => [release.releaseId, releaseLabel(release)])),
+        optionDetails: Object.fromEntries(retained.map((release) => [release.releaseId, ago(release.createdMs)])),
+        marks: releaseMarks, raw: true, defaultLabel: liveLabel, disabled: locked || !info.available }) }
+      : { text: liveLabel },
+    next: textModel('Next version', 'publication.version', nextVersion, { autocomplete: 'off', className: 'version', disabled: locked || !!inspected }),
+  } : null;
   return {
-    // The action row holds Publish/Update, or Activate and Delete while a retained release is inspected.
-    button: `${inspectActions || actionButton}${spinnerAfter}`,
-    fields: `<section class="publication-fields" aria-label="Publish">
-      <div class="publication-config">
-        ${field('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length })}
-        ${field('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking || !publisherNames.length, readonly: published })}
-      </div>
-      ${versionRow}
-      ${result}
-      ${historyError}
-    </section>`,
+    // The action row holds Publish/Update, or Activate while a retained release is inspected.
+    action: { button: inspectAction ?? actionButton, spinner },
+    publication: {
+      publisher: dropdownModel('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length }),
+      slug: textModel('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking || !publisherNames.length, readonly: published }),
+      versions, result: configure ?? failure, historyError: releases?.error ?? null,
+    },
   };
 }
 
@@ -2923,35 +2888,36 @@ async function openWithStatus(button, request, { silent = false } = {}) {
   try { await request(); showActionStatus(button, 'Opening', true, Math.max(1, OPENING_HOLD_MS - (performance.now() - pressed))); }
   catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
 }
-/** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */
-function syncBuildButton() {
-  const p = selected(), button = document.querySelector('#act-package');
-  if (!p || !button) return;
-  const disabled = /\sdisabled[\s>]/.test(packageAction(p).button);
-  if (button.disabled !== disabled) button.disabled = disabled;
-}
 /** This app's package build is queued or running (Build stays disabled until it ends). */
 const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
 const packageBuildActive = (projectId) => [...state.jobs.values()].some((j) => j.kind === 'package' && j.projectId === projectId && (j.state === 'queued' || j.state === 'running'));
-function packageAction(p) {
-  const pk = p.packaging;
+/**
+ * The Build tab's action row and the lines under the package fields, through the packager plugin of the project's
+ * platform. Without one (no plugin for the platform, or a standalone app) there is no package action.
+ */
+function packageModel(p) {
+  const pk = p.packaging, none = { action: null, details: { errors: [], publicationText: null } };
   // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
-  if (componentsPending(p)) return { button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>', details: '' };
-  if (!pk?.available) return { button: '', details: '' };
+  if (componentsPending(p)) return { ...none, action: { button: { id: 'act-package', label: 'Build', disabled: true } } };
+  if (!pk?.available) return none;
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
   const preset = appHandPresetId(p, p.manifest);
   if (usesHands) refreshHandPresetStatus(preset);
   const handReason = handBuildReason({ usesHands, support: handPresetStatus.get(preset)?.value?.packageSupport });
-  if (handReason) return {
-    button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
-  };
+  if (handReason) return { ...none, action: {
+    guard: { attribute: 'data-build-hand-guard', tooltip: handReason, ariaLabel: `Build unavailable: ${handReason}` },
+    button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${handReason}` },
+  } };
   // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
   // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
   const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
   if ((pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p)) return {
-    button: `<span data-package-publication data-tooltip="${esc(publicationNeeded)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${publicationNeeded}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${publicationNeeded}`)}">Build</button></span>`,
+    action: {
+      guard: { attribute: 'data-package-publication', tooltip: publicationNeeded, ariaLabel: `Build unavailable: ${publicationNeeded}` },
+      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${publicationNeeded}` },
+    },
     // Published-only: the same line in the existing help style, with the way to publish (it starts nothing).
-    details: pk.publishedOnly ? `<span class="xrb-help" data-package-publication-text>${esc(publicationNeeded)}</span> <button type="button" class="ghost" data-go-publish>Go to Publish</button>` : '',
+    details: { errors: [], publicationText: pk.publishedOnly ? publicationNeeded : null },
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
@@ -2968,26 +2934,27 @@ function packageAction(p) {
   // spinner after it. Setup unless this platform was last known ready (then Build). No hint line: it would only repeat it.
   if (checking && !recheckingReady && !recheckingSetup) {
     const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
-    const name = settled === 'ready' ? 'Build' : 'Setup';
-    return {
-      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>${name}</button>${busyAfter('Checking…')}</span>`,
-      details: '',
-    };
+    return { ...none, action: {
+      guard: { attribute: 'data-package-setup-checking', tooltip: tipText, ariaLabel: tipText, busyGroup: true },
+      button: { id: 'act-package-setup', label: settled === 'ready' ? 'Build' : 'Setup', disabled: true, busy: true },
+      spinner: 'Checking…',
+    } };
   }
   const building = packageBuildActive(p.id);
-  const disabled = busy || building || (!setupNeeded && !recheckingSetup && !!pk.errors.length);
-  const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
+  // A press disables Build at once, before the build's own state arrives.
+  const disabled = busy || building || state.buildPressing === p.id || (!setupNeeded && !recheckingSetup && !!pk.errors.length);
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
-  const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
-  const tip = setup.reason && setup.state === 'setup-required' ? `data-tooltip="${esc(setup.reason)}"` : '';
+  const reason = setup.reason && setup.state !== 'setup-required' ? [setup.reason] : [];
+  const isSetup = !recheckingReady && (setupNeeded || recheckingSetup);
+  const working = isSetup ? busy : building;
+  // Busy: Setup while its tools install, Build while this app builds; the label stays and a spinner follows.
   return {
-    // Busy: Setup while its tools install, Build while this app builds; the label stays and a spinner follows.
-    button: (() => {
-      const isSetup = !recheckingReady && (setupNeeded || recheckingSetup);
-      const working = isSetup ? busy : building;
-      return `<button type="button" id="act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}" class="action-button" ${tip} ${working ? 'aria-busy="true" ' : ''}${disabled ? 'disabled' : ''}>${isSetup ? 'Setup' : 'Build'}</button>${working ? busyAfter(isSetup ? 'Setting up…' : 'Building…') : ''}`;
-    })(),
-    details: `${reason}${errors}`,
+    action: {
+      button: { id: `act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}`, label: isSetup ? 'Setup' : 'Build', disabled, busy: working,
+        tooltip: setup.reason && setup.state === 'setup-required' ? setup.reason : undefined },
+      spinner: working ? (isSetup ? 'Setting up…' : 'Building…') : null,
+    },
+    details: { errors: [...reason, ...pk.errors.map((e) => e.message)], publicationText: null },
   };
 }
 
@@ -3114,26 +3081,25 @@ async function rebasePlatformWrite(projectId, surface, choice) {
   await saveRunPlatform(projectId, surface, choice);
   if (surface === 'build') await saveBuildPlatform(projectId, () => rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice), { retried: true });
   state.fieldErrors = {};
-  state.dirty = false;
   await loadProjects();
 }
-const renderPlatformChange = (id, animate) => { representProject(id); if (selected()?.id !== id) return; if (animate) animateDetailHeights(() => renderDetail(true)); else renderDetail(true); };
+const renderPlatformChange = (id, animate) => { representProject(id); if (selected()?.id !== id) return; renderDetail(true, { animate }); };
 const platformFlow = createPlatformAdapters({
   storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value) },
   slot: (id) => RUN_SLOTS[runSettings.view(id)?.platform] ?? null,
   mapping: () => platformSlotMapping(), project: projectById, facts: platformFacts,
   run: () => state.run, jobs: () => [...state.jobs.values()],
   render: renderPlatformChange,
-  preview: (p) => { state.dirty = false; representProject(p.id); if (selected()?.id === p.id) animateDetailHeights(() => renderDetail(true)); },
+  preview: (p) => { representProject(p.id); if (selected()?.id === p.id) renderDetail(true, { animate: true }); },
   present: (p) => representProject(p.id),
   snapshot: (p) => ({ project: p }),
   restore: ({ project }) => renderPlatformChange(project.id, false),
   writeChoice: writePlatformChoice, rebaseChoice: rebasePlatformWrite, failure: platformFailure,
-  reloadProjects: async () => { state.dirty = false; await loadProjects(); },
+  reloadProjects: async () => { await loadProjects(); },
   fieldErrors: (fields) => { state.fieldErrors = Object.fromEntries(fields.map((field) => [field.field, field.message])); showFieldErrors(); },
   refreshPackageSetup: (id) => { if (selected()?.id === id && selected()?.packaging?.setupSupported) void refreshPackageSetup(selected()).catch(report); },
   layout: () => state.layout, setLayout: (layout) => { state.layout = layout; },
-  syncOrder: () => syncPlatformOrderDOM(),
+  syncOrder: () => syncPlatformOrder(),
   organizationRevision: (revision) => { for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = revision; },
   toast: (t) => toast(t),
   writeOrder: ({ slots, revision }) => api('PATCH', '/api/layout/platform-slots', { revision, platformSlots: slots }),
@@ -3280,10 +3246,11 @@ function runSwitchModel(f, core) {
     // A switch declaring side labels names both positions beside it, from the design system's switch.
     sides: mode ? { on: mode } : f.sides ? { off: f.offLabel, on: f.onLabel, reversed: f.sides === 'on-left' } : null };
 }
-/** A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. Its
- * class keeps the stylesheet the prerequisite installer pins by exact bytes (src/prerequisite-resources.ts). */
-const runRowToggle = (f) => `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle"${f.tooltip ? ` data-tooltip="${esc(f.tooltip)}"` : ''}>
-        <input type="checkbox" id="${esc(f.dom.id)}" data-run-param="${esc(f.id)}" ${f.value ? 'checked' : ''} ${f.disabled ? 'disabled' : ''}> ${esc(f.label)}</label>`;
+/**
+ * A switch placed on the Platform row (Dev server): a compact pill beside the platform choice, never in the Run dialog. Its
+ * class (set by the card) keeps the stylesheet the prerequisite installer pins by exact bytes (src/prerequisite-resources.ts).
+ */
+const runRowToggle = (f) => ({ id: f.dom.id, label: f.label, checked: !!f.value, disabled: !!f.disabled, tooltip: f.tooltip ?? null, runParam: f.id });
 /**
  * The app's Run fields from its declaration: dropdowns two to a row, then the switches on a line below them; `row` is
  * what sits on the Platform row. The Run dialog (`dialog`) leaves the Platform row out.
@@ -3307,9 +3274,9 @@ function runBlocker(p) {
   return `${label}: choose another one in Runtime > General to run`;
 }
 /** What sits on the Platform row (Dev server): a compact pill beside the platform choice. */
-function runRowHtml(p) {
+function runRowToggles(p) {
   const view = projectRunView(p);
-  return view ? runParameterFields(p, view).filter((f) => f.group === 'platform-row').map(runRowToggle).join('') : '';
+  return view ? runParameterFields(p, view).filter((f) => f.group === 'platform-row').map(runRowToggle) : [];
 }
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 function followRunningView(p, preference, input) {
@@ -3340,7 +3307,6 @@ async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
     if (platformChoiceOf(shownRun()?.manifest ?? {}) !== shown) throw new Error('The platform was not changed. Make the change again.');
   }
   if (!shownRun()?.runShown) throw new Error('These settings belong to another platform than the app runs on. Choose the platform on Run first.');
-  state.dirty = false;
   const saving = write();
   renderDetailAfterPress(true); after();
   const owner = () => name ? document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`) : null;
@@ -3387,7 +3353,7 @@ async function editRunParameter(project, input, { dialog = false, after = () => 
   if (!sharedRun(p)) {
     // The platform's own declared field: a value of the app's manifest, shown at once and saved like its other settings.
     const saving = settingsWriter.enqueue(p.id, p.served?.manifest ?? p.manifest, savedManifest(p, edit.manifest), { rollbackOnError: true });
-    representProject(p.id); state.dirty = false;
+    representProject(p.id);
     renderDetailAfterPress(true); after();
     await saving; await loadProjects();
     after();
@@ -3591,14 +3557,17 @@ function renderModel(p) {
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
 // Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it (drawn by the React blocks).
+const wiredSliders = new WeakSet();
 function wireNumberSlider(slider) {
+  if (wiredSliders.has(slider)) return;
+  wiredSliders.add(slider);
   const number = slider.parentElement.querySelector('input[type="number"]');
   slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
   slider.addEventListener('change', () => number.dispatchEvent(new Event('change', { bubbles: true })));
-  number.addEventListener('input', () => { if (number.validity.valid) syncNumberSlider(number); });
+  number.addEventListener('input', () => { editedFields.add(number); if (number.validity.valid) syncNumberSlider(number); });
   number.addEventListener('blur', () => {
     // Reverting the text before blur fires no change. Finish the form edit against the latest project.
-    if (state.dirty) discardNumberEdit(number);
+    if (editedFields.has(number)) discardNumberEdit(number);
   });
   syncNumberSlider(number);
 }
@@ -3620,17 +3589,17 @@ function restoreNumberSlider(number) {
   if (!number?.matches('input[type="number"]') || !number.closest('.cursor-scale-row, .app-setting-range-row')) return;
   const value = currentNumberValue(number);
   if (value === undefined) return;
-  if (!state.dirty || document.activeElement !== number) number.value = String(value);
+  if (!editedFields.has(number) || document.activeElement !== number) number.value = String(value);
   number.defaultValue = String(value);
   syncNumberSlider(number, value);
 }
 function discardNumberEdit(number) {
-  state.dirty = false;
-  if (!state.detailRefreshPending) return restoreNumberSlider(number);
+  editedFields.delete(number);
+  if (!settingsRefreshPending) return restoreNumberSlider(number);
   // A press on a different stepper can cause this blur. Give it the new value before the click runs,
   // but leave its button in place until the press (or the browser's Tab navigation) has finished.
   number.form.querySelectorAll(':is(.cursor-scale-row, .app-setting-range-row) input[type="number"]').forEach(restoreNumberSlider);
-  setTimeout(() => { if (number.isConnected && state.detailRefreshPending) renderDetailAfterPress(); });
+  setTimeout(() => { if (number.isConnected && settingsRefreshPending) renderDetailAfterPress(); });
 }
 function renderSettingsRollback(name) {
   // Focus may already be on an unrelated control. Restore the failed field before the ordinary form refresh.
@@ -3814,8 +3783,8 @@ function buildSettingsModel(p, rp) {
   };
 }
 /**
- * The persistent element React draws the Settings and App cards into (it adds no box of its own). renderProjectHero may
- * rebuild #detail's children, so it is put back as the last child whenever it is not there.
+ * The persistent element React draws the Settings and App cards into (it adds no box of its own). renderDetail may
+ * clear #detail's other children, so it is put back as the last child whenever it is not there.
  */
 let settingsHost = null;
 function showSettings(el, p, rp, focused) {
@@ -3943,160 +3912,201 @@ function vscodeLink(workspaceRelative) {
   return `vscode://file/${root}/${workspaceRelative}`.replace(/ /g, '%20');
 }
 
-function renderDetail(force = false) {
-  const p = selected();
-  // Keep settings the developer is editing, but never leave a stale Start action for an invalid manifest.
-  if (state.dirty && !force) {
-    state.detailRefreshPending = true;
-    if (!p?.manifest) syncRunDock(p);
-    return;
-  }
-  // Nor cut a card height animation short (a platform save's own refresh arrives mid-animation): render after it.
-  const animating = (state.detailAnimationUntil ?? 0) - performance.now();
-  if (!force && animating > 0) {
-    if (!p?.manifest) syncRunDock(p);
-    clearTimeout(state.detailRenderTimer);
-    state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
-    return;
-  }
-  state.detailRefreshPending = false;
-  state.dirty = false;
-  ensureRunSettings(p);
-  const el = $('#detail');
-  const toolsMenu = $('#project-tools-menu');
-  const toolsHadFocus = document.activeElement === $('#project-tools');
-  if (!toolsMenu.hidden && (!p || toolsMenu.dataset.project !== p.id)) closeMenu();
-  if (!p && state.view === 'archive') {
-    dropSettings();
-    el.innerHTML = '';
-    syncRunDock(null);
-    return;
-  }
-  if (!p) {
-    dropSettings();
-    el.innerHTML = '';
-    syncRunDock(null);
-    return;
-  }
+// ---- the workflow card: the Run, Publish and Build tabs (react/workflow-card.tsx draws it) ----
+
+/** The app the card is drawn for, read by the card's handlers when they run: the card stays mounted between redraws. */
+const workflowCtx = { p: null, rp: null, surface: 'display' };
+/** The element React draws the workflow card into (it adds no box of its own), the first child of #detail. */
+let workflowHost = null;
+/** The Run form's general error line as showFieldErrors last worked it out; a redraw from the state starts over. */
+let workflowGeneralError = null;
+/** Number fields the person typed into and has not committed: leaving one without a change restores the saved value. */
+const editedFields = new WeakSet();
+/** A redraw waited for the field being edited in the Settings card; it runs when the edit ends. */
+let settingsRefreshPending = false;
+/** The field whose value was refused: it keeps the draft on screen, and with it the redraws wait, until a redraw is forced. */
+let invalidDraft = null;
+
+/** Publish and Build are locked while an app runs, and until a pending component rebuild loads publishers and packagers. */
+function workflowLock(p, surface) {
+  if (surface !== 'publish' && surface !== 'build') return null;
+  if (state.run && state.run.phase !== 'idle') return 'run';
+  return componentsPending(p) ? 'rebuild' : null;
+}
+
+function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
-  const busy = !!state.run && state.run.phase !== 'idle';
-  const surface = m ? projectSurface(p) : 'display';
-  const displaySurface = surface === 'display';
-  const publishSurface = surface === 'publish';
+  const tags = [
+    ...(p.archived ? [{ text: 'archived', title: 'Kept in the archive folder; right-click it in the list to unarchive' }] : []),
+    ...(m && p.icon?.custom && p.icon.changedSincePackage ? [{ text: 'icon changed', title: 'Changed since the last package build: the next package uses it' }] : []),
+  ];
+  const model = {
+    projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', settingsForm: false,
+    build: null, action: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions: workflowActions,
+    notices: { tags, errors: p.errors.map((e) => ({ field: e.field, message: e.message })) },
+  };
+  if (!m) return model;
+  const displaySurface = surface === 'display', publishSurface = surface === 'publish', buildSurface = surface === 'build';
   // A run started from Build uses the Run tab's platform; Build's own platform stays selected on its tab meanwhile.
-  const buildPin = surface === 'build' && runPin(p.id)?.surface === 'build' ? runPin(p.id) : null;
+  const buildPin = buildSurface && runPin(p.id)?.surface === 'build' ? runPin(p.id) : null;
   // Its package fields too: the title and version of Build's own platform, never the Run platform's.
   const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
   const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
-  const packageControl = m && surface === 'build' ? packageAction(bp) : { button: '', details: '' };
-  const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
-  // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
-  const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
-  const displayChoices = m ? choicesForSurface(p, 'display') : [];
-  const buildChoices = m ? choicesForSurface(p, 'build') : [];
-  const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
-      <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Run</button>
-      ${m.kind === 'app' && publishTabShown(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
-      <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length || componentsPending(p) ? '' : 'disabled'}>Build</button>
-      <span class="spacer"></span><div class="hero-actions">__PROJECT_ACTIONS__</div>
-    </div>` : '';
-  const manifestButton = `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('more-vertical')}</button>`;
-  const projectActions = manifestButton;
-  if (m) {
-    localStorage.setItem(surfaceKey(), surface);
+  const packageControl = buildSurface ? packageModel(bp) : null;
+  const publicationControl = publishSurface ? publicationModel(p) : null;
+  const packageFields = buildSurface && !!bp.packaging?.available;
+  model.tabs = {
+    display: { disabled: !choicesForSurface(p, 'display').length },
+    publish: m.kind === 'app' && publishTabShown(p),
+    build: { disabled: !(choicesForSurface(p, 'build').length || componentsPending(p)) },
+  };
+  model.settingsForm = !publishSurface;
+  if (m.kind === 'app' && !publishSurface) model.platform = platformModel(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface);
+  model.scope = `${p.id}:${platformChoiceOf(m)}`;
+  model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
+  // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
+  if (displaySurface) model.toggles = runRowToggles(rp);
+  else if (buildSurface && p.packaging?.available && !p.packaging.publishedOnly) {
+    model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: !!shownPackageEmbed(p, m), busy: !!embedSaving(p),
+      tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }];
   }
-  // The app's icon, name and Run live in the header (#run-dock); the card starts at its workflow tabs,
-  // which also carry the Folder/JSON actions. A manifest with errors has no tabs, so its actions stand alone.
-  const tags = `${p.archived ? '<span class="state busy" title="Kept in the archive folder; right-click it in the list to unarchive">archived</span>' : ''}${m && p.icon?.custom && p.icon.changedSincePackage ? '<span class="state busy" title="Changed since the last package build: the next package uses it">icon changed</span>' : ''}`;
-  const notices = `${tags ? `<div class="hero-tag">${tags}</div>` : ''}${p.errors.length ? `<ul class="errors">${p.errors.map((e) => `<li>${esc(e.field ? `${e.field}: ` : '')}${esc(e.message)}</li>`).join('')}</ul>` : ''}`;
-  const top = `${workflowTabs.replace('__PROJECT_ACTIONS__', projectActions)}${m ? '' : `<div class="project-hero-bare"><span class="spacer"></span><div class="hero-actions">${projectActions}</div></div>`}${notices ? `<div class="project-notices">${notices}</div>` : ''}`;
-  // The surface's primary action (Run/Stop, Publish/Update, Build) sits left-aligned below all content.
-  const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
-  if (!m) {
-    dropSettings();
-    el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
-    mountProjectTools(p, toolsHadFocus);
-    syncRunDock(p);
-    return;
+  let packageForm = null;
+  if (packageFields) {
+    const saved = m.plugins?.[bp.packaging.platform] ?? {};
+    const versionName = `plugins.${bp.packaging.platform}.version`;
+    const appPublicationHint = !!bp.manifest?.appSettings?.length;
+    const headsetPublicationHint = bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest);
+    const opensPublishedPage = bp.packaging.publishedOnly || (bp.packaging.available && !shownPackageEmbed(bp, bp.manifest));
+    packageForm = {
+      title: identityModels(bp, true),
+      version: { name: versionName, value: saved.version ?? '0.1.0', busy: busyFields.has(versionName), error: state.fieldErrors[versionName] ?? null },
+      extra: identityModels(bp),
+      details: packageControl.details,
+      hint: headsetPublicationHint
+        ? { text: `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.`, headset: true, appSettings: appPublicationHint }
+        : appPublicationHint && opensPublishedPage ? { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true } : null,
+    };
   }
-  const pkg = bp.packaging?.available ? (m.plugins?.[bp.packaging.platform] ?? {}) : identity(m);
-  // Lower Settings shows the active Run platform's sections on Run, Publish and Build alike, whatever platform the card above
-  // builds or publishes: `rp` is the app as the Run tab shows it. Only Dev server stays on the Platform row, on Run.
-  const rp = runProject(p), rm = rp.manifest;
-  // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? runRowHtml(rp)
-    : surface === 'build' && p.packaging?.available && !p.packaging.publishedOnly ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
-  const settings = publishSurface ? '' : `<form id="settings" data-dropdown-scope="${esc(`${p.id}:${platformChoiceOf(m)}`)}">
-      <div class="row settings-toolbar">${m.kind === 'app' ? platformField(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
-      <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
-    </form>`;
-  const appPublicationHint = !!bp.manifest?.appSettings?.length;
-  const headsetPublicationHint = bp.packaging?.publishedOnly && isPackagedHeadset(bp.manifest);
-  const opensPublishedPage = bp.packaging?.publishedOnly || (bp.packaging?.available && !shownPackageEmbed(bp, bp.manifest));
-  const republishHint = headsetPublicationHint
-    ? `<span class="xrb-help" data-headset-publication-hint ${appPublicationHint ? 'data-app-publication-hint' : ''}>${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.</span>`
-    : appPublicationHint && opensPublishedPage ? '<span class="xrb-help" data-app-publication-hint>App settings take effect after re-publishing; rebuilding this package alone does not apply them.</span>' : '';
-  const packageFields = surface === 'build' && bp.packaging?.available ? `<div class="package-inline">
-    ${identityFields(bp, true)}
-    <div class="version-field"${fieldBusy(`plugins.${bp.packaging.platform}.version`)}><label>Package version
-      <input class="version" id="act-version" name="plugins.${esc(bp.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
-    </label></div>
-  </div><div class="package-extra-fields">${identityFields(bp)}</div>${packageControl.details ?? ''}${republishHint}` : '';
-  const publication = publicationControl.fields ?? '';
-  // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
-  const buildsCollapsed = sectionCollapsed('builds');
-  const packageHistory = packageFields ? `<section class="package-history" aria-labelledby="packages-title" data-collapsible ${buildsCollapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="packages-title">Builds <span class="xrb-tab-count" id="packages-count"></span></h2>${collapseButton('builds', 'packages')}</div><div id="packages" class="list" ${buildsCollapsed ? 'hidden' : ''}></div></section>` : '';
-  const buildSettings = !displaySurface && (packageFields || publication) ? `<form id="build-settings" class="xrb-stack ${packageFields ? 'has-package' : ''}">
-        ${packageFields}
-        ${publication}
-        <span class="field-error"></span>
-      </form>` : '';
+  if (!displaySurface && (packageForm || publicationControl?.publication)) model.build = { package: packageForm, publication: publicationControl?.publication ?? null };
+  model.action = publishSurface ? publicationControl?.action ?? null : buildSurface ? packageControl.action : null;
   // Builds list under the Build button, so a new or deleted build never moves the button; on Publish, the Live list.
-  const builds = !buildSettings ? '' : publishSurface ? liveSection(p) : packageHistory;
-  // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
-  const lockedByRun = busy && (publishSurface || surface === 'build');
-  // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
-  const lockedByRebuild = !lockedByRun && !!componentsPending(p) && (publishSurface || surface === 'build');
-  // A rebuild or update in progress already answers the notice: it stays hidden until that job ends.
-  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
-  else if (lockedByRebuild && !state.rebuildToastShown) {
-    state.rebuildToastShown = true;
-    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
-  } else if (!componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
-  const lock = lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';
-  // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
-  const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
-    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
-  // renderProjectHero may detach the settings host, which drops focus: read it first.
-  const focused = settingsFocus();
-  renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
-  if (m.kind === 'app') showSettings(el, p, rp, focused); else dropSettings();
-  stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
-  resumeAnimations(el);
-  for (const block of el.querySelectorAll('[data-publication-effect]')) {
-    setRevealed(block, block.dataset.publicationEffect === 'enter', { elapsed: Number(block.dataset.publicationElapsed) || 0 });
+  if (model.build) {
+    if (publishSurface) model.live = liveRows(p);
+    else model.showBuilds = !!packageForm;
   }
+  model.lock = workflowLock(p, surface);
+  return model;
+}
 
+/** Draws the workflow card for `p` into its host; `animateFrom` is the card's height before this redraw, to ease from. */
+function publishWorkflow(p, { remount = false, animateFrom = null } = {}) {
+  // A manifest with errors has no platforms to read: it keeps its own copy.
+  const rp = p.manifest ? runProject(p) : p, surface = p.manifest ? projectSurface(p) : 'display';
+  Object.assign(workflowCtx, { p, rp, surface });
+  showWorkflowCard(workflowHost, buildWorkflowModel(p, rp, surface), { remount, animateFrom });
+  if (p.manifest) wireWorkflowDom();
+}
+/** The state behind the card changed (a job, a check, a field error): drawn again, its fields left as they are. */
+function refreshWorkflow() {
+  const p = selected();
+  if (!p?.manifest || !workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
+  publishWorkflow(p);
+  lockSavedSettingsWhileRunning(p);
+}
+
+const wiredVersionInputs = new WeakSet(), wiredLiveButtons = new WeakSet(), wiredDropdowns = new WeakSet(), wiredOverlays = new WeakSet(), wiredForms = new WeakSet();
+/**
+ * Wires the parts of the page the card and the Settings cards draw that React does not own the behavior of: each once
+ * per element, whether the redraw made it again or kept it.
+ */
+function wireWorkflowDom() {
+  for (const input of [$('#act-version'), $('#build-settings [name="publication.version"]')]) {
+    if (input && !wiredVersionInputs.has(input)) { wiredVersionInputs.add(input); wireVersionField(input); }
+  }
+  // A version's menu: right-click the chosen version, or the context-menu key or Shift+F10 on the field; an entry of
+  // the open list has the same menu (see openReleaseMenu).
+  const liveSelect = $('#build-settings [name="publication.live"]'), liveButton = liveSelect?.closest('.dropdown')?.querySelector('.dropdown-btn');
+  if (liveButton && !wiredLiveButtons.has(liveButton)) {
+    wiredLiveButtons.add(liveButton);
+    const liveField = () => $('#build-settings [name="publication.live"]')?.closest('.dropdown')?.querySelector('.dropdown-btn');
+    liveButton.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
+    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(workflowCtx.p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveField)) event.preventDefault(); });
+    liveButton.addEventListener('keydown', (event) => {
+      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      const box = liveButton.getBoundingClientRect();
+      if (openReleaseMenu(workflowCtx.p, liveSelect.value, { x: box.left, y: box.bottom }, liveField, true)) { event.preventDefault(); event.stopPropagation(); }
+    });
+  }
   // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
-  $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(rp, event.target.checked));
-  el.querySelectorAll('[data-cursor-scale-range], [data-app-setting-range]').forEach(wireNumberSlider);
-  mountProjectTools(p, toolsHadFocus);
+  const overlay = $('#settings-debug-overlay');
+  if (overlay && !wiredOverlays.has(overlay)) { wiredOverlays.add(overlay); overlay.addEventListener('change', (event) => activity.debug.setOverlay(workflowCtx.rp, event.target.checked)); }
   // The app icon's actions live under Favicon in the project row's context menu.
-  const displayInput = $('#component-settings [name="display"]');
-  displayInput?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    closeMenu();
-    Object.assign($('#display-menu').dataset, { project: p.id, param: displayInput.dataset.runParam, field: displayInput.name });
-    placeMenu($('#display-menu'), e.clientX, e.clientY);
-  });
-  wireVersionField($('#act-version'));
-  // The publication line's action opens this app's Publish tab, as its tab does.
-  $('[data-go-publish]')?.addEventListener('click', () => document.querySelector('#detail [data-surface="publish"]')?.click());
-  renderPackages();
-  $('#act-package')?.addEventListener('click', action(async (event) => {
+  const displayInput = $('#component-settings [name="display"]'), dropdown = displayInput?.closest('.dropdown');
+  if (dropdown && !wiredDropdowns.has(dropdown)) {
+    wiredDropdowns.add(dropdown);
+    dropdown.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      closeMenu();
+      Object.assign($('#display-menu').dataset, { project: workflowCtx.p.id, param: displayInput.dataset.runParam, field: displayInput.name });
+      placeMenu($('#display-menu'), e.clientX, e.clientY);
+    });
+  }
+  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range]').forEach(wireNumberSlider);
+  wireComponentSettings($('#component-settings'));
+}
+
+/** What the card's controls ask of the page. The card keeps one reference to it, so its handlers are wired once per element. */
+const workflowActions = {
+  selectSurface: action(async (surface) => { await selectProjectSurface(workflowCtx.p, surface); }),
+  choosePlatform: action(async (choice) => { await choosePlatform(workflowCtx.p, workflowCtx.surface, choice); }),
+  openTools: (button) => openProjectTools(button, workflowCtx.p),
+  wirePlatform: (group) => {
+    wirePlatformDrag(group); syncPlatformSlotWidths();
+    if (!platformWidthWatch) { platformWidthWatch = watchPairedPlatformSlotWidths(syncPlatformSlotWidths); addEventListener('pagehide', () => platformWidthWatch?.(), { once: true }); }
+  },
+  wireForm: (form) => {
+    // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
+    // A title saves on Enter or blur, never while half typed.
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
+    form.addEventListener('change', action(async (event) => {
+      const p = workflowCtx.p, input = event.target;
+      // Run's switches (Dev server, a platform's own) carry no form name: they save through the declaration.
+      if (input.type === 'checkbox' && input.dataset.runParam) { await editRunParameter(p, input); return; }
+      if (!input.name) return;
+      // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
+      if (input.disabled) { renderDetail(true); return; }
+      // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
+      // confirmation. Choosing the live release again ends the inspection.
+      if (input.name === 'publication.live') {
+        const releaseKey = publicationKey(p.id, p.manifest?.publication?.publisher ?? '');
+        const catalog = effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releasesOf(p));
+        if (input.value && input.value !== (catalog?.liveReleaseId ?? null)) state.releaseSelection.set(releaseKey, input.value);
+        else state.releaseSelection.delete(releaseKey);
+        renderDetail(true);
+        return;
+      }
+      if (input.name.endsWith('.title') && !input.value.trim()) return showFieldErrors({ [input.name]: 'package title is required' });
+      // A version set by hand (Build's Package version, Publish's Next version) is saved, so no redraw puts the stored
+      // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
+      const versionProblem = versionInputProblem(p, input);
+      if (versionProblem) return showFieldErrors({ [input.name]: versionProblem });
+      delete state.fieldErrors[input.name];
+      await saveSettings(p, new FormData(event.currentTarget), input.name);
+    }));
+  },
+  embed: action(async (input) => {
+    const p = workflowCtx.p, platform = p.packaging.platform, checked = input.checked;
+    // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
+    if (state.embedSaving) { input.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
+    try { await saveEmbed(p, platform, checked); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }),
+  build: action(async () => {
+    const p = workflowCtx.p;
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
     // (a platform save, a typed title, the packager check) happens behind it.
-    event.currentTarget.disabled = true;
+    state.buildPressing = p.id; refreshWorkflow();
     const version = $('#act-version')?.value.trim();
     showProgressDialog('package', null);
     try {
@@ -4118,9 +4128,10 @@ function renderDetail(force = false) {
       // Shown in the open dialog (with Retry), not as a second popup.
       if ($('#job-progress').open && progressJobId === null) { progressError = error.message; renderProgressDialog(); return; }
       throw error;
-    } finally { syncBuildButton(); }
-  }));
-  $('#act-package-setup')?.addEventListener('click', action(async () => {
+    } finally { state.buildPressing = null; refreshWorkflow(); }
+  }),
+  setup: action(async () => {
+    const p = workflowCtx.p;
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
     // A re-check in progress has no steps yet: the remembered checklist opens instead.
     const current = state.packageSetup.get(setupKey(p));
@@ -4155,26 +4166,10 @@ function renderDetail(force = false) {
     const job = await api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms });
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
-  }));
-  $('#act-publish')?.addEventListener('click', action(() => publishFromPage(p, 'publish')));
-  $('#act-update')?.addEventListener('click', action(() => publishFromPage(p, 'update')));
-  // Unpublishing is a Live row's delete button, for that row's publisher, whatever the form selects.
-  for (const button of document.querySelectorAll('#publication-live-list .publication-live-unpublish')) button.addEventListener('click', action(async () => {
-    const retained = releasesOf(p) ? ' Retained releases stay available to activate again; they are not erased.' : '';
-    const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
-    if (yes) await startPublicationJob(p, 'unpublish', { publisher: button.dataset.publisher });
-  }));
-  wireVersionField($('#build-settings [name="publication.version"]'));
-  // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
-  // confirmation. Choosing the live release again ends the inspection.
-  const releaseKey = publicationKey(p.id, p.manifest?.publication?.publisher ?? '');
-  $('#build-settings [name="publication.live"]')?.addEventListener('change', (event) => {
-    const catalog = effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releasesOf(p));
-    if (event.target.value && event.target.value !== (catalog?.liveReleaseId ?? null)) state.releaseSelection.set(releaseKey, event.target.value);
-    else state.releaseSelection.delete(releaseKey);
-    renderDetail(true);
-  });
-  $('#act-make-live')?.addEventListener('click', action(async () => {
+  }),
+  publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),
+  activate: action(async () => {
+    const p = workflowCtx.p, releaseKey = publicationKey(p.id, p.manifest?.publication?.publisher ?? '');
     const releaseId = state.releaseSelection.get(releaseKey);
     const q = await freshProject(p);
     const publisher = q.manifest?.publication?.publisher ?? '';
@@ -4189,124 +4184,161 @@ function renderDetail(force = false) {
     const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build is used as it was published before; nothing is rebuilt from your current source. ${q.manifest.name} ${current} at`, address: destination, ok: 'Activate' });
     if (!yes) return;
     await startPublicationJob(q, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
-  }));
-  // A version's menu: right-click the chosen version, or the context-menu key or Shift+F10 on the field; an entry of
-  // the open list has the same menu (see openReleaseMenu).
-  const liveSelect = $('#build-settings [name="publication.live"]'), liveButton = liveSelect?.closest('.dropdown')?.querySelector('.dropdown-btn');
-  if (liveButton) {
-    liveButton.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
-    const liveField = () => $('#build-settings [name="publication.live"]')?.closest('.dropdown')?.querySelector('.dropdown-btn');
-    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveField)) event.preventDefault(); });
-    liveButton.addEventListener('keydown', (event) => {
-      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
-      const box = liveButton.getBoundingClientRect();
-      if (openReleaseMenu(p, liveSelect.value, { x: box.left, y: box.bottom }, liveField, true)) { event.preventDefault(); event.stopPropagation(); }
-    });
-  }
-  $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
+  }),
+  // The publication line's action opens this app's Publish tab, as its tab does.
+  goPublish: () => document.querySelector('#detail [data-surface="publish"]')?.click(),
+  // Unpublishing is a Live row's delete button, for that row's publisher, whatever the form selects.
+  unpublish: action(async (publisher) => {
+    const p = workflowCtx.p;
+    const retained = releasesOf(p) ? ' Retained releases stay available to activate again; they are not erased.' : '';
+    const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
+    if (yes) await startPublicationJob(p, 'unpublish', { publisher });
+  }),
+  animateHeights: (render) => animateDetailHeights(render),
+  animating: (ms) => { state.detailAnimationUntil = performance.now() + ms; },
+};
 
-  $('#act-embed')?.addEventListener('change', action(async (event) => {
-    const platform = p.packaging.platform, checked = event.target.checked;
-    // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
-    if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
-    try { await saveEmbed(p, platform, checked); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+/**
+ * The lower Settings card edits the app as the Run tab shows it (`workflowCtx.rp`). A drag started on a running app must
+ * not become an idle save if the run ends before change.
+ */
+function wireComponentSettings(form) {
+  if (!form || wiredForms.has(form)) return;
+  wiredForms.add(form);
+  const rangeRun = new WeakMap();
+  const rangeProject = () => {
+    const current = selected();
+    return current?.id === workflowCtx.rp.id && current.manifest ? current : null;
+  };
+  const beginRange = event => {
+    if (event.target.matches('[data-app-setting-range]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(workflowCtx.rp));
+  };
+  form.addEventListener('pointerdown', beginRange);
+  form.addEventListener('input', action(async ({ target: input }) => {
+    if (input.name) editedFields.add(input);
+    if (input.matches('[data-app-setting-text]')) clearAppSettingError(input);
+    if (!input.matches('[data-app-setting-range]') || input.disabled) return;
+    const project = rangeProject();
+    if (!project || project.readOnly) return;
+    const number = input.parentElement.querySelector('input[type="number"]');
+    clearAppSettingError(number);
+    const run = appSettingRun(project);
+    if (!rangeRun.has(input)) rangeRun.set(input, run);
+    if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name, number);
   }));
-  $('#act-stop')?.addEventListener('click', action(stopManagedRun));
-  for (const tab of el.querySelectorAll('[data-surface]')) tab.addEventListener('click', action(async () => {
-    if (tab.disabled || tab.dataset.surface === surface) return;
-    await selectProjectSurface(p, tab.dataset.surface);
+  form.addEventListener('keydown', event => {
+    beginRange(event);
+    if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], :is(.cursor-scale-row, .app-setting-range-row) input[type="number"]')) return;
+    event.preventDefault();
+    event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
+  });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
+  form.addEventListener('change', action(async (event) => {
+    const p = workflowCtx.rp;
+    editedFields.delete(event.target);
+    // Run's switches (Fullscreen, Camera Projection, Dev server, a platform's own) carry no form name: they save through the declaration.
+    if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
+    if (!event.target.name) return;
+    // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
+    if (event.target.disabled) { renderDetail(false); return; }
+    if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
+    // Debug layouts are the app's Run values, saved by the Debug module's adapter (which also keeps a run's change to that run).
+    if (event.target.name === 'debugLayouts') { await activity.debug.setLayouts(p, JSON.parse(event.target.value || '[]')); return; }
+    const input = event.target;
+    const slider = input.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
+    if (slider) {
+      const project = rangeProject(), run = rangeRun.get(slider);
+      rangeRun.delete(slider);
+      if (!project) return;
+      if (run !== undefined && run !== appSettingRun(project)) { renderDetailAfterPress(true); return; }
+      if (run != null) return; // Live input already applied.
+      // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
+      const scale = input.name === 'cursorScale';
+      if (!input.validity.valid && (!scale || !input.value || Number(input.defaultValue) !== currentNumberValue(input))) {
+        discardNumberEdit(input); return;
+      }
+      clearAppSettingError(input);
+      input.defaultValue = input.value;
+      syncNumberSlider(input);
+      await saveSettings(runProject(project), new FormData(form), input.name, input);
+      return;
+    }
+    await saveSettings(p, new FormData(form), input.name, input);
   }));
-  const platformGroup = $('#settings .platform-options');
-  platformGroup?.addEventListener('click', action(async (event) => {
-    const button = event.target.closest('button[data-choice]');
-    if (!button || button.disabled) return;
-    const input = $('#settings [name="platform-choice"]');
-    if (input.value === button.dataset.choice) return;
-    await choosePlatform(p, surface, button.dataset.choice);
-  }));
-  if (platformGroup) {
-    wirePlatformDrag(platformGroup); syncPlatformSlotWidths();
-    if (!platformWidthWatch) { platformWidthWatch = watchPairedPlatformSlotWidths(syncPlatformSlotWidths); addEventListener('pagehide', () => platformWidthWatch?.(), { once: true }); }
+}
+
+/** The card has nothing to show: its tree and its host go. */
+function hideWorkflow() {
+  hideWorkflowCard();
+  workflowHost?.remove();
+}
+
+/**
+ * Draws the selected app's view. A redraw from the state (`force`) makes the forms' controls again; any other redraw
+ * updates the card where it stands, so a value being typed, the focused control and the tools button keep their place.
+ * `animate` eases the card from the height it has now to its new one.
+ */
+function renderDetail(force = false, { animate = false } = {}) {
+  const p = selected();
+  // Keep what is being typed in the Settings card: its redraw waits for the edit to end.
+  const typing = document.activeElement;
+  if (!force && ((typing && editedFields.has(typing) && settingsHost?.contains(typing)) || invalidDraft?.isConnected)) {
+    settingsRefreshPending = true;
+    if (!p?.manifest) syncRunDock(p);
+    return;
   }
+  settingsRefreshPending = false;
+  invalidDraft = null;
+  // Do not cut a card height animation short (a platform save's own refresh arrives mid-animation): render after it.
+  const animating = (state.detailAnimationUntil ?? 0) - performance.now();
+  if (!force && animating > 0) {
+    if (!p?.manifest) syncRunDock(p);
+    clearTimeout(state.detailRenderTimer);
+    state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
+    return;
+  }
+  ensureRunSettings(p);
+  const el = $('#detail');
+  const toolsMenu = $('#project-tools-menu');
+  if (!toolsMenu.hidden && (!p || toolsMenu.dataset.project !== p.id)) closeMenu();
+  // The page's own placeholder (Select a project) goes once anything is drawn; the two React hosts are all #detail holds.
+  for (const child of [...el.children]) if (child !== workflowHost && child !== settingsHost) child.remove();
+  if (!p) {
+    hideWorkflow();
+    dropSettings();
+    syncRunDock(null);
+    return;
+  }
+  const animateFrom = animate ? $('#project-content').getBoundingClientRect().height : null;
+  const m = p.manifest;
+  const surface = m ? projectSurface(p) : 'display';
+  if (m) localStorage.setItem(surfaceKey(), surface);
+  workflowGeneralError = null;
+  const lockedByRebuild = m && workflowLock(p, surface) === 'rebuild';
+  // A rebuild or update in progress already answers the notice: it stays hidden until that job ends.
+  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
+  else if (lockedByRebuild && !state.rebuildToastShown) {
+    state.rebuildToastShown = true;
+    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
+  } else if (m && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+  workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
+  if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
+  // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.
+  const focused = settingsFocus();
+  // The Builds rows are in place before the card draws, so its height transition measures the final layout.
+  refreshBuilds();
+  if (m?.kind === 'app') showSettings(el, p, runProject(p), focused); else dropSettings();
+  publishWorkflow(p, { remount: force, animateFrom });
+  stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
+  resumeAnimations(el);
+  reanchorProjectTools();
   syncRunDock(p);
+  if (!m) return;
+  syncPlatformSlotWidths();
   lockSavedSettingsWhileRunning(p);
   // Swatch colours come from data, not inline markup styles.
   for (const swatch of document.querySelectorAll('[data-component-color][data-color-value]')) swatch.style.backgroundColor = swatch.dataset.colorValue;
   renderSettingsStatus();
-  // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
-  // A title saves on Enter or blur, never while half typed.
-  const surfaceProject = p;
-  for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
-    // Lower Settings edits the app as the Run tab shows it; the cards above edit the tab's own.
-    const p = form.id === 'component-settings' ? rp : surfaceProject;
-    // A drag started on a running app must not become an idle save if the run ends before change.
-    const rangeRun = new WeakMap();
-    const rangeProject = () => {
-      const current = selected();
-      return current?.id === p.id && current.manifest ? current : null;
-    };
-    const beginRange = event => {
-      if (event.target.matches('[data-app-setting-range]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(p));
-    };
-    form.addEventListener('pointerdown', beginRange);
-    form.addEventListener('input', action(async ({ target: input }) => {
-      if (input.name) state.dirty = true;
-      if (input.matches('[data-app-setting-text]')) clearAppSettingError(input);
-      if (!input.matches('[data-app-setting-range]') || input.disabled) return;
-      const project = rangeProject();
-      if (!project || project.readOnly) return;
-      const number = input.parentElement.querySelector('input[type="number"]');
-      clearAppSettingError(number);
-      const run = appSettingRun(project);
-      if (!rangeRun.has(input)) rangeRun.set(input, run);
-      if (run !== null && rangeRun.get(input) === run) await saveSettings(project, new FormData(form), number.name);
-    }));
-    form.addEventListener('keydown', event => {
-      beginRange(event);
-      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], :is(.cursor-scale-row, .app-setting-range-row) input[type="number"]')) return;
-      event.preventDefault();
-      event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
-    });
-    form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
-    form.addEventListener('change', action(async (event) => {
-      // Run's switches (Fullscreen, Camera Projection, Dev server, a platform's own) carry no form name: they save through the declaration.
-      if (event.target.type === 'checkbox' && event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
-      if (!event.target.name) return;
-      // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
-      if (event.target.disabled) { renderDetail(false); return; }
-      if (event.target.name?.endsWith('.title') && !event.target.value.trim())
-        return showFieldErrors({ [event.target.name]: 'package title is required' });
-      // A version set by hand (Build's Package version, Publish's Next version) is saved, so no redraw puts the stored
-      // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
-      const versionProblem = versionInputProblem(p, event.target);
-      if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
-      if (event.target.dataset.runParam) { await editRunParameter(p, event.target); return; }
-      // Debug layouts are the app's Run values, saved by the Debug module's adapter (which also keeps a run's change to that run).
-      if (event.target.name === 'debugLayouts') { await activity.debug.setLayouts(p, JSON.parse(event.target.value || '[]')); return; }
-      const input = event.target;
-      const slider = input.closest('.cursor-scale-row, .app-setting-range-row')?.querySelector('input[type="range"]');
-      if (slider) {
-        const project = rangeProject(), run = rangeRun.get(slider);
-        rangeRun.delete(slider);
-        if (!project) return;
-        if (run !== undefined && run !== appSettingRun(project)) { state.dirty = false; renderDetailAfterPress(true); return; }
-        if (run != null) return; // Live input already applied.
-        // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
-        const scale = input.name === 'cursorScale';
-        if (!input.validity.valid && (!scale || !input.value || Number(input.defaultValue) !== currentNumberValue(input))) {
-          discardNumberEdit(input); return;
-        }
-        clearAppSettingError(input);
-        input.defaultValue = input.value;
-        syncNumberSlider(input);
-        await saveSettings(runProject(project), new FormData(form), input.name);
-        return;
-      }
-      await saveSettings(p, new FormData(form), input.name);
-    }));
-  }
 }
 
 /**
@@ -4373,7 +4405,6 @@ async function saveEmbed(p, platform, checked) {
   for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
   project.manifest = settingsWriter.overlay(project.id, previous);
   state.queuedEmbed = null;
-  state.dirty = false;
   renderDetail(true);
   await saving;
   await loadProjects();
@@ -4388,7 +4419,6 @@ async function savePackageChoice(p, change) {
   const previous = project.manifest, next = change(previous);
   const saving = settingsWriter.enqueue(project.id, previous, next);
   for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
-  state.dirty = false;
   renderDetail(true);
   await saving;
   await loadProjects();
@@ -4439,7 +4469,8 @@ async function saveRenderEdit(p, patch) {
     return { ...values, render: { preset: patch.preset } };
   }));
 }
-async function saveSettings(p, form, changedName) {
+/** `field` is the control that was edited: a number the page refuses stays on screen while it is the draft. */
+async function saveSettings(p, form, changedName, field = null) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
@@ -4500,8 +4531,10 @@ async function saveSettings(p, form, changedName) {
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
     const slider = hasAppSettingSlider(setting);
-    if ((setting.type === 'text' || slider) && value === prior) { state.dirty = false; return; }
-    if (typeof value === 'number' && !Number.isFinite(value)) return showFieldErrors({ [changedName]: 'Enter a finite number' });
+    // The old value typed back is no longer a refused draft, even though it saves nothing.
+    if (invalidDraft && invalidDraft === field && !(typeof value === 'number' && !Number.isFinite(value))) invalidDraft = null;
+    if ((setting.type === 'text' || slider) && value === prior) return;
+    if (typeof value === 'number' && !Number.isFinite(value)) { invalidDraft = field; return showFieldErrors({ [changedName]: 'Enter a finite number' }); }
     // The card draws this error from state.fieldErrors, so a value that now passes must drop it before the card is drawn again.
     delete state.fieldErrors[changedName];
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
@@ -4509,7 +4542,6 @@ async function saveSettings(p, form, changedName) {
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
     const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
     for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
-    state.dirty = false;
     if (!slider) renderDetailAfterPress(true);
     await saving;
     return;
@@ -4571,7 +4603,6 @@ async function saveSettings(p, form, changedName) {
     // The page may hold a newer copy of this project than the one this form was drawn from: it shows the value just
     // set too, or the next redraw would put the earlier one back until the save lands.
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project !== p) project.manifest = settingsWriter.overlay(p.id, project.manifest);
-    state.dirty = false;
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
     renderDetailAfterPress(true);
     // The spinner represents this write only, not subsequent project-catalogue refreshes.
@@ -4592,7 +4623,12 @@ async function saveSettings(p, form, changedName) {
     status: switchingPublisher ? destination?.status ?? null : previousPublication?.status ?? null,
   } : null;
   const clearPublicationSave = () => {
-    if (publicationSave && state.savingPublication.get(p.id) === publicationSave) state.savingPublication.delete(p.id);
+    if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
+      state.savingPublication.delete(p.id);
+      // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
+      // so the card is drawn unlocked here.
+      if (selected()?.id === p.id) renderDetail();
+    }
   };
   if (publicationSave) {
     state.publicationJobViews.delete(p.id);
@@ -4610,7 +4646,6 @@ async function saveSettings(p, form, changedName) {
   try {
     await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
-    state.dirty = false;
     clearPublicationSave();
     await loadProjects();
   } catch (e) {
@@ -4620,7 +4655,6 @@ async function saveSettings(p, form, changedName) {
       try {
         await rebasePublicationSettings(p, m.publication);
         state.fieldErrors = {};
-        state.dirty = false;
         clearPublicationSave();
         await loadProjects();
         return;
@@ -4641,7 +4675,6 @@ async function saveSettings(p, form, changedName) {
         try {
           if (editingPublication) await rebasePublicationSettings(p, m.publication, ['publication-route']);
           else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
-          state.dirty = false;
         } finally {
           clearPublicationSave();
         }
@@ -4658,14 +4691,13 @@ async function saveSettings(p, form, changedName) {
     }
     if (error instanceof ApiError && error.status === 409) {
       if (editingPublication) {
-        state.dirty = false;
         clearPublicationSave();
         await loadProjects();
         return;
       }
       // A conflicting edit elsewhere: a toast whose one action loads the saved state, never an inline row.
       toast({ id: `settings-save-${p.id}`, title: 'Not saved', message: error.message, tone: 'err', actions: [{ label: 'Reload', onClick: action(async () => {
-        state.dirty = false; await loadProjects(); renderDetail(true);
+        await loadProjects(); renderDetail(true);
       }) }] });
       return;
     }
@@ -4685,21 +4717,11 @@ async function saveSettings(p, form, changedName) {
 
 function showFieldErrors(errors) {
   if (errors) state.fieldErrors = errors;
-  // The Publish surface has no #settings form: only the forms that exist carry field errors.
+  // The cards show these errors from their models. An error on no field of the forms drawn is the Run form's general line.
   const forms = [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean);
-  // The Settings and App cards are React's: they show these errors from the model, so the page never inserts a node there.
-  let cardsDrawnByReact = false;
-  const plainField = (input) => { if (!inReactRoot(input)) return true; cardsDrawnByReact = true; return false; };
-  for (const form of forms) for (const input of form.querySelectorAll('[name]')) if (plainField(input)) setFieldError(input);
-  for (const [name, message] of Object.entries(state.fieldErrors)) {
-    const input = forms.map((form) => form.querySelector(`[name="${CSS.escape(name)}"]`)).find(Boolean);
-    if (!input || input.disabled || input.readOnly || !plainField(input)) continue;
-    setFieldError(input, message);
-  }
-  if (cardsDrawnByReact) redrawSettingsCard();
-  const general = Object.entries(state.fieldErrors).filter(([n]) => !forms.some((form) => form.querySelector(`[name="${CSS.escape(n)}"]`))).map(([, m]) => m);
-  const generalTarget = forms.map((form) => form.querySelector(':scope > .field-error')).find(Boolean);
-  if (generalTarget) generalTarget.textContent = general.join('; ');
+  workflowGeneralError = Object.entries(state.fieldErrors).filter(([n]) => !forms.some((form) => form.querySelector(`[name="${CSS.escape(n)}"]`))).map(([, m]) => m).join('; ');
+  redrawSettingsCard();
+  refreshWorkflow();
 }
 
 // ---- host, run, jobs, packages ------------------------------------------------------------
@@ -4834,25 +4856,18 @@ activity.configure({ report, debugSources: () => {
   return (state.plugins?.providers ?? []).filter((p) => p.role === 'input' && !p.builtin && inputs.includes(p.name)).map((p) => p.name);
 } });
 
-/**
- * The one list item every list in the sidebar uses (jobs, built packages): a coloured stripe,
- * a title with a small detail line under it, a value with a note on the right, and optional
- * content below (HTML strings, already escaped by the caller).
- */
-/** A list row's one-line title from its parts (already escaped), joined as every list row joins them. */
+/** A list row's one-line title from its parts, joined as every list row joins them. */
 const itemTitle = (...parts) => parts.filter(Boolean).join(' · ');
-function item({ tone = 'accent', className = '', animationElapsed = null, title, detail = '', value = '', note = '', body = '', tooltip = '' }) {
-  return `<div class="item tone-${tone}${className ? ` ${className}` : ''}"${animationElapsed === null ? '' : ` data-xrb-animation-elapsed="${animationElapsed}"`}${tooltip ? ` data-tooltip="${esc(tooltip)}"` : ''}>
-      <span class="stripe"></span>
-      <div class="main"><div class="title">${title}</div>${detail ? `<div class="detail">${detail}</div>` : ''}</div>
-      <div class="aside">${value ? `<div class="value">${value}</div>` : ''}${note ? `<div class="detail">${note}</div>` : ''}</div>
-      ${body ? `<div class="body">${body}</div>` : ''}
-    </div>`;
-}
 
 // Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
 let progressFrame = 0;
-const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); syncBuildButton(); }); };
+// A log line changes no job state the workflow card draws, so only a state change (linesOnly false) redraws the card.
+let cardStale = false;
+const renderJobsSoon = (linesOnly = false) => {
+  activity.jobsChanged();
+  if (!linesOnly) cardStale = true;
+  if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); if (cardStale) { cardStale = false; refreshWorkflow(); } });
+};
 
 /**
  * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
@@ -4863,9 +4878,7 @@ const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progr
 const shownPackages = new Map(), leavingPackages = new Map(), renderedPackages = new Map();
 let packageDepartureTimer = 0;
 const PACKAGE_IN_MS = 400, PACKAGE_OUT_MS = 320;
-function renderPackages() {
-  const packages = $('#packages');
-  if (!packages) return;
+function refreshBuilds() {
   const project = selected();
   const platform = project?.packaging?.available ? project.packaging.platform : '';
   const channel = project?.packaging?.available ? project.packaging.channel : '';
@@ -4898,30 +4911,28 @@ ${rowKey(k)}`;
   renderedPackages.set(listKey, rows);
   const departing = rows.filter((k) => !visible.includes(k));
   clearTimeout(packageDepartureTimer);
-  if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
-  packages.closest('.package-history').hidden = rows.length === 0;
-  $('#packages-count').textContent = String(visible.length);
-  packages.innerHTML = rows.map((k) => item({
-    tone: k.error ? 'err' : 'accent',
-    className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
-    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
-    // A file named without its version (Desktop and Station archives: Title.zip) shows the version it carries after the name.
-    title: itemTitle(esc(k.file), k.version && !k.file.includes(k.version) ? esc(k.version) : '', gb(k.sizeBytes)),
-    detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
-    value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
-  })).join('');
-  resumeAnimations(packages);
-  for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
-    const file = button.dataset.file, folder = button.dataset.folder;
-    if (!(await ask({ title: 'Delete package?', message: `${file}${folder ? ` (version ${folder})` : ''} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
-    const key = `${listKey}
+  if (departing.length) packageDepartureTimer = setTimeout(refreshBuilds, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
+  showBuilds({
+    count: visible.length,
+    rows: rows.map((k) => ({
+      key: rowKey(k), file: k.file, folder: k.folder ?? '', tone: k.error ? 'err' : 'accent',
+      className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
+      animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
+      // A file named without its version (Desktop and Station archives: Title.zip) shows the version it carries after the name.
+      title: itemTitle(k.file, k.version && !k.file.includes(k.version) ? k.version : '', gb(k.sizeBytes)),
+      detail: k.error ? `Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.` : '',
+    })),
+    onDelete: action(async ({ file, folder }) => {
+      if (!(await ask({ title: 'Delete package?', message: `${file}${folder ? ` (version ${folder})` : ''} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
+      const key = `${listKey}
 ${folder}/${file}`;
-    leavingPackages.set(key, performance.now()); renderPackages();
-    try {
-      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${folder ? `${encodeURIComponent(folder)}/` : ''}${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
-    } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
-    await loadPackages();
-  }));
+      leavingPackages.set(key, performance.now()); refreshBuilds();
+      try {
+        await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${folder ? `${encodeURIComponent(folder)}/` : ''}${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
+      } catch (error) { leavingPackages.delete(key); refreshBuilds(); throw error; }
+      await loadPackages();
+    }),
+  });
 }
 
 // ---- icon studio --------------------------------------------------------------------------
@@ -6246,7 +6257,7 @@ function connect() {
     if (!wasUp && s?.pageFps != null) { renderProjects(); renderDetail(); }
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
-  es.addEventListener('job-line', () => renderJobsSoon());
+  es.addEventListener('job-line', () => renderJobsSoon(true));
   on('packages-changed', () => loadPackages().catch(report));
   on('platform-slots-changed', saved => platformFlow.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {

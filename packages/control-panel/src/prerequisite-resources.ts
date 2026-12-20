@@ -182,10 +182,12 @@ import { digest, plainPath } from './package-content.ts';
 // The quiet restart changed only the shared cascade: design-system.css drops the Restarting dialog rule and adds the status-bar
 // Reloading label and paused-control styles (1132 -> 1134). The setup view has no status bar, no restart and no panel,
 // so nothing it shows or does changed; setup.mjs is unchanged.
+// style.css adds `flex: none` to the workflow tab strip so a height transition on the card never shrinks it; no marker is added (87),
+// only the offsets of the later ones shift. The setup view has no workflow tabs.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['5a49e2fe9fe52a763a0a6ab116da5b3f916b9a719d0068270c41bab73940ea2f', 1134, '8366f15b04b445d93580847fba952b7a541bde17f7673cf01f468791f04fcaf5'],
-  'style.css': ['da7b6a5423769214744446bc117f3ccfd826cb88811ff50d534ffab0637598e3', 87, '046f130d638ef67b41ea26c65fbbbfe68577351d961fd34b0b56d4c3d83379e4'],
+  'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
   'hands.css': ['0cc25cad510a542d77172a19e7c310f493f2878981326d3e69dc8c6abb3ece27', 52, 'f936f888d2e5202cf031e04f40bd66495d173aa746baa360a9451da4633a3954'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

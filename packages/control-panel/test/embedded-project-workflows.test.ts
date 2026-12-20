@@ -678,7 +678,6 @@ test('normal scripted builds keep editable inputs, frozen installation and pinne
 test('Apps UI has no routine source-update explanation or acknowledgement control', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /sourceUpdate|keep-working-sources|Keep my working sources|Installed sources changed/);
-  assert.match(app, /project-workflow-tabs/);
 });
 
 test('real browser shows normal embedded workflows after an installed update without source-review UI', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

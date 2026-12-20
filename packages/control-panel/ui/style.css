@@ -112,7 +112,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
    case and normal weight so it reads as a row caption, not as another card title. */
 /* Tabbed card (Actions | Settings). Shared tab visuals are in design-system.css. */
 .project-hero { padding-top: 16px; }
-.project-hero > .project-workflow-tabs.xrb-tabs { margin-top: -16px; }
+.project-hero > .project-workflow-tabs.xrb-tabs { margin-top: -16px; flex: none; }
 .card.tabbed { gap: 4px; padding-top: 6px; }
 .tab-extra { display: inline-flex; align-items: center; gap: 10px; }
 .tab-pane { padding-top: 10px; }
