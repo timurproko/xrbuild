@@ -67,7 +67,7 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
     // A section registered later adds its tab and its panel.
     await evaluate(`import('/react/registry.ts').then(registry => registry.registerSection({ key: 'extra', title: 'Extra', when: () => true, Component: () => null }))`);
     await sleep(200);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['General', 'Mouse', 'Hands', 'Debug', 'Render', 'Extra']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Runtime', 'Mouse', 'Hands', 'Debug', 'Render', 'Extra']);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-extra').getAttribute('aria-controls')`), 'settings-section-extra');
     assert.equal(await evaluate(`!!document.querySelector('#settings-section-extra h2')`), true);
   });
@@ -144,12 +144,12 @@ test('the Application card folds to its own section tabs and keeps its tab, fold
     const view = () => evaluate(`(() => { const card = document.querySelector('.app-settings-card'), sections = [...card.querySelectorAll('#app-sections > [data-app-section]')];
       return { title: card.querySelector('#app-settings-title').textContent, folded: card.hasAttribute('data-collapsed'), tabs: card.querySelector('.app-section-tabs').hidden ? null : [...card.querySelectorAll('.app-section-tabs [role=tab]')].map(tab => tab.textContent),
         sections: sections.map(s => s.dataset.appSection), shown: sections.filter(s => s.getClientRects().length).map(s => s.dataset.appSection),
-        headings: sections.filter(s => s.getClientRects().length).map(s => s.querySelector('h3')).filter(h => h.getClientRects().length).map(h => h.textContent) }; })()`);
+        headings: sections.filter(s => s.getClientRects().length).map(s => s.querySelector('h3')).filter(h => h?.getClientRects().length).map(h => h.textContent) }; })()`);
     const all = ['general', 'own-sound', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'Application', folded: false, tabs: null, sections: all, shown: all, headings: ['General', 'Sound', 'Theme', 'Controllers'] });
+    assert.deepEqual(await view(), { title: 'Application', folded: false, tabs: null, sections: all, shown: all, headings: ['Sound', 'Theme', 'Controllers'] });
     assert.equal(await evaluate(`document.querySelector('#component-settings-title').textContent`), 'Runtime');
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
-    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['General', 'Sound', 'Theme', 'Controllers'], sections: all, shown: ['general'], headings: [] });
+    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Application', 'Sound', 'Theme', 'Controllers'], sections: all, shown: ['general'], headings: [] });
     assert.deepEqual(await evaluate(`[localStorage.getItem('panel.applicationCollapsed'), localStorage.getItem('panel.appSettingsCollapsed'), document.querySelector('.component-settings-card').hasAttribute('data-collapsed')]`), ['1', '0', false], 'Runtime stays expanded');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     assert.deepEqual((await view()).shown, ['own-sound']);
@@ -159,7 +159,7 @@ test('the Application card folds to its own section tabs and keeps its tab, fold
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await sleep(200);
     const moved = ['own-sound', 'general', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Sound', 'General', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
+    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Sound', 'Application', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
     assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Application sections'))`), moved);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render'], 'Runtime keeps its order');
   });
