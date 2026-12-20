@@ -1376,7 +1376,7 @@ test('restart and ping identify the old panel instance before invoking restart',
     assert.match(ping.json.instanceId, /^[0-9a-f-]{36}$/);
     const r = await request('POST', '/api/restart', { body: '{}' });
     assert.equal(r.status, 200, r.body);
-    assert.deepEqual(r.json, { restarting: true, pid: process.pid, instanceId: panel.panel.instanceId, repo: ping.json.repo, workspace: ping.json.workspace, projects: ping.json.projects });
+    assert.deepEqual(r.json, { restarting: true, restartPreparing: false, pid: process.pid, instanceId: panel.panel.instanceId, repo: ping.json.repo, workspace: ping.json.workspace, projects: ping.json.projects });
     assert.equal((await request('GET', '/api/panel')).status, 503, 'pending restart blocks new work');
     await new Promise((resolve) => setTimeout(resolve, 75));
     assert.equal(restarted, true);

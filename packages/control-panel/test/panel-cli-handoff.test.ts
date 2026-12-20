@@ -46,7 +46,7 @@ test('approved warm handoff keeps the snapshot launcher process and public port 
 test('review choice returns exit 75 when loaded front files change in a snapshot', { timeout: 45000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'cold-front-cli' });
   const panel = path.join(root, 'core', 'packages', 'control-panel');
-  const source = fileURLToPath(new URL('..', import.meta.url));
+  const source = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
   await fs.mkdir(panel, { recursive: true });
   await fs.cp(path.join(source, 'src'), path.join(panel, 'src'), { recursive: true });
   await fs.cp(path.join(source, 'ui'), path.join(panel, 'ui'), { recursive: true });
@@ -100,7 +100,7 @@ test('review choice returns exit 75 when loaded front files change in a snapshot
 test('review choice silently relaunches a shortcut when loaded front files change', { skip: process.platform !== 'win32', timeout: 45000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'cold-front-shortcut' });
   const panel = path.join(root, 'core', 'packages', 'control-panel');
-  const source = fileURLToPath(new URL('..', import.meta.url));
+  const source = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
   await fs.mkdir(panel, { recursive: true });
   await fs.cp(path.join(source, 'src'), path.join(panel, 'src'), { recursive: true });
   await fs.cp(path.join(source, 'ui'), path.join(panel, 'ui'), { recursive: true });

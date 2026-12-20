@@ -316,7 +316,11 @@ export function targetOf(p: Packager): BuildTarget {
 }
 
 /** Finds and loads every declared packager. A module exports the contract as `packager` (or default). */
-export async function discoverPackagers(repo: string, workspace: string, prepared?: PluginCatalog): Promise<PackagerDiscovery> {
+export async function discoverPackagers(repo: string, workspace: string): Promise<PackagerDiscovery> {
+  return discoverPackagersWithCatalog(repo, workspace);
+}
+
+export async function discoverPackagersWithCatalog(repo: string, workspace: string, prepared?: PluginCatalog): Promise<PackagerDiscovery> {
   const catalog = prepared ?? await resolvePluginCatalog(workspace, repo);
   const found: FoundPackager[] = [], problems = [...catalog.problems];
   const packages = path.join(repo, 'packages');

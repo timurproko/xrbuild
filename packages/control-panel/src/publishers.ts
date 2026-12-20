@@ -266,7 +266,11 @@ function isPublisher(value: unknown): value is Publisher {
   } catch { return false; }
   return typeof p.validate === 'function' && typeof p.status === 'function' && typeof p.publish === 'function' && typeof p.unpublish === 'function';
 }
-export async function discoverPublishers(workspace: string, core?: string, prepared?: PluginCatalog): Promise<PublisherDiscovery> {
+export async function discoverPublishers(workspace: string, core?: string): Promise<PublisherDiscovery> {
+  return discoverPublishersWithCatalog(workspace, core);
+}
+
+export async function discoverPublishersWithCatalog(workspace: string, core: string | undefined, prepared?: PluginCatalog): Promise<PublisherDiscovery> {
   const catalog = prepared ?? await resolvePluginCatalog(workspace, core);
   const found: PublisherDiscovery['found'] = [], problems = [...catalog.problems], prefs = catalog.prefs;
   const candidates = (await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ plugin, dir }))))).flat();

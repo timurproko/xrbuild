@@ -69,14 +69,14 @@ import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-po
 import type { ManagedInputRoute } from './managed-recorded-input.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
-import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
+import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfigAtCommit, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
-import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
+import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/run-resolver.js';
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
@@ -101,7 +101,7 @@ import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandPro
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
-import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
+import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
@@ -420,7 +420,7 @@ export class Panel {
   private servicesProblem: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
-  private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void } | null = null;
+  private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; changesServices: boolean } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
   discoveryMaxAgeMs = 1000;
@@ -1231,6 +1231,7 @@ export class Panel {
         this.servicesPending = true;
         this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
         const restartRequired = this.codeChanged(snapshot);
+        scan.changesServices = true;
         markStage('extension invalidation and tool discovery');
         await this.onPluginSourcesChanged(restartRequired);
         if (this.disposing) return;
@@ -1245,6 +1246,7 @@ export class Panel {
         await this.withPluginMutation(() => this.refreshPluginServices());
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
       } catch (error) {
+        if (this.disposing) return;
         this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
         this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
         this.publicationStatuses.clear(); clearProviderCache();
@@ -1255,9 +1257,10 @@ export class Panel {
       if (performance.now() - started > slowMs) warn('settled');
     });
     let deadlineLogged = false;
-    return this.servicesSync = { work, deadline: started + this.discoveryTimeoutMs, onTimeout: () => {
+    const scan = { work, changesServices: false, deadline: started + this.discoveryTimeoutMs, onTimeout: () => {
       if (!deadlineLogged) { deadlineLogged = true; warn(`deadline exceeded in ${stage}`); }
     } };
+    return this.servicesSync = scan;
   }
 
   /**
@@ -1309,7 +1312,7 @@ export class Panel {
       throw this.servicesRefusal();
     }
     this.rememberPluginCode(snapshot);
-    const [packagers, publishers] = await Promise.all([discoverPackagers(this.repo, this.workspace, prepared?.catalog), discoverPublishers(this.workspace, this.repo, prepared?.catalog)]);
+    const [packagers, publishers] = await Promise.all([discoverPackagersWithCatalog(this.repo, this.workspace, prepared?.catalog), discoverPublishersWithCatalog(this.workspace, this.repo, prepared?.catalog)]);
     if (!prepared && before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
     const after = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
     if (after.revision !== snapshot.revision) { this.servicesPending = true; this.servicesProblem = 'Plugin sources changed during refresh; restart or set up services again'; throw new HttpError(409, this.servicesProblem); }
@@ -3822,7 +3825,7 @@ ${target.identity.slug}`;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.
           await this.withPluginMutation(async check => {
-            saved = await writeUserPluginConfig(this.workspace, plugin.id, fields, body.values, body.revision, check);
+            saved = await writeUserPluginConfigAtCommit(this.workspace, plugin.id, fields, body.values, body.revision, check);
             await this.refreshPluginServices();
           });
         } catch (error) {
@@ -4470,12 +4473,20 @@ ${target.identity.slug}`;
     this.stopPackageWatch = this.packages.watch(() => this.hub.send('packages-changed', {}));
   }
 
-  async dispose(): Promise<void> {
+  beginDisposal(): void {
     this.disposing = true;
+  }
+
+  async dispose(): Promise<void> {
+    this.beginDisposal();
     if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
     this.updateActivationTimer = null;
     this.pendingUpdateActivation = null;
-    if (this.servicesSync) await within(this.servicesSync.work, this.discoveryTimeoutMs, 'Plugin discovery').catch(error => log(`[panel] Shutdown: ${(error as Error).message}`));
+    // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
+    const scan = this.servicesSync;
+    const discoveryFailure = scan?.changesServices
+      ? await within(scan.work, this.discoveryTimeoutMs, 'Plugin discovery').then(() => null, (error: Error) => error)
+      : null;
     const jobs = this.jobs.active().filter(job => !cancelBlockedReason(job));
     // Cancel queued jobs first so ending a running job cannot start another during shutdown.
     for (const job of [...jobs].sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) this.jobs.cancel(job.id);
@@ -4496,5 +4507,6 @@ ${target.identity.slug}`;
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
     if (closeFailure) throw new Error(closeFailure);
     this.retainedServices.clear();
+    if (discoveryFailure) throw discoveryFailure;
   }
 }
