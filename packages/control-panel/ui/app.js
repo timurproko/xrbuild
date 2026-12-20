@@ -831,31 +831,29 @@ function endProjectDrag() {
   clearProjectDragMarks($('#projects'));
 }
 
-function wireInventoryDrag(nav) {
+function inventoryDragHandlers(nav) {
   const draggedProject = () => allProjects().find((project) => project.id === inventoryDragId);
-  nav.querySelectorAll('.xrb-tab[data-view]').forEach((tab) => {
-    const accepts = () => {
+  return {
+    onDragOver: (event) => {
+      const tab = event.currentTarget;
       const project = draggedProject();
-      return project && !project.running && (tab.dataset.view === 'archive') !== project.archived;
-    };
-    tab.addEventListener('dragover', (event) => {
-      if (!accepts()) return;
+      if (!project || project.running || (tab.dataset.view === 'archive') === project.archived) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       tab.classList.add('xrb-drop-target');
-    });
-    tab.addEventListener('dragleave', (event) => { if (!tab.contains(event.relatedTarget)) tab.classList.remove('xrb-drop-target'); });
-    tab.addEventListener('drop', action(async (event) => {
+    },
+    onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.classList.remove('xrb-drop-target'); },
+    onDrop: action(async (event) => {
       event.preventDefault();
       const id = inventoryDragId || event.dataTransfer.getData('text/plain');
-      const view = tab.dataset.view;
+      const view = event.currentTarget.dataset.view;
       clearProjectDragMarks(nav);
       inventoryDragId = null;
       const project = allProjects().find((item) => item.id === id);
       if (!project || project.running || (view === 'archive') === project.archived) return;
       await archiveProject(id, view);
-    }));
-  });
+    }),
+  };
 }
 
 let stopWatchingProjectFooter;
@@ -986,6 +984,7 @@ function renderProjects() {
       empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length,
       onView: (view) => { if (view !== state.view) setView(view); }, onOpenSearch: openSearch, onCloseSearch: closeSearch,
       onSearch: (value) => { state.search = value; renderProjects(); },
+      ...inventoryDragHandlers(nav),
       onOpenFirst: () => nav.querySelector('.nav-list .proj')?.click(),
     },
     body, problems: state.projectProblems, add, onNewProject: action(newProject),
@@ -1007,7 +1006,6 @@ function renderProjects() {
   list.scrollTop = scroll;
   const input = nav.querySelector('.xrb-search-input');
   if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
-  if (!searching) wireInventoryDrag(nav);
 }
 
 // Opening and closing the search: the selected tab's underline stretches across the row into the
