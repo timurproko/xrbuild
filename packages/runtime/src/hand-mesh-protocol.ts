@@ -47,17 +47,24 @@ export function validMeshObservations(v: unknown): v is HandObservations {
 export type MeshQuaternion = [number, number, number, number];
 /** Joint frames are 21 unit quaternions, one per keypoint, in the keypoints' space. The tolerance absorbs rounding on the wire. */
 export const MESH_QUATERNION_TOLERANCE = 1e-3;
+export function validMeshQuaternion(v: unknown): v is MeshQuaternion {
+  return Array.isArray(v) && v.length === 4 && v.every(n => typeof n === 'number' && Number.isFinite(n))
+    && Math.abs(Math.hypot(v[0], v[1], v[2], v[3]) - 1) <= MESH_QUATERNION_TOLERANCE;
+}
 export function validMeshJointFrames(v: unknown): v is MeshQuaternion[] {
-  return Array.isArray(v) && v.length === 21 && v.every(q => Array.isArray(q) && q.length === 4 && q.every(n => typeof n === 'number' && Number.isFinite(n))
-    && Math.abs(Math.hypot(q[0], q[1], q[2], q[3]) - 1) <= MESH_QUATERNION_TOLERANCE);
+  return Array.isArray(v) && v.length === 21 && v.every(validMeshQuaternion);
 }
 
 export const MESH_MAX_BYTES = 2 * 1024 * 1024, MESH_MAX_VERTICES = 16384, MESH_MAX_INDICES = 32768 * 3;
 export interface MeshPose { id: number; handedness: string; keypoints: Vec3[]; observations?: HandObservations;
   /** Only with the negotiated `joint-frames-v1`, and only when the layer chain's final output has them: absent otherwise, never fabricated. */
-  jointFrames?: MeshQuaternion[] }
+  jointFrames?: MeshQuaternion[];
+  /** Neutral thumb basis in wrist-local space. Its absence leaves thumb fitting unchanged. */
+  thumbRestFrame?: MeshQuaternion }
 export interface MeshFrame { type: 'frame'; epoch: string; sequence: number; revision: number; sentMs: number; sampleMs: number; hands: MeshPose[]; drawingStatus?: string;
-  version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; stateCapabilities?: MeshStateCapability[]; maxAgeMs?: number }
+  version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; stateCapabilities?: MeshStateCapability[]; maxAgeMs?: number;
+  thumbRestFrames?: true }
+
 export const MESH_PREPARATION_STEPS = ['runtime', 'assets', 'models', 'device', 'warming'] as const;
 export interface MeshState {
   step?: typeof MESH_PREPARATION_STEPS[number] | null;
@@ -95,6 +102,7 @@ export function validMeshFrame(v: unknown): v is MeshFrame {
     && typeof v.sampleMs === 'number' && Number.isFinite(v.sampleMs)
     && (v.protocolVersion === undefined || v.protocolVersion === 2 && validMeshCapabilities(v.capabilities))
     && (v.stateCapabilities === undefined || validMeshStateCapabilities(v.stateCapabilities))
+    && (v.thumbRestFrames === undefined || v.thumbRestFrames === true)
     && (v.version === undefined || v.version === 2 && typeof v.runId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(v.runId) && integer(v.settingsGeneration))
     && (v.drawingGeneration === undefined || v.drawingGeneration === null || integer(v.drawingGeneration))
     && (v.maxAgeMs === undefined || integer(v.maxAgeMs) && (v.maxAgeMs as number) >= 100 && (v.maxAgeMs as number) <= MESH_HOLD_LIMIT_MS)
@@ -103,6 +111,7 @@ export function validMeshFrame(v: unknown): v is MeshFrame {
     && v.hands.every(h => object(h) && integer(h.id) && ['left', 'right', 'unknown'].includes(h.handedness as string)
       && (h.observations === undefined || validMeshObservations(h.observations))
       && (h.jointFrames === undefined || validMeshJointFrames(h.jointFrames))
+      && (h.thumbRestFrame === undefined || h.jointFrames !== undefined && h.handedness !== 'unknown' && validMeshQuaternion(h.thumbRestFrame))
       && Array.isArray(h.keypoints) && h.keypoints.length === 21 && h.keypoints.every(p => Array.isArray(p) && p.length === 3 && p.every(n => typeof n === 'number' && Number.isFinite(n))));
 }
 /** 12-byte little-endian header: magic 0x314d5258, JSON bytes, binary bytes. */

@@ -218,7 +218,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // package declaration, answers it only to a page that offered it and relays the field only to a processor that declared it.
 // The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Before this change the producer fingerprint was 8e5588c7dfefdb025cdeaf6581930a8e1df84a5fa88f13e8fc532a2e7b22f08d.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'b4ba6fdf0a30e8a434aed8a73055dfe56fbb215938f8418741a6980722d436f6';
+// The thumb-rest extension changes only the packaged mesh gateway's negotiation, input validation and frame relay.
+// The prerequisite capability, admission checks, resources, dependency pins and build recipes do not change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '7a1d854496aaa956da1c737df0cd58a47c952c0eb4a21daf25ecbfc101064bfb';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

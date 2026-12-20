@@ -164,6 +164,12 @@ bool readAll(HANDLE h, void* p, DWORD n) { auto b = static_cast<char*>(p); while
 bool writeAll(HANDLE h, const void* p, DWORD n) { auto b = static_cast<const char*>(p); while (n) { DWORD count; if (!WriteFile(h, b, n, &count, nullptr) || !count) return false; b += count; n -= count; } return true; }
 std::vector<char> packet(const json& j) { auto s = j.dump(); if (s.size() > 16384) throw std::runtime_error("Mesh control too large"); uint32_t header[]{magic, uint32_t(s.size()), 0}; std::vector<char> b(12 + s.size()); memcpy(b.data(), header, 12); memcpy(b.data() + 12, s.data(), s.size()); return b; }
 bool safeInteger(const json& v) { return v.is_number_integer() && v.get<double>() >= 0 && v.get<double>() <= 9007199254740991.; }
+bool validQuaternion(const json& q) {
+  if (!q.is_array() || q.size() != 4) return false;
+  double sum = 0;
+  for (const auto& n : q) { if (!n.is_number() || !std::isfinite(n.get<double>())) return false; sum += n.get<double>() * n.get<double>(); }
+  return std::abs(std::sqrt(sum) - 1.0) <= 1e-3;
+}
 bool validFrame(const json& f) {
   if (!f.is_object() || f.value("type", "") != "frame" || !safeInteger(f.at("sequence")) || !safeInteger(f.at("revision")) || !f.at("sentMs").is_number() || !f.at("sampleMs").is_number() || !f.at("hands").is_array() || f["hands"].size() > 2) return false;
   if (f.contains("maxAgeMs") && (!safeInteger(f["maxAgeMs"]) || f["maxAgeMs"].get<double>() < legacySourceAgeMs || f["maxAgeMs"].get<double>() > maxSourceAgeMs)) return false;
@@ -178,13 +184,9 @@ bool validFrame(const json& f) {
     for (const auto& point : points) { if (!point.is_array() || point.size() != 3) return false; for (const auto& n : point) if (!n.is_number() || !std::isfinite(n.get<double>())) return false; }
     if (hand.contains("jointFrames")) {
       const auto& frames = hand["jointFrames"]; if (!frames.is_array() || frames.size() != 21) return false;
-      for (const auto& q : frames) {
-        if (!q.is_array() || q.size() != 4) return false;
-        double sum = 0;
-        for (const auto& n : q) { if (!n.is_number() || !std::isfinite(n.get<double>())) return false; sum += n.get<double>() * n.get<double>(); }
-        if (std::abs(std::sqrt(sum) - 1.0) > 1e-3) return false;
-      }
+      if (!std::all_of(frames.begin(), frames.end(), validQuaternion)) return false;
     }
+    if (hand.contains("thumbRestFrame") && (!hand.contains("jointFrames") || side == "unknown" || !validQuaternion(hand["thumbRestFrame"]))) return false;
     if (hand.contains("observations")) for (const auto key : {"confidence", "supported", "ageMs"}) {
       const auto& values = hand["observations"].at(key); if (!values.is_array() || values.size() != 21) return false;
       for (const auto& n : values) if (!n.is_null() && (std::string(key) == "supported" ? !n.is_boolean() : !n.is_number() || !std::isfinite(n.get<double>()) || n.get<double>() < 0 || std::string(key) == "confidence" && n.get<double>() > 1)) return false;
@@ -360,6 +362,7 @@ struct PackagedMesh::Impl {
   bool verificationState = false;
   // The page offered joint-frames-v1 on its last connect; the processor only sees joint frames when it also declared them.
   bool jointFramesConsumer = false;
+  bool thumbRestFramesConsumer = false;
   std::string visiblePhase() const { return phase == "AwaitingPrerequisite" ? "Stopped" : phase == "Verifying" && !verificationState ? "Preparing" : phase; }
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
@@ -537,18 +540,21 @@ struct PackagedMesh::Impl {
         if (!caps.is_array() || caps.size() > 1 || !caps.empty() && caps[0] != "verification-phase-v1") return {400};
         reportVerification = !caps.empty();
       }
+      if (request.contains("thumbRestFrames") && request["thumbRestFrames"] != true) return {400};
       if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
       verificationState = modern() && reportVerification;
       jointFramesConsumer = false;
       if (modern() && request.contains("capabilities") && request["capabilities"].is_array())
         for (const auto& offered : request["capabilities"]) if (offered.is_string() && offered.get<std::string>() == "joint-frames-v1") jointFramesConsumer = true;
+      thumbRestFramesConsumer = metadata.jointFrames && jointFramesConsumer && request.contains("thumbRestFrames");
       epoch = nextEpoch; connected = true; sequence = -1; lastRequest = now();
       result.clear(); deliveredAt = 0;
       if (modern()) {
         // An older page does not know joint-frames-v1 and would reject the whole negotiation if it were answered.
         json answered = json::array();
         for (const auto& capability : manifest["capabilities"]) if (capability != "joint-frames-v1" || jointFramesConsumer) answered.push_back(capability);
-        const json hello{{"protocolVersion", 2}, {"capabilities", answered}, {"runId", runId}, {"settingsGeneration", 1}, {"stateCapabilities", verificationState ? json::array({"verification-phase-v1"}) : json::array()}, {"state", state()}};
+        json hello{{"protocolVersion", 2}, {"capabilities", answered}, {"runId", runId}, {"settingsGeneration", 1}, {"stateCapabilities", verificationState ? json::array({"verification-phase-v1"}) : json::array()}, {"state", state()}};
+        if (thumbRestFramesConsumer) hello["thumbRestFrames"] = true;
         const auto text = hello.dump(); return {200, "", "", std::vector<char>(text.begin(), text.end())};
       }
       return {204};
@@ -561,9 +567,12 @@ struct PackagedMesh::Impl {
     const bool drawingRequested = ready && !request["hands"].empty() && drawingSourceAt && request.value("drawingGeneration", json()) == 1;
     result.clear();
     if (ready && !executing && !request["hands"].empty()) {
-      frame = request; frame.erase("drawingStatus"); frame.erase("drawingGeneration"); frame.erase("maxAgeMs");
-      if (!metadata.observations) for (auto& hand : frame["hands"]) hand.erase("observations");
-      if (!metadata.jointFrames || !jointFramesConsumer) for (auto& hand : frame["hands"]) hand.erase("jointFrames");
+      frame = request; frame.erase("drawingStatus"); frame.erase("drawingGeneration"); frame.erase("maxAgeMs"); frame.erase("thumbRestFrames");
+      for (auto& hand : frame["hands"]) {
+        if (!metadata.observations) hand.erase("observations");
+        if (!metadata.jointFrames || !jointFramesConsumer) hand.erase("jointFrames");
+        if (!thumbRestFramesConsumer) hand.erase("thumbRestFrame");
+      }
       executing = true; executingMaxAgeMs = allowanceMs; dispatched = now(); lock.unlock();
       const bool sent = sendPacket(frame); lock.lock();
       if (!sent) { lock.unlock(); fail("Mesh processor unavailable"); lock.lock(); }
