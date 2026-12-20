@@ -1118,6 +1118,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   function closeServer(): Promise<void> {
     return closeWork ??= (async () => {
       closing = true;
+      panel.beginDisposal();
       assetWatcher?.close();
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));

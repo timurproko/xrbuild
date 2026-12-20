@@ -6,18 +6,24 @@ import { createHandoffSupervisor } from '../src/panel-handoff.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+
+async function stageBrowserCore(core: string, root: string): Promise<void> {
+  const runtime = path.join(core, APP_RUNTIME_SOURCE);
+  await fs.mkdir(path.dirname(runtime), { recursive: true });
+  await copyAppRuntime(REPO, root, runtime);
+}
 
 test('approved warm handoff keeps the Apps document and reconnects its event stream once', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-browser' });
   const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const core = path.join(root, 'core');
-  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
-  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  await stageBrowserCore(core, root);
   const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace'), projects: path.join(root, 'workspace') });
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
@@ -96,8 +102,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
 test('approved warm handoff ignores a late refresh failure after a newer handoff', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-late-refresh' });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core');
-  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
-  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  await stageBrowserCore(core, root);
   const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace') });
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
@@ -125,8 +130,7 @@ test('approved warm handoff ignores a late refresh failure after a newer handoff
 test('approved warm handoff reloads the page when its current background refresh fails', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-refresh-failure' });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core');
-  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
-  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  await stageBrowserCore(core, root);
   const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace') });
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
@@ -160,8 +164,7 @@ test('approved warm handoff shows preparation failure while the old panel stays 
   const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
-  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  await stageBrowserCore(core, root);
   const supervisor = createHandoffSupervisor({ port, repo: core, workspace, projects: workspace });
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
