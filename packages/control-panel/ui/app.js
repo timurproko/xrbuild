@@ -21,7 +21,6 @@ import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
-import { mountNameEditor } from './name-editor.js';
 import { sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog} from './job-log.js';
 import {showErrorDialog} from './error-dialog.js';
@@ -919,7 +918,7 @@ function showProjectMenu(id, event) {
   openMenu(event.clientX, event.clientY, project.id);
 }
 
-let projectNameEdit = null;
+let projectNameEdit = null, sectionNameEdit = null;
 function renderProjects(forceRename = false) {
   if (state.renaming && !forceRename) return;  // live updates must not throw away a name being typed
   const nav = $('#projects');
@@ -977,7 +976,7 @@ function renderProjects(forceRename = false) {
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
-    body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item) })), unregistered: state.unregistered };
+    body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item), nameEdit: sectionNameEdit?.index === s.index ? sectionNameEdit.edit : undefined })), unregistered: state.unregistered };
     add = 'new-project';
   }
   const empty = emptyUserProjectWorkspace();
@@ -1072,17 +1071,15 @@ const visibleSectionIndices = () => [...$('#projects').querySelectorAll('.sec')]
 const layoutId = (id) => id.replace(/^archive\//, '');
 
 /** Inline name editing in a section heading (or a new heading); resolves to the name or null. */
-function editName(container, value) {
+function editName(container, index, value) {
   return new Promise((resolve) => {
+    const reference = container.querySelector('.sec-name');
+    const font = getComputedStyle(reference);
     state.renaming = true;  // live updates must not re-render the list meanwhile
-    const finish = (name) => { state.renaming = false; resolve(name || null); };
-    delete container.dataset.tooltip;  // renderProjects restores the hint with the label.
-    const { input } = mountNameEditor(container, {
-      value, label: 'Section name', reference: container.querySelector('.sec-name'), alignText: true, maxLength: 60,
-      onCommit: finish, onCancel: () => finish(null),
-    });
-    input.placeholder = 'Section name';
-    input.style.fontWeight = 'inherit';
+    sectionNameEdit = { index, edit: { value, label: 'Section name', anchorLeft: reference.getBoundingClientRect().left,
+      fontSize: font.fontSize, fontFamily: font.fontFamily, lineHeight: font.lineHeight, letterSpacing: font.letterSpacing,
+      onFinish: (save, name) => { state.renaming = false; sectionNameEdit = null; resolve(save ? name || null : null); } } };
+    renderProjects(true);
   });
 }
 
@@ -1093,14 +1090,14 @@ async function renameSection(index, e) {
   if (state.renaming) return;
   if (index < 0) {
     // Naming "Unsorted" turns it into a real section holding the projects it shows now.
-    const name = (await editName(h, ''))?.toLowerCase();  // section folders are lower case
+    const name = (await editName(h, index, ''))?.toLowerCase();  // section folders are lower case
     if (!name || sectionNameTaken(name)) { if (name) await ask({ title: 'Section exists', message: `There is already a section named "${name}".`, cancel: null }); return renderProjects(); }
     const placed = new Set(state.layout.sections.flatMap((s) => s.items));
     const l = cloneLayout();
     l.sections.push({ name, items: state.projects.map((p) => p.id).filter((id) => !placed.has(id)) });
     return saveLayout(l);
   }
-  const name = (await editName(h, state.layout.sections[index].name))?.toLowerCase();
+  const name = (await editName(h, index, state.layout.sections[index].name))?.toLowerCase();
   if (!name || name === state.layout.sections[index].name || sectionNameTaken(name, index)) return renderProjects();
   const l = cloneLayout();
   // A rename, not a new section: the server renames the folder with everything in it.
@@ -1482,7 +1479,7 @@ function startRename(id) {
       await loadProjects();
     }
   };
-  projectNameEdit = { id, edit: { value: p.manifest.name, anchorLeft: nameEl.getBoundingClientRect().left, height,
+  projectNameEdit = { id, edit: { value: p.manifest.name, label: 'Project name', anchorLeft: nameEl.getBoundingClientRect().left, height,
     fontSize: font.fontSize, fontFamily: font.fontFamily, lineHeight: font.lineHeight, letterSpacing: font.letterSpacing,
     onFinish: (save, name) => void finish(save, name) } };
   renderProjects(true);

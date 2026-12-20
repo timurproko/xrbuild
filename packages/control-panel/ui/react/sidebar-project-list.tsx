@@ -4,7 +4,7 @@ import { SidebarNameEditor, type SidebarNameEdit } from './sidebar-name-editor.t
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null; nameEdit?: SidebarNameEdit };
-type Section = { name: string; index: number; rows: ProjectRow[] };
+type Section = { name: string; index: number; rows: ProjectRow[]; nameEdit?: SidebarNameEdit };
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
 export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onDragStart: (id: string, event: DragEvent<HTMLButtonElement>) => void; onDragEnd: () => void; onCreateManifest: (id: string) => void; onSectionRename: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionMenu: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionDragOver: (event: DragEvent<HTMLElement>) => void; onSectionDragLeave: (event: DragEvent<HTMLElement>) => void; onSectionDrop: (event: DragEvent<HTMLElement>) => void };
 
@@ -25,7 +25,7 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
 
 function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {
   return <section className="xrb-sidebar-list-section sec" data-sec={section.index} onDragOver={actions.onSectionDragOver} onDragLeave={actions.onSectionDragLeave} onDrop={actions.onSectionDrop}>
-    <h2 className="xrb-sidebar-list-label sec-head" data-tooltip="Double-click to rename" onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}><span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span></h2>
+    <h2 className="xrb-sidebar-list-label sec-head" data-tooltip={section.nameEdit ? undefined : 'Double-click to rename'} onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}>{section.nameEdit ? <SidebarNameEditor edit={section.nameEdit} /> : <span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span>}</h2>
     <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
   </section>;
 }
