@@ -285,6 +285,18 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
+    "file": "packages/control-panel/test/workflow-ui-browser.test.ts",
+    "target": "packages",
+    "kind": "core-path",
+    "reason": "Create a package directory in the disposable workflow fixture core."
+  },
+  {
+    "file": "packages/control-panel/test/workflow-ui-browser.test.ts",
+    "target": "packages/runtime",
+    "kind": "core-path",
+    "reason": "Stage the SDK assets with copyAppRuntime for the disposable workflow fixture core; not a module import."
+  },
+  {
     "file": "packages/control-panel/test/workspace-onboarding.test.ts",
     "target": "packages",
     "kind": "core-path",
