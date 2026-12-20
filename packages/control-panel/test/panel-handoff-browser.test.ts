@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
-import { withBrowser } from './browser-fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
@@ -76,6 +76,39 @@ test('approved warm handoff ignores a late refresh failure after a newer handoff
       return {first,second,reloads};
     })()`);
     assert.deepEqual(result, { first: 'resumed', second: 'resumed', reloads: 0 });
+  });
+});
+
+test('approved warm handoff reloads the page when its current background refresh fails', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-refresh-failure' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core');
+  await fs.mkdir(path.join(core, 'packages', 'runtime'), { recursive: true });
+  await fs.cp(path.join(REPO, 'packages', 'runtime', 'src'), path.join(core, 'packages', 'runtime', 'src'), { recursive: true });
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace') });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbUiRevision && document.body.hasAttribute('data-panel-loaded')`);
+    const result = await evaluate(`(async()=>{
+      const {swapPage}=await import('/panel-swap.js');
+      const originalFetch=window.fetch;
+      window.__beforeFailureReload=true;sessionStorage.setItem('test-reload-count','0');
+      window.fetch=(url,options)=>{if(options?.cache==='reload')sessionStorage.setItem('test-reload-count',String(Number(sessionStorage.getItem('test-reload-count'))+1));return originalFetch(url,options)};
+      let rejectRefresh;
+      document.xrbPanelResume=()=>new Promise((resolve,reject)=>{rejectRefresh=reject});
+      const result=await swapPage(location.origin,{uiRevision:document.xrbUiRevision});
+      rejectRefresh(Error('current refresh failure'));
+      return result;
+    })()`);
+    assert.equal(result, 'resumed');
+    let state: { reloaded: boolean; count: string | null; loaded: boolean } | null = null;
+    for (let i = 0; i < 300; i++) {
+      try { state = await evaluate(`({reloaded:!window.__beforeFailureReload,count:sessionStorage.getItem('test-reload-count'),loaded:document.body?.hasAttribute('data-panel-loaded')})`); }
+      catch (error) { if (!String(error).includes('Execution context was destroyed')) throw error; }
+      if (state?.reloaded && state.loaded) break;
+      await sleep(50);
+    }
+    assert.deepEqual(state, { reloaded: true, count: '1', loaded: true });
   });
 });
 
