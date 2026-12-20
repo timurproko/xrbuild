@@ -147,6 +147,7 @@ jobs:
   control-panel:
     name: Node tests (control-panel ${{ matrix.shard }}/4)
     env:
+      XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
     needs: [readiness, changes]
     if: needs.readiness.outputs.ready == 'true' && needs.changes.outputs.node == 'true'
@@ -157,6 +158,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
+      - name: Require Chrome for control-panel browser tests
+        shell: pwsh
+        run: |
+          if (-not $env:XRB_TEST_BROWSER -or -not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) {
+            throw "Control-panel browser tests require XRB_TEST_BROWSER to point to installed Chrome. Got: '$env:XRB_TEST_BROWSER'"
+          }
       # Full history: Rebuild recognises an app's older core copy by this core's git history, and its tests use it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
