@@ -850,7 +850,7 @@ function wireInventoryDrag(nav) {
   });
 }
 
-let projectFooterObserver;
+let stopWatchingProjectFooter;
 function watchProjectFooter(nav, list, footer) {
   const button = footer.firstElementChild;
   const gauge = document.createElement('span');
@@ -878,13 +878,23 @@ function watchProjectFooter(nav, list, footer) {
     }
   };
   fit();
-  projectFooterObserver = new ResizeObserver(fit);
-  for (const element of [nav, gauge, button, ...rows, ...headings]) projectFooterObserver.observe(element);
+  let frame = null;
+  const observer = new ResizeObserver(() => {
+    // Moving the footer resizes observed elements, so fit outside ResizeObserver delivery.
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => { frame = null; fit(); });
+  });
+  for (const element of [nav, gauge, button, ...rows, ...headings]) observer.observe(element);
+  return () => {
+    observer.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+  };
 }
 
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
-  projectFooterObserver?.disconnect();
+  stopWatchingProjectFooter?.();
+  stopWatchingProjectFooter = undefined;
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
@@ -961,7 +971,7 @@ function renderProjects() {
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
-  if (add) watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
+  if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
   list.scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
   nav.querySelector('#search-open')?.addEventListener('click', openSearch);
