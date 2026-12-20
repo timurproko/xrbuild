@@ -18,15 +18,15 @@ type HandsPage = {
   state(): Promise<any>;
 };
 
-/** The Hands page at 1600 x 900 on a real panel and browser. */
-async function withHandsPage(t: TestContext, prefix: string, run: (page: HandsPage) => Promise<void>) {
+/** The Hands page on a real panel and browser, 1600 x 900 unless a test needs another window. */
+async function withHandsPage(t: TestContext, prefix: string, run: (page: HandsPage) => Promise<void>, { width = 1600, height = 900 } = {}) {
   const workspace = await temporaryDirectory(t, { prefix });
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ send, navigate, evaluate }) => {
-    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-object')`);
     const until = async (expression: string, message: string, tries = 50) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     const move = async (at: Point) => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at }); };
@@ -160,4 +160,56 @@ test('Hands fullscreen: the shown side panel fades with the other controls while
     await until(drawn('0'), 'once the field loses focus, the resting mouse fades the side panel', 200);
     await evaluate('document.exitFullscreen()');
   });
+});
+
+// Asked for: in Hands fullscreen, when the side panel takes the full height, the Display card shows to the left of it
+// instead of behind it; a shorter panel leaves the card in its bottom-right corner.
+test('Hands fullscreen: a side panel that reaches the Display card moves the card to its left', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  // 640 px high: Setup ends well above the card's corner, while Appearance is taller than the panel's room and fills it.
+  await withHandsPage(t, 'hands-fullscreen-display', async ({ evaluate, until, click, pressFullscreen }) => {
+    // The card moves when the browser reports the new sizes, before the next paint: two frames hold every move.
+    const look = () => evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => {
+      const box = element => { const r = element.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+      const side = document.querySelector('#hands-panel'), card = document.querySelector('#hands-display'), r = card.getBoundingClientRect();
+      return { side: box(side), card: box(card), cardOnTop: card.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), cardRight: getComputedStyle(card).right };
+    })`);
+    const showTab = async (tab: string) => {
+      await click(`.hands-adjustment-tabs > [role="tab"][data-tab="${tab}"]`);
+      await until(`document.querySelector('.hands-adjustment-tabs > [data-tab="${tab}"]').getAttribute('aria-selected') === 'true'`, `the ${tab} tab opens`);
+      // From the frame after the click the panel eases to the new tab's height; the card follows it each frame.
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      await until(`!document.querySelector('#hands-panel').hasAttribute('data-xrb-height-animating')`, `the panel settles at the ${tab} tab's height`);
+    };
+
+    // The tabs past Setup work once the adjustment editor has loaded its values.
+    await until(`!!document.querySelector('[data-field="sizeFactor"]')?.value`, 'the adjustment editor loads');
+    await pressFullscreen();
+    await click('#hands-sidebar-toggle');
+    let now = await look();
+    const corner = now.card, edgeGap = 1600 - now.side.right;
+    assert.ok(now.side.bottom < now.card.top, `Setup ends above the Display card: ${JSON.stringify(now)}`);
+    assert.equal(now.card.right, now.side.right, 'below a short panel the card keeps its bottom-right corner');
+    assert.equal(now.cardOnTop, true, 'the card is not covered');
+
+    await showTab('appearance');
+    now = await look();
+    assert.equal(now.side.bottom, 640 - edgeGap, `Appearance fills the panel's full height: ${JSON.stringify(now.side)}`);
+    assert.equal(now.side.left - now.card.right, edgeGap, `the card sits left of the panel, as far from it as the panel is from the screen edge: ${JSON.stringify(now)}`);
+    assert.deepEqual([now.card.bottom, now.card.top], [corner.bottom, corner.top], 'the card keeps its bottom line and its height');
+    assert.equal(now.cardOnTop, true, 'nothing covers the card beside the panel');
+
+    await showTab('setup');
+    assert.deepEqual((await look()).card, corner, 'a shorter tab puts the card back in its corner');
+
+    await showTab('appearance');
+    assert.notDeepEqual((await look()).card, corner, 'the full-height tab moves the card again');
+    await click('#hands-sidebar-toggle');
+    now = await look();
+    assert.deepEqual([now.card, now.cardOnTop], [corner, true], 'hiding the panel puts the card back in its corner');
+
+    await click('#hands-sidebar-toggle');
+    assert.notDeepEqual((await look()).card, corner, 'showing the full-height panel again moves the card');
+    await pressFullscreen();
+    assert.equal((await look()).cardRight, `${edgeGap}px`, 'leaving fullscreen with the panel open puts the card back at its corner offset');
+  }, { width: 1600, height: 640 });
 });
