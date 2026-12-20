@@ -8,7 +8,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
-test('Headset Run configures shared presets, Build starts with General and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Headset Run configures shared presets, Build starts with Runtime and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const saved = async () => (await client.view('launcher')).values;
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
@@ -104,16 +104,16 @@ test('Headset Run configures shared presets, Build starts with General and heads
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['general', 'General']]);
+      [['general', 'Runtime']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
-    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'General shows them on Build too');
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Runtime shows them on Build too');
     await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="general"]').click();})()`);
     const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':e.closest('[data-controller-presets]')?'controllers':'other');})()`);
     assert.deepEqual(await headerActions(), ['run'], 'the header holds only the one Run presets icon');
     await until(`document.querySelector('.app-settings-card [data-controller-group] [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
     assert.deepEqual(await headerActions(), ['run'], 'App\'s controller schema menu stays on its Controllers heading');
-    assert.ok(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').getClientRects().length`), 'General remains visible');
+    assert.ok(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').getClientRects().length`), 'Runtime remains visible');
     assert.equal(await evaluate(checkedRunPreset()), 'custom');
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     const values = { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } };

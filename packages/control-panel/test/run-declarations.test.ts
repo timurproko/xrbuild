@@ -22,7 +22,8 @@ test('Desktop and Browser declare the base fields, switches and Dev server in ba
     }
     for (const sw of base.switches) {
       const p = BUILTIN_RUN_DECLARATIONS[platform].parameters.find(x => x.id === sw.id)!;
-      assert.deepEqual([p.label, p.control, p.tooltip, p.defaultSource], [sw.label, 'switch', sw.tip, 'runDefaults'], `${platform} ${sw.id}`);
+      const label = sw.id === 'flat' ? 'Camera' : sw.label;
+      assert.deepEqual([p.label, p.control, p.tooltip, p.defaultSource], [label, 'switch', sw.tip, 'runDefaults'], `${platform} ${sw.id}`);
     }
     assert.deepEqual(d.find((x: any) => x.id === 'dev'), { id: 'dev', label: 'Dev server', control: 'switch', placement: 'platform-row', preset: false, summary: false, options: undefined, optionSource: undefined, default: false });
   }

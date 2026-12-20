@@ -69,7 +69,7 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
     const mode = () => evaluate(`[${camera}.checked, ${camera}.getAttribute('aria-description'), ...[...${camera}.parentElement.querySelectorAll('.xrb-switch-side')].map(e=>e.textContent)]`);
 
     await openViewer();
-    assert.equal(await evaluate(`${label}.textContent`), 'Camera Projection');
+    assert.equal(await evaluate(`${label}.textContent`), 'Camera');
     await until(`(${label}.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true })),
       document.querySelector('.xrb-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
     assert.equal(await evaluate(`!!${camera}.closest('.xrb-switch-reversed')`), false, 'not mirrored');

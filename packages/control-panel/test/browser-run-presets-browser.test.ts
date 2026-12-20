@@ -38,7 +38,7 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
         aligned:full.top>=display.bottom && Math.abs(full.top-camera.top)<1 && Math.abs(full.left-display.left)<1 && Math.abs(camera.left-input.left)<1,
         trailing:mode?.getBoundingClientRect().left>camera.right && mode.textContent,
         chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
-    const expected = { switches: ['Fullscreen', 'Camera Projection'], aligned: true, trailing: 'Perspective', chips: ['Dev server'] };
+    const expected = { switches: ['Fullscreen', 'Camera'], aligned: true, trailing: 'Perspective', chips: ['Dev server'] };
     assert.deepEqual(await layout(), expected, 'Browser: switches align under Display/Input, only Dev server on the Platform row');
     assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');
 
