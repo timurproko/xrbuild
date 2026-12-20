@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { createServer as createPreparer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { onTeardown } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
@@ -15,7 +16,7 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
 
 async function activationFixture(t: TestContext) {
   let close = async () => {};
-  t.after(() => close());
+  onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
   const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
@@ -106,6 +107,36 @@ const observeRefreshFailures = `(() => {
   };
 })()`;
 const appsReady = `document.querySelector('#dashboard')?.matches(':not([data-loading])') && !!document.xrbStatusBar`;
+
+// The Windows prerequisite gate lost the browser connection while Git still had work in the fixture checkout.
+test('panel shutdown drains Update status Git after the client disconnects', { timeout: 30000 }, async t => {
+  const { original, runner, core, url } = await activationFixture(t);
+  const started = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let statusCode: number | undefined;
+  original.panel.updateDeps.git = async (args, cwd, opts) => {
+    if (args[0] !== 'status' || cwd !== core.checkout) return runner(args, cwd, opts);
+    started.resolve();
+    await release.promise;
+    const result = await runner(args, cwd, opts);
+    statusCode = result.code;
+    return result;
+  };
+  original.server.on('request', (req, res) => {
+    if (req.url === '/api/update') res.once('close', () => disconnected.resolve());
+  });
+  const closeRemoteUpdates = original.panel.remoteUpdates.close.bind(original.panel.remoteUpdates);
+  original.panel.remoteUpdates.close = async () => { await closeRemoteUpdates(); release.resolve(); };
+  const abort = new AbortController();
+  const request = fetch(new URL('/api/update', url), { signal: AbortSignal.any([t.signal, abort.signal]) }).then(() => null, (error: Error) => error);
+  try {
+    assert.equal(await Promise.race([started.promise.then(() => 'status'), request.then(() => 'response')]), 'status');
+    abort.abort();
+    assert.equal((await request)?.name, 'AbortError');
+    await disconnected.promise;
+    await original.close();
+    assert.equal(statusCode, 0, 'the real Git status command finished before shutdown released the checkout');
+  } finally { abort.abort(); release.resolve(); }
+});
 
 test('Update restart tolerates a dropped in-flight Apps inventory refresh and reloads', options, async t => {
   const f = await activationFixture(t);
