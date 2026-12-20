@@ -370,10 +370,14 @@ const { correction, constraints, mesh: postprocessing } = mountHandLayers($('han
     try { return await operation(); } finally { endWrite(); }
   }),
 } });
+// Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
+let reloadGeneration = 0;
 async function reloadPreset(data = null) {
+  const mine = ++reloadGeneration;
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
   const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
+  if (mine !== reloadGeneration || disposed) return;
   correction.refresh(correctionData, { discard: true }); constraints.refresh(correctionData, { discard: true });
   snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
   renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
@@ -389,7 +393,7 @@ async function reloadPreset(data = null) {
     { id: 'correction', get: () => correction?.presetReady ? correction : null },
     { id: 'constraints', get: () => constraints?.presetReady ? constraints : null },
   ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
-    onSelected: () => { moved.clear(); return reloadPreset(); }, beforeChange: async () => {
+    onSelected: () => { moved.clear(); return enqueue(async () => { if (!disposed) await reloadPreset(); }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
     if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');

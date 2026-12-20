@@ -1884,12 +1884,18 @@ async function openHandsAdjust(presetId, presetName) {
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
-  async function usePreset(id, name, { save = true } = {}) {
+  // Choosing a preset runs in the write queue, after any save already started, so its reads and refresh are the last thing the editors
+  // adopt; `latest` additionally drops the results of a choice that a newer one overtook while its reads were out.
+  function usePreset(id, name, options) { const run = () => applyPreset(id, name, options); return queue = queue.then(run, run); }
+  let latest = 0;
+  async function applyPreset(id, name, { save = true } = {}) {
+    const mine = ++latest;
     // The dialog shows the chosen values at once; the app's choice saves alongside.
     const saving = save ? saveAppHandPreset(projectId, id) : null;
     presetId = id; if (save) moved.clear();
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
+    if (mine !== latest) { await saving; return; }
     editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });
     presetsMenu?.refresh();
     await saving;
@@ -1897,7 +1903,7 @@ async function openHandsAdjust(presetId, presetName) {
   async function followCustom(custom, token) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { const follow = async () => { if (moved.epoch() === token) await usePreset(custom, 'Custom', { save: false }); }; await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
+    try { const follow = async () => { if (moved.epoch() === token) await applyPreset(custom, 'Custom', { save: false }); }; await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,

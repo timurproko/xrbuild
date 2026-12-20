@@ -38,7 +38,7 @@ const pick = async (evaluate: Evaluate, label: string) => {
 
 // Saves take a second; with `reads` the reads that follow the first save are slow too, which holds the editors on the saved preset
 // while the second pick is made. Without it the second pick is made while the first save is still going.
-const slowSaves = (evaluate: Evaluate) => evaluate(`(() => { const original = window.fetch; window.fetch = async (url, init) => { const hands = String(url).startsWith('/api/hands'), write = !!init?.method && init.method !== 'GET'; if (hands && write) { window.pending = (window.pending ?? 0) + 1; try { await new Promise(r => setTimeout(r, 1000)); window.wroteOnce = true; return await original(url, init); } finally { window.pending -= 1; window.writesDone = (window.writesDone ?? 0) + 1; } } else if (hands && window.wroteOnce) await new Promise(r => setTimeout(r, 1500)); return original(url, init); }; })()`);
+const slowSaves = (evaluate: Evaluate) => evaluate(`(() => { const original = window.fetch; window.fetch = async (url, init) => { const hands = String(url).startsWith('/api/hands'), write = !!init?.method && init.method !== 'GET'; if (hands && write) { window.pending = (window.pending ?? 0) + 1; try { await new Promise(r => setTimeout(r, 1000)); window.wroteOnce = true; return await original(url, init); } finally { window.pending -= 1; window.writesDone = (window.writesDone ?? 0) + 1; } } else if (hands && window.wroteOnce) await new Promise(r => setTimeout(r, window.readDelay ? window.readDelay(String(url)) : 1500)); return original(url, init); }; })()`);
 // Reads the stored files only once the page's writes are over: polling a file while the panel renames a new copy over it fails the rename on Windows.
 const savesSettled = (evaluate: Evaluate, writes: number) => waitFor('saves settled', async () => { await sleep(500); return evaluate(`(window.writesDone ?? 0) >= ${writes} && !window.pending`) as Promise<boolean>; });
 const secondPick = async (evaluate: Evaluate, late: boolean) => {
@@ -125,6 +125,47 @@ for (const late of [false, true]) test(`the real Apps Hands dialog adds Smoothin
 });
 
 // Intent: two quick picks from a saved preset keep both layers (the captain asked for quick picks not to lose the first).
+// Review of the layer stack: a preset chosen while the reads that follow an earlier save are still out must be the last thing the dialog adopts.
+test('choosing a preset in the Apps Hands dialog while the reads after an earlier save are out leaves the chosen preset on screen', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const { app } = await start(t, 'layers-apps-choice', async w => {
+    const dir = path.join(w, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));
+    await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
+  });
+  const post = (url: string, body: object) => fetch(app.url + url, { method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+  const revision = async () => (await fetch(app.url + 'api/hands/presets').then(r => r.json())).revision;
+  const showcase = await post('api/hands/presets', { name: 'Showcase', revision: await revision() });
+  await post('api/hands/presets', { name: 'Other', revision: await revision() });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1200, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${app.url}?project=sample`, `!!document.querySelector('[data-id="sample"]')`);
+    await evaluate(`document.querySelector('[data-id="sample"]').click()`);
+    await waitFor('display surface', () => evaluate(`!!document.querySelector('[data-surface="display"]')`));
+    await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    await waitFor('Hands gear', () => evaluate(`(()=>{const b=document.querySelector('[data-hands-adjust]');return !!b&&!b.disabled})()`));
+    await evaluate(`document.querySelector('[data-hands-adjust]').click()`);
+    await waitFor('dialog open', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]') && !document.querySelector('.hands-adjust-body.is-loading')`));
+    await evaluate(`document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]').click()`);
+    await waitFor('picker', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] #hands-layer-value')`));
+    await slowSaves(evaluate);
+    // The reads of the app's Custom values are the slow ones, so a choice made meanwhile reads faster and would be overtaken by them.
+    await evaluate(`window.readDelay = url => url.includes('/presets') || url.includes(${JSON.stringify(encodeURIComponent(showcase.selected))}) ? 200 : 4500`);
+    await pick(evaluate, 'Skeleton: Smoothing');
+    await waitFor('first save answered', () => evaluate(`(window.writesDone ?? 0) >= 1`));
+    await sleep(300);
+    // The first save has been answered: the dialog is now reading the app's Custom values, slowly. Choose Showcase meanwhile.
+    const showcaseRow = `.hands-adjust-dialog[open] [data-preset-id=${JSON.stringify(showcase.selected)}]`;
+    await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-presets-button]').click()`);
+    await waitFor('Showcase offered', () => evaluate(`!!document.querySelector(${JSON.stringify(showcaseRow)})`));
+    await evaluate(`document.querySelector(${JSON.stringify(showcaseRow)}).click()`);
+    await sleep(7000);
+    assert.equal(await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-hands-adjust-preset]').textContent.trim()`), 'Showcase', 'the dialog names the chosen preset');
+    const menu = await openMenu(evaluate);
+    assert.deepEqual(menu.filter(label => label.endsWith('(greyed)')), [], 'the chosen preset has no layers, so none shows as added');
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
 for (const late of [false, true]) test(`two quick layer picks${late ? ', the second during the reads after the first save,' : ''} from a saved preset on the real Hands page keep both layers`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-quick-picks', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
