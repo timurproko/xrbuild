@@ -200,9 +200,12 @@ import { digest, plainPath } from './package-content.ts';
 // hands.css groups the Layers tab cards under layer-type headings and adds the cards' drag grip, collapse chevron and drop marks
 // (.hands-layer-group, .hands-layer-grip, .hands-layer-collapse, data-collapsed/-dragging/-drop). The only added marker is the
 // existing .xrb-icon-button class in the grip and chevron rule (52 -> 53). The setup view draws none of these; no text changed.
+// design-system.css drops the sidebar list label's side margin, so section headings start at the cards' left edge, and renames
+// the remaining card inset property to --xrb-sidebar-list-item-inset. The dropped reference is the only removed marker
+// (1135 -> 1134). The setup view has no sidebar list, so nothing it shows or does changed; the other resources are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
-  'design-system.css': ['54132d00a246cf91fe96f2a7757a2ef8133e5b37d2b3ee1eac73cd335694db6b', 1135, 'b02cecbd148642a1b393ab031ac4e379f6383e6c12f41a942e2d811be78662b5'],
+  'design-system.css': ['d363df0b3f9731b50c16b78223a4979af6946eca8ea7de520fb9430155402ae9', 1134, 'd5c8f0ca0457b60dc2a4cf67c2cae77c40e6e143fb06b8a78e4c3f0fc56ae265'],
   'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
   'hands.css': ['48e730edfd71827d4badd9b64fb9b61fe2482101f833272175f379a5ee96f1f3', 53, '2e89ad8bee837f36bbdc6bfc2e4e2b24aef0a86ef6f70dcd16349b7cd2c11d5f'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

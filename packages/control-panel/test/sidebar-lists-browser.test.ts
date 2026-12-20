@@ -67,12 +67,26 @@ test('left list sidebars share Apps geometry without sharing selection or search
       assert.equal(await evaluate(`${header}.getBoundingClientRect().top`), top, 'only the list scrolls');
       await evaluate(`${list}.scrollTop = 0`);
     };
-    const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 12, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
+    // labelInset 0: section headings start at the cards' left edge, as the Hands sidebar's group headings do (owner's request).
+    const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 0, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
     const projectRow = `document.querySelector('#projects [data-id="beta"]')`;
     assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
     assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
+    // A heading with no inset makes the rename field grow left of the cards; it must stay inside the list's scrollport.
+    const section = `document.querySelector('#projects .sec[data-sec="0"]')`, field = `${section}.querySelector('[data-name-input]')`;
+    const headingLeft = await evaluate(`${section}.querySelector('.xrb-sidebar-list-label-text').getBoundingClientRect().left`);
+    await evaluate(`${section}.querySelector('.sec-head').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await until(`!!${field}`);
+    assert.deepEqual(await evaluate(`(() => {
+      const input = ${field}, style = getComputedStyle(input), box = input.getBoundingClientRect();
+      const port = document.querySelector('#projects .xrb-sidebar-list').getBoundingClientRect();
+      return { textShift: Math.round(box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) - ${headingLeft}),
+        insideList: box.left >= port.left && box.right <= port.right };
+    })()`), { textShift: 0, insideList: true }, 'renaming keeps the name where the heading drew it');
+    await evaluate(`${field}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await until(`!${field}`);
     await evaluate(`document.querySelector('[data-view="archive"]').click()`);
     await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
     await until(`(() => {
