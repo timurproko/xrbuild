@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu, showProjectTools } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -2689,18 +2689,16 @@ function openProjectTools(button, p) {
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
   const folder = projectFolderAction(p);
-  menu.innerHTML = (folder ? `<button type="button" role="menuitem" id="${folder.id}">${folder.label}</button>` : '')
-    + (p.manifest ? `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
-      ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
-      : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`) : '');
-  if (folder) menu.querySelector(`#${folder.id}`).addEventListener('click', action(async event => {
-    event.preventDefault(); closeMenu(); await openWithStatus(event.currentTarget, folder.open, { silent: true });
-  }));
-  $('#export-source')?.addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
-  $('#open-manifest')?.addEventListener('click', action(async () => {
-    closeMenu();
-    if (p.origin === 'bundled') await api('POST', `${projectUrl(p.id)}/open-manifest`);
-  }));
+  showProjectTools(menu, { folder: folder ? { id: folder.id, label: folder.label } : null, hasManifest: !!p.manifest,
+    disabled: busy || p.manifest?.kind !== 'app', bundled: p.origin === 'bundled',
+    manifestUrl: p.manifest && p.origin !== 'bundled' ? vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`) : '',
+    onChoose: action(async (act, element) => {
+      closeMenu();
+      if (act === 'folder' && folder) await openWithStatus(element, folder.open, { silent: true });
+      if (act === 'export') await startSourceExport(p);
+      if (act === 'manifest' && p.origin === 'bundled') await api('POST', `${projectUrl(p.id)}/open-manifest`);
+    }),
+  });
   openFloating(menu, { anchor: button, align: 'end' });
   button.setAttribute('aria-expanded', 'true');
 }

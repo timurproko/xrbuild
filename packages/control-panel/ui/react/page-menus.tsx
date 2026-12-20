@@ -1,4 +1,21 @@
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { drawInto } from './draw.tsx';
+
+type ProjectToolsModel = { folder: { id: string; label: string } | null; hasManifest: boolean; disabled: boolean; bundled: boolean; manifestUrl: string; onChoose: (action: string, element: HTMLElement) => void };
+let toolsRoot: Root | null = null;
+let toolsContainer: HTMLElement | null = null;
+
+export function showProjectTools(menu: HTMLElement, model: ProjectToolsModel) {
+  if (toolsContainer !== menu) { toolsRoot?.unmount(); toolsContainer = menu; toolsRoot = createRoot(menu); }
+  flushSync(() => toolsRoot!.render(<>
+    {model.folder ? <button type="button" role="menuitem" id={model.folder.id} onClick={event => model.onChoose('folder', event.currentTarget)}>{model.folder.label}</button> : null}
+    {model.hasManifest ? <>
+      <button type="button" role="menuitem" id="export-source" disabled={model.disabled} onClick={event => model.onChoose('export', event.currentTarget)}>Export ZIP…</button>
+      {model.bundled ? <button type="button" role="menuitem" id="open-manifest" onClick={event => model.onChoose('manifest', event.currentTarget)}>Open JSON…</button> : <a role="menuitem" id="open-manifest" href={model.manifestUrl} onClick={event => model.onChoose('manifest', event.currentTarget)}>Open JSON…</a>}
+    </> : null}
+  </>));
+}
 
 export function mountDisplayMenu(menu: HTMLElement, onRefresh: () => void) {
   return drawInto(menu, <button type="button" role="menuitem" data-act="refresh-displays" onClick={onRefresh}>Refresh displays</button>);
