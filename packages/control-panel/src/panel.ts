@@ -298,7 +298,9 @@ interface AppCursor { cursor?: string; cursorScale?: number }
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
-const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'packager-setup', 'publisher-setup']);
+const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
+const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', ...PLUGIN_SETUP_JOBS]);
+const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
 const DELIVERY_PREPARATIONS = ['delivery-runtimes', 'plugin-dependencies'];
@@ -410,7 +412,7 @@ export class Panel {
   private preparingPreview = false;
   private changingPlugins = false;
   private maintainingCache = false;
-  private workspaceInstalls = 0;
+  private readonly workspaceInstalls = new Set<{ jobId?: number; done: Promise<void> }>();
   private pluginConsumers = 0;
   private disposing = false;
   private servicesRevision: string | null = null;
@@ -462,10 +464,10 @@ export class Panel {
     try { return await done; } finally { this.restartFileWrites.delete(controller); }
   }
   private readonly settingsWrites = new Map<string, Set<object>>();
-  private async withSettingsWrite<T>(id: string, write: (check: () => void) => Promise<T>): Promise<T> {
+  private async withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
     const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
     writes.add(activity); this.settingsWrites.set(id, writes);
-    try { return await this.withRestartFileWrite(write); }
+    try { return await write(); }
     finally { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
   }
   readonly runner = new HostRunner();
@@ -761,7 +763,7 @@ export class Panel {
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
   rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
     staleContributions: (core: string, workspace: string, signal?: AbortSignal) => staleContributions(core, workspace, signal),
-    installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
+    installWorkspace: (ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
   private async workspacePackagesStale(): Promise<boolean> {
@@ -967,7 +969,7 @@ export class Panel {
     return [this.runner.busy ? `${this.runner.projectId} is running` : '',
       ...this.jobs.active().map(j => `${j.title} is ${j.state}`),
       this.extensions.busy ? 'Panel extension work is running' : '',
-      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.workspaceInstalls || this.restartFileWrites.size || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
+      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.workspaceInstalls.size || this.restartFileWrites.size || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
     ].filter(Boolean);
   }
 
@@ -1035,15 +1037,26 @@ export class Panel {
     // Freeze admission before cancelling anything. A rename already submitted to the OS is a committed step;
     // the replacement must not read its inputs until that step and the writer's cleanup have settled.
     const writers = [...this.restartFileWrites];
-    const jobs = this.jobs.active().filter(job => RUNTIME_FILE_JOBS.has(job.kind) || job.id === this.exclusivePreparationJob);
+    const jobs = this.jobs.active();
+    const installs = [...this.workspaceInstalls], installJobs = new Set(installs.map(install => install.jobId));
+    // pnpm and plugin callbacks write in place. Wait for the install phase, not for the build that uses it afterward.
+    const setups = jobs.filter(job => job.state === 'running' && PLUGIN_SETUP_JOBS.has(job.kind));
+    const stopping = jobs.filter(job => !installJobs.has(job.id) && !setups.includes(job)
+      && (RUNTIME_FILE_JOBS.has(job.kind) || job.id === this.exclusivePreparationJob));
     try {
       if (confirmed) {
         for (const [controller] of writers) controller.abort(new HttpError(409, 'Save stopped for the panel restart'));
-        for (const job of jobs.sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) {
+        for (const job of stopping.sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) {
           if ((job.state === 'queued' || job.state === 'running') && !cancelBlockedReason(job)) this.jobs.cancel(job.id);
         }
       }
-      await within(Promise.all([...writers.map(([, done]) => done), ...jobs.map(job => this.jobs.wait(job))]), this.discoveryTimeoutMs, 'stopping runtime file work');
+      await Promise.all([
+        within(Promise.all([...writers.map(([, done]) => done), ...stopping.map(job => this.jobs.wait(job))]), this.discoveryTimeoutMs, 'stopping runtime file work'),
+        within(Promise.all([...installs.map(install => install.done), ...setups.map(async job => {
+          const result = await this.jobs.wait(job);
+          if (result.state !== 'done') throw new Error(result.error ?? `${result.title} did not finish`);
+        })]), RESTART_SETUP_TIMEOUT_MS, 'waiting for package or plugin setup'),
+      ]);
       if (!this.disposing && !this.quitPending) this.onRestart();
     } catch (error) { this.failWarmPreparation((error as Error).message); }
   }
@@ -2012,23 +2025,26 @@ export class Panel {
    * Installs the package root when its package graph changed. `refresh` installs anyway: pnpm then copies local
    * file: dependencies again, whose replaced or added files the package.json fingerprint cannot see.
    */
-  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
+  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>, refresh = false, unfrozen = false): Promise<void> {
     if (!refresh && await packageGraphReady(root)) return;
     if (!await fs.access(path.join(root, 'package.json')).then(() => true, () => false)) return;
     const hasLock = await fs.access(path.join(root, 'pnpm-lock.yaml')).then(() => true, () => false);
     // A refreshed core copy that declares different dependencies needs its lock entries updated.
     const lockMode = this.bootstrapPackageLock || unfrozen ? '--no-frozen-lockfile' : '--frozen-lockfile';
-    const shared = path.relative(this.workspace, root) === '';
-    if (shared) { this.refuseRestartFileWrite(); this.workspaceInstalls++; }
-    try {
+    const install = async () => {
       ctx.line(`${this.bootstrapPackageLock && !hasLock ? 'initializing package lock and installing packages' : 'installing packages'} (corepack pnpm install in ${root})`);
       await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm install ${lockMode}`], { cwd: root });
       await writePackageGraphStamp(root);
-    } finally { if (shared) this.workspaceInstalls--; }
+    };
+    if (path.relative(this.workspace, root) !== '') return install();
+    this.refuseRestartFileWrite();
+    const active = { jobId: ctx.jobId, done: Promise.resolve().then(install) };
+    this.workspaceInstalls.add(active);
+    try { await active.done; } finally { this.workspaceInstalls.delete(active); }
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
-  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false, unfrozen = false): Promise<void> {
+  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>, refresh = false, unfrozen = false): Promise<void> {
     await this.ensurePackageRoot(this.projects, ctx, refresh, unfrozen);
   }
 
@@ -2905,8 +2921,8 @@ ${target.identity.slug}`;
   async saveRunSettings(p: Project, overrides: unknown, revision: unknown) {
     this.refuseIfLaunchBlocked(p, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
     this.refuseIfBusy(p.id);
-    return this.withSettingsWrite(p.id, async check => {
-      const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision, {}, check);
+    return this.withSettingsWrite(p.id, async () => {
+      const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision);
       this.hub.send('projects-changed', { projectId: p.id });
       return settings;
     });
@@ -2932,12 +2948,12 @@ ${target.identity.slug}`;
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
     const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
-    return this.withSettingsWrite(p.id, async check => {
+    return this.withSettingsWrite(p.id, async () => {
       if (p.readOnly && p.origin === 'bundled') {
         const current = await readProjectRunSettings(this.repo, this.workspace, p);
         const overrides: Record<string, unknown> = { ...current.overrides, cursor };
         if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
-        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision, {}, check);
+        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
       } else {
         // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
         // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
@@ -2946,7 +2962,7 @@ ${target.identity.slug}`;
           if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
           const manifest: Manifest = { ...fresh.manifest, cursor };
           if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
-          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs, check).catch(e => {
+          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
             if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
             throw e;
           });
@@ -3001,13 +3017,13 @@ ${target.identity.slug}`;
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    return this.withSettingsWrite(p.id, async check => {
+    return this.withSettingsWrite(p.id, async () => {
       const write = async () => {
         const fresh = await readProject(p.dir, p.id, p.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
         const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
         const manifest = withRenderIntent(fresh.manifest, rendering);
-        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs, check).catch(e => {
+        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
           throw e;
         });
@@ -3521,7 +3537,7 @@ ${target.identity.slug}`;
   }
 
   /** An idle App settings write keeps launch and other per-project setting operations out until it settles. */
-  async withAppSettingsWrite<T>(p: Project, write: (check: () => void) => Promise<T>): Promise<T> {
+  async withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> {
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
     this.assertProjectIdle(p);
     return this.withSettingsWrite(p.id, write);
@@ -4403,9 +4419,6 @@ ${target.identity.slug}`;
         const checkRestart = () => {
           const blocked = restartBlocker(this.jobs.active().map(job => job.kind));
           if (blocked) throw new HttpError(409, blocked, { retryWhenIdle: true });
-          // In-place installs and plugin-owned setup callbacks cannot guarantee rollback at a file boundary.
-          if (this.warmRestartEnabled && (this.workspaceInstalls || this.jobs.running().some(job => job.kind === 'packager-setup' || job.kind === 'publisher-setup')))
-            throw new HttpError(409, 'Wait for package or plugin setup to finish before restarting', { retryWhenIdle: true });
         };
         checkRestart();
         const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{

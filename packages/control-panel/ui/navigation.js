@@ -92,6 +92,8 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
 export function renderRemoteUpdate(menu, status) {
   menu.ownerDocument.xrbStatusBar?.set('update', { needed: !!status?.available, reason: updateReason(status) });
 }
+const readRestartPing = safe => fetch(new URL('/api/ping', safe), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
+  .then(r => r.ok ? r.json() : null).catch(() => null);
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
 async function readPreparation(safe){try{const response=await fetch(new URL('/api/preparing',safe),{cache:'no-store',signal:AbortSignal.timeout(2000)});if(!response.ok)return null;const state=await response.json();return state?.preparing===true?state:null;}catch{return null;}}
 /** The restart failed or took too long: the label gives way to the readable notice, with the one action that can help. */
@@ -122,10 +124,25 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
   const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
   if(document.xrbPanelRestarting)return 'restarting';
   const release = watchRestart(document);
-  if(!release)return 'restarting';
+  const request = (body, signal) => fetch(new URL('/api/restart', safe), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
+  if (!release) {
+    if (!force) return 'restarting';
+    const current = await readRestartPing(safe);
+    if (current?.app !== 'xrb-control-panel' || !current.restartPreparing || !current.instanceId || !watchingRestart(document)) return 'restarting';
+    // Bind the new confirmation to the still-preparing worker: a queued POST must not restart its replacement.
+    const response = await request({ confirm: true, expectedInstanceId: current.instanceId }, AbortSignal.timeout(5000)).catch(() => null);
+    if (response && !response.ok && response.status !== 503) {
+      const body = await response.json().catch(() => null), after = await readRestartPing(safe);
+      if (after?.instanceId === current.instanceId && after.restartPreparing)
+        toast({ id: 'panel-restart-confirmation', title: 'Restart still pending', message: body?.error || 'The panel could not confirm the new work.' });
+    }
+    return 'restarting';
+  }
   let response;
   try {
-    try{response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});}
+    try{response=await request({ confirm: force });}
     catch(error){
       // No answer at all: the server may be between the old process and the preparer. A preparation that answers now is
       // followed, not failed. A panel's own refusal (an HTTP status) is reported as it is.
@@ -151,11 +168,10 @@ export async function restartPanelWhenIdle(origin=location.origin, { onWaiting =
   const safe = panelOrigin(origin); if (!safe) throw new Error('Invalid local panel origin');
   let instanceId;
   const follow = previous => finishRestart(safe, previous);
-  const ping = () => fetch(new URL('/api/ping', safe), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
-    .then(r => r.ok ? r.json() : null).catch(() => null);
   for (;;) {
+    // An automatic Rebuild restart never confirms work or starts another switch while one is already followed.
     if (document.xrbPanelRestarting || watchingRestart(document)) return 'restarting';
-    const current = await ping();
+    const current = await readRestartPing(safe);
     if (!current?.instanceId) return instanceId ? follow({ instanceId }) : { refused: 'Could not reach the panel to restart it.' };
     instanceId ??= current.instanceId;
     if (current.instanceId !== instanceId) return follow({ instanceId });
@@ -172,7 +188,7 @@ export async function restartPanelWhenIdle(origin=location.origin, { onWaiting =
     }
     if (response.ok) return follow({ ...current, ...body });
     if (response.status === 503 && body?.error === 'The panel is restarting') return follow({ ...current, restarting: true });
-    const after = await ping();
+    const after = await readRestartPing(safe);
     if (after?.instanceId && after.instanceId !== instanceId) return follow(current);
     return { refused: body?.error || `Restart failed (${response.status})` };
   }
