@@ -818,20 +818,21 @@ function publishedMark(p) {
 let inventoryDragId = null;
 const clearProjectDragMarks = (root = document) => root.querySelectorAll('.dragging, .drop-before, .drop-after, .drop-into, .xrb-drop-target').forEach((element) => element.classList.remove('dragging', 'drop-before', 'drop-after', 'drop-into', 'xrb-drop-target'));
 
+function startProjectDrag(id, event) {
+  const button = event.currentTarget;
+  inventoryDragId = id;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', id);
+  requestAnimationFrame(() => button.classList.add('dragging'));
+}
+
+function endProjectDrag() {
+  inventoryDragId = null;
+  clearProjectDragMarks($('#projects'));
+}
+
 function wireInventoryDrag(nav) {
   const draggedProject = () => allProjects().find((project) => project.id === inventoryDragId);
-  nav.querySelectorAll('.proj[draggable="true"]').forEach((button) => {
-    button.addEventListener('dragstart', (event) => {
-      inventoryDragId = button.dataset.id;
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', inventoryDragId);
-      requestAnimationFrame(() => button.classList.add('dragging'));
-    });
-    button.addEventListener('dragend', () => {
-      inventoryDragId = null;
-      clearProjectDragMarks(nav);
-    });
-  });
   nav.querySelectorAll('.xrb-tab[data-view]').forEach((tab) => {
     const accepts = () => {
       const project = draggedProject();
@@ -990,6 +991,7 @@ function renderProjects() {
     body, problems: state.projectProblems, add, onNewProject: action(newProject),
     actions: {
       onSelect: selectProject, onMenu: showProjectMenu,
+      onDragStart: startProjectDrag, onDragEnd: endProjectDrag,
       onSectionRename: action(renameSection), onSectionMenu: showSectionMenu,
       onCreateManifest: action(async (id) => {
         const project = await api('POST', '/api/projects/create', { id });

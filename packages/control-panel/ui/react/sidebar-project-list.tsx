@@ -1,11 +1,11 @@
-import type { MouseEvent } from 'react';
+import type { DragEvent, MouseEvent } from 'react';
 
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null };
 type Section = { name: string; index: number; rows: ProjectRow[] };
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
-export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onCreateManifest: (id: string) => void; onSectionRename: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionMenu: (index: number, event: MouseEvent<HTMLHeadingElement>) => void };
+export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onDragStart: (id: string, event: DragEvent<HTMLButtonElement>) => void; onDragEnd: () => void; onCreateManifest: (id: string) => void; onSectionRename: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionMenu: (index: number, event: MouseEvent<HTMLHeadingElement>) => void };
 
 function Empty({ text }: { text: string }) {
   return <div className="empty-note xrb-sidebar-list-empty ">{text}</div>;
@@ -13,7 +13,7 @@ function Empty({ text }: { text: string }) {
 
 function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions }) {
   const { pill, publication } = row;
-  return <button type="button" className={`xrb-sidebar-list-item xrb-focus-inset xrb-sidebar-list-item--details proj ${row.kind} ${row.selected ? 'selected' : ''}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)}>
+  return <button type="button" className={`xrb-sidebar-list-item xrb-focus-inset xrb-sidebar-list-item--details proj ${row.kind} ${row.selected ? 'selected' : ''}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)} onDragStart={row.draggable ? event => actions.onDragStart(row.id, event) : undefined} onDragEnd={row.draggable ? actions.onDragEnd : undefined}>
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
     <div className="text"><div className="name">{row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
