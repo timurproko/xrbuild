@@ -107,3 +107,38 @@ test('closing the panel disconnects a read waiting on plugin discovery', { timeo
     await closed;
   } finally { finish.resolve(); }
 });
+
+for (const stage of ['tool metadata', 'service change']) test(
+  stage === 'tool metadata' ? 'shutdown abandons changed-plugin metadata without failing service release'
+    : 'shutdown cannot confirm release while a plugin service is still changing', { timeout: 10_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'metadata-close' });
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const app = createServer({ repo, workspace, port: await freePort() });
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  await app.panel.synchronizePluginServices(true);
+  const plugin = path.join(workspace, 'plugins', 'station');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station', type: 'input', version: '1.0.0' }));
+  app.panel.discoveryMaxAgeMs = 0;
+  const hold = async () => { entered.resolve(); await finish.promise; };
+  if (stage === 'tool metadata') {
+    t.mock.method(app.managedTools, 'navigation', async () => { await hold(); return { tools: [] }; });
+  } else {
+    t.mock.method(app.panel.extensions, 'refresh', hold);
+  }
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close().catch(() => {}));
+  await listening;
+  try {
+    const request = fetch(new URL('/api/panel-extensions', app.url), { signal: AbortSignal.timeout(2000) });
+    const disconnected = assert.rejects(request, { name: 'TypeError' });
+    void disconnected.catch(() => {});
+    await Promise.race([entered.promise, request.then(() => assert.fail(`discovery never entered ${stage}`))]);
+    app.panel.discoveryTimeoutMs = 100;
+    const closed = app.close();
+    if (stage === 'tool metadata') await Promise.all([closed, disconnected]);
+    else await Promise.all([assert.rejects(closed, /Plugin service change did not finish within 100 ms/), disconnected]);
+    assert.equal(app.server.listening, false);
+  } finally { finish.resolve(); }
+});

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {readToolLinks,validateToolLinks,TOOLS_FILE} from '../src/navigation.ts';
-import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel} from '../ui/navigation.js';
+import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel,restartPanelInPlace} from '../ui/navigation.js';
 import { MORE_ITEMS, STATUS_ITEMS } from '../ui/status-bar.js';
 const fixture={id:'tracker',label:'Hand Tracking',url:'http://127.0.0.1:5220/'};
 test('tool links are bounded local navigation metadata, not commands or credentials',()=>{
@@ -78,7 +78,7 @@ test('panel keeps navigation above maintenance and runs restart and rebuild in p
   const ui=path.resolve(import.meta.dirname,'../ui'),html=await fs.readFile(path.join(ui,'index.html'),'utf8'),app=await fs.readFile(path.join(ui,'app.js'),'utf8'),style=await fs.readFile(path.join(ui,'design-system.css'),'utf8'),navigation=await fs.readFile(path.join(ui,'navigation.js'),'utf8'),rebuild=await fs.readFile(path.join(ui,'rebuild-dialog.js'),'utf8'),panel=await fs.readFile(path.resolve(import.meta.dirname,'../src/panel.ts'),'utf8');
   assert.match(html,/id="panel-menu"[^>]*><\/div>/);assert.doesNotMatch(html,/id="panel-home"|id="host-rebuild"|id="panel-restarting"|id="host-rebuilding"/);assert.match(style,/dialog\.xrb-progress-dialog \{[^}]*border: 0; outline: none/);assert.match(style,/dialog\.xrb-progress-dialog:focus[^}]*outline: none/);assert.match(style,/dialog\.xrb-rebuild-dialog, dialog\.xrb-job-progress-dialog \{[^}]*width: min\(660px/);
   assert.match(app,/renderNavigationMenu\(\$\('#panel-menu'\)/);assert.match(navigation,/renderNavigationMenu\(menu/);assert.match(navigation,/\['rebuild','rebuild-all','restart','update'\]/);assert.match(navigation,/action==='rebuild-all'[\s\S]*?rebuildHostInPlace\(origin,\{all:true\}\)/);
-  assert.doesNotMatch(app,/plugin-manager-open'\)\.textContent\s*=/);assert.match(app,/restartPanelInPlace\(location\.origin\)/);assert.match(navigation,/export async function restartPanelInPlace/);assert.match(navigation,/export \{rebuildHostInPlace,updateInPlace\}/);assert.match(navigation,/waitForRestart\(safe,previous,/);assert.match(navigation,/swapPage\(safe,outcome\.ping\)/);assert.doesNotMatch(navigation,/showModal|createElement\('dialog'\)/);assert.doesNotMatch(navigation,/location\.reload\(\)/);assert.match(navigation,/action==='restart'\|\|action==='rebuild'[\s\S]*?rebuildHostInPlace\(origin\)/);assert.match(app,/navigationRequest\.maintenance==='rebuild'\|\|navigationRequest\.maintenance==='rebuild-all'\)void rebuildHost\(navigationRequest\.maintenance==='rebuild-all'\)/);assert.match(app,/if\(navigationRequest\.job\)\{await jobsReady;await openJobInActivity\(navigationRequest\.job\);\}/);assert.doesNotMatch(app,/ask\(\{title:'Rebuild\?'/);assert.doesNotMatch(app,/Restart this tool|Restart control panel\?/);assert.match(rebuild,/followJobInPlace\(origin, '\/api\/host\/rebuild'/);assert.match(rebuild,/followJobInPlace\(origin, '\/api\/update'/);assert.match(rebuild,/fetch\(new URL\(route, safe\), options\.all \? \{method: 'POST', headers: \{'content-type': 'application\/json'\}, body: JSON\.stringify\(\{all: true\}\)\} : \{method: 'POST'\}\)/);assert.match(navigation,/action==='update'[\s\S]*?aria-disabled[\s\S]*?updateInPlace\(origin\)/);assert.match(app,/navigationRequest\.maintenance==='update'\)void updateBoth\(\)/);assert.match(rebuild,/fetch\(new URL\('\/api\/jobs', safe\)/);assert.doesNotMatch(navigation,/function rebuildDialog|function renderRebuild/);assert.match(navigation,/restartPanelInPlace\(origin=location\.origin,\{force=true\}=\{\}\)/);assert.match(app,/history\.replaceState\(null,'',navigationRequest\.cleanUrl\)/);
+  assert.doesNotMatch(app,/plugin-manager-open'\)\.textContent\s*=/);assert.match(app,/restartPanelInPlace\(location\.origin\)/);assert.match(navigation,/export async function restartPanelInPlace/);assert.match(navigation,/export \{rebuildHostInPlace,updateInPlace\}/);assert.match(navigation,/waitForRestart\(safe,previous,/);assert.match(navigation,/swapPage\(safe,outcome\.ping\)/);assert.doesNotMatch(navigation,/showModal|createElement\('dialog'\)/);assert.doesNotMatch(navigation,/location\.reload\(\)/);assert.match(navigation,/action==='restart'\|\|action==='rebuild'[\s\S]*?rebuildHostInPlace\(origin\)/);assert.match(app,/navigationRequest\.maintenance==='rebuild'\|\|navigationRequest\.maintenance==='rebuild-all'\)void rebuildHost\(navigationRequest\.maintenance==='rebuild-all'\)/);assert.match(app,/if\(navigationRequest\.job\)\{await jobsReady;await openJobInActivity\(navigationRequest\.job\);\}/);assert.doesNotMatch(app,/ask\(\{title:'Rebuild\?'/);assert.doesNotMatch(app,/Restart this tool|Restart control panel\?/);assert.match(rebuild,/followJobInPlace\(origin, '\/api\/host\/rebuild'/);assert.match(rebuild,/followJobInPlace\(origin, '\/api\/update'/);assert.match(rebuild,/fetch\(new URL\(route, safe\), options\.all \? \{method: 'POST', headers: \{'content-type': 'application\/json'\}, body: JSON\.stringify\(\{all: true\}\)\} : \{method: 'POST'\}\)/);assert.match(navigation,/action==='update'[\s\S]*?aria-disabled[\s\S]*?updateInPlace\(origin\)/);assert.match(app,/navigationRequest\.maintenance==='update'\)void updateBoth\(\)/);assert.match(rebuild,/fetch\(new URL\('\/api\/jobs', safe\)/);assert.doesNotMatch(navigation,/function rebuildDialog|function renderRebuild/);assert.match(app,/history\.replaceState\(null,'',navigationRequest\.cleanUrl\)/);
   assert.match(app,/shouldReportNavigationError\(data\.error,state\.panel\)/);assert.match(app,/else if\(data\.error\)console\.warn/);
   assert.match(panel,/hub\.send\('plugins-changed', \{ id \}\)/);
   assert.match(app,/on\('plugins-changed',[\s\S]*?loadNavigation\(\)\.catch\(report\)/);
@@ -100,4 +100,22 @@ test('Rebuild all is a one-shot maintenance link like Rebuild, and only the pane
   assert.ok(!navigationItems('http://127.0.0.1:5182',[],'projects').some(item=>item.id==='rebuild-all'),'Rebuild all is not in the header menu');
   assert.deepEqual(STATUS_ITEMS.map(item=>item.id), ['restart','rebuild','update'], 'shared chip order');
   assert.deepEqual(MORE_ITEMS.map(item=>item.id), ['rebuildAll'], 'More offers only Rebuild all');
+});
+
+test('an unconfirmed Restart posts to the panel without confirming active work', async t => {
+  const origin = 'http://127.0.0.1:5182';
+  const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const doc = { documentElement: { dataset: {} }, querySelectorAll: () => [] };
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  t.after(() => {
+    if (priorDocument) Object.defineProperty(globalThis, 'document', priorDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  const calls: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
+    calls.push({ url: url.href, method: init?.method, body: JSON.parse(String(init?.body)) });
+    return Response.json({ error: 'An app is running' }, { status: 409 });
+  });
+  assert.equal(await restartPanelInPlace(origin, { force: false }), 'busy');
+  assert.deepEqual(calls, [{ url: `${origin}/api/restart`, method: 'POST', body: { confirm: false } }]);
 });

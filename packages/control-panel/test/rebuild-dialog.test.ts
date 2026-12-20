@@ -126,28 +126,46 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
 });
 
-test('Rebuild waits for the same panel and never confirms stopping active work', async t => {
+for (const replaced of [false, true]) test(replaced
+  ? 'Rebuild follows the replacement panel without posting Restart again'
+  : 'Rebuild waits for the same panel and never confirms stopping active work', async t => {
   const origin = 'http://127.0.0.1:5181';
   const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { value: {}, configurable: true });
-  t.after(() => priorDocument ? Object.defineProperty(globalThis, 'document', priorDocument) : Reflect.deleteProperty(globalThis, 'document'));
+  let resumed = 0;
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { dataset: {} }, querySelectorAll: () => [],
+    defaultView: { MutationObserver: class { observe() {} disconnect() {} } },
+    xrbUiRevision: 'same-assets', xrbPanelResume: () => { resumed++; },
+  });
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  t.after(() => {
+    if (priorDocument) Object.defineProperty(globalThis, 'document', priorDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
   const requests: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
     assert.equal(url.origin, origin);
-    if (url.pathname === '/api/ping') return Response.json({ app: 'xrb-control-panel', instanceId: 'original' });
+    if (url.pathname === '/api/ping') return Response.json({
+      app: 'xrb-control-panel', instanceId: replaced && requests.length ? 'replacement' : 'original',
+      ready: true, uiRevision: 'same-assets',
+    });
     assert.equal(url.pathname, '/api/restart');
     assert.equal(init?.method, 'POST');
     requests.push(JSON.parse(String(init?.body)));
-    return requests.length === 1
+    return requests.length === 1 || replaced
       ? Response.json({ error: 'Build in progress', details: { retryWhenIdle: true } }, { status: 409 })
       : Response.json({ error: 'Restart is unavailable' }, { status: 409 });
   });
   const waits: string[] = [];
-  const result = await restartPanelWhenIdle(origin, { pause: async () => {}, onWaiting: message => waits.push(message) });
+  const result = await restartPanelWhenIdle(origin, { pause: async () => {}, onWaiting: message => {
+    waits.push(message);
+    assert.equal(waits.length, 1, 'Rebuild must not ask the replacement to restart');
+  } });
   assert.deepEqual(waits, ['Build in progress']);
   const idleRestart = { confirm: false, ifIdle: true, expectedInstanceId: 'original' };
-  assert.deepEqual(requests, [idleRestart, idleRestart]);
-  assert.deepEqual(result, { refused: 'Restart is unavailable' });
+  assert.deepEqual(requests, replaced ? [idleRestart] : [idleRestart, idleRestart]);
+  assert.deepEqual(result, replaced ? 'resumed' : { refused: 'Restart is unavailable' });
+  assert.equal(resumed, replaced ? 1 : 0);
 });
 
 test('Update tooltip is quiet about ahead-only history and actionable for divergence', () => {
