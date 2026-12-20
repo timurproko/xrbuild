@@ -241,7 +241,6 @@ function drawerMarkup() {
           <div id="run-debug" class="run-debug app-debug-grid"></div>
           <p id="run-debug-empty" class="empty-note" hidden></p>
         </div>
-        <section id="run-hand-timeline" class="xrb-console-debug-card xrb-stack" aria-label="Hand timeline" hidden></section>
         <p id="run-debug-none" class="empty-note">${DEBUG_IDLE_TEXT}</p>
       </div>
     </div>`;
@@ -281,7 +280,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
   const jobListeners = new Set(), runLogListeners = new Set();
-  const debug = createConsoleDebug({ origin, elements: { box: $('#run-debug'), profile: $('#run-debug-profile'), empty: $('#run-debug-empty'), card: $('#run-card'), none: $('#run-debug-none'), warn: $('#run-warning'), note: $('#run-note'), timeline: $('#run-hand-timeline') } });
+  const debug = createConsoleDebug({ origin, elements: { box: $('#run-debug'), profile: $('#run-debug-profile'), empty: $('#run-debug-empty'), card: $('#run-card'), none: $('#run-debug-none'), warn: $('#run-warning'), note: $('#run-note') } });
 
   // ---- status bar items -------------------------------------------------------------------------------------------
   const items = new Map();

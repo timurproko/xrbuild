@@ -1774,11 +1774,7 @@ const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'previe
 /** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
 const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
 
-/**
- * Starts an app on its saved Run settings, from every tab alike. Only how it is started (Dev server, hand timeline) is the
- * page's own.
- */
-async function startProjectRun(p, handTimeline = false) {
+async function startProjectRun(p) {
   await platformFlow.settled(p.id);
   const { platform } = await runSettings.ensure(p.id);
   if (platform === 'headset') throw new Error('Running on a headset is not supported yet. Build a package instead.');
@@ -1794,7 +1790,7 @@ async function startProjectRun(p, handTimeline = false) {
     });
   }
   return startManagedRun(p, mode, flat, () => withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/run`, {
-    receipt, mode, ...(handTimeline === true ? { handTimeline: true } : {}),
+    receipt, mode,
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   })));
@@ -4853,7 +4849,7 @@ $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.co
 // ---- Debug ---------------------------------------------------------------------------------
 // The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
 // selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
-activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true), blocker: (p) => runBlocker(p) });
+activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null });
 async function loadDebug() {
   await activity.debug.load();
   renderRun();

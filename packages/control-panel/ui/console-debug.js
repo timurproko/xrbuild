@@ -25,16 +25,15 @@ export function composeLayouts(layouts) {
 /**
  * `elements`: the tab's nodes (box, profile, empty, card, none, warn, note). `origin`: the panel. Pages may configure
  * `selected()` (Apps: the selected app, shown while nothing runs), `project(id)` (a project they already hold) and `settings`
- * (the Run settings they already hold; run-settings-state.js), `startTimeline(p)` (a Run with the hand timeline) and `blocker(p)`
- * (why Start is disabled now, or null; that Run is disabled for the same reason).
+ * (the Run settings they already hold; run-settings-state.js).
  */
 export function createConsoleDebug({ origin, elements }) {
-  const { box, profile, empty, card, none, warn, note, timeline } = elements;
+  const { box, profile, empty, card, none, warn, note } = elements;
   const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, library: null, mounted: null, key: '', loading: null, loaded: false };
   const projects = new Map(), fetching = new Set();
   /** What was chosen for the current run: its layouts and switch, gone with it. */
   let runChoice = null;
-  let run = null, hooks = {}, overlayWrites = Promise.resolve(), startingTimeline = false;
+  let run = null, hooks = {}, overlayWrites = Promise.resolve();
   const api = async (route, init) => {
     const response = await fetch(new URL(route, origin), { cache: 'no-store', ...init });
     const data = await response.json().catch(() => ({}));
@@ -105,35 +104,6 @@ export function createConsoleDebug({ origin, elements }) {
   /** What the tab shows: the running app, else (Apps) the selected app. */
   const target = () => (active() ? runningProject() : hooks.selected?.() ?? null);
 
-  function renderTimeline(p) {
-    if (!timeline) return;
-    const capture = p && run?.handTimeline?.projectId === p.id ? run.handTimeline : null;
-    const canStart = !!hooks.startTimeline && !active() && !!p?.manifest && !isHeadset(p.manifest);
-    timeline.hidden = !view.status?.available || (!canStart && !capture);
-    if (timeline.hidden) return;
-    const number = n => Number.isFinite(n) ? n.toFixed(1) : '–';
-    const pair = stat => `${number(stat?.p50)} / ${number(stat?.p95)} ms`;
-    const summary = capture?.summary;
-    const phaseText = { capturing: 'Capturing for up to 60 seconds. Stop the app to finish sooner.', unavailable: 'No completed trace. The capture was interrupted or export was unavailable.' };
-    const status = summary ? `<p>Raw ${number(summary.rates.raw.hz)} · admitted ${number(summary.rates.admit.hz)} · draw ${number(summary.rates.draw.hz)} · Present ${number(summary.rates.present.hz)} Hz</p><p>P50 / p95 gaps: raw ${pair(summary.rates.raw.gapMs)} · draw ${pair(summary.rates.draw.gapMs)} · Present ${pair(summary.rates.present.gapMs)}.</p><p>Observation age at draw return: ${pair(summary.agesMs.observationAtDrawReturn)} (${summary.agesMs.observationAtDrawReturn.count} joins). Dropped records: ${Object.values(summary.drops).reduce((a, b) => a + b, 0)}${summary.pageTailUnknown ? ' plus an unknown page tail' : ''}. Draw-to-paint correlation unavailable.</p>`
-      : capture ? `<p>${phaseText[capture.phase] ?? ''}</p>` : '';
-    const download = capture?.phase === 'ready' ? `<a class="small" href="${esc(projectUrl(p.id))}/hand-timeline/${encodeURIComponent(capture.id)}" download>Download timeline</a>` : '';
-    // The same reason that keeps Start disabled (an unavailable screen, for one) keeps this Run disabled too.
-    const blocker = canStart ? hooks.blocker?.(p) ?? null : null;
-    const launch = canStart ? `<button type="button" class="small" data-hand-timeline-run ${startingTimeline || blocker ? 'disabled' : ''}${blocker ? ` data-tooltip="${esc(blocker)}" title="${esc(blocker)}"` : ''}>Run with hand timeline</button>` : '';
-    const markup = `<h2>Hand timeline</h2>${status}<div>${launch} ${download}</div>`;
-    if (timeline.dataset.markup !== markup) { timeline.innerHTML = markup; timeline.dataset.markup = markup; }
-  }
-  timeline?.addEventListener('click', async event => {
-    const button = event.target.closest('[data-hand-timeline-run]'), p = target();
-    if (!button || !p || active() || startingTimeline || !hooks.startTimeline || isHeadset(p.manifest) || hooks.blocker?.(p)) return;
-    startingTimeline = true;
-    renderTimeline(p);
-    try { await hooks.startTimeline(p); }
-    catch (error) { toast({ title: 'Hand timeline', message: error.message, tone: 'warn' }); }
-    finally { startingTimeline = false; render(); }
-  });
-
   /** Paints the tab. Returns whether a target app's Debug is shown (profile, widgets or a reason). */
   function render() {
     const p = target(), running = !!p && active() && run.projectId === p.id;
@@ -156,8 +126,7 @@ export function createConsoleDebug({ origin, elements }) {
       : !preset?.cards.length ? 'No widgets added.' : '';
     const shown = !!chosen;
     card.hidden = !shown && (!warn || warn.hidden) && (!note || note.hidden);
-    renderTimeline(p);
-    none.hidden = !card.hidden || (!!timeline && !timeline.hidden);
+    none.hidden = !card.hidden;
     none.textContent = view.loaded && !view.status?.available ? 'Debug is not available.' : DEBUG_IDLE_TEXT;
     return shown;
   }
