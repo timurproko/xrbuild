@@ -1876,7 +1876,7 @@ async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
@@ -2002,17 +2002,18 @@ async function openHandsAdjust(presetId, presetName) {
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
-  // The corrected skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page; each skeleton layer's card has the swatch.
-  { const swatches = [...panel.querySelectorAll('[data-corrective-swatch]')];
-    if (swatches.length) {
-      let color = '#facc15';
-      try { color = localStorage.getItem('xrb.hands.correctiveColor') || color; } catch { /* storage unavailable */ }
-      const paint = () => { for (const swatch of swatches) swatch.style.backgroundColor = color; };
-      paint();
-      for (const correctiveSwatch of swatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
-        onInput: next => { color = next; paint(); },
-        onClose: next => { color = next; paint(); try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
-    } }
+  // Each skeleton layer's colour is the Hands view's own preference, kept per browser as on the Hands page; the swatch sits in its card's header.
+  for (const [slot, rootId] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
+    const layerSwatch = panel.querySelector(`#${rootId} [data-corrective-swatch]`);
+    if (!layerSwatch) continue;
+    let color = LAYER_COLORS[slot];
+    try { color = localStorage.getItem(layerColorKey(slot)) || color; } catch { /* storage unavailable */ }
+    const paint = () => { layerSwatch.style.backgroundColor = color; };
+    paint();
+    layerSwatch.addEventListener('click', () => openColorPopover(layerSwatch, { value: color,
+      onInput: next => { color = next; paint(); },
+      onClose: next => { color = next; paint(); try { localStorage.setItem(layerColorKey(slot), next); } catch { /* storage unavailable */ } } }));
+  }
   // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
   let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;

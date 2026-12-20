@@ -20,8 +20,11 @@ export interface MeshSetting {
 
 const flag = (kind: string, name: string): Record<string, string> => ({ [`data-${kind}-${name}`]: '' });
 
-/** The section's form. `correction` draws the filter layer (a colour swatch) instead of the hand mesh (colour and brightness). */
-export function PostprocessingForm({ correction, swatchId = 'hands-correction-color' }: { correction: boolean; swatchId?: string }): ReactNode {
+/**
+ * The section's form. `correction` draws the filter layer (a colour swatch) instead of the hand mesh (colour and brightness).
+ * `jointAxes` adds a Show row with the Joint axes checkbox; only a page with a Hands preview asks for it, and the page runs it.
+ */
+export function PostprocessingForm({ correction, swatchId = 'hands-correction-color', jointAxes = false }: { correction: boolean; swatchId?: string; jointAxes?: boolean }): ReactNode {
   const kind = correction ? 'correction' : 'mesh';
   const a = (name: string) => flag(kind, name);
   const bodyId = correction ? `${swatchId}-layer-body` : 'hands-mesh-layer-body';
@@ -41,13 +44,23 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
           <span className="state ok" {...a('ready')} hidden>Ready</span>
           <button type="button" className="xrb-setup-install" {...a('install')} hidden><span>Install</span></button>
           <button type="button" className="xrb-setup-install" {...a('delivery-retry')} hidden><span>Retry</span></button>
+          {correction ? <button type="button" id={swatchId} data-corrective-swatch="" className="xrb-swatch" aria-label="Choose this layer's skeleton color" aria-haspopup="dialog" /> : null}
           <label className="xrb-switch hands-mesh-layer-switch"><input type="checkbox" {...a('layer-enabled')} aria-label="Layer on" /></label>
           <button type="button" className="xrb-icon-button" {...a('layer-remove')} aria-label="Remove layer" data-no-tooltip dangerouslySetInnerHTML={{ __html: iconSvg('close') }} />
         </div>
         <div className="xrb-stack" id={bodyId} data-layer-body="">
           <div className="xrb-stack" {...a('fields')} />
+          {jointAxes
+            ? (
+              <Field as="div" label="Show">
+                <div className="hands-display-toggles" role="group" aria-label="Show">
+                  <label className="toggle" data-joint-axes-choice=""><input type="checkbox" data-joint-axes="" /> Joint axes</label>
+                </div>
+              </Field>
+            )
+            : null}
           {correction
-            ? <div className="xrb-field-label">Color<span className="xrb-inline-icons"><button type="button" id={swatchId} data-corrective-swatch="" className="xrb-swatch" aria-label="Choose corrected skeleton color" aria-haspopup="dialog" /></span></div>
+            ? null
             : (
               <div className="xrb-field-label">Mesh color
                 <span className="hands-number-row">
@@ -97,5 +110,5 @@ export function SettingFields({ settings }: { settings: MeshSetting[] }): ReactN
   return settings.map(setting => <SettingField key={setting.key} setting={setting} />);
 }
 
-export const drawPostprocessingForm = (root: Element, correction: boolean, swatchId?: string) => drawInto(root, <PostprocessingForm correction={correction} swatchId={swatchId} />);
+export const drawPostprocessingForm = (root: Element, correction: boolean, swatchId?: string, jointAxes = false) => drawInto(root, <PostprocessingForm correction={correction} swatchId={swatchId} jointAxes={jointAxes} />);
 export const drawSettingFields = (fields: Element, settings: MeshSetting[]) => drawInto(fields, <SettingFields settings={settings} />);

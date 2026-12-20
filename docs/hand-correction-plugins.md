@@ -17,9 +17,12 @@ PUT, naming every layer's `owner/id`). With Constraints first, Constraints solve
 joints and gives the final ones. Layers share one 2 ms allowance per capture push and per display sample, so the later layer is
 the one bypassed when it runs out. The live descriptor is a stack of the enabled layers in order; its key joins the layers' keys
 and is what a run acknowledges. The Hand an app reads carries no rotations. While Constraints is the last layer, the Hands viewer
-draws its joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that declare
+draws its joint rotations in the preview only, through the Joint axes checkbox in the Constraints card's Show row, and hand mesh plugins that declare
 `joint-frames-v1` get them, with any `thumbRestFrame`, from the chain's final output; with Smoothing last there are none.
 Build and Publish leave every layer out and the Build report names each one.
+With both layers on, the viewer's Display lists each layer in run order; the first layer's row is off by default and
+draws that layer's own output in the preview only. Each layer's skeleton has its own colour, kept per browser and picked
+from the swatch in its card header.
 
 ## Approved execution and temporal ownership
 
