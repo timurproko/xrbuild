@@ -1,5 +1,4 @@
-' Backward-compatible relauncher for Control Panel processes started before direct detached Node restart.
-' Current server code does not invoke this file, but an already-running older process can still reference this path.
+' Relaunches the panel without opening a console after its front code changes.
 Option Explicit
 Dim shell, command, i
 If WScript.Arguments.Count < 2 Then WScript.Quit 2
