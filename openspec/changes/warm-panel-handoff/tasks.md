@@ -6,4 +6,4 @@
 - [x] Retain the old worker and report a replacement preparation failure.
 - [x] Preserve startup recovery, snapshot identity and Quit behavior.
 - [x] Measure the switch gap in the Rebuild benchmark.
-- [ ] Verify the completed handoff and affected launch paths.
+- [x] Verify the completed handoff and affected launch paths.
