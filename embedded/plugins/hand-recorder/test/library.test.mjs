@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { RecordingLibrary } from '../library.mjs';
 import { clipLimit, validFrame, validateRecording, rawJSON } from '../format.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
@@ -48,6 +49,41 @@ test('rename/range are revisioned, non-destructive, trimmed and blank-safe', asy
   const range = await library.edit('range', { ...blank, in: 2, out: 19 }); assert.equal(range.in, 2); assert.equal(range.out, 19);
   await assert.rejects(library.edit('range', { ...range, in: 22, out: 21 }), /metadata/);
   assert.deepEqual(await fs.readFile(library.paths(item.id).raw), raw);
+});
+
+test('a range replacement waits for the library reader to close the Windows sidecar', { skip: process.platform !== 'win32' }, async t => {
+  const { library } = await fixture(t), item = await seed(library), { meta } = library.paths(item.id);
+  const opened = Promise.withResolvers(), release = Promise.withResolvers(), staged = Promise.withResolvers();
+  const open = fs.open, rename = fs.rename;
+  let replacement;
+  t.mock.method(fs, 'open', async (file, flags) => {
+    const handle = await open(file, flags);
+    if (file === meta && flags === 'r') {
+      opened.resolve();
+      await release.promise;
+    } else if (typeof file === 'string' && file.startsWith(`${meta}.partial-`) && flags === 'wx') {
+      const close = handle.close.bind(handle);
+      handle.close = async () => { await close(); staged.resolve(); };
+    }
+    return handle;
+  });
+  t.mock.method(fs, 'rename', (from, to) => {
+    const work = rename(from, to);
+    if (to === meta) replacement = work;
+    return work;
+  });
+
+  const settled = Promise.all([library.entry(item.id), opened.promise.then(() =>
+    library.writeMeta(item.id, { ...entry(item.id), in: 2, out: 19 }, true))]);
+  try {
+    await Promise.race([staged.promise, settled]);
+    // Give the writer its turn after closing the staged file. An unfenced rename runs while the real reader is open.
+    await setImmediate();
+    if (replacement) await Promise.allSettled([replacement]);
+  } finally { release.resolve(); }
+  await settled;
+  const range = await library.entry(item.id);
+  assert.deepEqual([range.in, range.out], [2, 19]);
 });
 
 test('delete affects only the named revision and cannot delete an active file', async t => {
