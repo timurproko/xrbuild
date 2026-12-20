@@ -58,6 +58,32 @@ test('approved warm handoff keeps the old panel answering while replacement prep
   assert.equal(server.panel.restartPending, true);
 });
 
+test('review choice permits confirmed work while retaining later-work admission', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'warm-confirmed-work' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port });
+  let finishFirst!: () => void, finishLater!: () => void;
+  const first = new Promise<null>(resolve => { finishFirst = () => resolve(null); });
+  const later = new Promise<null>(resolve => { finishLater = () => resolve(null); });
+  onTeardown(t, async () => { finishFirst(); finishLater(); await server.close(); });
+  const firstJob = server.panel.jobs.start('web-build', null, 'First build', async ({ signal }) => { signal.addEventListener('abort', finishFirst, { once: true }); return first; });
+  server.panel.warmRestartEnabled = true;
+  const requested = new Promise<void>(resolve => { server.panel.onRestart = resolve; });
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  const restart = (confirm: boolean) => fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ confirm }) });
+  assert.equal((await restart(false)).status, 409);
+  assert.equal((await restart(true)).status, 200);
+  await requested;
+  assert.equal(server.panel.canWarmTransfer(), true);
+  const laterJob = server.panel.jobs.start('web-build', null, 'Later build', async ({ signal }) => { signal.addEventListener('abort', finishLater, { once: true }); return later; });
+  assert.equal(server.panel.canWarmTransfer(), false);
+  assert.equal((await restart(true)).status, 200);
+  assert.equal(server.panel.tryWarmTransfer(), true);
+  await server.close();
+  assert.equal(firstJob.state, 'cancelled');
+  assert.equal(laterJob.state, 'cancelled');
+});
+
 test('approved warm handoff asks before stopping a running app', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'warm-running-app' });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
