@@ -26,7 +26,13 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
     await until(`document.querySelector('#act-fullscreen')?.checked`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
-    await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
+    await until(`!!document.querySelector('.run-presets [data-preset-custom][aria-checked="true"]')`);
+    const presetButton = `document.querySelector('.component-settings-card .run-presets [data-presets-button]')`;
+    const dot = `getComputedStyle(${presetButton}, '::after')`;
+    const customRow = `document.querySelector('.run-presets [data-preset-custom][aria-checked="true"]')`;
+    assert.equal(await evaluate(`${dot}.content`), '""', 'Custom draws a dot');
+    assert.equal(await evaluate(`${dot}.backgroundColor`), await evaluate(`getComputedStyle(${customRow}).color`),
+      'the Runtime Custom dot matches the accent of the checked Custom row');
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await until(`!!document.querySelector('[data-preset-save-name]')`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desktop wall';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
@@ -35,6 +41,7 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     assert.deepEqual(preset, { id: preset!.id, name: 'Desktop wall', values: { general: { fullscreen: true } } });
     for (let i = 0; i < 60 && await shown() !== preset!.id; i++) await sleep(50);
     assert.equal(await shown(), preset!.id, 'the saved preset is checked');
+    assert.equal(await evaluate(`${dot}.content`), 'none', 'a saved preset still has no dot');
     await load();
     for (let i = 0; i < 60 && await shown() !== preset!.id; i++) await sleep(50);
     assert.equal(await shown(), preset!.id, 'and still after a reload');

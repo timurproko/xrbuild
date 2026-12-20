@@ -205,10 +205,12 @@ import { digest, plainPath } from './package-content.ts';
 // (1135 -> 1134). The setup view has no sidebar list, so nothing it shows or does changed; the other resources are unchanged.
 // Centering the Hands grip removes one shared icon selector; the setup view does not draw the layer cards.
 // The shared status bar uses the page inset, and Runtime owns its title offset and fold spacing. Setup has neither view.
+// The Runtime preset button uses the accent for its Custom dot; the only additional style.css marker is the existing
+// .xrb-presets-custom selector. Setup has no Runtime card.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['3d3fae14fa07d819e97b2b4e0865f42f7899ea2b28030884e26067248bcb01bd', 1136, '3922525a3b988798bd5b90b9607c0465719162a65293dc16952d5348f197711d'],
-  'style.css': ['fded56e495c131df39b60fef87895794aa5f19446b959a845f63bc334071aebf', 88, 'aa5857b7093c480c980d5d2f412ea0f08a5ca91521af6812a9126aa6b8e95201'],
+  'style.css': ['31d87d2b512dc5f1c79e69bfc5e5a18c1f0c0ed3f8e061f2a94a7e6f0210bec8', 89, 'a0a5d2576d7180ff7e6ba54163b55f7be9da8ffcf91875e6dddb9ed8efd57262'],
   'hands.css': ['e60d44056db94970f4079fb8d37d933e4354a77ca04d14a295acf057cd9d87f1', 53, '1ca53f70e2a5f62a8e34398e08739f83699497e0ed050434427af794298a3b31'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
