@@ -1846,7 +1846,7 @@ While a package build, source export, package setup, rebuild or prerequisite ins
 
 ### Requirement: Development panel reloads its browser assets
 
-In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without reloading the page once its replacement loads. Changes a swap cannot cover SHALL mark the existing status-bar Restart without a toast, automatic page reload or server restart. A fresh document SHALL clear this browser-asset flag. An ordinary launch SHALL NOT watch files.
+In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without reloading the page once its replacement loads. Changed page files SHALL swap the page once idle, preserving its view and using the quiet-restart label without restarting the server. A failed stylesheet swap SHALL retain the existing Restart fallback. An ordinary launch SHALL NOT watch files.
 
 #### Scenario: Stylesheet saved in the development panel
 - **WHEN** a panel stylesheet is saved while the development panel is open with a partly filled form
@@ -1858,31 +1858,31 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 
 #### Scenario: Script saved while idle
 - **WHEN** a panel script is saved while no job is active, no dialog is open and no form holds unsaved input
-- **THEN** the existing status-bar Restart becomes needed without a toast or automatic page reload
+- **THEN** the page swaps automatically with the reload label, without restarting the server
 
 #### Scenario: Script saved while a job runs
 - **WHEN** a panel script is saved while a job is active
-- **THEN** the existing status-bar Restart becomes needed without a toast or automatic page reload, retaining its normal work blockers
+- **THEN** the page waits while the job is starting and swaps after interaction is idle
 
 #### Scenario: Page or data saved with unsaved input or a dialog
 - **WHEN** a panel page, script or data asset is saved with unsaved input or an open dialog
-- **THEN** the existing status-bar Restart becomes needed without a toast or automatic page reload and the input or dialog remains intact
+- **THEN** an open dialog delays the swap, and typed input remains intact after it
 
 #### Scenario: Change detection stays shared
 - **WHEN** a panel browser asset changes in developer mode
-- **THEN** existing stream listeners still receive the asset-change signal, which the reload client uses for stylesheet replacement or the existing Restart indicator
+- **THEN** existing stream listeners still receive the asset-change signal, which the reload client uses for stylesheet replacement or an idle page swap
 
 #### Scenario: Stylesheet not loaded on this page
 - **WHEN** a changed stylesheet has no matching loaded link or import
 - **THEN** the existing status-bar Restart becomes needed rather than silently dropping the change
 
 #### Scenario: Pending files survive status refreshes
-- **WHEN** server freshness polling or an Apps state push reports no server restart needed after an unswapped browser asset changes
-- **THEN** the current document's browser-asset Restart flag remains set
+- **WHEN** server freshness polling or an Apps state push reports no server restart needed after a stylesheet cannot be swapped
+- **THEN** the current document's stylesheet Restart flag remains set
 
 #### Scenario: Explicit Restart loads fresh assets
-- **WHEN** the person clicks the existing Restart item after browser assets change
-- **THEN** its existing action restarts the server and replaces the browser document, loading fresh assets and clearing that document's browser-asset Restart flag
+- **WHEN** a server-code change requires Restart while browser page assets are also pending
+- **THEN** the explicit Restart still restarts the server and loads the fresh assets
 
 #### Scenario: Ordinary launch
 - **WHEN** the panel starts without developer mode and a panel asset changes on disk
