@@ -8,13 +8,14 @@ import { PassThrough, Writable } from 'node:stream';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
-import { readHandsState, saveHandsState, saveHandAdjustments } from '../src/hands-state.ts';
+import { readHandsState, saveHandsState, saveHandAdjustments, writeHandsState } from '../src/hands-state.ts';
 import { decodeMessage, type HandsMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('actual plugin/Hands replay survives renderer/drawer closure, retains acquisition/current geometry and waits for post-Resume live capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+for (const order of [null, ['experimental-refiner', 'constraints'], ['constraints', 'experimental-refiner']]) test(order ? `captured raw Hands plays with active layers in order: ${order.join(', ')}` : 'actual plugin/Hands replay survives renderer/drawer closure, retains acquisition/current geometry and waits for post-Resume live capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const layered = order !== null;
   const root = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts/recorded-browser'); await fs.mkdir(root, { recursive: true });
   const home = await temporaryDirectory(t, { prefix: 'recorded-browser-home' }); await fs.mkdir(path.join(home, 'recordings'));
   await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'] }));
@@ -25,19 +26,34 @@ test('actual plugin/Hands replay survives renderer/drawer closure, retains acqui
       const frame = decodeMessage(handsMessage([{ id: 1 }], 1000 + offsetMs, i + 1)) as HandsMessage; original ??= frame;
       return { trackId: 'hands', trackSequence: i + 1, clipSequence: i + 1, offsetMs, sourceSequence: i + 1, clocks: { captureMs: frame.captureTimeMs, publishMs: frame.hostTimeMs, arrivalMs: null }, uncertaintyMs: 0, origin: 'physical', data: { type: 'publication', sample: { sequence: i + 1, captureTimeMs: frame.captureTimeMs, publishTimeMs: frame.hostTimeMs, frame } } };
     });
+    if (layered) {
+      const { createCaptureWriter } = await import('../../../embedded/plugins/hand-recorder/capture-writer.mjs');
+      const { handsCaptureAdapter } = await import('../../../embedded/plugins/hand-recorder/hands-capture.mjs');
+      const track = handsCaptureAdapter().descriptor({ owner: 'core', provider: 'simulated', sourceEpoch: 'source', observationEpoch: 'track', sessionId: 'session' }, 0);
+      const writer = await createCaptureWriter(home, { id, tracks: [track], maxDurationSeconds: 20 });
+      const step = { trackId: track.trackId, trackSequence: 1, offsetMs: 0, sourceSequence: null, clocks: { captureMs: null, publishMs: null, arrivalMs: null }, uncertaintyMs: null, origin: 'boundary', data: { type: 'clock-segment', mapping: { segment: 1, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 } } };
+      try {
+        assert.ok(writer.enqueue(step, 1));
+        for (const { clipSequence, ...event } of events) assert.ok(writer.enqueue({ ...event, trackId: track.trackId, trackSequence: clipSequence + 1 }, clipSequence + 1));
+      } catch (error) { await writer.abandon(); throw error; }
+      await writer.finish(20000, 'user', `Hands take ${index + 1}`);
+      continue;
+    }
     const doc = { kind: 'xrbuild-input-session', version: 3, id, createdUtc: `2026-12-11T12:00:0${index}Z`, durationMs: 20000, complete: false, stopReason: 'synthetic', integrity: { endMs: 20000, reason: 'synthetic-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: [{ trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: { owner: 'fixture', id: 'hands', sourceEpoch: 'source', trackEpoch: 'track' }, capture: { stage: 'provider-publication', fidelity: 'provider-published' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: 'synthetic-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events }] };
     await fs.writeFile(path.join(home, 'recordings', id + '.json'), JSON.stringify(doc));
     await fs.writeFile(path.join(home, 'recordings', id + '.meta.json'), JSON.stringify({ version: 1, id, name: `Synthetic ${index}`, duration: 20, in: 0, out: 20, createdUtc: doc.createdUtc }));
   }
   const initial = await readHandsState(REPO, home), selectedPreset = await saveHandsState(REPO, home, { owner: 'core', id: 'simulated' }, initial.revision);
   const nonidentity = structuredClone(selectedPreset.profile); nonidentity.sizeFactor = .8; nonidentity.offsetMm.x = 10;
-  await saveHandAdjustments(REPO, home, nonidentity, selectedPreset.revision);
+  const adjusted = await saveHandAdjustments(REPO, home, nonidentity, selectedPreset.revision);
+  if (order) await writeHandsState(REPO, home, adjusted.revision, () => ({ correction: { version: 2, layers: order.map(id => ({ key: { owner: 'core', id }, enabled: true, settings: null })) } }));
   const app = createServer({ repo: REPO, workspace: home, port: await freePort() });
   app.panel.nativeProviders = async () => ({ providers: [{ role: 'input' as const, name: 'simulated', builtin: true, version: '1', description: 'Synthetic fixture', path: null }], rejected: [], error: null });
   let acquired = 0, released = 0; const children: any[] = [], deps = (app.panel.handSessions as any).deps;
-  deps.acquire = () => { acquired++; return () => released++; }; deps.mesh = undefined; deps.correction = async () => null;
+  deps.acquire = () => { acquired++; return () => released++; }; deps.mesh = undefined;
+  if (!layered) deps.correction = async () => null;
   deps.reserve = async () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() {} });
-  deps.prepare = async () => { const state = await readHandsState(REPO, home); return { workerExe: 'synthetic-fixture.exe', helperExe: 'synthetic-fixture-helper.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: state.profile, revision: state.revision }; };
+  deps.prepare = async () => { const state = await readHandsState(REPO, home); return { workerExe: 'synthetic-fixture.exe', helperExe: 'synthetic-fixture-helper.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: state.profile, revision: state.revision, correction: state.raw.correction }; };
   deps.spawn = () => {
     const child: any = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.closed = false;
     child.exit = () => { if (!child.closed) { child.closed = true; child.stdout.end(); child.stderr.end(); child.emit('close', 0, null); } };
@@ -78,6 +94,15 @@ test('actual plugin/Hands replay survives renderer/drawer closure, retains acqui
     await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').click()`);
     await until(`!document.querySelector('.recorder-play').disabled`);
     assert.equal((await state()).busy, false, 'selection never auto-Plays');
+    if (order) {
+      await evaluate(`document.querySelector('[data-tab="post"]').click();document.querySelector('.recorder-play').click()`);
+      await until(`page.view.replaying&&page.view.currentHands.length===1&&page.view.correctionState.state==='active'`);
+      assert.deepEqual(app.panel.handSessions.live?.envelope.correction?.layers.map(l => l.key), order.map(id => `core/${id}`));
+      assert.deepEqual(await evaluate('page.view.profile'), preset);assert.equal(acquired, 1);assert.equal(released, 0);
+      await fs.writeFile(path.join(root, `recorded-hands-${order[0]}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      await evaluate(`page.session.stop()`);assert.equal(released,1);
+      return;
+    }
     await evaluate(`window.__realRAF=window.requestAnimationFrame;window.__parkedRAF=[];window.requestAnimationFrame=fn=>{window.__parkedRAF.push(fn);return 0;};document.querySelector('.recorder-play').click()`);
     await until(`page.view.replaying&&page.view.currentHands.length===1`);
     const processed = await evaluate('page.view.currentHands[0].keypoints[8][0]'), raw = original!.hands[0].keypoints;

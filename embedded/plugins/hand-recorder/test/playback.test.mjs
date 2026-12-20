@@ -89,6 +89,16 @@ test('actual capture writer and sole reader bridge full 255-hand signed-zero pub
   assert.ok(Object.is(normalized[0].data.frame.hands[254].keypoints[20][0], -0)); assert.equal(normalized[1].data.type, 'state'); assert.equal(normalized[1].origin, 'boundary');
   assert.equal(bridge.tracks[0].source.epoch, 'source-1'); assert.equal(bridge.tracks[0].source.trackEpoch, 'track-1'); assert.deepEqual(bridge.tracks[0].clock.mappings, h.clock.mappings); assert.equal(reader.stats.maxDecodedPayloads, 2);
 });
+test('XR2-207: a supported Hands track still rejects processed stages and unknown fidelities', { skip: !apiFile }, async t => {
+  const api = await import(pathToFileURL(apiFile).href), home = await scratch(t);
+  for (const capture of [{ stage: 'processed-skeleton', fidelity: 'original-provider-published' }, { stage: 'provider-publication', fidelity: 'unknown-raw-format' }]) {
+    const writer = await createCaptureWriter(home, { tracks: [{ ...rawTrack(), capture }] });
+    await writer.finish(100);
+    const reader = await openRecording(path.join(home, 'recordings', writer.id + '.json'));
+    try { assert.throws(() => playbackNormalizer(api, reader, target), /not raw provider input/); }
+    finally { await reader.close(); }
+  }
+});
 test('managed and standalone targets require one hands provider; unsupported projection is not a silent supported-track drop', { skip: !apiFile }, async () => {
   const api = await import(pathToFileURL(apiFile).href), h = rawTrack(), other = { ...h, trackId: 'other-hands' };
   for (const kind of ['hands', 'desktop', 'managed-app']) {

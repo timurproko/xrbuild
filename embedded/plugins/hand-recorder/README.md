@@ -18,7 +18,7 @@ Hands marks each Pause/Resume intent **unverified at its serialized control fron
 
 While application is unverified, capture holds its active clock/Max and excludes newly captured input on **both** edges, including when a reconciliation read is hung. Confirmation rebases from the confirmed frontier, never backfills that interval. A five-second wall deadline safely ends an unconfirmed take with `pause-unverified` integrity and retires the unconfirmed Hands session; a zero verified prefix produces no clip. Already-admitted future observations that cannot be reclassified also end as a verified prefix. Ordinary confirmed Pause/Resume still preserves the take and its frozen clock.
 
-**Stop-boundary limitation:** the observer can pin its accepted source sequence but does not request a native publisher drain barrier. Normal saves therefore explicitly finalize a known **incomplete prefix**, never claim native-boundary completeness: v3 `complete:false`, an explicit `*-prefix` integrity reason, and a standard warning. Original sample/source sequences, capture/publication clocks, provider version and evidence are retained. Unknown arrival time stays null. Source gaps/clock discontinuity/overflow fail honestly; no fake empty frame is produced. These finalized verified prefixes are valid for the shared reader and later playback, unlike unfinalized journals.
+**Standalone Hands Save and Max** pin the active-time cutoff, then drain the existing observer through its ordered native publication boundary without stopping acquisition. The recorder saves an intact take as complete. A missing or unverified boundary, source gap, clock discontinuity or overflow leaves explicit incomplete integrity and the standard warning if a usable prefix remains. Older runtimes and managed app capture keep the known-prefix stop behavior. Original source sequences, clocks and provider evidence remain intact; unknown arrival time stays null. No missing observations are replaced with empty frames. Finalized verified prefixes remain playable, unlike unfinalized journals.
 
 Panel-session closure is not a recorder error. The shared host pauses polling during closed/restarting sessions, backs off unreachable reads, and resumes through recovery/reload. Persistent background errors are reported once per episode, never once per poll; a failed reachable rename/delete/range action may still report once. The shared button-less **Session closed** modal displays only the panel origin URL, native Escape dismisses it, and the status-bar item can reopen it. When the panel answers again the page automatically reloads, without needing a Reload button.
 
@@ -55,7 +55,9 @@ Bounds: 512 MiB raw, 600000 aggregate events, 16 tracks, 16384 sparse index entr
 `playback.mjs` consumes only the selected component's declared `input-recording-reader` export through the
 published plugin API. Library UUID/revision paths, metadata seconds versus verified header milliseconds,
 reader identity/hash and every admitted normalized envelope are checked before adoption. The scheduler has
-no parser or index. Raw v2 normalization belongs to the reader; original bytes/settings are never rewritten.
+no parser or index. The Hands normalizer accepts the recorder’s `original-provider-published` fidelity only
+at the raw provider-publication stage. Replay uses the current Hands layers in order, not recorded settings.
+Raw v2 normalization belongs to the reader; original bytes/settings are never rewritten.
 Finalized incomplete integrity remains incomplete after Stop/Out. Only the authenticated currently running
 standalone Hands target is selected; no provider is started and no track/target chooser is added.
 

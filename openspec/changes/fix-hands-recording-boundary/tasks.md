@@ -6,8 +6,8 @@
 
 ## 2. Play the recorder's own raw hand tracks
 
-- [ ] Admit existing raw capture fidelity through the sole reader and normalizer without relaxing processed-stage rejection.
-- [ ] Verify a capture-created clip plays through the current Hands layers once, without changing settings or the live source lease.
+- [x] Admit existing raw capture fidelity through the sole reader and normalizer without relaxing processed-stage rejection.
+- [x] Verify a capture-created clip plays through the current Hands layers once, without changing settings or the live source lease.
 
 ## 3. Distinguish timeline controls and take selection
 
