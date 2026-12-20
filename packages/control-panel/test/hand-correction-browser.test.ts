@@ -243,19 +243,53 @@ test('picking Constraints while Smoothing is still saving keeps both layers', { 
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
-    // Each save is held open for 300 ms, so the second pick arrives while the first is certainly in flight.
-    await evaluate(`{const saved=window.fetch;window.inFlight=0;window.mostInFlight=0;window.fetch=async(url,options={})=>{if(options.method!=='PUT'||!String(url).includes('/api/hands/correction'))return saved(url,options);mostInFlight=Math.max(mostInFlight,++inFlight);try{await new Promise(r=>setTimeout(r,300));return await saved(url,options)}finally{inFlight--}};}`);
-    await evaluate(`{for(const [root,key] of [['#hands-correction-root','core/experimental-refiner'],['#hands-constraints-root','core/constraints']]){const select=document.querySelector(root+' [data-correction-selector]');select.value=key;select.dispatchEvent(new Event('change',{bubbles:true}));}}`);
-    let ids: string[] = [];
-    for (let i = 0; i < 150; i++) {
-      await sleep(40);
-      try { ids = ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? []; } catch { ids = []; }
-      if (ids.length === 2) break;
-    }
-    assert.deepEqual(ids, ['experimental-refiner', 'constraints']);
-    assert.equal(await evaluate('mostInFlight'), 1, 'the page sends one save at a time, so the second pick waits for the first');
-    await sleep(500);
-    assert.deepEqual(((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'and nothing is lost afterwards');
+    // Hold the first real PUT until the second pick, independently of browser or server speed.
+    await evaluate(`(() => {
+      const fetch = window.fetch.bind(window);
+      const started = Promise.withResolvers(), held = Promise.withResolvers(), completed = Promise.withResolvers();
+      const probe = window.layerSaveProbe = { started: started.promise, release: held.resolve, completed: completed.promise, peak: 0 };
+      let calls = 0, pending = 0;
+      const statuses = [];
+      window.fetch = async (url, options) => {
+        if (options?.method !== 'PUT' || new URL(url, location.href).pathname !== '/api/hands/correction') return fetch(url, options);
+        const first = ++calls === 1;
+        probe.peak = Math.max(probe.peak, ++pending);
+        try {
+          if (first) { started.resolve(); await held.promise; }
+          const response = await fetch(url, options);
+          statuses.push(response.status);
+          if (statuses.length === 2) completed.resolve(statuses);
+          return response;
+        } finally { pending--; }
+      };
+    })()`);
+    const pick = (key: string) => evaluate(`{
+      const picker = document.querySelector('#hands-layer-value');
+      picker.value = ${JSON.stringify(key)};
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    }`);
+    await pick('core/experimental-refiner');
+    await evaluate('layerSaveProbe.started');
+    await pick('core/constraints');
+    assert.equal(await evaluate(`document.querySelector('#hands-constraints-root').dataset.dirty`), 'true', 'the second pick is queued while the first save is held');
+    await evaluate('layerSaveProbe.release()');
+    assert.deepEqual(await evaluate('layerSaveProbe.completed'), [200, 200], 'both real writes succeed');
+    // Reading the profile while a PUT replaces it can deny Windows that rename.
+    await evaluate(`new Promise(resolve => {
+      const cards = [...document.querySelectorAll('#hands-correction-root, #hands-constraints-root')];
+      const settle = () => {
+        if (!cards.every(card => card.dataset.saving === 'false' && card.dataset.dirty === 'false')) return;
+        observer.disconnect();
+        resolve();
+      };
+      const observer = new MutationObserver(settle);
+      for (const card of cards) observer.observe(card, { attributes: true, attributeFilter: ['data-saving', 'data-dirty'] });
+      settle();
+    })`);
+    assert.equal(await evaluate('layerSaveProbe.peak'), 1, 'the page sends one save at a time');
+    const state = await readHandsState(core, workspace);
+    assert.deepEqual((state.raw.correction as { layers: { key: { id: string } }[] }).layers.map(layer => layer.key.id),
+      ['experimental-refiner', 'constraints'], 'both layers persist in the order picked');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });
