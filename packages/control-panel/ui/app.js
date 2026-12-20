@@ -2767,14 +2767,14 @@ function publicationModel(p) {
   const busyOperation = pending ? (operation ?? 'publish') : null;
   const savingDestination = state.savingPublication.has(p.id);
   const hasBuild = p.manifest.scripts?.build || p.entryExists;
-  const canPublish = !!selectedPublisher && info.available && hasBuild;
   // The server availability describes the saved choice. An unsaved default can be checked against the listed destination.
   const canPublishDefault = defaultPublisher?.configured === true && hasBuild;
+  const canPublish = !!selectedPublisher && info.available ? hasBuild : canPublishDefault;
   const retainedVersions = catalog?.releases.map((release) => release.version) ?? [];
   const nextVersion = versioned ? nextPublicationVersion(pub.versions?.[selectedPublisher], retainedVersions) : '';
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
   const locked = pending || checking || savingDestination;
-  const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? (canPublish || canPublishDefault) && versionValid : !!selectedPublisher && info.available);
+  const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
   // The button keeps its name while the publisher is checked: disabled, with the spinner after it saying Checking…
   const preparing = state.preparingPublication.has(p.id);
   const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';

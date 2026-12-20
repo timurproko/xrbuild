@@ -47,11 +47,10 @@ async function withHandsPage(t: TestContext, prefix: string, run: (page: HandsPa
     const state = () => evaluate(`(() => {
       const side = document.querySelector('#hands-panel'), button = document.querySelector('#hands-sidebar-toggle'), view = document.querySelector('#hands-canvas');
       const box = element => { const r = element.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
-      const tools = document.querySelector('.hands-view-tools');
+      const fullscreen = document.querySelector('#hands-fullscreen');
       return { fullscreen: document.fullscreenElement?.id ?? null, button: button.getClientRects().length > 0, label: button.getAttribute('aria-label'),
         expanded: button.getAttribute('aria-expanded'), side: side.getClientRects().length > 0, sideBox: box(side), buttonBox: box(button), viewBox: box(view),
-        toolbarOrder: [...tools.querySelectorAll('#hands-sidebar-toggle, #hands-fullscreen')].map(element => element.id),
-        sidebarIcon: button.innerHTML, fullscreenIcon: document.querySelector('#hands-fullscreen').innerHTML };
+        fullscreenBox: box(fullscreen), sidebarIcon: button.innerHTML, fullscreenIcon: fullscreen.innerHTML };
     })()`);
     await run({ evaluate, until, move, click, pressFullscreen, state });
   });
@@ -70,9 +69,10 @@ test('Hands fullscreen: the top-right sidebar button shows and hides the side pa
     now = await state();
     assert.equal(now.fullscreen, 'hands-workspace', 'the fullscreen button opens the Hands workspace fullscreen');
     assert.deepEqual([now.button, now.label, now.expanded, now.side], [true, 'Show sidebar', 'false', false], 'fullscreen starts with the side panel hidden');
-    assert.deepEqual(now.toolbarOrder, ['hands-sidebar-toggle', 'hands-fullscreen'], 'the sidebar button appears before fullscreen');
     const sidebarIcon = now.sidebarIcon, fullscreenIcon = now.fullscreenIcon;
-    assert.ok(now.buttonBox.right >= 1600 - 24 && now.buttonBox.top <= 24, `the sidebar button sits at the top right: ${JSON.stringify(now.buttonBox)}`);
+    assert.ok(now.fullscreenBox.right >= now.viewBox.right - 24 && now.fullscreenBox.top <= 24, 'the fullscreen button sits at the top right');
+    assert.ok(now.buttonBox.top === now.fullscreenBox.top && now.buttonBox.right <= now.fullscreenBox.left,
+      `the sidebar button sits to the left of fullscreen: ${JSON.stringify([now.buttonBox, now.fullscreenBox])}`);
     assert.deepEqual([now.viewBox.left, now.viewBox.right], [0, 1600], 'the 3D view fills the screen');
 
     await click('#hands-sidebar-toggle');
