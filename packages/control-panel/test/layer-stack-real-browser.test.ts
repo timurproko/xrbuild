@@ -173,7 +173,8 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
       await sleep(600);
       const before = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);
       await evaluate(`[...document.querySelectorAll('.xrb-toast-actions button')].find(b => b.textContent === 'Retry').click()`);
-      assert.equal(await evaluate(`!!document.querySelector('.xrb-toast-actions button')`), true, 'the alert stays up while the preset is being chosen');
+      // A dismissed alert stays mounted for its leave animation, so the mark, not the button, shows the dismissal.
+      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-correction"] .xrb-toast-actions button') && !document.querySelector('[data-toast-id="hands-correction"]').hasAttribute('data-leaving')`), true, 'the Smoothing Retry alert stays up while the preset is being chosen');
       writesBeforeDrain = before;
     }
     await sleep(7000);
