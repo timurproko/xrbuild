@@ -61,7 +61,26 @@ test('workspace presets import once, reload all editors, retain their check and 
       await evaluate(`document.querySelector('[data-preset-id="${id}"]').click()`);
       await wait(`document.querySelector('[data-field="sizeFactor"]')?.value==='1.2' && document.querySelector('[data-field="offsetMm.x"]')?.value==='15'`);
       await open(); await evaluate(`document.querySelector('[data-preset-reset]').click()`);
-      await wait(`document.querySelector('[data-field="sizeFactor"]')?.value==='1' && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
+      await wait(`!document.querySelector('[data-presets-button]').disabled && document.querySelector('[data-field="sizeFactor"]')?.value==='1' && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
+      await navigate(url, `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
+      await open();
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-id]')].map(e=>e.dataset.presetName)`), ['Renamed'], 'reload does not import again');
+      await evaluate(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+      assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').hidden`), true);
+
+      await open(); await evaluate(`document.querySelector('[data-preset-id="${id}"]').click()`);
+      await wait(`!document.querySelector('[data-presets-button]').disabled && document.querySelector('[data-field="sizeFactor"]').value==='1.2'`);
+      await evaluate(`document.querySelector('[data-tab="geometry"]').click();const field=document.querySelector('[data-field="sizeFactor"]');field.value='1.4';field.dispatchEvent(new Event('input',{bubbles:true}));window.readCustom=false;const originalFetch=fetch;window.fetch=async(url,options)=>{const response=await originalFetch(url,options);if(url==='/api/hands'&&options?.method==='GET'&&(await response.clone().json()).presetId==='default')window.readCustom=true;return response;};`);
+      assert.equal(await evaluate(`(async()=>{const s=await fetch('/api/hands/presets').then(r=>r.json());return (await fetch('/api/hands/presets/selected',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({id:'default',revision:s.revision})})).status;})()`), 200);
+      await wait('window.readCustom');
+      assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '1.4', 'another browser selection does not replace the unfinished draft');
+      await evaluate(`document.querySelector('[data-field="sizeFactor"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+      await wait(`document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
+      assert.equal(await evaluate(`fetch('/api/hands?presetId=${id}').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1.2, 'saving the draft does not overwrite the named preset');
+      assert.equal(await evaluate(`fetch('/api/hands?presetId=default').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1.4, 'the completed adjustment is saved as Custom');
+      await open(); await evaluate(`document.querySelector('[data-preset-reset]').click()`);
+      await wait(`!document.querySelector('[data-presets-button]').disabled && document.querySelector('[data-field="sizeFactor"]').value==='1'`);
+
       // The last preset can be deleted; the menu then holds Custom, Save preset… and Reset to defaults.
       await open(); await context(id);
       assert.equal(await evaluate(`document.querySelector('[data-preset-action="delete"]').disabled`), false, 'the last preset is deletable');
@@ -97,10 +116,13 @@ test('workspace presets import once, reload all editors, retain their check and 
       assert.deepEqual(await evaluate(`[document.querySelector('[data-tab="appearance"]').getAttribute('aria-selected'),document.getElementById('hands-setup').hidden]`), ['true', true]);
       const colorMenu = (key: string) => `(()=>{const s=document.querySelector('[data-color="appearance.${key}"]'),r=s.getBoundingClientRect();s.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+2,clientY:r.top+2}));return !document.querySelector('[data-color-action="copy"]').closest('.menu').hidden;})()`;
       assert.equal(await evaluate(colorMenu('jointColorLinear')), true);
-      await evaluate(`document.querySelector('[data-color-action="copy"]').click()`); await sleep(50);
+      await send('Browser.setPermission', { permission: { name: 'clipboard-read' }, setting: 'denied', origin: new URL(url).origin });
+      await send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'denied', origin: new URL(url).origin });
+      await evaluate(`document.querySelector('[data-color-action="copy"]').click()`);
       assert.equal(await evaluate(colorMenu('indicatorColorLinear')), true);
-      await evaluate(`document.querySelector('[data-color-action="paste"]').click()`); await sleep(100);
-      assert.equal(await evaluate(`document.querySelector('[data-field="appearance.indicatorColorLinear"]').value`), popover.field);
+      assert.notEqual(await evaluate(`document.querySelector('[data-field="appearance.indicatorColorLinear"]').value`), popover.field);
+      await evaluate(`document.querySelector('[data-color-action="paste"]').click()`);
+      await wait(`document.querySelector('[data-field="appearance.indicatorColorLinear"]').value===${JSON.stringify(popover.field)} && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
       assert.equal(await evaluate(`document.querySelector('#hands-view-reset').textContent.trim()`), 'Reset');
       assert.equal(await evaluate(`document.querySelector('#hands-view-reset').hasAttribute('data-reset-menu')`), false);
       await evaluate(`(async()=>{const {mountHandAdjustments}=await import('/hands-adjustments.js'),data=await (await fetch('/api/hands')).json();const holder=document.createElement('section'),root=document.createElement('aside');holder.append(root);document.body.append(holder);const editor=mountHandAdjustments(root,{load:async()=>data,apply:async()=>data});editor.refresh(data);window.extra={holder,editor};})()`);
@@ -108,20 +130,7 @@ test('workspace presets import once, reload all editors, retain their check and 
       await evaluate(`extra.editor.dispose()`);
       assert.equal(await evaluate(`extra.holder.querySelectorAll('[role="tablist"],[role="menu"]').length`), 0);
       await evaluate(`extra.holder.remove()`);
-      await navigate(url, `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
-      await open();
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-name]')].map(e=>e.dataset.presetName)`), ['Renamed'], 'reload does not import again');
-      await evaluate(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
-      assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').hidden`), true);
-      await evaluate(`document.querySelector('[data-tab="geometry"]').click();{const field=document.querySelector('[data-field="sizeFactor"]');field.value='1.4';field.dispatchEvent(new Event('input',{bubbles:true}))}`);
-      await evaluate(`(async()=>{const s=await fetch('/api/hands/presets').then(r=>r.json());await fetch('/api/hands/presets/selected',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({id:'default',revision:s.revision})});})()`);
-      await sleep(1200);
       assert.deepEqual(await evaluate(`(async()=>{const {loadPresets,importBrowserPresets}=await import('/hands-presets.js');const values=new Map([['xrb.hands.presets',JSON.stringify({geometry:[{name:'Old',values:{sizeFactor:1.1}}],appearance:[{name:'Old',values:{'appearance.opacity':0.5}}]})]]),storage={getItem:k=>values.get(k),removeItem:k=>values.delete(k)},old=loadPresets(storage);let retained=false;try{await importBrowserPresets(async()=>{throw Error('offline')},storage)}catch{retained=values.has('xrb.hands.presets')}let count=0;await importBrowserPresets(async(method)=>{if(method==='POST')count++;return {revision:'current'}},storage);await importBrowserPresets(async()=>{count++;},storage);return [old[0].values.adjust.sizeFactor,old[0].values.adjust['appearance.opacity'],retained,count,values.size];})()`), [1.1, 0.5, true, 1, 0]);
-      assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '1.4', 'another browser selection cannot move this draft into Default');
-      await evaluate(`document.querySelector('[data-field="sizeFactor"]').dispatchEvent(new Event('change',{bubbles:true}))`);
-      await wait(`document.querySelector('[data-field="sizeFactor"]').value==='1' && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
-      assert.equal(await evaluate(`fetch('/api/hands?presetId=${id}').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1.4);
-      assert.equal(await evaluate(`fetch('/api/hands?presetId=default').then(r=>r.json()).then(s=>s.profile.sizeFactor)`), 1);
     });
   } finally { await app.close(); }
 });
