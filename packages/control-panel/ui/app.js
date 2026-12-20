@@ -1887,7 +1887,7 @@ async function openHandsAdjust(presetId, presetName) {
   async function usePreset(id, name, { save = true } = {}) {
     // The dialog shows the chosen values at once; the app's choice saves alongside.
     const saving = save ? saveAppHandPreset(projectId, id) : null;
-    presetId = id; moved.clear();
+    presetId = id; if (save) moved.clear();
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
     editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });
@@ -1897,7 +1897,7 @@ async function openHandsAdjust(presetId, presetName) {
   async function followCustom(custom) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { await queue.catch(() => {}); await usePreset(custom, 'Custom', { save: false }); } catch (error) { report(error); } finally { following = false; }
+    try { const follow = () => usePreset(custom, 'Custom', { save: false }); await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,

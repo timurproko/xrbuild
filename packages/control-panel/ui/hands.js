@@ -43,9 +43,10 @@ async function sendRequest(method, body, endpoint = '/api/hands') {
   return moved.answer(data, sent.redirected);
 }
 async function followCustom() {
-  await enqueue(async () => {});
+  // The reload reads run inside the write queue, so an action taken meanwhile waits for the editors to adopt Custom; the move stays
+  // known until a preset is chosen, so an action that began on the saved preset still goes to Custom.
+  await enqueue(async () => { if (!disposed) await reloadPreset().catch(() => {}); });
   if (disposed) return;
-  await reloadPreset().catch(() => {});
   presetsMenu?.refresh();
 }
 function renderSource() {
@@ -370,7 +371,6 @@ const { correction, constraints, mesh: postprocessing } = mountHandLayers($('han
   }),
 } });
 async function reloadPreset(data = null) {
-  moved.clear();
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
   const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
@@ -389,7 +389,7 @@ async function reloadPreset(data = null) {
     { id: 'correction', get: () => correction?.presetReady ? correction : null },
     { id: 'constraints', get: () => constraints?.presetReady ? constraints : null },
   ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
-    onSelected: () => reloadPreset(), beforeChange: async () => {
+    onSelected: () => { moved.clear(); return reloadPreset(); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
     if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');

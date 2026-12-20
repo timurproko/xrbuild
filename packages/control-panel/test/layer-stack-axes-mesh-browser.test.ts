@@ -38,7 +38,10 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       for (let i = 0; i < 200 && !(await evaluate(`v.meshStatus === 'Running' && meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`)); i++) await sleep(25);
       assert.equal(await evaluate(`v.meshStatus`), 'Running');
       const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
-      const sentFrom = (from: number) => evaluate(`JSON.stringify(meshFrames.slice(${from}).filter(f=>f.hands.length).at(-1)?.hands.map(h=>({k:h.keypoints,j:h.jointFrames})) ?? null)`);
+      // Only the hand's own area of the viewport, so the ticked checkbox in the Display card cannot make two captures differ.
+      const handArea = await evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x + r.width * .3, y: r.y + r.height * .2, width: r.width * .4, height: r.height * .5, scale: 1 }; })()`);
+      const areaShot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png', clip: handArea })).data as string; };
+      const sentFrom = (from: number) => evaluate(`meshFrames.slice(${from}).filter(f=>f.hands.length).at(-1)?.hands.map(h=>({k:h.keypoints,j:h.jointFrames})) ?? null`);
       const axesBox = `[...document.querySelectorAll('#hands-display-choices label')].find(l => l.textContent.includes('Joint axes'))?.querySelector('input')`;
       // Add Constraints the way a person does, so the Display card offers the Joint axes row.
       await evaluate(`document.querySelector('[data-tab="post"]').click()`);
@@ -48,16 +51,17 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === 'Skeleton: Constraints').click()`);
       for (let i = 0; i < 100 && !(await evaluate(`!!(${axesBox})`)); i++) await sleep(50);
       assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Display card offers Joint axes while Constraints runs');
-      const off = await shot(), before = await evaluate(`meshFrames.length`), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
+      const off = await shot(), offArea = await areaShot(), before = await evaluate(`meshFrames.length`), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
       await evaluate(`(${axesBox}).click()`);
-      const on = await shot();
+      const on = await shot(), onArea = await areaShot();
       assert.equal(await evaluate(`(${axesBox}).checked`), true, 'the checkbox is ticked');
       assert.equal(await evaluate(`v.meshStatus`), 'Running', 'the mesh keeps running');
-      assert.notEqual(off, on, 'the preview draws the axes');
+      assert.notEqual(offArea, onArea, 'the preview draws the axes over the hand');
       assert.equal(await evaluate(`writes.length`), writesBefore, 'ticking Joint axes writes nothing to the panel, so a running app is not told');
+      for (let i = 0; i < 100 && !(await sentFrom(before)); i++) await sleep(50);
       const sentOn = await sentFrom(before);
-      assert.notEqual(sentOn, null, 'the mesh was sent a new frame after the click');
-      assert.equal(sentOn, sentOff, 'the mesh receives the same keypoints and joint frames with Joint axes on');
+      for (const sent of [sentOff, sentOn]) assert.ok(sent?.length && sent.every((h: any) => h.k.length === 21 && h.j?.length === 21), 'real frames with keypoints and joint frames reached the mesh on both sides of the click');
+      assert.deepEqual(sentOn, sentOff, 'the mesh receives the same keypoints and joint frames with Joint axes on');
       if (process.env.XRB_PROOF_DIR) {
         await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
         await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'axes-with-mesh-on.png'), Buffer.from(on, 'base64'));

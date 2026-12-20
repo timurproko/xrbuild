@@ -36,6 +36,14 @@ const pick = async (evaluate: Evaluate, label: string) => {
   await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === ${JSON.stringify(label)}).click()`);
 };
 
+// Saves take a second; with `reads` the reads that follow the first save are slow too, which holds the editors on the saved preset
+// while the second pick is made. Without it the second pick is made while the first save is still going.
+const slowSaves = (evaluate: Evaluate) => evaluate(`(() => { const original = window.fetch; window.fetch = async (url, init) => { const hands = String(url).startsWith('/api/hands'), write = !!init?.method && init.method !== 'GET'; if (hands && write) { await new Promise(r => setTimeout(r, 1000)); window.wroteOnce = true; } else if (hands && window.wroteOnce) await new Promise(r => setTimeout(r, 1500)); return original(url, init); }; })()`);
+const secondPick = async (evaluate: Evaluate, late: boolean) => {
+  if (late) { await waitFor('first save done', () => evaluate(`!!window.wroteOnce`)); await sleep(300); }
+  await pick(evaluate, 'Skeleton: Constraints');
+};
+
 test('editing a populated format 1 Smoothing card saves the base settings as format 2 and leaves the saved preset as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-v1-save', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
@@ -81,7 +89,7 @@ test('the real Hands page offers Skeleton then Hand mesh and keeps a skeleton la
   assert.deepEqual(settings.postprocessing.selected, { owner: 'workspace:example', id: 'surface' }, 'the stored mesh choice is the picked one');
 });
 
-test('the real Apps Hands dialog adds Smoothing and Constraints and stores both on the app own preset values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+for (const late of [false, true]) test(`the real Apps Hands dialog adds Smoothing and Constraints quickly${late ? ', during the reads after the first save,' : ''} and stores both on the app own preset values`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const { workspace, app } = await start(t, 'layers-apps-dialog', async w => {
     const dir = path.join(w, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));
@@ -100,13 +108,12 @@ test('the real Apps Hands dialog adds Smoothing and Constraints and stores both 
     await waitFor('dialog open', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]') && !document.querySelector('.hands-adjust-body.is-loading')`));
     await evaluate(`document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]').click()`);
     await waitFor('picker', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] #hands-layer-value')`));
-    // Every save takes a second, so the second pick is made while the first is still being saved.
-    await evaluate(`(() => { const original = window.fetch; window.fetch = async (url, init) => { if (init?.method && init.method !== 'GET' && String(url).startsWith('/api/hands')) await new Promise(r => setTimeout(r, 1000)); return original(url, init); }; })()`);
+    await slowSaves(evaluate);
     await pick(evaluate, 'Skeleton: Smoothing');
-    await pick(evaluate, 'Skeleton: Constraints');
+    await secondPick(evaluate, late);
     const custom = async () => ((await library(workspace)).presets.find((p: any) => p.owner === 'sample')?.correction?.layers ?? []).map((l: any) => l.key.id);
     await waitFor('both stored', async () => (await custom()).length === 2);
-    if (process.env.XRB_PROOF_DIR) { await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true }); await sleep(400); await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'apps-dialog-layers.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
+    if (process.env.XRB_PROOF_DIR && !late) { await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true }); await sleep(400); await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'apps-dialog-layers.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
   const stored = await library(workspace);
@@ -115,7 +122,7 @@ test('the real Apps Hands dialog adds Smoothing and Constraints and stores both 
 });
 
 // Intent: two quick picks from a saved preset keep both layers (the captain asked for quick picks not to lose the first).
-test('two quick layer picks from a saved preset on the real Hands page keep both layers', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const late of [false, true]) test(`two quick layer picks${late ? ', the second during the reads after the first save,' : ''} from a saved preset on the real Hands page keep both layers`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-quick-picks', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
     await fs.writeFile(path.join(w, 'config/hands/presets.json'), JSON.stringify({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, correction: { version: 2, layers: [] } }] }));
@@ -123,10 +130,9 @@ test('two quick layer picks from a saved preset on the real Hands page keep both
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-layer-picker')`);
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
-    // Every save takes a second, so the second pick is made while the first is still being saved.
-    await evaluate(`(() => { const original = window.fetch; window.fetch = async (url, init) => { if (init?.method && init.method !== 'GET' && String(url).startsWith('/api/hands')) await new Promise(r => setTimeout(r, 1000)); return original(url, init); }; })()`);
+    await slowSaves(evaluate);
     await pick(evaluate, 'Skeleton: Smoothing');
-    await pick(evaluate, 'Skeleton: Constraints');
+    await secondPick(evaluate, late);
     await waitFor('both stored', async () => ((await base(workspace)).correction?.layers ?? []).length === 2);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
