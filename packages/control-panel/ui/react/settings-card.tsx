@@ -40,10 +40,31 @@ function RunSettingsRecovery({ recovery }: { recovery: Recovery }) {
   );
 }
 
+function revealRuntimeTabs(strip: HTMLElement): Animation | undefined {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const tabs = [...strip.querySelectorAll<HTMLElement>(':scope > [role="tab"]')];
+  const [first, next] = tabs, last = tabs.at(-1);
+  if (!first || !last) return;
+  const row = strip.getBoundingClientRect();
+  if (!row.width) return;
+
+  // When Runtime replaces the stacked heading, leave it visible while revealing the other labels.
+  const keepsTitle = first.dataset.tab === 'general';
+  if (keepsTitle && !next) return;
+  const start = keepsTitle ? Math.max(row.left, next.getBoundingClientRect().left) : row.left;
+  // Stop the wipe just past the last tab's status dot, not at the end of the empty header space.
+  const end = Math.min(row.right, last.getBoundingClientRect().right + 8);
+  if (start >= end) return;
+  const clip = (edge: number) => `inset(0 ${100 * (row.right - edge) / row.width}% 0 0)`;
+  return strip.animate([{ clipPath: clip(start) }, { clipPath: clip(end) }],
+    { duration: 180, easing: 'ease-out', fill: 'backwards' });
+}
+
 function SettingsCard({ host }: { host: HTMLElement }) {
   const { model, epoch } = useStore(settingsStore);
   const registry = useSyncExternalStore(subscribeSections, registeredSections, registeredSections);
   const anchor = useRef<HTMLSpanElement>(null), pane = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLDivElement>(null), tabReveal = useRef<Animation | undefined>(undefined);
   const [attention, setAttention] = useState<Record<string, boolean>>({});
 
   const shown = model ? registry.filter(entry => entry.when(model.features, model)) : [];
@@ -55,6 +76,12 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   });
   const ordered = keys.map(key => shown.find(entry => entry.key === key)!);
   const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.key === 'general' ? 'Runtime' : entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
+  const toggleRuntime = () => {
+    tabReveal.current?.cancel();
+    toggle();
+    const strip = !collapsed && heading.current?.querySelector<HTMLElement>('.settings-section-tabs');
+    tabReveal.current = strip ? revealRuntimeTabs(strip) : undefined;
+  };
 
   // A section needs attention while it shows an error badge or a Prerequisite one, whoever draws the badge: the tab's dot follows it.
   useLayoutEffect(() => {
@@ -87,14 +114,14 @@ function SettingsCard({ host }: { host: HTMLElement }) {
       {showCard ? (
         <section className="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible="" data-collapse-mode="tabs"
           data-settings-owner={model.ownerId} data-collapsed={ordered.length && collapsed ? '' : undefined}>
-          <div className="settings-owner-heading xrb-card-heading" data-collapse-heading>
+          <div ref={heading} className="settings-owner-heading xrb-card-heading" data-collapse-heading>
             <h2 id="component-settings-title" className={ordered.length && collapsed ? 'xrb-visually-hidden' : undefined}>Runtime</h2>
             {ordered.length ? (
               <Tabs label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-" hidden={!collapsed}
                 tabs={tabs} selected={active} onSelect={select} />
             ) : null}
             <span ref={anchor} hidden data-run-presets-anchor="" />
-            {ordered.length ? <CollapseButton name="settings" controls="settings-sections" collapsed={collapsed} onToggle={toggle} label="runtime" /> : null}
+            {ordered.length ? <CollapseButton name="settings" controls="settings-sections" collapsed={collapsed} onToggle={toggleRuntime} label="runtime" /> : null}
           </div>
           <div ref={pane} id="settings-sections" className="xrb-stack">
             {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}

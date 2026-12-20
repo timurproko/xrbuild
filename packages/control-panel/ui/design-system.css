@@ -17,6 +17,7 @@
   --xrb-workspace-sticky-top: calc(var(--xrb-app-bar-height, var(--top-h)) + var(--xrb-workspace-block-start));
   --xrb-sticky-mask-gap: 10px;
   --xrb-tab-underline-h: 1px; --xrb-tab-underline-radius: 999px; --xrb-tab-underline-bottom: -1px;
+  --xrb-tab-label-inset: 2px;
   --xrb-tab-icon-size: 16px; --xrb-tab-icon-hit: 28px; --xrb-tab-icon-gap: 8px;
   --xrb-tab-icon-outset: calc((var(--xrb-tab-icon-size) - var(--xrb-tab-icon-hit)) / 2);
   --xrb-space-field: 4px; --xrb-space-stack: 12px; --xrb-space-section: 24px;
@@ -580,7 +581,7 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .xrb-tab-toolbar-end { justify-self: end; margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-tabs, .activity-tabs { position: relative; display: flex; gap: 20px; align-items: stretch; height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
 :where([role="tablist"]) { position: relative; }
-.xrb-tab, .activity-tab, .xrb-console-title { padding: 0 2px; font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.xrb-tab, .activity-tab, .xrb-console-title { padding: 0 var(--xrb-tab-label-inset); font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
 .xrb-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .xrb-tabs.xrb-tabs-compact { align-items: flex-end; gap: 18px; flex: none; box-sizing: border-box; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding: 0; }
 .xrb-tabs-compact .xrb-tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 8px; }

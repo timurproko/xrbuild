@@ -23,3 +23,7 @@
 ## 6. Browser-enabled Hands status CI
 
 - [x] 6.1 Add the Hands preset status regression to the existing browser-enabled public build step and guard its enrollment in the CI policy test.
+
+## 7. Steady Runtime fold transition
+
+- [x] 7.1 Match the leading Runtime tab's position to the stacked heading, reveal tabs from left to right on collapse, and cover alignment and reduced motion in the Chrome project settings step.

@@ -369,6 +369,7 @@ dialog.ask .log { max-height: 200px; }
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
 #component-settings > .card > .settings-owner-heading { margin-bottom: 4px; }
+#component-settings-title { padding-inline: var(--xrb-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */

@@ -16,6 +16,7 @@ Reuse the managed run's provider signal and existing status styles. Share sideba
 - Preserve Vite's original scan and readiness event. During setup, bind the error listener on first error only for the watcher carrying this run's unique ignore predicate; remove that temporary binding hook when the watcher is handed over. Log through Vite without a process-level exception handler.
 - Add the sidebar and live Hands preset regressions to the existing browser-enabled public build step rather than starting another job or enabling browsers in the general shards.
 - Confirm lost sessions using bounded health and preparation probes, not maintenance status. Once closed, wait for a discovery-gated panel response before reloading. Serve the existing run-state snapshot before plugin synchronization. Share one discovery deadline and keep the in-flight scan as the gate after expiry so callers fail fast rather than using stale services or starting overlapping work.
+- Use the tab label's inset for the stacked Runtime heading. Reveal the occupied part of the strip without translating tabs or changing their saved order; skip the reveal when reduced motion is enabled.
 
 ## Risks / Trade-offs
 

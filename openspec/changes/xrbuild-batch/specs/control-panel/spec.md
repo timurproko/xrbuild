@@ -61,6 +61,20 @@ The panel SHALL serve health and read-only run state without waiting for plugin 
 - **WHEN** plugin discovery has not settled by its deadline
 - **THEN** health and read-only run state still answer, while dependent requests fail without using stale services or starting another discovery
 
+### Requirement: Runtime keeps its label steady when folding
+
+Runtime SHALL align the stacked heading with the leading Runtime tab without changing the saved tab order. On collapse, the tab row SHALL reveal briefly from left to right without moving its labels. With reduced motion, the tab row SHALL appear immediately.
+
+#### Scenario: Collapse Runtime with the default tab order
+
+- **WHEN** the person collapses the expanded Runtime card
+- **THEN** the Runtime label stays visible in the same position while the other tabs reveal from left to right
+
+#### Scenario: Collapse Runtime with reduced motion
+
+- **WHEN** the person collapses Runtime with reduced motion enabled
+- **THEN** the tabs appear at once
+
 ## MODIFIED Requirements
 
 ### Requirement: An open page shows that its panel stopped
