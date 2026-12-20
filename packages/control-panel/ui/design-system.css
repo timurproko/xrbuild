@@ -719,7 +719,8 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 button.xrb-empty-action { width: 100%; min-height: 48px; font-weight: 400; --fill: color-mix(in srgb, var(--fg) 2%, transparent); --edge: var(--line); --ink: color-mix(in srgb, var(--muted) 62%, transparent); --tint: var(--accent); }
 button.xrb-empty-action:hover:not(:disabled), button.xrb-empty-action:focus-visible { color: var(--accent); border-color: var(--accent); }
 button.xrb-add-action { flex: none; width: 100%; margin: 8px 0 16px; background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: .82rem; text-align: center; }
-button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { background: var(--surface-2); color: var(--fg); border-color: var(--muted); border-style: solid; }
+button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { color: var(--fg); border-color: var(--field-hover-line); }
+button.xrb-add-action:focus-visible { background: var(--surface-2); }
 .xrb-stack > button.xrb-add-action { margin: 0; }
 .xrb-workspace-sidebar-content > button.xrb-add-action:last-child { margin-bottom: 0; }
 .xrb-sidebar-list > button.xrb-add-action { margin: 0; }
