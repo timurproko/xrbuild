@@ -126,7 +126,7 @@ for (const late of [false, true]) test(`the real Apps Hands dialog adds Smoothin
 
 // Intent: two quick picks from a saved preset keep both layers (the captain asked for quick picks not to lose the first).
 // Review of the layer stack: a preset chosen while the reads that follow an earlier save are still out must be the last thing the dialog adopts.
-for (const held of [false, true]) test(`choosing a preset in the Apps Hands dialog ${held ? 'and picking a layer before the chosen preset shows takes no edit' : 'while the reads after an earlier save are out leaves the chosen preset on screen'}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Apps Hands dialog ${mode === 'retry' ? 'and pressing Retry on a failed save before the chosen preset shows queues no write' : mode === 'held' ? 'and picking a layer before the chosen preset shows takes no edit' : 'while the reads after an earlier save are out leaves the chosen preset on screen'}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const { app, workspace } = await start(t, 'layers-apps-choice', async w => {
     const dir = path.join(w, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));
@@ -147,11 +147,19 @@ for (const held of [false, true]) test(`choosing a preset in the Apps Hands dial
     await waitFor('dialog open', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]') && !document.querySelector('.hands-adjust-body.is-loading')`));
     await evaluate(`document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]').click()`);
     await waitFor('picker', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] #hands-layer-value')`));
+    const held = mode !== 'plain';
     await slowSaves(evaluate);
     // The reads of the app's Custom values are the slow ones, so a choice made meanwhile reads faster and would be overtaken by them.
     await evaluate(`window.readDelay = url => url.includes('/presets') ? 200 : url.includes(${JSON.stringify(encodeURIComponent(showcase.selected))}) ? ${held ? 3500 : 200} : ${held ? 200 : 4500}`);
-    await pick(evaluate, 'Skeleton: Smoothing');
-    await waitFor('first save answered', () => evaluate(`(window.writesDone ?? 0) >= 1`));
+    if (mode === 'retry') {
+      // The first save fails, which raises the Retry alert; the later reads are slow as after any save.
+      await evaluate(`(() => { const inner = window.fetch; window.wroteOnce = true; window.failedOnce = false; window.fetch = (url, init) => String(url).startsWith('/api/hands') && init?.method && init.method !== 'GET' && !window.failedOnce ? (window.failedOnce = true, Promise.reject(new Error('offline'))) : inner(url, init); })()`);
+      await pick(evaluate, 'Skeleton: Smoothing');
+      await waitFor('Retry alert', () => evaluate(`!!document.querySelector('.xrb-toast-actions button')`));
+    } else {
+      await pick(evaluate, 'Skeleton: Smoothing');
+      await waitFor('first save answered', () => evaluate(`(window.writesDone ?? 0) >= 1`));
+    }
     await sleep(300);
     // The first save has been answered: the dialog is now reading the app's Custom values, slowly. Choose Showcase meanwhile.
     const showcaseRow = `.hands-adjust-dialog[open] [data-preset-id=${JSON.stringify(showcase.selected)}]`;
@@ -159,7 +167,15 @@ for (const held of [false, true]) test(`choosing a preset in the Apps Hands dial
     await waitFor('Showcase offered', () => evaluate(`!!document.querySelector(${JSON.stringify(showcaseRow)})`));
     await evaluate(`document.querySelector(${JSON.stringify(showcaseRow)}).click()`);
     // While the chosen preset's reads are held the old layer controls are still on screen: a pick now must take no edit.
-    if (held) { await sleep(600); await pick(evaluate, 'Skeleton: Constraints'); }
+    if (mode === 'held') { await sleep(600); await pick(evaluate, 'Skeleton: Constraints'); }
+    if (mode === 'retry') {
+      await sleep(600);
+      const before = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);
+      await evaluate(`[...document.querySelectorAll('.xrb-toast-actions button')].find(b => b.textContent === 'Retry').click()`);
+      await sleep(1500);
+      assert.equal(await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`), before, 'Retry during the switch queued no write');
+      assert.equal(await evaluate(`!!document.querySelector('.xrb-toast-actions button')`), true, 'the alert stays up while the preset is being chosen');
+    }
     await sleep(7000);
     assert.equal(await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-hands-adjust-preset]').textContent.trim()`), 'Showcase', 'the dialog names the chosen preset');
     const menu = await openMenu(evaluate);
@@ -167,7 +183,7 @@ for (const held of [false, true]) test(`choosing a preset in the Apps Hands dial
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
   const own = (await library(workspace)).presets.find((p: any) => p.owner === 'sample');
-  assert.deepEqual((own?.correction?.layers ?? []).map((l: any) => l.key.id), ['experimental-refiner'], "the pick made during the switch wrote nothing into the app's own values");
+  assert.deepEqual((own?.correction?.layers ?? []).map((l: any) => l.key.id), mode === 'retry' ? [] : ['experimental-refiner'], "nothing made during the switch was written into the app's own values");
 });
 
 for (const late of [false, true]) test(`two quick layer picks${late ? ', the second during the reads after the first save,' : ''} from a saved preset on the real Hands page keep both layers`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

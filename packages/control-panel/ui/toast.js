@@ -47,7 +47,8 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
       const button = doc.createElement('button'); button.type = 'button'; button.className = 'small'; button.textContent = action.label.slice(0, 32);
       // An action that writes to the panel joins panel-away.js's pause (tooltip, no press) instead of closing the alert.
       if (action.sendsToPanel) button.setAttribute('data-sends-to-panel', '');
-      button.addEventListener('click', () => { handle.close(); if (action.onClick) action.onClick(); else doc.defaultView.location.assign(action.href); });
+      // `holdWhile` keeps the alert up and presses nothing while it answers true (a preset is being chosen).
+      button.addEventListener('click', () => { if (action.holdWhile?.()) return; handle.close(); if (action.onClick) action.onClick(); else doc.defaultView.location.assign(action.href); });
       row.append(button);
     }
     body.append(row);

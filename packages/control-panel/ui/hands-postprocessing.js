@@ -74,7 +74,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       shownProblem = key;
       if (!problem) closeToast(toastId);
       else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
-        { label: 'Retry', sendsToPanel: true, onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
+        { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
     }
     discard.hidden = !conflict; discard.disabled = busy;
     renderRuntime();
@@ -338,7 +338,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     return success;
   }
   function retrySave() {
-    if (busy || disposed || away()) return;
+    if (busy || disposed || paused()) return;
     if (conflict) {
       for (const name of conflict.keys) {
         const edit = edits.get(name); if (!edit) continue;
@@ -409,7 +409,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const current = conflict.current;
     for (const name of conflict.keys) edits.delete(name);
     // Use saved resolves the local conflict; other pending edits wait for a fresh action once the panel is back.
-    failure = conflict = null; incorporate(current); if (!away()) void flush();
+    failure = conflict = null; incorporate(current); if (!paused()) void flush();
   });
   on(document.defaultView, 'beforeunload', event => { if (edits.size || busy) { event.preventDefault(); event.returnValue = ''; } });
   const timer = pollMs ? setInterval(() => { void read(); }, pollMs) : null;
