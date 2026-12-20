@@ -9,6 +9,7 @@
 - [x] Consolidate list sections, project rows, warnings and unregistered rows into one React tree.
 - [x] Draw the sidebar shell and footer through a single React root.
 - [x] Handle inventory tabs and search input, including Escape and Enter, in React.
+- [x] Handle project selection, context menus and project creation actions in React.
 - [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
 - [ ] Verify list, search, archive, reorder and recovery in Chrome.
 

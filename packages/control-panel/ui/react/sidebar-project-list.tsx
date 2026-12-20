@@ -1,16 +1,19 @@
+import type { MouseEvent } from 'react';
+
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' | 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null };
 type Section = { name: string; index: number; rows: ProjectRow[] };
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
+export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onCreateManifest: (id: string) => void };
 
 function Empty({ text }: { text: string }) {
   return <div className="empty-note xrb-sidebar-list-empty ">{text}</div>;
 }
 
-function Project({ row }: { row: ProjectRow }) {
+function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions }) {
   const { pill, publication } = row;
-  return <button type="button" className={`xrb-sidebar-list-item xrb-focus-inset xrb-sidebar-list-item--details proj ${row.kind} ${row.selected ? 'selected' : ''}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined}>
+  return <button type="button" className={`xrb-sidebar-list-item xrb-focus-inset xrb-sidebar-list-item--details proj ${row.kind} ${row.selected ? 'selected' : ''}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)}>
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
     <div className="text"><div className="name">{row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
@@ -19,19 +22,19 @@ function Project({ row }: { row: ProjectRow }) {
   </button>;
 }
 
-function ProjectSection({ section }: { section: Section }) {
+function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {
   return <section className="xrb-sidebar-list-section sec" data-sec={section.index}>
     <h2 className="xrb-sidebar-list-label sec-head" data-tooltip="Double-click to rename"><span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span></h2>
-    <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} />) : <Empty text="Drag projects here." />}</div>
+    <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
   </section>;
 }
 
-export function SidebarProjectList({ body, problems }: { body: Body; problems: string[] }) {
+export function SidebarProjectList({ body, problems, actions }: { body: Body; problems: string[]; actions: ProjectActions }) {
   return <>
     {problems.map((problem, index) => <div key={index} className="empty-note xrb-sidebar-list-empty errors" role="alert">{problem}</div>)}
-    {body.kind === 'empty' ? <Empty text={body.text} /> : body.kind === 'rows' ? body.rows.map(row => <Project key={row.id} row={row} />) : <>
-      {body.sections.map(section => <ProjectSection key={section.index} section={section} />)}
-      {body.unregistered.length ? <section className="xrb-sidebar-list-section "><h2 className="xrb-sidebar-list-label "><span className="xrb-sidebar-list-label-text ">Without manifest</span></h2><div className="xrb-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id}>Create manifest</button></div>)}</div></section> : null}
+    {body.kind === 'empty' ? <Empty text={body.text} /> : body.kind === 'rows' ? body.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <>
+      {body.sections.map(section => <ProjectSection key={section.index} section={section} actions={actions} />)}
+      {body.unregistered.length ? <section className="xrb-sidebar-list-section "><h2 className="xrb-sidebar-list-label "><span className="xrb-sidebar-list-label-text ">Without manifest</span></h2><div className="xrb-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id} onClick={() => actions.onCreateManifest(id)}>Create manifest</button></div>)}</div></section> : null}
     </>}
   </>;
 }

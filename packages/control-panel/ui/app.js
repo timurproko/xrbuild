@@ -898,6 +898,28 @@ function watchProjectFooter(nav, list, footer) {
   };
 }
 
+function selectProject(id) {
+  const changedProject = state.selected !== id;
+  state.selected = id;
+  const project = selected();
+  if (changedProject && project?.packaging?.setupSupported) void refreshPackageSetup(project).catch(report);
+  // A hit from the other list switches the view, so closing the search shows it in place.
+  const view = state.archived.some((p) => p.id === id) ? 'archive' : 'projects';
+  if (view !== state.view) { state.view = view; localStorage.setItem('panel.view', view); }
+  state.fieldErrors = {};
+  localStorage.setItem('panel.selected', state.selected);
+  renderProjects();
+  renderDetail(true);
+  renderRun();
+}
+
+function showProjectMenu(id, event) {
+  const project = allProjects().find((p) => p.id === id);
+  if (!project) return;
+  event.preventDefault();
+  openMenu(event.clientX, event.clientY, project.id);
+}
+
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
   const nav = $('#projects');
@@ -965,7 +987,15 @@ function renderProjects() {
       onSearch: (value) => { state.search = value; renderProjects(); },
       onOpenFirst: () => nav.querySelector('.nav-list .proj')?.click(),
     },
-    body, problems: state.projectProblems, add,
+    body, problems: state.projectProblems, add, onNewProject: action(newProject),
+    actions: {
+      onSelect: selectProject, onMenu: showProjectMenu,
+      onCreateManifest: action(async (id) => {
+        const project = await api('POST', '/api/projects/create', { id });
+        state.selected = project.id;
+        await loadProjects();
+      }),
+    },
   });
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
@@ -973,33 +1003,6 @@ function renderProjects() {
   list.scrollTop = scroll;
   const input = nav.querySelector('.xrb-search-input');
   if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
-  nav.querySelector('#empty-projects')?.addEventListener('click', action(newProject));
-  nav.querySelectorAll('.proj').forEach((b) => b.addEventListener('click', () => {
-    const changedProject = state.selected !== b.dataset.id;
-    state.selected = b.dataset.id;
-    const project = selected();
-    if (changedProject && project?.packaging?.setupSupported) void refreshPackageSetup(project).catch(report);
-    // A hit from the other list switches the view, so closing the search shows it in place.
-    const view = state.archived.some((p) => p.id === b.dataset.id) ? 'archive' : 'projects';
-    if (view !== state.view) { state.view = view; localStorage.setItem('panel.view', view); }
-    state.fieldErrors = {};
-    localStorage.setItem('panel.selected', state.selected);
-    renderProjects();
-    renderDetail(true);
-    renderRun();
-  }));
-  nav.querySelectorAll('.proj').forEach((b) => b.addEventListener('contextmenu', (e) => {
-    const p = allProjects().find((x) => x.id === b.dataset.id);
-    if (!p) return;
-    e.preventDefault();
-    openMenu(e.clientX, e.clientY, p.id);
-  }));
-  nav.querySelector('#new-project')?.addEventListener('click', action(newProject));
-  nav.querySelectorAll('[data-create]').forEach((b) => b.addEventListener('click', action(async () => {
-    const p = await api('POST', '/api/projects/create', { id: b.dataset.create });
-    state.selected = p.id;
-    await loadProjects();
-  })));
   if (!searching) wireInventoryDrag(nav);
   if (!archive && !searching) wireSections(nav);
 }

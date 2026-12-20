@@ -68,6 +68,11 @@ test('Apps sidebar keeps project names and manifest error details while searchin
     assert.equal(await evaluate(`document.querySelector('#projects [data-view="archive"]').getAttribute('aria-selected')`), 'true');
     await evaluate(`document.querySelector('#projects [data-view="projects"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#projects [data-view="projects"]').getAttribute('aria-selected')`), 'true');
+    assert.equal(await evaluate(`!!document.querySelector('#projects .nav-list > #new-project')`), true);
+    await evaluate(`document.querySelector('#new-project').click()`);
+    assert.deepEqual(await evaluate(`({ open: document.querySelector('#ask').open, title: document.querySelector('#ask-title').textContent })`), { open: true, title: 'New project' });
+    await evaluate(`document.querySelector('#ask-cancel').click()`);
+    assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
     await evaluate(`new Promise(resolve => {
       let idleFrames = 0;
       function check() {
