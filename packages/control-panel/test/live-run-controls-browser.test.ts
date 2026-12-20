@@ -41,11 +41,11 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       // The app's live setting writes take a while too, so a project reload can land before them.
       if (/\/(app-rendering|app-cursor|runtime-settings)$/.test(u.pathname) && init?.method === 'PUT') return new Promise(r => setTimeout(r, window.__putDelay ?? 400)).then(() => realFetch(input, init));
       return realFetch(input, init); };` });
-    await navigate(server.url, `!!document.querySelector('nav .proj')`);
+    await navigate(server.url, `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('nav .proj')`);
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
     const run = { ...server.panel.runner.state(), projectId, phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
     (server.panel.runner as any).s = run; server.hub.send('run', run);
-    await until(`!!document.querySelector('input[data-run-param="flat"]') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live controls render');
+    await until(`!!document.querySelector('#act-flat:enabled') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live projection switch accepts input and render scale is present');
     // The page knows the app runs (its next-start settings lock) before the test changes anything.
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
     // Two Space presses before any host reply must both reach the same focused switch.

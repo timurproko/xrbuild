@@ -611,11 +611,18 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
           assert.equal(await evaluate(`${button}.matches(':hover')`), true, `${selector} receives the pointer`);
           return evaluate(`(async () => {
-            const el = ${button}, style = getComputedStyle(el);
-            // Flush the new hover style before waiting for its transitions.
-            void style.backgroundColor;
-            await Promise.all(el.getAnimations().map(animation => animation.finished));
-            return [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
+            // A sidebar redraw can cancel a transition; compare the hovered row's replacement styles, not its canceled promise.
+            while (true) {
+              const current = ${button};
+              if (!current?.matches(':hover')) throw new Error('Sidebar hover was lost');
+              const style = getComputedStyle(current);
+              const colors = [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
+              const pending = current.getAnimations().filter(animation => animation.pending || animation.playState === 'running');
+              if (!pending.length) return colors;
+              await Promise.all(pending.map(animation => animation.finished.catch(error => {
+                if (error?.name !== 'AbortError') throw error;
+              })));
+            }
           })()`);
         };
         assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`), 'solid');

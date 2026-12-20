@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export interface BrowserNavigationState {
@@ -66,8 +67,8 @@ export async function collectBrowserFailure(root: string, request: DiagnosticReq
       return Buffer.from(reply.data, 'base64');
     }),
   ]);
-  await mkdir(root, { recursive: true });
-  const folder = await mkdtemp(path.join(root, 'browser-'));
+  const folder = path.join(root, `browser-${randomUUID()}`);
+  await mkdir(folder, { recursive: true });
   let image: string | null = null;
   let imageError = screenshot.status === 'rejected' ? String(screenshot.reason) : request ? null : 'No open browser target';
   if (screenshot.status === 'fulfilled' && screenshot.value) {
