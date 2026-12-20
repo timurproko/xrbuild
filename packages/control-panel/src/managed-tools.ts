@@ -6,7 +6,7 @@ import { log } from './env.ts';
 import { isManagedTool, readToolLinks, type ManagedToolLink, type ToolLink } from './navigation.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { ServiceRebuildRequired } from './service-artifacts.ts';
-import { containedModule, resolvePluginCatalog } from './extension-catalog.ts';
+import { containedModule, resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 
 export interface WorkspaceToolContext {
@@ -47,18 +47,18 @@ export class ManagedTools {
 
   constructor(options: { core: string; workspace: string; projects: string; port: number; server: () => http.Server; prepare?: () => Promise<void>; available?: () => string | null }) { this.options = options; }
 
-  private async tools(): Promise<ToolLink[]> {
-    if (!this.loaded) this.loaded = readToolLinks(this.options.workspace, this.options.core).catch((error) => {
+  private async tools(prepared?: PluginCatalog): Promise<ToolLink[]> {
+    if (!this.loaded) this.loaded = readToolLinks(this.options.workspace, this.options.core, prepared).catch((error) => {
       this.loadError = error instanceof Error ? error.message : 'Tool configuration is unavailable';
       return [];
     });
     return this.loaded;
   }
 
-  async prepareConfigured(): Promise<void> {
-    const tools = (await this.tools()).filter((tool): tool is ManagedToolLink => isManagedTool(tool));
+  async prepareConfigured(prepared?: PluginCatalog): Promise<void> {
+    const tools = (await this.tools(prepared)).filter((tool): tool is ManagedToolLink => isManagedTool(tool));
     if (!tools.length) return;
-    for (const tool of tools) this.start(this.runtime(tool));
+    for (const tool of tools) this.start(this.runtime(tool), prepared);
     await Promise.all(tools.map((tool) => this.runtime(tool).work));
   }
 
@@ -157,10 +157,10 @@ export class ManagedTools {
     return runtime;
   }
 
-  private async toolModule(tool: ManagedToolLink): Promise<{ file: string; modified: number; size: number; context?: PluginServiceContext }> {
+  private async toolModule(tool: ManagedToolLink, prepared?: PluginCatalog): Promise<{ file: string; modified: number; size: number; context?: PluginServiceContext }> {
     let file: string, context: PluginServiceContext | undefined;
     if (tool.owner) {
-      const catalog = await resolvePluginCatalog(this.options.workspace, this.options.core);
+      const catalog = prepared ?? await resolvePluginCatalog(this.options.workspace, this.options.core);
       const plugin = catalog.selected.find(plugin => plugin.key === tool.owner!.key && plugin.sourceRoot === tool.owner!.root);
       if (!plugin) throw new Error('Managed tool plugin is no longer selected');
       const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, tool.owner.module, this.options.workspace, this.options.core, catalog);
@@ -175,7 +175,7 @@ export class ManagedTools {
     return JSON.stringify([value.file, value.modified, value.size, value.context?.runtimeRoot ?? null, value.context?.config?.values ?? null]);
   }
 
-  private start(runtime: Runtime): void {
+  private start(runtime: Runtime, prepared?: PluginCatalog): void {
     if (this.closing || this.pluginRestartRequired || this.options.available?.() || runtime.sourceChanged || runtime.state === 'starting' || runtime.state === 'ready') return;
     runtime.state = 'starting';
     runtime.error = '';
@@ -184,7 +184,7 @@ export class ManagedTools {
       try {
         // A bundled tool must not install the user's/private package workspace as a dependency side effect.
         if (!runtime.tool.owner?.key.startsWith('bundled:')) await this.prepare();
-        const resolved = await this.toolModule(runtime.tool), { file, modified, context } = resolved;
+        const resolved = await this.toolModule(runtime.tool, prepared), { file, modified, context } = resolved;
         runtime.identity = this.moduleIdentity(resolved);
         const loaded = await import(`${pathToFileURL(file).href}?xrbTool=${modified}-${resolved.size}`) as WorkspaceToolModule;
         if (typeof loaded.createWorkspaceTool !== 'function') throw new Error('Managed tool module must export createWorkspaceTool(context)');
