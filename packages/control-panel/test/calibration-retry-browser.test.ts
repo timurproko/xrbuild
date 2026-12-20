@@ -15,7 +15,11 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
   try { await withBrowser(async browser => {
     const until = async (expression: string) => {
       for (let i = 0; i < 100; i++) { if (await browser.evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
-      assert.fail(`Timed out: ${expression}`);
+      const state = await browser.evaluate(`({ views:sessionStorage.views, builds:sessionStorage.builds, recovered:sessionStorage.recovered,
+        pending:!!document.querySelector('[data-page-pending]'), visible:document.getElementById('calibration-root')?.hidden===false,
+        status:document.getElementById('cal-capture-status')?.textContent,
+        toasts:[...document.querySelectorAll('.xrb-toast:not([data-leaving])')].map(toast=>toast.innerText) })`);
+      assert.fail(`Timed out: ${expression}\n${JSON.stringify(state)}`);
     };
     const shot = async (name: string) => {
       if (!process.env.XRB_PROOF_DIR) return;
@@ -52,7 +56,7 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
     await shot('retry-first-build-failed');
     await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
     await until('Number(sessionStorage.builds)===2');
-    await until("Number(sessionStorage.views)===2 && document.getElementById('cal-connect')?.disabled === false && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])') && document.getElementById('calibration-loading')?.hidden === true");
+    await until("Number(sessionStorage.views)===2 && document.getElementById('calibration-root')?.hidden === false && !document.querySelector('[data-page-pending]') && document.getElementById('cal-connect')?.disabled === false && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])') && document.getElementById('calibration-loading')?.hidden === true");
     assert.equal(await browser.evaluate('Number(sessionStorage.builds)'), 2);
     assert.equal(await browser.evaluate('sessionStorage.recovered'), 'yes');
     assert.equal(await browser.evaluate('location.pathname'), '/calibration/');

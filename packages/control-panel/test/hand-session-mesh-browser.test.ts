@@ -65,7 +65,16 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
       for (let i = 0; i < 100 && !await evaluate(`v.meshState?.drawingGeneration !== null && v.meshState?.phase === 'Ready'`); i++) await sleep(20);
       assert.equal(await evaluate(`v.meshStatus`), 'Running');
       const input = await evaluate(`meshFrames.find(f=>f.hands.length)?.hands[0]`), pose = await evaluate(`v.currentHands[0]`);
-      assert.deepEqual(input.keypoints, pose.keypoints); assert.equal(input.keypoints[0][0], .02);
+      // The mesh request and viewer read sample different moments of the same stationary pose; interpolation can round differently.
+      assert.equal(input.keypoints.length, 21); assert.equal(pose.keypoints.length, 21);
+      for (let joint = 0; joint < 21; joint++) {
+        assert.equal(input.keypoints[joint].length, 3); assert.equal(pose.keypoints[joint].length, 3);
+        for (let axis = 0; axis < 3; axis++) {
+          assert.ok(Math.abs(input.keypoints[joint][axis] - pose.keypoints[joint][axis]) < 1e-12,
+            `mesh and viewer agree within 1 pm on joint ${joint}, axis ${axis}`);
+        }
+      }
+      assert.equal(input.keypoints[0][0], .02);
       assert.equal(input.observations.confidence.length, 21); assert.equal(await evaluate(`v.active`), true);
       run.configure(plugin, { vertices: 9 }, 'changed');
       for (let i = 0; i < 100 && await evaluate(`v.meshState?.appliedGeneration`) !== 2; i++) await sleep(20);

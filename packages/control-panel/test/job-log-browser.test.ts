@@ -6,7 +6,7 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('all progress states copy full retained job logs at the same top-right position as Jobs', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('progress and Jobs copy full retained logs, while failed Update copies its error details', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const root=path.resolve(import.meta.dirname,'../../..');
   const workspace=await temporaryDirectory(t,{prefix:'job-copy'}),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
   onTeardown(t,()=>panel.close());
@@ -28,12 +28,21 @@ test('all progress states copy full retained job logs at the same top-right posi
         window.copyProgress=rebuildProgressDialog();copyProgress.setLogReader((job,fallback)=>readJobLog(location.origin,job,fallback));
       })()`);
       for(const kind of ['host-rebuild','update','desktop-setup','run','preview-run'])for(const state of ['running','done','failed']){
-        await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},kind:'${kind}',state:'${state}',error:'Compile failed.',lines:${JSON.stringify(lines.slice(-200))}})`);
-        const geometry=await evaluate(`(()=>{const button=document.querySelector('[data-xrb-rebuild-copy]').getBoundingClientRect(),box=document.querySelector('[data-xrb-rebuild-output]').getBoundingClientRect();return {top:button.top-box.top,right:box.right-button.right,shown:!document.querySelector('[data-xrb-rebuild-copy]').hidden};})()`);
-        assert.deepEqual(geometry,{top:4,right:6,shown:true});
-        await evaluate(`document.querySelector('[data-xrb-rebuild-copy]').click()`);
+        const failedUpdate=kind==='update'&&state==='failed';
+        const result=failedUpdate?{repositories:[{role:'core',state:'failed',step:'fetch',error:'Remote repository is unavailable.'}]}:undefined;
+        await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},kind:'${kind}',state:'${state}',error:'Compile failed.',lines:${JSON.stringify(lines.slice(-200))},result:${JSON.stringify(result)}})`);
+        const copy=failedUpdate?'[data-error-copy]':'[data-xrb-rebuild-copy]';
+        const output=failedUpdate?'[data-error-details]':'[data-xrb-rebuild-output]';
+        if(failedUpdate){
+          assert.equal(await evaluate(`copyProgress.element.open`),false);
+          assert.equal(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent`),'Update needs attention');
+        }
+        const geometry=await evaluate(`(()=>{const control=document.querySelector('${copy}'),button=control.getBoundingClientRect(),box=document.querySelector('${output}').getBoundingClientRect();return {top:button.top-box.top,right:box.right-button.right,shown:!control.hidden};})()`);
+        assert.deepEqual(geometry,{top:4,right:6,shown:true},`${kind}/${state}: Copy is at the top right`);
+        await evaluate(`document.querySelector('${copy}').click()`);
         for(let n=0;n<100&&await evaluate('copiedLog')===null;n++)await sleep(20);
-        assert.equal(await evaluate('copiedLog'),lines.join('\n'),`${kind}/${state}: full log, not 20/200-line tail`);
+        assert.equal(await evaluate('copiedLog'),failedUpdate?'Core: unknown → unknown; Remote repository is unavailable.':lines.join('\n'),`${kind}/${state}: copy the full text for the visible dialog`);
+        if(failedUpdate)await evaluate(`document.querySelector('[data-error-close]').click()`);
       }
       await evaluate(`copyProgress.show(null,'The job could not start: network unavailable.');document.querySelector('[data-xrb-rebuild-copy]').click()`);
       for(let n=0;n<50&&!String(await evaluate('copiedLog')).includes('could not start');n++)await sleep(20);

@@ -19,15 +19,16 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     const pageBar = `.xrb-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]`;
+    const appsCards = '#detail .workflow-host > .card, #detail .component-settings-card';
     const measure = (design: boolean) => evaluate(`(()=>{
-      const header=document.querySelector('.xrb-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#states' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.component-catalog > .xrb-card' : '#detail > .card'}')],first=document.querySelector('${design ? '.component-catalog > .xrb-card' : '#detail > .card'}');
+      const header=document.querySelector('.xrb-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#states' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.component-catalog > .xrb-card' : appsCards}')],first=cards[0];
       const sh=sidebar.firstElementChild,style=getComputedStyle(layout),h=header.getBoundingClientRect(),r=layout.getBoundingClientRect(),s=sidebar.getBoundingClientRect(),card=first.getBoundingClientRect(),cs=getComputedStyle(first),a=cards[0].getBoundingClientRect(),b=cards[1].getBoundingClientRect(),bar=document.querySelector('${pageBar}').getBoundingClientRect();
       return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,shared:layout.classList.contains('xrb-workspace-grid')&&sidebar.classList.contains('xrb-workspace-sidebar')};
     })()`);
     for (const width of [1900, 1280, 900, 390]) for (const theme of ['light', 'dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
-      await navigate(panel.url, `!!document.querySelector('#settings')`);
-      await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#activity-jobs-tab').click();const filler=document.createElement('div');filler.style.height='1200px';document.body.append(filler);scrollTo(0,0)`);
+      await navigate(panel.url, `document.querySelectorAll('${appsCards}').length >= 2`);
+      await evaluate(`window.xrbTheme.set('${theme}');document.xrbConsole.hide();const filler=document.createElement('div');filler.style.height='1200px';document.body.append(filler);scrollTo(0,0)`);
       await until(`!!document.querySelector('${pageBar}')`);
       const apps = await measure(false);
       await navigate(`${panel.url}design?case=main&state=all`, `document.querySelector('#design-main')?.dataset.fixtureReady==='true'&&!document.querySelector('[data-page-pending]')`);

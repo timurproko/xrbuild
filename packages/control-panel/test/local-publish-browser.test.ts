@@ -66,6 +66,11 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       assert.deepEqual(await evaluate(`(a => a && [a.href, a.target, !!a.dataset.tooltip, a.tabIndex])(document.querySelector('#publication-live-list .publication-live-link'))`), [live, '_blank', true, 0], 'the Live list opens the live app in a new tab');
       assert.equal(await evaluate(`[...document.querySelectorAll('a[href^="http://127.0.0.1:${localPort}"]')].some(a => !a.closest('#publication-live-list'))`), false, 'the header shows no address');
       assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon');
+      const firstLive = await fetch(live);
+      assert.equal(firstLive.status, 200);
+      const releasedHtml = await firstLive.text();
+      assert.match(releasedHtml, /<meta name="app-version" content="0\.1\.0">/);
+      assert.ok(releasedHtml.includes('<title>Sample</title><p id="app">Sample app</p>'), 'publication carries the sample content');
 
       // A panel restart stops the loopback server. Reloading the page with no job running leaves Publish enabled: the
       // publisher serves the live version again by itself, with no "pending" lock and no failure box.
@@ -73,11 +78,13 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       await navigate(panel.url, `!!document.querySelector('[data-id="sample"]') && !document.body.classList.contains('workspace-pending')`);
       await evaluate(`document.querySelector('[data-id="sample"]').click()`);
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
-      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'after a restart and a reload Publish is enabled');
-      assert.equal(await evaluate(`[...document.querySelectorAll('#detail [aria-busy="true"], .project-actions .xrb-busy-after')].length`), 0, 'nothing is shown busy');
+      const settled = `!document.querySelector('#detail [aria-busy="true"], .project-actions .xrb-busy-after')`;
+      await until(`!!document.querySelector('#act-update:not(:disabled)') && ${settled}`, 'after a restart and a reload Publish is enabled and nothing is shown busy');
       assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed|Not served/.test(document.querySelector('#detail').textContent)`), false, 'no failure box');
       assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.href`), live, 'the Live list links to the live app');
-      assert.equal(await (await fetch(live)).text(), '<!doctype html><title>Sample</title><p id="app">Sample app</p>', 'the live version is served again');
+      const restored = await fetch(live);
+      assert.equal(restored.status, 200);
+      assert.equal(await restored.text(), releasedHtml, 'the same published version is served again');
 
       // Switching to another publisher and back shows no failure from anything earlier.
       const choosePublisher = async (name: string) => {
@@ -89,7 +96,7 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
         await until(`document.querySelector('[name="publication.publisher"]').value === '${name}'`, `${name} is chosen`);
       };
       await choosePublisher('production-web');
-      await sleep(500);
+      await until(settled, 'the other publisher finishes checking');
       assert.equal(await evaluate(`/Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'the other publisher shows no failure');
       await choosePublisher('local-test');
       await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'back on Localhost Publish is enabled');

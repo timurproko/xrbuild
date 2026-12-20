@@ -21,7 +21,10 @@ test('an isolated development snapshot never offers Update, even when a live eve
     try {
       await withBrowser(async ({ send, navigate, evaluate }) => {
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.updateCalls = []; const realFetch = fetch; window.fetch = (input, options = {}) => {
-          if (new URL(input, location.href).pathname === '/api/update' && options.method === 'POST') { updateCalls.push('/api/update'); return Promise.resolve(Response.json({ error: 'Fixture: update not executed' }, { status: 409 })); }
+          const route = new URL(input, location.href).pathname;
+          if (route === '/api/update' && options.method === 'POST') { updateCalls.push(route); return Promise.resolve(Response.json({ error: 'Fixture: update not executed' }, { status: 409 })); }
+          if (route === '/api/panel') return Promise.resolve(Response.json({ outdated: false }));
+          if (route === '/api/host') return Promise.resolve(Response.json({ exists: true }));
           return realFetch(input, options); };` });
         const update = `document.querySelector('.xrb-status-bar [data-status-item="update"]')`;
         await navigate(panel.url, `!!${update}`, { loading: true });

@@ -40,6 +40,8 @@ const palette=`(()=>{const s=getComputedStyle(document.documentElement);return O
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
   const f=await fixture(t);
+  // This case starts an ordinary panel with discovery already settled; the next case tests a late inventory.
+  await f.panel.panel.loadInitialServices();
   await withBrowser(async({navigate,evaluate,send})=>{
     // CSS media changes may precede the JS identity listener on a busy runner.
     // Exercise that ordering deterministically, without delaying explicit Theme actions.
