@@ -959,25 +959,20 @@ function renderProjects() {
   }
   const empty = emptyUserProjectWorkspace();
   showSidebarShell(nav, {
-    tabs: { empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length },
+    tabs: {
+      empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length,
+      onView: (view) => { if (view !== state.view) setView(view); }, onOpenSearch: openSearch, onCloseSearch: closeSearch,
+      onSearch: (value) => { state.search = value; renderProjects(); },
+      onOpenFirst: () => nav.querySelector('.nav-list .proj')?.click(),
+    },
     body, problems: state.projectProblems, add,
   });
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
   list.scrollTop = scroll;
-  nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
-  nav.querySelector('#search-open')?.addEventListener('click', openSearch);
-  nav.querySelector('#search-close')?.addEventListener('click', closeSearch);
   const input = nav.querySelector('.xrb-search-input');
-  if (input) {
-    if (caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
-    input.addEventListener('input', () => { state.search = input.value; renderProjects(); });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
-      if (e.key === 'Enter') nav.querySelector('.nav-list .proj')?.click();  // open the first hit
-    });
-  }
+  if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
   nav.querySelector('#empty-projects')?.addEventListener('click', action(newProject));
   nav.querySelectorAll('.proj').forEach((b) => b.addEventListener('click', () => {
     const changedProject = state.selected !== b.dataset.id;
