@@ -24,10 +24,31 @@ test('Project tools uses More, contains the surface folder first, opens silently
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => { throw Error('No publishing in UI fixture'); } } as any }], problems: [] } as any;
   const broken = path.join(f.workspace, 'projects/unsorted/broken'); await fs.mkdir(broken, { recursive: true }); await fs.writeFile(path.join(broken, 'app.json'), '{');
-  const opened: string[] = []; f.server.panel.openInShell = target => { opened.push(target); };
+  const opened: string[] = [];
+  const refusal = 'Could not open the project folder';
+  let refuseShellOpen = false;
+  t.mock.method(f.server.panel, 'openInShell', (target: string) => {
+    if (refuseShellOpen) throw new Error(refusal);
+    opened.push(target);
+  });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;window.__holdOpen=true;window.__failOpen=false;window.__openCalls=[];window.__openingSeen=false;window.fetch=async(...args)=>{if(String(args[0]).endsWith('/open-folder')&&args[1]?.method==='POST'){window.__openCalls.push({url:String(args[0]),body:args[1].body});if(window.__holdOpen)await new Promise(resolve=>window.__releaseOpen=resolve);if(window.__failOpen)return new Response(JSON.stringify({error:'fixture open refused'}),{status:500,headers:{'content-type':'application/json'}});}return read(...args);};new MutationObserver(()=>{if([...document.querySelectorAll('.xrb-action-pill')].some(p=>p.textContent.includes('Opening')))window.__openingSeen=true;}).observe(document,{subtree:true,childList:true,attributes:true});})()` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetchFromPanel = window.fetch;
+      let holdOpen = true;
+      window.__openingSeen = false;
+      window.fetch = async (...args) => {
+        if (holdOpen && String(args[0]).endsWith('/open-folder') && args[1]?.method === 'POST') {
+          await new Promise(resolve => {
+            window.__releaseOpen = () => { holdOpen = false; resolve(); };
+          });
+        }
+        return fetchFromPanel(...args);
+      };
+      new MutationObserver(() => {
+        if ([...document.querySelectorAll('.xrb-action-pill')].some(p => p.textContent.includes('Opening'))) window.__openingSeen = true;
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    })()` });
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`); await until(`!!document.querySelector('#project-tools') && !!document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]')`);
@@ -58,7 +79,7 @@ test('Project tools uses More, contains the surface folder first, opens silently
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await until(`typeof window.__releaseOpen==='function'`); assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), true);
     assert.equal(await evaluate(`window.__openingSeen`), false, 'no Opening before the reply');
-    await evaluate(`window.__holdOpen=false;window.__releaseOpen()`);
+    await evaluate(`window.__releaseOpen()`);
     for (let i = 0; i < 100 && opened.length < 1; i++) await sleep(20);
     assert.deepEqual(opened, [path.join(f.workspace, 'projects/unsorted/launcher')]);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`); await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected')==='true'`);
@@ -72,10 +93,17 @@ test('Project tools uses More, contains the surface folder first, opens silently
     await send('Emulation.setDeviceMetricsOverride', { width: 760, height: 1100, deviceScaleFactor: 1, mobile: false });
     await openMenu(); await alignment(); await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await evaluate(`document.querySelector('[data-surface="display"]').click()`); await until(`document.querySelector('[data-surface="display"]')?.getAttribute('aria-selected')==='true'`);
-    await evaluate(`window.__failOpen=true`); await openMenu(); await evaluate(`document.querySelector('#open-dir').click()`);
-    await until(`document.querySelector('#ask[open]')?.textContent.includes('fixture open refused')`);
+    refuseShellOpen = true;
+    await openMenu(); await evaluate(`document.querySelector('#open-dir').click()`);
+    // Platform Targets requires normal error feedback without an Opening pill; generic errors use the shared dialog.
+    const errorDialog = 'dialog[data-xrb-error-dialog]:modal';
+    await until(`!!document.querySelector('${errorDialog}')`);
+    assert.equal(await evaluate(`document.querySelector('${errorDialog} [data-error-details]').textContent`), refusal);
     assert.equal(await evaluate(`window.__openingSeen`), false, 'failure still reports normally, without an Opening pill');
-    await evaluate(`document.querySelector('#ask-close').click();window.__failOpen=false;document.querySelector('button.proj[data-id="broken"]').click()`);
+    await evaluate(`document.querySelector('${errorDialog} [data-error-close]').click()`);
+    assert.equal(await evaluate(`!!document.querySelector('${errorDialog}')`), false, 'Close dismisses the folder error');
+    refuseShellOpen = false;
+    await evaluate(`document.querySelector('button.proj[data-id="broken"]').click()`);
     await until(`!!document.querySelector('.project-hero-bare #project-tools')`); await openMenu(); assert.deepEqual(await labels(), ['Open project folder…']);
     await evaluate(`document.querySelector('#open-dir').click()`);
     for (let i = 0; i < 100 && opened.length < 3; i++) await sleep(20);
