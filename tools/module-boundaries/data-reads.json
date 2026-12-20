@@ -195,6 +195,12 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
+    "file": "packages/control-panel/test/hand-mesh-joint-frames.test.ts",
+    "target": "../../../native/packaged-mesh-tests/fixtures/joint-frame-hand.json",
+    "kind": "url",
+    "reason": "Exercise the managed gateway with the same recorded JSON packet as the packaged gateway."
+  },
+  {
     "file": "packages/control-panel/test/hand-mesh-policy.test.ts",
     "target": "../../runtime/src/index.ts",
     "kind": "url",
@@ -205,6 +211,12 @@
     "target": "../../sdk/package.json",
     "kind": "url",
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/hand-session-mesh-browser.test.ts",
+    "target": "../../sdk/test/data/rig-2026-10-08.hands",
+    "kind": "url",
+    "reason": "Replay a measured thumb chain in the Hands viewport to verify relay from the final skeleton."
   },
   {
     "file": "packages/control-panel/test/native-dependencies.test.ts",
@@ -331,6 +343,12 @@
     "target": "../../../native/host/src/hand_profile.h",
     "kind": "url",
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/sdk/test/hand-mesh-joint-frames.test.ts",
+    "target": "../../../native/packaged-mesh-tests/fixtures/joint-frame-hand.json",
+    "kind": "url",
+    "reason": "Use the packaged gateway's recorded JSON packet to test the client wire fields and size."
   },
   {
     "file": "packages/sdk/test/native-shell-fallback.test.ts",
