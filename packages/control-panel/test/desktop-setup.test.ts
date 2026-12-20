@@ -328,9 +328,10 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
   const start = f.server.panel.jobs.start.bind(f.server.panel.jobs);
   (f.server.panel.jobs as any).start = (kind: any, id: any, title: any, work: any, ...rest: any[]) => start(kind, id, title, kind === 'host-rebuild' ? async ctx => { ctx.line('synthetic host build'); f.state.runtime = true; } : work, ...rest);
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    const rebuild = `.xrb-status-bar [data-status-item="rebuild"][data-needed="true"]:not([hidden],[aria-disabled="true"])`;
+    await navigate(f.server.url, `!!document.querySelector(${JSON.stringify(rebuild)})`);
     assert.equal(f.state.calls, 0); await assert.rejects(fs.access(f.storage));
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await evaluate(`document.querySelector(${JSON.stringify(rebuild)}).click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(f.server.panel.jobs.list().length, 0);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-consent]')`), false);

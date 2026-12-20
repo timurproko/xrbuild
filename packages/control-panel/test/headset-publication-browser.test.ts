@@ -58,7 +58,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       const until = async (expression: string, tries = 150) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${expression}: ${await evaluate(`document.querySelector('#detail')?.innerText`)}`); };
       const open = async () => {
         // Build choices come from plugin discovery, not from the presence of the tab button.
-        await navigate(server.url, `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('[data-surface="build"]:enabled')`);
+        await navigate(server.url, `!!document.querySelector('body[data-panel-loaded] [data-surface="build"]:enabled')`);
         if (!await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected') === 'true' && !!document.querySelector('#act-package')`)) {
           await evaluate(`document.querySelector('[data-surface="build"]').click()`);
         }
