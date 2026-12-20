@@ -21,8 +21,10 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * moved to portable-scan-worker.ts unchanged.
  * Verifier 2: binary UNC boundaries can change a native file's path verdict. Track the new Radiance parser
  * alongside its caller so the shared scanner's rule inputs stay covered.
+ * Keep verifier 2 for the UTF-16 alignment fix: copying the same bytes changes no completed verdict,
+ * and an interrupted scan could not record a verdict for reuse.
  */
-const RECORDED = { verifier: 2, files: 'b62ec13c92adb928f1c15fc598065ad8d8db9144b8ec1e54370b16f4a4c108d3' };
+const RECORDED = { verifier: 2, files: '82180acfde6c177f1564c85fe5b0525608038dcc25c0960d5caca22f322ffe60' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');
