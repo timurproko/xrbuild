@@ -148,6 +148,16 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
     return true;
   });
   f.original.panel.onRestart = () => { restarting = true; };
+  const releaseHeld = () => {
+    hold = false;
+    for (const response of held) response.destroy();
+    held.clear();
+  };
+  // Even if the browser callback never reaches its finally, release these sockets before server shutdown waits on them.
+  onTeardown(t, releaseHeld);
+  let checkpoint = 'the initial Apps page';
+  const logInterrupted = () => console.error(`[Update restart fixture] interrupted while waiting for ${checkpoint}`);
+  t.signal.addEventListener('abort', logInterrupted, { once: true });
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(f.url, appsReady);
@@ -156,21 +166,30 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
       await evaluate('window.__updateOldDocument = true');
       await evaluate(olderFiles);
       hold = true;
+      checkpoint = 'Update and the inventory refresh';
       await f.start();
       await until(() => held.size > 0, 'Update job-end event triggered a real GET /api/projects refresh');
+      checkpoint = 'the status-bar restart announcement';
       await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
+      checkpoint = 'the original panel to close';
       const closing = f.original.close();
-      for (const response of held) response.destroy();
+      releaseHeld();
       await closing;
+      checkpoint = 'the browser to report its dropped refresh';
       await until(() => evaluate(`window.failedRefreshes.includes('TypeError')`), 'the in-flight refresh saw a browser network error');
       assert.equal(await evaluate(errorModal), false, 'no generic modal over the Update restart notice');
       assert.equal(await evaluate(`!!${reconnecting}`), false, 'the restart already owns connectivity feedback');
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false, 'no dialog while the panel restarts');
+      checkpoint = 'the replacement Apps page';
       await f.replace();
       await until(() => evaluate(`!window.__updateOldDocument && (${appsReady})`), 'Apps reloaded on the replacement');
       assert.equal(await evaluate(errorModal), false);
+      checkpoint = 'Chrome to close';
     });
-  } finally { for (const response of held) response.destroy(); }
+  } finally {
+    t.signal.removeEventListener('abort', logInterrupted);
+    releaseHeld();
+  }
 });
 
 test('an unexpected Apps refresh disconnect shows reconnecting feedback until the panel answers', options, async t => {
