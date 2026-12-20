@@ -9,7 +9,7 @@ import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
 export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
-import { handsRuntimeRequests } from './hands-runtime-target.js';
+import { handsRuntimeRequests, movedPreset } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
 import { publishDisplay, mountDisplayToggles } from './react/hands/display.tsx';
 import { recorderActions } from './react/hands/recorder.tsx';
@@ -29,16 +29,18 @@ function message(text = '') {
     { label: 'Retry', onClick: () => $('hands-source-retry').click() },
     ...(sourceConflict ? [{ label: 'Use saved', onClick: () => $('hands-source-discard').click() }] : [])] });
 }
+const moved = movedPreset();
 const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
   if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
   // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
-  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+  const sent = moved.request(endpoint, body);
+  const res = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(sent.body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
   // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
   const edited = body?.presetId ?? snapshot?.presetId;
-  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) queueMicrotask(() => void followCustom());
-  return data;
+  if (method !== 'GET' && !sent.redirected && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) { moved.note(edited, 'default'); queueMicrotask(() => void followCustom()); }
+  return moved.answer(data, sent.redirected);
 }
 async function followCustom() {
   await enqueue(async () => {});
@@ -162,6 +164,7 @@ let refreshMeshStyle = () => {};
 function refreshDrawing(data) {
   const drawing = data.runtime ? data.drawing : null;
   $('hands-display-options').value = drawing ? JSON.stringify(['skeleton', 'mesh'].filter(k => drawing[k])) : stored('xrb.hands.display') || '["skeleton","mesh"]';
+  drawnByApp = appDrawing();
   // The mesh colour belongs to the preset (its appearance), so a running app shows the same skin as this page.
   const appearance = { ...data.appearanceDefaults, ...data.profile?.appearance };
   const linear = appearance.meshColorLinear ?? [.807, .473, .305];
@@ -298,9 +301,13 @@ const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setVi
   } });
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
+// Only the skeleton and mesh choices are the app's drawing; raw and Joint axes are viewer-only, so a toggle that leaves these two alone writes nothing.
+const appDrawing = () => { const value = displayValue(); return JSON.stringify([value.includes('skeleton'), value.includes('mesh')]); };
+let drawnByApp = null;
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
+drawnByApp = appDrawing();
 const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw'), axes: displayAxes && value.includes('axes') }); };
-$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
+$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const drawing = appDrawing(); if (drawing === drawnByApp) return; drawnByApp = drawing; const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
 let displayLayer, displayAxes = false, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
@@ -363,6 +370,7 @@ const { correction, constraints, mesh: postprocessing } = mountHandLayers($('han
   }),
 } });
 async function reloadPreset(data = null) {
+  moved.clear();
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
   const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);

@@ -1866,16 +1866,18 @@ async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
     // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
+    const sent = moved.request(endpoint, body);
+    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
     // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
-    if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
-    return data;
+    if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; moved.note(body?.presetId ?? presetId, custom); queueMicrotask(() => void followCustom(custom)); }
+    return moved.answer(data, sent.redirected);
   };
   const request = handsRuntimeRequests(send);
   // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
@@ -1885,7 +1887,7 @@ async function openHandsAdjust(presetId, presetName) {
   async function usePreset(id, name, { save = true } = {}) {
     // The dialog shows the chosen values at once; the app's choice saves alongside.
     const saving = save ? saveAppHandPreset(projectId, id) : null;
-    presetId = id;
+    presetId = id; moved.clear();
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
     editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });

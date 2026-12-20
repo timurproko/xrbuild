@@ -76,6 +76,13 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     await toggle(1, true); assert.equal(sent.at(-1).drawing.mesh, true);
     await toggle(0, false); assert.equal(sent.at(-1).drawing.mesh, true); assert.equal(sent.at(-1).drawing.skeleton, false);
     assert.equal(await evaluate(`localStorage.getItem('xrb.hands.display')`), '["skeleton","mesh"]');
+    // Joint axes (like Raw) only changes the viewer: the Display change it fires must not post a drawing update to the running app.
+    const sentBeforeAxes = sent.length;
+    for (const next of ['[\"mesh\",\"axes\"]', '[\"mesh\"]']) {
+      await evaluate(`(() => { const o = document.getElementById('hands-display-options'); o.value = '${next}'; o.dispatchEvent(new Event('change')); })()`);
+      await sleep(300);
+    }
+    assert.equal(sent.length, sentBeforeAxes, 'a viewer-only Display change sends nothing to the running app');
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.x"]');e.value='32';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.dirty==='false' && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
     assert.equal(panel.liveHands.envelope.profile.offsetMm.x, 32);

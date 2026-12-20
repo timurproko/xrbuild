@@ -32,18 +32,31 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView === 'ready'`);
-      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
+      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.writes=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));else if(init?.method&&init.method!=='GET')writes.push(init.method+' '+url);return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
       const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
       await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'axes-mesh',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
       for (let i = 0; i < 200 && !(await evaluate(`v.meshStatus === 'Running' && meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`)); i++) await sleep(25);
       assert.equal(await evaluate(`v.meshStatus`), 'Running');
       const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
-      const sentOf = () => evaluate(`JSON.stringify(meshFrames.filter(f=>f.hands.length).at(-1).hands.map(h=>({k:h.keypoints,j:h.jointFrames})))`);
-      const off = await shot(), sentOff = await sentOf();
-      await evaluate(`v.setDisplay({axes:true})`);
-      const on = await shot(), sentOn = await sentOf();
+      const sentFrom = (from: number) => evaluate(`JSON.stringify(meshFrames.slice(${from}).filter(f=>f.hands.length).at(-1)?.hands.map(h=>({k:h.keypoints,j:h.jointFrames})) ?? null)`);
+      const axesBox = `[...document.querySelectorAll('#hands-display-choices label')].find(l => l.textContent.includes('Joint axes'))?.querySelector('input')`;
+      // Add Constraints the way a person does, so the Display card offers the Joint axes row.
+      await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+      for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#hands-layer-picker .dropdown-btn')`)); i++) await sleep(50);
+      await evaluate(`document.querySelector('#hands-layer-picker .dropdown-btn').click()`);
+      await sleep(300);
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === 'Skeleton: Constraints').click()`);
+      for (let i = 0; i < 100 && !(await evaluate(`!!(${axesBox})`)); i++) await sleep(50);
+      assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Display card offers Joint axes while Constraints runs');
+      const off = await shot(), before = await evaluate(`meshFrames.length`), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
+      await evaluate(`(${axesBox}).click()`);
+      const on = await shot();
+      assert.equal(await evaluate(`(${axesBox}).checked`), true, 'the checkbox is ticked');
       assert.equal(await evaluate(`v.meshStatus`), 'Running', 'the mesh keeps running');
       assert.notEqual(off, on, 'the preview draws the axes');
+      assert.equal(await evaluate(`writes.length`), writesBefore, 'ticking Joint axes writes nothing to the panel, so a running app is not told');
+      const sentOn = await sentFrom(before);
+      assert.notEqual(sentOn, null, 'the mesh was sent a new frame after the click');
       assert.equal(sentOn, sentOff, 'the mesh receives the same keypoints and joint frames with Joint axes on');
       if (process.env.XRB_PROOF_DIR) {
         await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });

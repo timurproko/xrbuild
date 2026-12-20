@@ -11,3 +11,22 @@ export function handsRuntimeRequests(send) {
     return send(method, body, endpoint);
   };
 }
+
+/** The server moves the first edit of a saved preset into Custom, so a request queued behind that edit still names the saved
+ * preset and would copy its values over the edit. Until the editors reload, send such requests to Custom and answer them
+ * under the saved preset's id, which is the id each editor captured when its action started. */
+export function movedPreset() {
+  let move = null;
+  const named = id => move && id === move.from ? move.to : id;
+  return {
+    note(from, to) { move = { from, to }; },
+    clear() { move = null; },
+    request(endpoint, body) {
+      const url = new URL(endpoint, 'http://panel.local'), id = url.searchParams.get('presetId');
+      const redirected = !!move && (id === move.from || body?.presetId === move.from);
+      if (id) url.searchParams.set('presetId', named(id));
+      return { redirected, endpoint: `${url.pathname}${url.search}`, body: body?.presetId ? { ...body, presetId: named(body.presetId) } : body };
+    },
+    answer(data, redirected) { return redirected && data && typeof data === 'object' ? { ...data, presetId: move?.from ?? data.presetId } : data; },
+  };
+}
