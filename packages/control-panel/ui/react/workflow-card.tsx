@@ -34,9 +34,16 @@ function BusyAfter({ label }: { label: string }) {
 }
 
 function TextField({ label, name, value, className, id, disabled, readOnly, title, error, autoComplete }: TextFieldModel) {
+  const input = useRef<HTMLInputElement>(null);
+  // A field's value is saved as it is edited, so a redraw in place shows the saved one again unless the field is being typed in.
+  // defaultValue alone leaves a value that was set by hand untouched.
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (element && document.activeElement !== element && element.value !== (value ?? '')) element.value = value ?? '';
+  }, [value]);
   return (
     <Field label={label} error={error}>
-      <input name={name} id={id} className={className} defaultValue={value} aria-invalid={error ? true : undefined} disabled={disabled}
+      <input ref={input} name={name} id={id} className={className} defaultValue={value} aria-invalid={error ? true : undefined} disabled={disabled}
         readOnly={readOnly} aria-disabled={readOnly ? true : undefined} autoComplete={autoComplete} {...tip(title)} />
     </Field>
   );

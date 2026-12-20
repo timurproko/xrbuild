@@ -4623,7 +4623,12 @@ async function saveSettings(p, form, changedName, field = null) {
     status: switchingPublisher ? destination?.status ?? null : previousPublication?.status ?? null,
   } : null;
   const clearPublicationSave = () => {
-    if (publicationSave && state.savingPublication.get(p.id) === publicationSave) state.savingPublication.delete(p.id);
+    if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
+      state.savingPublication.delete(p.id);
+      // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
+      // so the card is drawn unlocked here.
+      if (selected()?.id === p.id) renderDetail();
+    }
   };
   if (publicationSave) {
     state.publicationJobViews.delete(p.id);
