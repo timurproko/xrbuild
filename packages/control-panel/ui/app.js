@@ -18,6 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
+import { mountDisplayMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1371,8 +1372,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
 
-$('#display-menu').addEventListener('click', action(async (e) => {
-  if (e.target.closest('button')?.dataset.act !== 'refresh-displays') return;
+mountDisplayMenu($('#display-menu'), action(async () => {
   const menu = $('#display-menu');
   const p = allProjects().find((project) => project.id === menu.dataset.project);
   closeMenu();
