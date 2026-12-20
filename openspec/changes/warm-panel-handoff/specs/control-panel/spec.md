@@ -53,12 +53,13 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 - **WHEN** Restart is confirmed while an app or other work is active
 - **THEN** the panel stops confirmed runtime-file work at its safe write boundary and waits for cleanup before preparing
 - **AND** saves already committed remain intact, while confirmed apps and live hand sessions stop at the switch
-- **AND** Restart is refused during in-place installs or plugin setup without a safe commit boundary
+- **AND** an in-place install or plugin setup without a safe commit boundary continues while the old panel serves, and preparation starts automatically after it finishes successfully
 
 #### Scenario: The old worker still serves during preparation
 - **WHEN** a warm restart is pending and the old worker has not locked the transfer
 - **THEN** the page keeps its sending controls and treats a preparing old worker's response as restart progress
-- **AND** Update, Rebuild and changes to replacement inputs are refused; newly admitted work holds transfer until it ends or a later Restart confirms it
+- **AND** Update, Rebuild and changes to replacement inputs are refused; project settings read on demand can still be saved
+- **AND** newly admitted work holds transfer until it ends or a later Restart confirms it from the same page
 - **AND** the reload label appears only when the panel begins transferring or the page detects the replacement
 
 #### Scenario: Front code changed

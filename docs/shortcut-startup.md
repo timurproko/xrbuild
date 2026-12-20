@@ -22,9 +22,10 @@ Restart prepares a replacement without opening plugin services while the current
 requests and releases the old worker's services before activating the replacement. A preparation failure leaves the
 current panel available and shows the existing Restart failed notice. Update, Rebuild and changes to runtime files
 wait during preparation; ordinary work can continue and holds the switch. A confirmed Restart cancels runtime-file work
-at a safe boundary before preparation; already committed saves stay intact. Restart waits for in-place installs and
-plugin setup that cannot safely be interrupted. Other confirmed work and live hand sessions stop at the switch. When a loaded front file changes, Restart closes the front and silently launches a fresh process
-instead. Quit closes the front and its workers. During a warm handoff the front retains the public process identity used
+at a safe boundary before preparation; already committed saves stay intact. If an in-place install or plugin setup is
+running, Restart is accepted and starts preparing automatically once setup finishes. Project settings read on demand can
+still be saved. Other confirmed work and live hand sessions stop at the switch. When a loaded front file changes,
+Restart closes the front and silently launches a fresh process instead. Quit closes the front and its workers. During a warm handoff the front retains the public process identity used
 by shortcut and snapshot checks.
 
 ## Scope and prerequisites

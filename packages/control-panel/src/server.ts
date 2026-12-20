@@ -1016,9 +1016,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           assertEditableProject(core, projects, p);
           assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
-          const write = (check?: () => void) => withEmbeddedProjectLock(core, projects, p, async () => {
+          const write = () => withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
-            return saveManifest(p.dir, body.manifest!, writeRevision, check);
+            return saveManifest(p.dir, body.manifest!, writeRevision);
           });
           const r = await (appSettingsChanged ? panel.withAppSettingsWrite(p, write) : write());
           if (r.errors.length) return sendJson(res, 400, { error: 'invalid settings', fields: r.errors });
