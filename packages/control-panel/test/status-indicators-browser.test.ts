@@ -21,7 +21,20 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      document.addEventListener('run-settings-shown', event => {
+        if (event.detail.id === 'viewer') window.viewerRunSettingsShown = true;
+      });
+      const request = window.fetch;
+      window.fetch = async (url, options) => {
+        const response = await request(url, options);
+        if (url === '/api/projects/viewer/portable-run' && options?.method === 'PUT') {
+          window.projectionSaveStatus = response.status;
+        }
+        return response;
+      };
+    ` });
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
     await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]')`);
     // Both indicators shown as they are while a job runs and an unseen error waits.
@@ -39,27 +52,37 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
     assert.ok(Number(look.height) <= Number(look.dot) + 4, `the number is about the dot's size (${look.height} vs ${look.dot})`);
     assert.ok(Math.abs(Number(look.countMid)) <= 1.5 && Math.abs(Number(look.dotMid)) <= 1.5, `both sit on the middle of their label's x-height (${look.countMid}, ${look.dotMid})`);
 
-    // Camera Projection: one trailing mode, on for perspective, off for orthographic.
-    await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
-    await until(`!!document.querySelector('input[data-run-param="flat"]')`, 'the camera switch renders');
     const camera = `document.querySelector('input[data-run-param="flat"]')`;
+    const viewer = `document.querySelector('nav button.proj[data-id="viewer"]')`;
+    const openViewer = async () => {
+      await until(`!!${viewer}`, 'Viewer is listed');
+      await evaluate(`${viewer}.click()`);
+      // The switch can show defaults before the selected project's Run settings are applied, even after panel startup.
+      await until(`document.body.hasAttribute('data-panel-loaded') && window.viewerRunSettingsShown && ${camera}?.disabled === false`,
+        'Viewer Run settings are shown and the camera switch is enabled');
+    };
+    const waitForProjectionSave = async () => {
+      await until(`window.projectionSaveStatus !== undefined`, 'the panel replies to the Camera Projection save');
+      assert.equal(await evaluate('window.projectionSaveStatus'), 200, 'the panel saved Camera Projection');
+    };
     const label = `document.getElementById(${camera}.getAttribute('aria-labelledby'))`;
-    assert.equal(await evaluate(`${label}.textContent`), 'Camera Projection');
     const mode = () => evaluate(`[${camera}.checked, ${camera}.getAttribute('aria-description'), ...[...${camera}.parentElement.querySelectorAll('.xrb-switch-side')].map(e=>e.textContent)]`);
-    // Loading the selected project's settings can replace the label before the hover delay expires.
+
+    await openViewer();
+    assert.equal(await evaluate(`${label}.textContent`), 'Camera Projection');
     await until(`(${label}.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true })),
       document.querySelector('.xrb-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
     assert.equal(await evaluate(`!!${camera}.closest('.xrb-switch-reversed')`), false, 'not mirrored');
     assert.deepEqual(await mode(), [true, 'Perspective', 'Perspective']);
     await evaluate(`${camera}.click()`);
     assert.deepEqual(await mode(), [false, 'Orthographic', 'Orthographic'], 'switch and mode change together');
-    await sleep(600);
+    await waitForProjectionSave();
+
     await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]')`);
-    await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
-    await until(`!!document.querySelector('input[data-run-param="flat"]')`, 'the camera switch renders again');
-    await until(`!${camera}.checked`, 'the saved projection loads');
+    await openViewer();
     assert.deepEqual(await mode(), [false, 'Orthographic', 'Orthographic'], 'off and its mode survive reload');
     await evaluate(`${camera}.click()`);
     assert.deepEqual(await mode(), [true, 'Perspective', 'Perspective']);
+    await waitForProjectionSave();
   });
 });
