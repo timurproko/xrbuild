@@ -60,13 +60,13 @@ test('approved warm handoff keeps the old panel answering while replacement prep
     appSettings: [{ id: 'annotations', label: 'Show annotations', type: 'toggle', default: false }],
   }));
   await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><title>Demo app</title>');
-  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), '{"title":"Station","type":"platform"}');
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), '{"title":"Station","type":"platform","version":"1.0.0"}');
   for (const route of ['/api/update', '/api/host/rebuild']) {
     const response = await post(route, {});
     assert.equal(response.status, 409, route);
     assert.match((await response.json()).error, /wait for the panel restart/i);
   }
-  const refused = await post('/api/plugins/station', { enabled: false }, 'PUT');
+  const refused = await post('/api/plugins/manage/station', { enabled: false }, 'PUT');
   assert.equal(refused.status, 409);
   assert.match((await refused.json()).error, /wait for the panel restart/i);
   assert.deepEqual((await readPluginPrefs(server.panel.workspace)).disabled, []);
