@@ -85,9 +85,18 @@ export class HandMeshRun {
   private watchConsumer() {
     this.later(() => {
       if (this.closed) return;
-      if (performance.now() - this.lastRequest > 2000) this.failRun('mesh view disconnected');
-      else this.watchConsumer();
+      if (performance.now() - this.lastRequest > 2000 && this.data.phase === 'Ready') {
+        this.data.phase = 'Failed'; this.data.reason = 'mesh view disconnected'; this.data.drawingGeneration = null;
+        this.setStatus('Skeleton fallback: mesh view disconnected');
+      }
+      this.watchConsumer();
     }, 1000);
+  }
+  private recoverView(): boolean {
+    if (this.data.phase !== 'Failed' || this.data.reason !== 'mesh view disconnected') return false;
+    this.data.phase = 'Ready'; this.data.reason = null;
+    this.setStatus(this.stage?.ready ? 'Ready; app mesh not started' : 'None');
+    return true;
   }
   async start(plugin: HandMeshPlugin | null, settings: unknown = {}, savedRevision: string | null = null): Promise<MeshRuntime> {
     if (this.descriptor || this.closed) throw new Error('Mesh run already started or stopped');
@@ -142,7 +151,7 @@ export class HandMeshRun {
     if (this.closed || !this.desired) return;
     this.desired.savedRevision = revision; this.data.savedRevision = revision;
   }
-  retry(): void { const d = this.desired; if (d) this.configure(d.plugin, d.values, d.savedRevision, true); }
+  retry(): void { if (this.recoverView()) return; const d = this.desired; if (d) this.configure(d.plugin, d.values, d.savedRevision, true); }
   /** An unavailable saved choice must not leave old mesh masquerading as the new selection. */
   unavailable(savedRevision: string, reason = 'Selected mesh plugin is unavailable'): void {
     this.configure(null, {}, savedRevision, true); this.desired!.failure = reason; this.data.appliedGeneration = null; this.data.phase = 'Failed'; this.data.reason = reason; this.setStatus(`Skeleton fallback: ${reason}`);
@@ -354,6 +363,7 @@ export class HandMeshRun {
     if (req.url !== '/frame' || frame.epoch !== this.epoch || frame.sequence <= this.lastSequence) { res.writeHead(409); res.end(); return; }
     this.lastSequence = frame.sequence; this.lastRequest = performance.now();
     if (this.modernConsumer && (frame.version !== 2 || frame.runId !== this.runId || frame.settingsGeneration !== this.data.requestedGeneration)) { this.headers(res); res.writeHead(204); res.end(); return; }
+    this.recoverView();
     if (!frame.hands.length) this.deliveredGeneration = null;
     this.viewerMaxAgeMs = meshMaxAge(frame);
     this.data.drawingGeneration = this.modernConsumer && frame.hands.length > 0 && performance.now() - this.deliveredAt <= this.viewerMaxAgeMs && frame.drawingGeneration === this.data.appliedGeneration && frame.drawingGeneration === this.deliveredGeneration
