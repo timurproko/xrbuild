@@ -11,7 +11,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
-- **THEN** the page shows only the Reloading automatically… label, then resumes or reloads, without a Something went wrong dialog
+- **THEN** the page shows only the `Reloading...` label, then resumes or reloads, without a Something went wrong dialog
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
