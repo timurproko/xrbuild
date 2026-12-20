@@ -5,14 +5,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HandInput, HandMeshClient } from '@app/runtime/core';
-import { installFramePause } from '../../runtime/src/frame-pause.ts';
-import { readHandsRecording } from '../../runtime/test/recording.ts';
+import { installFramePause, readHandsRecording } from '@app/runtime/testing';
+import { recordingDataRoot } from '@xr-build/sdk/testing';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 
-const sample = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).find(frame => frame.seq === 3634)!;
+const sample = readHandsRecording(fileURLToPath(new URL('rig-2026-10-08.hands', recordingDataRoot))).find(frame => frame.seq === 3634)!;
 const until = async (condition: () => boolean) => {
   for (let i = 0; i < 400 && !condition(); i++) await wait(10);
   assert.ok(condition());
