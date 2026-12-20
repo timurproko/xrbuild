@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { resolvePluginCatalog } from './extension-catalog.ts';
+import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { isRetiredHandsTool } from '../ui/hands-routes.js';
 
 export const TOOLS_FILE = 'xrb-tools.json';
@@ -99,8 +99,8 @@ async function readWorkspaceTools(workspace: string): Promise<ToolLink[]> {
 }
 
 /** Read-only tool registration; process/device lifecycle remains in the panel's managed-tool service. */
-export async function readToolLinks(workspace: string, core?: string): Promise<ToolLink[]> {
-  const tools = await readWorkspaceTools(workspace), catalog = await resolvePluginCatalog(workspace, core);
+export async function readToolLinks(workspace: string, core?: string, prepared?: PluginCatalog): Promise<ToolLink[]> {
+  const tools = await readWorkspaceTools(workspace), catalog = prepared ?? await resolvePluginCatalog(workspace, core);
   if (catalog.problems.length) throw new Error(catalog.problems.join('; '));
   for (const plugin of catalog.selected) {
     if (!plugin.meta.panelTools?.length) continue;

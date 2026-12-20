@@ -10,17 +10,29 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 test('approved warm handoff discovers plugin code without creating its service until activation', async t => {
   const root = await temporaryDirectory(t, { prefix: 'warm-prepare' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  const plugin = path.join(workspace, 'plugins', 'station'), marker = path.join(root, 'service-started');
+  const plugin = path.join(workspace, 'plugins', 'station'), marker = path.join(root, 'service-started'), toolMarker = path.join(root, 'tool-started');
   await fs.mkdir(plugin, { recursive: true });
-  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0', panel: { tools: [{ id: 'station', label: 'Station', route: '/station/', module: 'tool.mjs' }] } }));
+  await fs.writeFile(path.join(plugin, 'tool.mjs'), `import { writeFile } from 'node:fs/promises'; export async function createWorkspaceTool() { await writeFile(${JSON.stringify(toolMarker)}, 'started'); return { handle(_req, res) { res.end('ready'); } }; }`);
   await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
   await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { writeFile } from 'node:fs/promises'; export async function createPackager() { await writeFile(${JSON.stringify(marker)}, 'started'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
   const server = createServer({ repo: core, workspace, port: await freePort() });
+  server.panel.prepareManagedTools = async () => {};
   onTeardown(t, () => server.close());
+  const discover = server.panel.discoverPluginServices;
+  let discoveries = 0;
+  server.panel.discoverPluginServices = async (...args) => { discoveries++; return discover(...args); };
   await server.panel.prepareInitialServices();
   await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
-  await server.panel.loadInitialServices();
+  await assert.rejects(fs.stat(toolMarker), { code: 'ENOENT' });
+  const prepared = await server.panel.loadInitialServices();
+  await server.managedTools.prepareConfigured(prepared);
   assert.equal(await fs.readFile(marker, 'utf8'), 'started');
+  assert.equal(await fs.readFile(toolMarker, 'utf8'), 'started');
+  assert.equal(discoveries, 1, 'activation reuses the discovery completed during preparation');
+  server.panel.discoveryMaxAgeMs = 0;
+  assert.equal(server.panel.pluginDiscoveryReady(), true, 'the prepared discovery makes the replacement ready without another scan');
+  assert.equal(server.panel.pluginDiscoveryRunning(), false);
 });
 
 test('approved warm handoff keeps the old panel answering while replacement prepares', async t => {
