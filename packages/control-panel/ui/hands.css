@@ -148,14 +148,28 @@
 /* The sections' own pickers give way to the shared Add layer picker at the top of the tab. */
 .hands-layers :is([data-mesh-layers], [data-correction-layers]) { display: none; }
 /* A section with nothing to show (no layer, no status) takes no room, so the panel ends right under the picker. */
-.hands-layers > :is(#hands-correction-root, #hands-constraints-root, #hands-postprocessing-root):not(:has(> form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+.hands-layers :is(#hands-correction-root, #hands-constraints-root, #hands-postprocessing-root):not(:has(> form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+/* A layer type's heading (Skeleton, Hand mesh) shows only while one of its sections has something to show. */
+.hands-layer-group:not(:has(> div:not([hidden]) > form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+/* A heading sits nearer its own cards than the cards of the group before it. */
+.hands-layer-group > .hands-layer-group-title { margin: 6px 0 -2px; }
 /* Empty state, as the console shows it: plain muted text, no box. */
 .hands-layers .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
 .hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .hands-mesh-layer { container-type: inline-size; }
 .hands-mesh-layer-header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }
 .hands-mesh-layer-header strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* A narrow sidebar keeps the title, switch and remove on the first row and moves Install and the state badge below it. */
+/* The grip and the chevron lead the title; their padding is offset like the remove button's, so the icons line up with the content edge. */
+.hands-mesh-layer-header > button.xrb-icon-button:is(.hands-layer-grip, .hands-layer-collapse) { margin: -4px -8px -4px -6px; }
+.hands-mesh-layer-header > .hands-layer-grip + .hands-layer-collapse { margin-left: -4px; }
+.hands-layer-grip { color: var(--muted); cursor: grab; touch-action: none; }
+.hands-layers[data-layer-dragging], .hands-layers[data-layer-dragging] * { cursor: grabbing !important; user-select: none; }
+.hands-mesh-layer[data-collapsed] .hands-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+/* While a skeleton card is dragged it fades, and an accent line marks where it lands. */
+.hands-mesh-layer[data-dragging] { opacity: .4; }
+.hands-mesh-layer[data-drop=before] { box-shadow: inset 0 2px var(--accent); }
+.hands-mesh-layer[data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+/* A narrow sidebar keeps the title, switch and remove on the first row and moves the state badge and Install below it. */
 @container (max-width: 360px) {
   .hands-mesh-layer-header { flex-wrap: wrap; row-gap: 0; }
   .hands-mesh-layer-header > .hands-mesh-layer-switch { order: 1; }

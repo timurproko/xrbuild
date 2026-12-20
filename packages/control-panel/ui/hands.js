@@ -353,8 +353,8 @@ const correctionRequest = async (method, body, suffix = '') => {
 /** A skeleton layer's card has an edit or a save in flight. */
 const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
 const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
-  // The corrected skeleton's row is named by the last enabled skeleton layer; Joint axes is offered while Constraints runs.
-  onLayer: (layer, layers) => { const axes = !!layers?.constraints; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
+  // The corrected skeleton's row is named by the last enabled skeleton layer in run order. Joint axes is offered while Constraints is that last layer: only then does it give the final joints' frames.
+  onLayer: (layer, layers) => { const axes = layers?.last === 'constraints'; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
