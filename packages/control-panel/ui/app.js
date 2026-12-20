@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountVersionMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1321,8 +1321,7 @@ function wireVersionMenu(input, commit) {
     if (openVersionMenu(input, commit, { x: event.clientX, y: event.clientY })) event.preventDefault();
   });
 }
-$('#version-menu').addEventListener('click', (event) => {
-  const kind = event.target.closest('[data-version-bump]')?.dataset.versionBump;
+mountVersionMenu($('#version-menu'), (kind) => {
   const { commit } = versionMenuTarget, input = versionMenuInput();
   const version = input?.isConnected && bumpPackageVersion(input.value, kind);
   closeMenu();
