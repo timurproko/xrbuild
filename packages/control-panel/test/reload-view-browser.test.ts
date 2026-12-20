@@ -42,7 +42,7 @@ test('requested reload continuity keeps Apps visible until replacement data arri
       };
       addEventListener('pagereveal', ({ viewTransition }) => {
         window.reloadTransition = viewTransition;
-        void viewTransition?.ready.catch(() => {});
+        window.reloadFrameReady = viewTransition?.ready.then(() => null, error => String(error));
       }, { once: true });
     })();` });
     await navigate(url, `!!document.xrbUiRevision && !!document.xrbStatusBar && document.querySelector('#projects').innerText.includes('UI Kit')`);
@@ -70,7 +70,10 @@ test('requested reload continuity keeps Apps visible until replacement data arri
     const html = await fs.readFile(index, 'utf8');
     await fs.writeFile(index, html.replace('aria-label="Projects"', 'aria-label="Available projects"'));
     await restart();
-    await waitFor(`window.replacement && window.projectsHeld && !!${label}`);
+    // A held project response can arrive before Chrome captures and displays the outgoing frame.
+    await waitFor(`window.replacement && window.projectsHeld && !!${label} && 'reloadTransition' in window`);
+    assert.equal(await evaluate(`window.reloadFrameReady ?? 'Chrome did not start a document transition'`), null,
+      'Chrome readies the outgoing frame while the replacement is still loading');
     const frame = await evaluate(`(() => {
       const root = document.documentElement;
       const old = getComputedStyle(root, '::view-transition-old(root)');
