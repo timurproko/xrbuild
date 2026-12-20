@@ -919,8 +919,9 @@ function showProjectMenu(id, event) {
   openMenu(event.clientX, event.clientY, project.id);
 }
 
-function renderProjects() {
-  if (state.renaming) return;  // live updates must not throw away a name being typed
+let projectNameEdit = null;
+function renderProjects(forceRename = false) {
+  if (state.renaming && !forceRename) return;  // live updates must not throw away a name being typed
   const nav = $('#projects');
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
@@ -939,6 +940,7 @@ function renderProjects() {
     return {
       id: p.id, kind: m?.kind ?? 'app', selected: p.id === state.selected, draggable: !searching,
       icon: iconSrc(p), name: m?.name ?? p.id, meta: !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '',
+      nameEdit: projectNameEdit?.id === p.id ? projectNameEdit.edit : undefined,
       pill, publication: m ? publishedMark(p) : null,
     };
   };
@@ -1461,6 +1463,7 @@ function startRename(id) {
   const finish = async (save, name) => {
     if (!save) {
       state.renaming = false;
+      projectNameEdit = null;
       renderProjects();
       document.querySelector(`.proj[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
       return;
@@ -1475,12 +1478,14 @@ function startRename(id) {
       report(e);
     } finally {
       state.renaming = false;
+      projectNameEdit = null;
       await loadProjects();
     }
   };
-  const editor = mountNameEditor(nameEl, { value: p.manifest.name, label: 'Project name', font, alignText: true, onCommit: name => void finish(true, name), onCancel: () => void finish(false) });
-  editor.input.classList.add('rename');
-  nameEl.querySelector('.xrb-name-editor').style.marginBlock = `${(height - 28) / 2}px`;
+  projectNameEdit = { id, edit: { value: p.manifest.name, anchorLeft: nameEl.getBoundingClientRect().left, height,
+    fontSize: font.fontSize, fontFamily: font.fontFamily, lineHeight: font.lineHeight, letterSpacing: font.letterSpacing,
+    onFinish: (save, name) => void finish(save, name) } };
+  renderProjects(true);
 }
 
 // ---- project detail -----------------------------------------------------------------------
