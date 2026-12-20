@@ -20,6 +20,18 @@ test('recognized preparation keeps waiting beyond thirty seconds and reports act
   assert.equal(progress[5], 'Copying workspace.');
 });
 
+test('approved warm handoff counts a serving old worker as progress without pausing the page', async () => {
+  const old = { ...previous, app: replacement.app, restartPreparing: true };
+  let time = 0;
+  const away: number[] = [];
+  const result = await waitForRestart('http://127.0.0.1:5192', previous, {
+    now: () => time, pause: async () => { time += 15000; }, onAway: () => away.push(time),
+    read: async route => route === '/api/ping' ? time <= 45000 ? old : replacement : null,
+  });
+  assert.deepEqual(result, { state: 'ready', ping: replacement });
+  assert.deepEqual(away, [60000]);
+});
+
 test('an absent replacement fails only after the unavailable allowance since the last preparing response', async () => {
   let time = 0, first = true;
   const result = await waitForRestart('http://127.0.0.1:5192', previous, {

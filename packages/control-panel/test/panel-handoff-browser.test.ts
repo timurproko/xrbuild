@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { test } from 'node:test';
+import { createHandoffSupervisor } from '../src/panel-handoff.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
+import { RELOADING_LABEL } from '../ui/panel-away.js';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+
+async function stageBrowserCore(core: string, root: string): Promise<void> {
+  const runtime = path.join(core, APP_RUNTIME_SOURCE);
+  await fs.mkdir(path.dirname(runtime), { recursive: true });
+  await copyAppRuntime(REPO, root, runtime);
+}
+
+test('approved warm handoff keeps the Apps document and reconnects its event stream once', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-browser' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const core = path.join(root, 'core');
+  await stageBrowserCore(core, root);
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace'), projects: path.join(root, 'workspace') });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ send, navigate, evaluate }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const Original = window.EventSource; window.__streamOpens = 0;
+      window.EventSource = class extends Original { constructor(...args) { super(...args); if (new URL(args[0], location.href).pathname === '/api/events') this.addEventListener('open', () => window.__streamOpens++); } };
+    })();` });
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar`);
+    await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+8000; const check=()=>window.__streamOpens ? resolve() : Date.now()>end ? reject(Error('event stream did not open')) : setTimeout(check, 20); check(); })`);
+    const before = await evaluate(`({ opens: window.__streamOpens })`);
+    await evaluate(`window.__handoffMarker = true; window.__sawLabel = false; window.__sawDialog = false;
+      const resume = document.xrbPanelResume;
+      document.xrbPanelResume = async () => { const work = resume(); await new Promise(resolve => { window.__releaseResume = resolve; }); try { return await work; } finally { window.__resumeFinished = true; } };
+      const observer = new MutationObserver(() => { const label=document.querySelector('[data-status-reloading]'); if(label && !label.hidden) window.__sawLabel=true; if(document.querySelector('dialog[open]')) window.__sawDialog=true; });
+      observer.observe(document.body, {subtree:true,attributes:true,childList:true});
+      window.__handoff = import('/navigation.js').then(m => m.restartPanelInPlace(location.origin)); window.__handoff.then(result => { window.__handoffResult = result; }); 'started';`);
+    await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+15000; const check=()=>window.__releaseResume ? resolve() : Date.now()>end ? reject(Error('page refresh did not start')) : setTimeout(check, 20); check(); })`);
+    assert.equal(await evaluate('!!document.xrbPanelRestarting'), false, 'the ready replacement releases controls while the page refresh continues');
+    assert.equal(await evaluate('window.__handoffResult'), 'resumed', 'the restart completes before the background refresh');
+    await evaluate('window.__releaseResume()');
+    await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+15000; const check=()=>window.__resumeFinished ? resolve() : Date.now()>end ? reject(Error('page refresh did not finish')) : setTimeout(check, 20); check(); })`);
+    const result = await evaluate('window.__handoff');
+    assert.equal(result, 'resumed');
+    await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+8000; const check=()=>window.__streamOpens>${before.opens} ? resolve() : Date.now()>end ? reject(Error('event stream did not reconnect')) : setTimeout(check, 20); check(); })`);
+    const after = await evaluate(`({ marker: window.__handoffMarker, opens: window.__streamOpens, label: window.__sawLabel, dialog: window.__sawDialog })`);
+    assert.equal(after.marker, true);
+    assert.equal(after.opens, before.opens + 1);
+    assert.equal(after.label, true);
+    assert.equal(after.dialog, false);
+  });
+});
+
+test('approved warm restart keeps the page usable and lets a later Restart confirm new work', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-transfer-label' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const core = path.join(root, 'core');
+  await stageBrowserCore(core, root);
+  const panel = createServer({ port, repo: core, workspace: path.join(root, 'workspace') });
+  onTeardown(t, () => panel.close());
+  panel.panel.warmRestartEnabled = true;
+  const { promise: preparing, resolve: prepare } = Promise.withResolvers<void>();
+  panel.panel.onRestart = prepare;
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && document.body.hasAttribute('data-panel-loaded')`);
+    await evaluate(`window.__warmRestart = import('/navigation.js').then(m => m.restartPanelInPlace()); 'started';`);
+    await preparing;
+    const before = await evaluate(`(async () => {
+      const response = await fetch('/api/activity', { method:'POST', headers:{'content-type':'application/json'},
+        body: JSON.stringify({source:'panel',text:'Worked before the transfer'}) });
+      return { status:response.status, away:!!document.xrbPanelRestarting, label:!document.querySelector('[data-status-reloading]').hidden };
+    })()`);
+    assert.deepEqual(before, { status: 200, away: false, label: false });
+    const entries = await fetch(`${origin}/api/activity`).then(response => response.json());
+    assert.equal(entries.entries.at(-1)?.text, 'Worked before the transfer');
+    const { promise: building, resolve: finishBuild } = Promise.withResolvers<null>();
+    onTeardown(t, () => finishBuild(null));
+    panel.panel.jobs.start('web-build', null, 'Build station preview', async () => building);
+    assert.equal(panel.panel.canWarmTransfer(), false);
+    await evaluate(`import('/navigation.js').then(m => m.restartPanelInPlace())`);
+    // The full launcher journey above owns the replacement; this journey controls exactly when the old worker locks.
+    const until = Date.now() + 5000;
+    while (!panel.panel.tryWarmTransfer()) {
+      if (Date.now() >= until) throw new Error('The old worker did not become idle');
+      await sleep(20);
+    }
+    const label = await evaluate(`new Promise((resolve,reject) => {
+      const end=Date.now()+5000; const check=()=>{ const label=document.querySelector('[data-status-reloading]');
+        if(document.xrbPanelRestarting && !label.hidden) resolve(label.textContent.trim());
+        else if(Date.now()>end) reject(Error('Transfer did not pause the page')); else setTimeout(check,20);
+      }; check();
+    })`);
+    assert.equal(label, RELOADING_LABEL);
+  });
+});
+
+test('approved warm handoff ignores a late refresh failure after a newer handoff', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-late-refresh' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core');
+  await stageBrowserCore(core, root);
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace') });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && !!document.xrbUiRevision && document.body.hasAttribute('data-panel-loaded')`);
+    const result = await evaluate(`(async()=>{
+      const {swapPage}=await import('/panel-swap.js');
+      const originalResume=document.xrbPanelResume, originalFetch=window.fetch;
+      const revision=document.xrbUiRevision, ping={uiRevision:revision};
+      let rejectOld, reloads=0;
+      window.fetch=(url,options)=>{if(options?.cache==='reload')reloads++;return originalFetch(url,options)};
+      document.xrbPanelResume=()=>new Promise((resolve,reject)=>{rejectOld=reject});
+      const first=await swapPage(location.origin,ping);
+      document.xrbPanelResume=async()=>{};
+      const second=await swapPage(location.origin,ping);
+      rejectOld(Error('late refresh failure'));
+      await Promise.resolve(); await Promise.resolve();
+      document.xrbPanelResume=originalResume; window.fetch=originalFetch;
+      return {first,second,reloads};
+    })()`);
+    assert.deepEqual(result, { first: 'resumed', second: 'resumed', reloads: 0 });
+  });
+});
+
+test('approved warm handoff reloads the page when its current background refresh fails', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-refresh-failure' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core');
+  await stageBrowserCore(core, root);
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace: path.join(root, 'workspace') });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbUiRevision && document.body.hasAttribute('data-panel-loaded')`);
+    const result = await evaluate(`(async()=>{
+      const {swapPage}=await import('/panel-swap.js');
+      const originalFetch=window.fetch;
+      window.__beforeFailureReload=true;sessionStorage.setItem('test-reload-count','0');
+      window.fetch=(url,options)=>{if(options?.cache==='reload')sessionStorage.setItem('test-reload-count',String(Number(sessionStorage.getItem('test-reload-count'))+1));return originalFetch(url,options)};
+      let rejectRefresh;
+      document.xrbPanelResume=()=>new Promise((resolve,reject)=>{rejectRefresh=reject});
+      const result=await swapPage(location.origin,{uiRevision:document.xrbUiRevision});
+      rejectRefresh(Error('current refresh failure'));
+      return result;
+    })()`);
+    assert.equal(result, 'resumed');
+    let state: { reloaded: boolean; count: string | null; loaded: boolean } | null = null;
+    for (let i = 0; i < 300; i++) {
+      try { state = await evaluate(`({reloaded:!window.__beforeFailureReload,count:sessionStorage.getItem('test-reload-count'),loaded:document.body?.hasAttribute('data-panel-loaded')})`); }
+      catch (error) { if (!String(error).includes('Execution context was destroyed')) throw error; }
+      if (state?.reloaded && state.loaded) break;
+      await sleep(50);
+    }
+    assert.deepEqual(state, { reloaded: true, count: '1', loaded: true });
+  });
+});
+
+test('approved warm handoff shows preparation failure while the old panel stays usable', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-failure-browser' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await stageBrowserCore(core, root);
+  const supervisor = createHandoffSupervisor({ port, repo: core, workspace, projects: workspace });
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar`);
+    const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+    const plugin = path.join(workspace, 'plugins', 'station');
+    await fs.mkdir(plugin, { recursive: true });
+    await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+    await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+    await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+    await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
+    await evaluate(`window.__failureMarker = true; import('/navigation.js').then(m => m.restartPanelInPlace(location.origin))`);
+    const notice = await evaluate(`(()=>{const n=document.querySelector('[data-toast-id="panel-restart-failed"]');return { text:n?.textContent, label:document.querySelector('[data-status-reloading]')?.hidden, marker:window.__failureMarker, restarting:!!document.xrbPanelRestarting };})()`);
+    assert.match(notice.text, /Restart failed/);
+    assert.match(notice.text, /hard link/);
+    assert.equal(notice.label, true);
+    assert.equal(notice.marker, true);
+    assert.equal(notice.restarting, false);
+    const after = await fetch(`${origin}/api/ping`).then(response => response.json());
+    assert.equal(after.instanceId, before.instanceId);
+    assert.equal((await fetch(`${origin}/api/panel`)).status, 200);
+  });
+});

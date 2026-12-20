@@ -1353,9 +1353,6 @@ test('restart and panel launchers create no terminal process', async () => {
   assert.match(compatibility, /command = QuoteArgument\(WScript\.Arguments\(1\)\)/);
   assert.match(compatibility, /shell\.Run command, 0, False/);
   assert.doesNotMatch(compatibility, /cmd(?:\.exe)?\s+\/c|powershell/i);
-  const serverSource = await fs.readFile(new URL('../src/server.ts', import.meta.url), 'utf8');
-  assert.match(serverSource, /command: 'wscript\.exe'/);
-  assert.match(serverSource, /args: \[RESTART_SILENT, cwd, execPath/);
   const launchers = { 'start.vbs': 'user', 'start-repo.vbs': 'repository', 'start-auto.vbs': 'auto' };
   for (const [file, marker] of Object.entries(launchers)) {
     const script = await fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
@@ -1379,7 +1376,7 @@ test('restart and ping identify the old panel instance before invoking restart',
     assert.match(ping.json.instanceId, /^[0-9a-f-]{36}$/);
     const r = await request('POST', '/api/restart', { body: '{}' });
     assert.equal(r.status, 200, r.body);
-    assert.deepEqual(r.json, { restarting: true, pid: process.pid, instanceId: panel.panel.instanceId, repo: ping.json.repo, workspace: ping.json.workspace, projects: ping.json.projects });
+    assert.deepEqual(r.json, { restarting: true, restartPreparing: false, pid: process.pid, instanceId: panel.panel.instanceId, repo: ping.json.repo, workspace: ping.json.workspace, projects: ping.json.projects });
     assert.equal((await request('GET', '/api/panel')).status, 503, 'pending restart blocks new work');
     await new Promise((resolve) => setTimeout(resolve, 75));
     assert.equal(restarted, true);

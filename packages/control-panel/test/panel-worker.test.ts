@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+test('approved warm handoff prepares a replacement process before creating its plugin service', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'panel-worker' });
+  const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
+  const marker = path.join(root, 'service-started');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
+  await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { writeFile } from 'node:fs/promises'; export async function createPackager() { await writeFile(${JSON.stringify(marker)}, 'started'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
+  const worker = fork(fileURLToPath(new URL('../src/panel-worker.ts', import.meta.url)), [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, XRB_HOME: workspace, LOCALAPPDATA: root } });
+  onTeardown(t, async () => { if (worker.exitCode === null && worker.signalCode === null) { worker.kill(); await once(worker, 'exit'); } });
+  const readMessage = () => Promise.race([once(worker, 'message'), once(worker, 'exit').then(([code]) => { throw new Error(`Worker exited before replying: ${code}`); })]);
+  const prepared = readMessage();
+  const publicPort = await freePort();
+  worker.send({ type: 'prepare', options: { repo: path.join(root, 'core'), workspace, projects: workspace, port: publicPort } });
+  assert.equal((await prepared)[0].type, 'prepared');
+  await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+  const activated = readMessage();
+  worker.send({ type: 'activate' });
+  const [message] = await activated;
+  assert.equal(message.type, 'active');
+  assert.equal(await fs.readFile(marker, 'utf8'), 'started');
+  const restarting = readMessage();
+  const origin = `http://127.0.0.1:${publicPort}`;
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port: message.port, path: '/api/restart', method: 'POST', headers: { host: `127.0.0.1:${publicPort}`, origin, 'content-type': 'application/json' } }, response => { response.resume(); resolve(response.statusCode); });
+    request.once('error', reject);
+    request.end('{}');
+  });
+  assert.equal(status, 200);
+  assert.equal((await restarting)[0].type, 'restart');
+  const checked = readMessage();
+  worker.send({ type: 'transfer-check' });
+  assert.equal((await checked)[0].type, 'transfer-idle');
+  const ping = await new Promise<number | undefined>((resolve, reject) => {
+    const request = http.get({ host: '127.0.0.1', port: message.port, path: '/api/ping', headers: { host: `127.0.0.1:${publicPort}` } }, response => { response.resume(); resolve(response.statusCode); });
+    request.once('error', reject);
+  });
+  assert.equal(ping, 200);
+  const transferred = readMessage();
+  worker.send({ type: 'transfer' });
+  assert.equal((await transferred)[0].type, 'transfer-ready');
+  const stopped = once(worker, 'exit');
+  worker.send({ type: 'shutdown' });
+  assert.equal((await stopped)[0], 0);
+});

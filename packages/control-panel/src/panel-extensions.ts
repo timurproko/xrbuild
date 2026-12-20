@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { containedPath, resolvePluginCatalog } from './extension-catalog.ts';
+import { containedPath, resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
@@ -34,7 +34,7 @@ export interface PanelExtensionInstance {
   busy?(): boolean;
   close?(): unknown;
 }
-interface Loaded { identity: string; key: string; root: string; instance: PanelExtensionInstance; abort: AbortController; descriptor: { key: string; entry: string; styles: string[]; api: string; version: number } }
+interface Loaded { identity: string; key: string; root: string; instance: PanelExtensionInstance; abort: AbortController; activity: object; descriptor: { key: string; entry: string; styles: string[]; api: string; version: number } }
 const EXPORT = 'panel-extension';
 const deadline = async (work: unknown, ms: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,6 +73,7 @@ export class PanelExtensions {
   /** The browser files of every loaded extension, as paths on disk: part of what a page runs, though they are not in ui/. */
   browserFiles(): string[] { return [...this.loaded.values()].flatMap(e => e.instance.browser.files.map(file => path.join(e.root, file))); }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
+  activities(): object[] { return [...this.pending, ...[...this.loaded.values()].filter(e => e.instance.busy?.()).map(e => e.activity)]; }
   private cleanup(instance?: PanelExtensionInstance): Promise<void> {
     if (!instance || !['object', 'function'].includes(typeof instance)) return Promise.resolve();
     let work = this.cleanups.get(instance);
@@ -83,14 +84,14 @@ export class PanelExtensions {
     if (this.loaded.get(entry.key) === entry) this.loaded.delete(entry.key);
     entry.abort.abort(); await this.cleanup(entry.instance);
   }
-  async refresh(): Promise<void> {
+  async refresh(prepared?: PluginCatalog): Promise<void> {
     if (this.closed || this.blocked) return;
     if (this.refreshing) return this.refreshing;
-    this.refreshing = this.reconcile().finally(() => { this.refreshing = null; });
+    this.refreshing = this.reconcile(prepared).finally(() => { this.refreshing = null; });
     return this.refreshing;
   }
-  private async reconcile() {
-    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+  private async reconcile(prepared?: PluginCatalog) {
+    const catalog = prepared ?? await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(p => p.meta.exports?.[EXPORT]);
     this.problems = [...catalog.problems];
     const wanted = new Set(owners.map(p => p.key));
@@ -133,7 +134,7 @@ export class PanelExtensions {
           const ready = await activation(work, abort);
           if (this.closed || this.blocked || abort.signal.aborted) throw new Error('Panel extension activation cancelled');
           const prefix = `/panel-extensions/${encodeURIComponent(owner.key)}/`;
-          this.loaded.set(owner.key, { identity, key: owner.key, root: owner.sourceRoot, instance: ready, abort, descriptor: { key: owner.key, version: 1, entry: prefix + ready.browser.entry, styles: (ready.browser.styles ?? []).map(f => prefix + f), api: `/api/panel-extensions/${encodeURIComponent(owner.key)}/` } });
+          this.loaded.set(owner.key, { identity, key: owner.key, root: owner.sourceRoot, instance: ready, abort, activity: abort, descriptor: { key: owner.key, version: 1, entry: prefix + ready.browser.entry, styles: (ready.browser.styles ?? []).map(f => prefix + f), api: `/api/panel-extensions/${encodeURIComponent(owner.key)}/` } });
         } catch (error) {
           this.failed.set(owner.key, `${(error as Error).message}; restart the panel`);
           abort.abort(); await this.cleanup(instance); throw error;
@@ -172,7 +173,9 @@ export class PanelExtensions {
     try {
       const body = req.method === 'GET' ? null : await readJson(req);
       if (entry.abort.signal.aborted) throw new PanelExtensionError('Extension retired', 409);
+      const wasBusy = entry.instance.busy?.() ?? false;
       const value = await entry.instance.request(relative, req.method!, body);
+      if (req.method !== 'GET' || !wasBusy && entry.instance.busy?.()) entry.activity = {};
       if (entry.abort.signal.aborted) throw new PanelExtensionError('Extension retired', 409);
       sendJson(res, 200, value); return true;
     } catch (error) { if (error instanceof PanelExtensionError) throw new HttpError(error.status, error.message); throw error; }

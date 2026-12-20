@@ -81,6 +81,7 @@ export class JobFailure extends Error {
 export interface JobProcessOptions extends SpawnOptions { cancellation?: 'ipc' }
 
 export interface JobContext {
+  readonly jobId?: number;
   /** Optional for existing callers; maintenance runners propagate it to every process boundary. */
   readonly signal?: AbortSignal;
   /** Appends a line to the job output. */
@@ -448,6 +449,7 @@ export class JobRunner extends EventEmitter {
     };
     const abort = new AbortController();
     const ctx: JobContext = {
+      jobId: job.id,
       signal: abort.signal,
       line,
       run: async (cmd, args, opts) => {
