@@ -279,8 +279,9 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
   (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false. In Desktop and Browser General,
   **Camera Projection** sits under Input, beside Fullscreen. The switch shows **Perspective** after it when on and
-  **Orthographic** when off. It inverts the runtime `flat` flag; the portable Run setting is `general.perspective`.
-  The tooltip explains both modes. There is no 2D or 3D summary chip.
+  **Orthographic** when off. At idle, Camera Projection is disabled until the selected app's Run settings are available.
+  It inverts the runtime `flat` flag; the portable Run setting is `general.perspective`. The tooltip explains both modes.
+  There is no 2D or 3D summary chip.
   `emptyLabel` is still accepted from earlier declarations and ignored: an empty multi-select shows no chip.
 - Conditions (`visibleWhen`, `disabledWhen`, `forced`, `tooltipWhen`, option `availableWhen`, tab `visibleWhen`) are data only:
   `equals`, `includes`, `all`, `any`, `not` over declared parameters, core-registered facts and declared capabilities.
