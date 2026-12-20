@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-20-hands-panel-ui-polish/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-20-hands-panel-ui-polish/acceptance.md",
   "finalizedDate": "2026-12-20",
-  "specBaseSha": "f78259121eb396f37defb666749ce0d895526c39",
+  "specBaseSha": "3614a2d94a112b2410af9b75e871f832dd267dae",
   "acceptanceScenarios": [
     "The Hands Display card clears a tall fullscreen sidebar and returns to the corner when the sidebar no longer overlaps it.",
     "Hands shows enabled skeleton layers separately, keeps joint axes in Constraints, and still sends only the final skeleton to apps and meshes.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Recording keeps its status without a trailing divider, and Debug has no Hand timeline section while capture and download remain available through the panel API."
   ],
   "archiveDigest": "637ef291ec45c6518042024e410be900403782b062d6e29a67f6b83c270e95ab",
-  "specDigest": "3f1b9ac2cc29dd5c480d2f877c7e2586f1784a8b934c7d08cd1f2a0ec9a6cc4a",
+  "specDigest": "44e8864a39ef1035660114c4c59d4a53a12f0ce69dc9c3b0e29af90b21f01502",
   "tasksDigest": "18458828868c5eb1001c65e10bc8dd47672b2c1385b3b56a57f30ded5a6a2d28",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
