@@ -1079,15 +1079,23 @@ export class Panel {
   private rememberPluginCode(snapshot: DiscoverySnapshot): void {
     for (const [file, stamp] of snapshot.code) this.executedPluginCode.set(file, stamp);
   }
+  private preparedInitialServices: DiscoverySnapshot | null = null;
   async prepareInitialServices(): Promise<DiscoverySnapshot> {
+    this.preparedInitialServices = null;
     const snapshot = await this.discoverPluginServices(this.repo, this.workspace);
     if (snapshot.problem) throw new Error(snapshot.problem);
+    this.preparedInitialServices = snapshot;
     return snapshot;
   }
 
-  async loadInitialServices(): Promise<void> {
-    try { await this.refreshPluginServices(); }
-    catch (error) {
+  async loadInitialServices(): Promise<PluginCatalog | undefined> {
+    const prepared = this.preparedInitialServices;
+    this.preparedInitialServices = null;
+    try {
+      await this.refreshPluginServices(undefined, prepared ?? undefined);
+      if (prepared) this.firstDiscoverySettled = true;
+      return prepared?.catalog;
+    } catch (error) {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
       this.servicesPending = true; this.servicesProblem = (error as Error).message;
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
@@ -1214,10 +1222,10 @@ export class Panel {
     return this.servicesRefusal();
   }
 
-  private async refreshPluginServices(expected?: string): Promise<void> {
+  private async refreshPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
     this.reloadFallback = null;
     // Services of a previous generation are released before the new generation's are created (plugin-reload.ts).
-    const retiring = await this.retiringServices(), swap = retiring.length > 0 && pluginReloadMode() === 'in-place';
+    const retiring = prepared ? [] : await this.retiringServices(), swap = retiring.length > 0 && pluginReloadMode() === 'in-place';
     if (swap) {
       const undeclared = [...new Set(retiring.filter(entry => !entry.inPlace).map(entry => entry.owner))].sort();
       if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
@@ -1237,17 +1245,17 @@ export class Panel {
       for (const file of [...this.executedPluginCode.keys()]) if (roots.some(root => file.startsWith(`${root}${path.sep}`))) this.executedPluginCode.delete(file);
       if (closeFailure) throw this.swapFallback(closeFailure);
     }
-    const before = await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true));
+    const before = prepared ? null : await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true));
     if (expected && before !== expected) throw new HttpError(409, 'Plugin declarations changed; reload and select the source again');
-    const snapshot = await pluginDiscoverySnapshot(this.repo, this.workspace);
+    const snapshot = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
     if (snapshot.problem || this.codeChanged(snapshot)) {
       this.servicesPending = true; this.servicesNeedRestart = !snapshot.problem; this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel before using plugins';
       throw this.servicesRefusal();
     }
     this.rememberPluginCode(snapshot);
-    const [packagers, publishers] = await Promise.all([discoverPackagers(this.repo, this.workspace), discoverPublishers(this.workspace, this.repo)]);
-    if (before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
-    const after = await pluginDiscoverySnapshot(this.repo, this.workspace);
+    const [packagers, publishers] = await Promise.all([discoverPackagers(this.repo, this.workspace, prepared?.catalog), discoverPublishers(this.workspace, this.repo, prepared?.catalog)]);
+    if (!prepared && before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
+    const after = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
     if (after.revision !== snapshot.revision) { this.servicesPending = true; this.servicesProblem = 'Plugin sources changed during refresh; restart or set up services again'; throw new HttpError(409, this.servicesProblem); }
     if (swap) {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
@@ -1261,10 +1269,11 @@ export class Panel {
       }
     }
     this.packagers = packagers; this.publishers = publishers;
-    this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null; this.servicesCheckedMs = Date.now();
+    this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
-    await this.extensions.refresh();
-    await this.onPluginSourcesChanged();
+    await this.extensions.refresh(prepared?.catalog);
+    if (!prepared) await this.onPluginSourcesChanged();
+    this.servicesCheckedMs = Date.now();
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
   private pluginsSwapped: string[] = [];

@@ -44,8 +44,8 @@ process.on('message', message => {
       if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
       useDevelopmentIdentityStore(identityStore);
       await panel.panel.rememberUpdateStartup();
-      await panel.panel.loadInitialServices();
-      await panel.managedTools.prepareConfigured();
+      const preparedCatalog = await panel.panel.loadInitialServices();
+      await panel.managedTools.prepareConfigured(preparedCatalog);
       await panel.panel.resumeActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`));
       await new Promise<void>((resolve, reject) => {
         panel!.server.once('error', reject);
