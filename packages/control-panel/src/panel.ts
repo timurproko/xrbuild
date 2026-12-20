@@ -423,6 +423,7 @@ export class Panel {
   discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
   restartPending = false;
+  private quitPending = false;
   restartWorkPending: () => boolean = () => false;
   private captureOwner: { label: string } | null = null;
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
@@ -1226,6 +1227,7 @@ export class Panel {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
+    if (kind === 'publication' && this.quitPending) throw new HttpError(409, 'The panel is quitting');
     if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
     if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
@@ -4309,6 +4311,8 @@ ${target.identity.slug}`;
         if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
         const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
+        // A publication preparing in another request must not start during the delay before onQuit.
+        this.quitPending = true;
         sendJson(res, 200, { quitting: true });
         log('[panel] quit requested');
         setTimeout(() => this.onQuit(), 50);
