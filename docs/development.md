@@ -679,9 +679,11 @@ Private copies/binaries stay ignored and must never be committed or exported as 
 
 Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
 recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
-only report readiness and do not remove locks. Restart and confirmed Quit refuse active Rebuild/Update/installers;
-explicit shutdown cancels and drains its owned maintenance cleanup. A restart racing browser preflight is not shown
-as a failed build, and real Rebuild failures wrap their full summary.
+only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, installers and
+queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
+status bar explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
+its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
+failures wrap their full summary.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
 Lock/restart checks: `node --test packages/control-panel/test/host-build-lock.test.ts packages/control-panel/test/rebuild-restart.test.ts` and the opt-in `packages/control-panel/test/rebuild-restart-browser.test.ts` with Chrome configured.
