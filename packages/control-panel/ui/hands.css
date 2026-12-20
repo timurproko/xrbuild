@@ -45,7 +45,7 @@
 .hands-session-actions[hidden] + .hands-tool-separator { display: none; }
 /* The session status sits in the middle of the header. */
 /* The session status follows the maintenance chips; Start/Stop is centred in the header, as on Apps. */
-/* Fullscreen idle: toolbar, Display card and cursor fade away; any mouse or key input brings them back. */
+/* Fullscreen idle: toolbar, Display card, the open side panel and cursor fade away; any mouse or key input brings them back. */
 /* Start/Stop sits at the viewer's top centre while fullscreen (it lives in the header otherwise). */
 .hands-view-run { position: absolute; z-index: 2; top: calc(var(--xrb-space-stack) - 3px); left: 50%; transform: translateX(-50%); display: flex; }
 .hands-view-run:empty { display: none; }
@@ -98,6 +98,10 @@
 #hands-workspace:fullscreen { position: relative; }
 #hands-workspace:fullscreen[data-sidebar-open] > .hands-splitter { display: none; }
 #hands-workspace:fullscreen[data-sidebar-open] > .hands-panel { position: absolute; z-index: 3; top: 56px; right: var(--xrb-space-stack); height: auto; max-height: calc(100% - 56px - var(--xrb-space-stack)); width: var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)); max-width: calc(100% - 2 * var(--xrb-space-stack)); margin: 0; box-shadow: 0 8px 28px rgb(0 0 0 / 45%); }
+/* The open panel fades with the view's controls: the idle mark sits on the view, and the panel is its later sibling. */
+#hands-workspace:fullscreen > .hands-panel { transition: opacity .3s; }
+#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel { opacity: 0; }
+#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel, #hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel * { pointer-events: none !important; }
 @media (min-width: 1001px) {
   .hands-page { height: 100dvh; overflow: hidden; }
   /* The viewer takes whatever height the window leaves, however short, so nothing slides under the status bar. */
