@@ -13,7 +13,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
 
-test('requested reload continuity keeps Apps visible until replacement data arrives', options, async t => {
+test('requested reload retains Apps until startup data is ready, or shows loading without a snapshot', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-reload' });
   const local = process.env.LOCALAPPDATA;
   process.env.LOCALAPPDATA = root;
@@ -40,10 +40,10 @@ test('requested reload continuity keeps Apps visible until replacement data arri
         if (new URL(args[0], location.href).pathname !== '/api/projects') return response;
         return response.then(result => { window.projectsHeld = true; return gate.then(() => result); });
       };
-      addEventListener('pagereveal', ({ viewTransition }) => {
-        window.reloadTransition = viewTransition;
-        window.reloadFrameReady = viewTransition?.ready.then(() => null, error => String(error));
-      }, { once: true });
+      window.reloadFrame = new Promise(resolve => addEventListener('pagereveal', ({ viewTransition }) => {
+        if (!viewTransition) return resolve('no snapshot');
+        viewTransition.ready.then(() => resolve('ready'), error => resolve(String(error)));
+      }, { once: true }));
     })();` });
     await navigate(url, `!!document.xrbUiRevision && !!document.xrbStatusBar && document.querySelector('#projects').innerText.includes('UI Kit')`);
     const historySize = await evaluate('history.length');
@@ -56,7 +56,7 @@ test('requested reload continuity keeps Apps visible until replacement data arri
       }
       assert.fail(`Apps did not reach: ${condition}`);
     };
-    // Finish inventory reads before replacing or closing a document; PowerShell can still be writing in scratch.
+    // Apps can show its projects before Windows display discovery finishes writing in the fixture's scratch folder.
     const waitForStartup = () => waitFor(`document.body.hasAttribute('data-panel-loaded')`);
     const restart = async () => {
       const switched = once(panel.events, 'switched', { signal: AbortSignal.timeout(12000) });
@@ -69,16 +69,14 @@ test('requested reload continuity keeps Apps visible until replacement data arri
     await restart();
     await waitFor(`window.replacement || (!!document.xrbPanelRefresh && ${label}.hidden)`);
     assert.equal(await evaluate('window.initialApps'), true, 'unchanged UI keeps the same document');
-    // The label clears before the resumed panel's background reads, including Windows display discovery, finish.
+    // The restart label clears before the resumed panel's background reads settle.
     await evaluate('document.xrbPanelRefresh.then(() => true)');
 
     const html = await fs.readFile(index, 'utf8');
     await fs.writeFile(index, html.replace('aria-label="Projects"', 'aria-label="Available projects"'));
     await restart();
-    // A held project response can arrive before Chrome captures and displays the outgoing frame.
-    await waitFor(`window.replacement && window.projectsHeld && !!${label} && 'reloadTransition' in window`);
-    assert.equal(await evaluate(`window.reloadFrameReady ?? 'Chrome did not start a document transition'`), null,
-      'Chrome readies the outgoing frame while the replacement is still loading');
+    await waitFor(`window.replacement && window.projectsHeld && !!${label}`);
+    assert.equal(await evaluate('window.reloadFrame'), 'ready', 'Chrome must finish rendering the retained Apps frame');
     const frame = await evaluate(`(() => {
       const root = document.documentElement;
       const old = getComputedStyle(root, '::view-transition-old(root)');
@@ -91,18 +89,21 @@ test('requested reload continuity keeps Apps visible until replacement data arri
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden && !document.documentElement.matches(':active-view-transition')`);
     assert.equal(await evaluate(`document.querySelector('#projects').ariaLabel`), 'Available projects');
     await waitForStartup();
+    t.diagnostic('Chrome held the outgoing Apps frame and Reloading status while projects were pending, then revealed Available projects.');
 
     await evaluate('window.previousApps = true');
-    await fs.writeFile(index, html);
+    // Opt the incoming document out in CSS so Chrome exercises the no-snapshot path without a transition to cancel.
+    await fs.writeFile(index, html.replace('</head>', '<style>@view-transition { navigation: none; }</style></head>'));
     await restart();
-    await waitFor(`!window.previousApps && window.projectsHeld && !!window.reloadTransition`);
-    await evaluate(`reloadTransition.skipTransition()`);
-    await waitFor(`!document.documentElement.matches(':active-view-transition')`);
+    await waitFor(`!window.previousApps && window.projectsHeld && !!${label}`);
+    assert.equal(await evaluate('window.reloadFrame'), 'no snapshot');
+    assert.equal(await evaluate(`document.documentElement.matches(':active-view-transition')`), false);
     assert.equal(await evaluate(`getComputedStyle(document.body, '::after').content`), '"The updated page is loading."');
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden`);
     assert.equal(await evaluate('location.href'), url);
     assert.equal(await evaluate('history.length'), historySize, 'reloads replace this history entry');
     await waitForStartup();
+    t.diagnostic('With no snapshot, Chrome showed loading feedback, then revealed Apps at the same address and history entry.');
   });
 });
