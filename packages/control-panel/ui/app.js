@@ -993,6 +993,7 @@ function renderProjects() {
       onSelect: selectProject, onMenu: showProjectMenu,
       onDragStart: startProjectDrag, onDragEnd: endProjectDrag,
       onSectionRename: action(renameSection), onSectionMenu: showSectionMenu,
+      ...sectionDragHandlers(nav),
       onCreateManifest: action(async (id) => {
         const project = await api('POST', '/api/projects/create', { id });
         state.selected = project.id;
@@ -1007,7 +1008,6 @@ function renderProjects() {
   const input = nav.querySelector('.xrb-search-input');
   if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
   if (!searching) wireInventoryDrag(nav);
-  if (!archive && !searching) wireSections(nav);
 }
 
 // Opening and closing the search: the selected tab's underline stretches across the row into the
@@ -1122,7 +1122,7 @@ function showSectionMenu(index, e) {
   placeMenu(menu, e.clientX, e.clientY);
 }
 
-function wireSections(nav) {
+function sectionDragHandlers(nav) {
   // Drag a live project onto a section (end of it) or onto another project (before/after it).
   const clearMarks = () => nav.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
   const target = (e) => {
@@ -1144,8 +1144,8 @@ function wireSections(nav) {
     if (!t.over) return !next?.classList.contains('proj');  // already last in the section
     return t.after ? t.over === prev : t.over === next;
   };
-  nav.querySelectorAll('.sec').forEach((sec) => {
-    sec.addEventListener('dragover', (e) => {
+  return {
+    onSectionDragOver: (e) => {
       if (!inventoryDragId) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
@@ -1154,9 +1154,9 @@ function wireSections(nav) {
       if (unchanged(t)) return;
       if (t?.over) t.over.classList.add(t.after ? 'drop-after' : 'drop-before');
       else if (t) t.sec.classList.add('drop-into');
-    });
-    sec.addEventListener('dragleave', (e) => { if (!sec.contains(e.relatedTarget)) sec.classList.remove('drop-into'); });
-    sec.addEventListener('drop', action(async (e) => {
+    },
+    onSectionDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop-into'); },
+    onSectionDrop: action(async (e) => {
       e.preventDefault();
       const t = target(e);
       const id = inventoryDragId;
@@ -1181,8 +1181,8 @@ function wireSections(nav) {
         }  // dropped on Unsorted: in no section
         return l;
       }, undefined, 'Not moved');
-    }));
-  });
+    }),
+  };
 }
 
 // ---- right-click menu and rename -----------------------------------------------------------
