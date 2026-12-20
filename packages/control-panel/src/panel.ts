@@ -73,7 +73,7 @@ import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, read
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
-import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
+import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
@@ -427,7 +427,7 @@ export class Panel {
   warmRestartEnabled = false;
   restartPreparing = false;
   warmRestartFailure: string | null = null;
-  private warmRestartRun: number | null = null;
+  private warmRestartAccepted = new Set<string>();
   restartWorkPending: () => boolean = () => false;
   private captureOwner: { label: string } | null = null;
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
@@ -980,12 +980,17 @@ export class Panel {
     this.updateActivationTimer = setTimeout(check, 250).unref();
   }
 
-  private beginRestart(retry = false, confirmedRun: number | null = null): void {
-    if ((this.restartPending || this.restartPreparing) && !retry) return;
+  private beginRestart(retry = false, confirmed = false, confirmedRun: number | null = null): void {
+    if (this.restartPreparing && !retry) {
+      if (confirmed) this.warmRestartAccepted = new Set(this.warmTransferActivity());
+      else if (confirmedRun !== null) this.warmRestartAccepted.add(`run:${confirmedRun}`);
+      return;
+    }
+    if (this.restartPending && !retry) return;
     if (this.warmRestartEnabled) {
       this.restartPreparing = true;
       this.warmRestartFailure = null;
-      this.warmRestartRun = confirmedRun;
+      this.warmRestartAccepted = confirmed ? new Set(this.warmTransferActivity()) : new Set(confirmedRun === null ? [] : [`run:${confirmedRun}`]);
     } else this.restartPending = true;
     this.restartRequestedMs = Date.now();
     this.hub.send('update-activation', this.updateActivation());
@@ -993,12 +998,26 @@ export class Panel {
     setTimeout(() => this.onRestart(), 50);
   }
 
+  private warmTransferActivity(): string[] {
+    return [
+      ...(this.runner.busy ? [`run:${this.runner.state().startedMs}`] : []),
+      ...this.jobs.active().map(job => `job:${job.id}`),
+      ...(this.extensions.busy ? ['extensions'] : []),
+      ...(this.preparingNativeRun ? ['native-prepare'] : []),
+      ...(this.preparingPreview ? ['preview-prepare'] : []),
+      ...(this.pluginConsumers ? ['plugin-consumers'] : []),
+      ...[...this.settingsWrites].map(id => `settings:${id}`),
+      ...(this.changingPlugins ? ['plugin-change'] : []),
+      ...(this.maintainingCache ? ['cache'] : []),
+      ...(this.restartWorkPending() ? ['restart-work'] : []),
+      ...(this.captureOwner ? [`capture:${this.captureOwner.label}`] : []),
+      ...(this.pluginDiscoveryRunning() ? ['plugin-discovery'] : []),
+    ];
+  }
+
   canWarmTransfer(): boolean {
     if (!this.restartPreparing || this.restartPending) return false;
-    const busy = this.maintenanceActivity();
-    const sameConfirmedRun = this.warmRestartRun !== null && this.runner.busy
-      && this.runner.state().startedMs === this.warmRestartRun && busy.length === 1;
-    return !this.handSessions.busy && !this.pluginDiscoveryRunning() && (!busy.length || sameConfirmedRun);
+    return this.warmTransferActivity().every(activity => this.warmRestartAccepted.has(activity));
   }
 
   tryWarmTransfer(): boolean {
@@ -4338,7 +4357,7 @@ ${target.identity.slug}`;
           throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
         sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
-        this.beginRestart(retryUpdateActivation, confirm && this.runner.busy ? appRun : null);
+        this.beginRestart(retryUpdateActivation, Boolean(confirm && !scopedConfirm), confirm && this.runner.busy ? appRun : null);
         return true;
       }
       case 'POST quit': {
@@ -4368,10 +4387,12 @@ ${target.identity.slug}`;
     if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
     this.updateActivationTimer = null;
     this.pendingUpdateActivation = null;
-    // API Quit/Restart refuse active maintenance. An explicit server shutdown still drains owned builders before exit.
-    const maintenance = this.jobs.active().filter(job => ['host-rebuild', 'update'].includes(job.kind));
-    for (const job of maintenance) this.jobs.cancel(job.id);
-    await Promise.all(maintenance.map(job => this.jobs.wait(job)));
+    // A discovery accepted for restart must settle before its services can be retired.
+    if (this.servicesSync) await within(this.servicesSync.work, this.discoveryTimeoutMs, 'Plugin discovery');
+    const jobs = this.jobs.active().filter(job => !cancelBlockedReason(job));
+    // Cancel queued jobs first so ending a running job cannot start another during shutdown.
+    for (const job of [...jobs].sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) this.jobs.cancel(job.id);
+    await within(Promise.all(jobs.map(job => this.jobs.wait(job))), this.serviceCloseMs, 'cancelled jobs');
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
     this.captureTargets.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();

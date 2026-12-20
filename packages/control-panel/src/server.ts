@@ -1325,7 +1325,13 @@ async function launchFront(opts: LaunchOptions) {
   const existing = await existingLaunch(opts, projects);
   if (existing) return existing;
   const { createHandoffSupervisor } = await import('./panel-handoff.ts');
-  const supervisor = createHandoffSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  const supervisor = createHandoffSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute }, undefined, async () => {
+    if (process.env.XRB_DEV_SNAPSHOT) { process.exitCode = 75; return; }
+    const invocation = process.platform === 'win32' ? silentRestartInvocation() : hiddenNodeInvocation();
+    const child = spawn(invocation.command, invocation.args, invocation.options);
+    await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    child.unref();
+  });
   await supervisor.start();
   const url = `http://127.0.0.1:${opts.port}/`;
   log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
