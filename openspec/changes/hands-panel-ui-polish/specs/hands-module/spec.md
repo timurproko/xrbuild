@@ -129,3 +129,77 @@ While a skeleton layer is enabled, Display SHALL list the provider's skeleton, t
 #### Scenario: Apps Hands dialog
 - **WHEN** the person opens the Constraints card in an app's Hands dialog
 - **THEN** it shows no Show row, because the dialog has no preview
+
+### Requirement: Side panel in fullscreen
+
+In fullscreen the Hands page SHALL show a sidebar button at the top right of the view that shows or hides the side panel. The panel SHALL be hidden on every entry to fullscreen. When shown, it SHALL float over the right edge of the view as a panel, below the top-right buttons and as tall as its content, without narrowing the view or covering the whole side, and its controls and menus SHALL work without leaving fullscreen. Outside fullscreen the button SHALL be hidden.
+
+#### Scenario: Entering fullscreen
+
+- **WHEN** the person enters fullscreen on the Hands page
+- **THEN** the 3D view fills the screen, the side panel is hidden and the sidebar button labelled Show sidebar is immediately before the fullscreen button in the top-right controls
+
+#### Scenario: Showing the side panel
+
+- **WHEN** the person presses the sidebar button in fullscreen
+- **THEN** the side panel floats over the right edge of the view, the view stays full screen, the button reads Hide sidebar, and a setting chosen in the panel applies while fullscreen stays
+
+#### Scenario: Hiding the side panel
+
+- **WHEN** the person presses the sidebar button again
+- **THEN** the side panel hides and the view stays full screen
+
+#### Scenario: Leaving and entering again
+
+- **WHEN** the person leaves fullscreen with the panel open and later enters it again
+- **THEN** the page shows the panel as before fullscreen with no sidebar button, and the new fullscreen starts with the panel hidden
+
+### Requirement: Skeleton card order and collapsing cards
+
+Skeleton cards SHALL stand in run order, and dragging one by its grip, or moving it with the grip's Up and Down keys, SHALL save the new run order in the preset. Visible reorder grips SHALL sit at the top center of their cards without shifting the chevrons or titles horizontally. Every layer card SHALL collapse to its header, which keeps its status, switch and remove action, and SHALL stay collapsed for that layer across reloads and in every app's Hands dialog.
+
+#### Scenario: Drag to reorder
+- **WHEN** both skeleton cards show and the person drags Constraints by its grip above Smoothing
+- **THEN** Constraints' card comes first, the preset saves Constraints then Smoothing, and the run applies Constraints first
+
+#### Scenario: Reorder grip alignment
+- **WHEN** more than one skeleton layer makes a grip available
+- **THEN** the grips sit at the top center and the chevrons and titles align with the layers that have no grip
+
+#### Scenario: Grip keys
+- **WHEN** the person focuses a skeleton card's grip and presses Up or Down
+- **THEN** the card moves one place, the new order is saved and the grip keeps the focus
+
+#### Scenario: One skeleton card
+- **WHEN** only one skeleton card shows
+- **THEN** it has no grip
+
+#### Scenario: Refused reorder
+- **WHEN** saving a new order is refused
+- **THEN** the cards go back to the saved order and the reason is shown
+
+#### Scenario: Collapse a card
+- **WHEN** the person presses a card's chevron
+- **THEN** its settings hide, its header stays with the status, switch and remove action, and the other cards stay as they were
+
+#### Scenario: Collapsed card remembered
+- **WHEN** the page reloads or an app's Hands dialog shows the same layer
+- **THEN** that layer's card is collapsed or expanded as it was left
+
+## ADDED Requirements
+
+### Requirement: Display card beside a tall side panel in fullscreen
+
+In fullscreen, while the shown side panel reaches down to the Display card's bottom-right corner, the Display card SHALL sit to the left of the panel on the same bottom line, with the gap the panel keeps from the screen edge, so the panel never covers it. When the panel is shorter or hidden, or fullscreen ends, the card SHALL return to its corner.
+
+#### Scenario: Full-height panel
+- **WHEN** the side panel shown in fullscreen grows to the full height of the screen
+- **THEN** the Display card sits to the left of the panel, level with its bottom, and nothing covers it
+
+#### Scenario: Short panel
+- **WHEN** the side panel shown in fullscreen ends above the Display card
+- **THEN** the Display card stays in the view's bottom-right corner below the panel
+
+#### Scenario: Hiding the panel or leaving fullscreen
+- **WHEN** the person hides the full-height side panel or leaves fullscreen with it shown
+- **THEN** the Display card returns to the view's bottom-right corner
