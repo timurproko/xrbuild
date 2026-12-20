@@ -18,6 +18,8 @@ The template has no authored lockfile. The fixture initializes one with hooks di
 
 ## Diagnostics and timing
 
+The ambient-occlusion probe reports the active browser phase on failure and measured per-eye shading and protected-draw counts on success in the test log. Its browser work has one completion deadline, separate from the DevTools command that starts it.
+
 Each preparation and app/target case writes a JSON report with status, duration, pipeline logs, and any gate findings (staged path and reason). CI uploads only these reports on failure, retaining them for seven days, not author snapshots or payload ZIPs. CI has a twelve-minute job limit and an eight-minute fixture limit. The job runs in parallel with the existing test lanes; it performs no full host build. The complete focused run measured 55 seconds locally, including the negative cases and the sample's component/lifecycle tests. Budget approximately **2–3 additional Windows runner minutes** per CI run for this job including checkout, root installation and Corepack setup (estimate, not a hosted timing). It runs in parallel, so it adds no fixed 2–3 minutes to the existing ready-PR critical path. Reports record fixture durations so runner overhead can be distinguished from build time.
 
 ## Focused local run (Windows)
