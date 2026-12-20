@@ -18,8 +18,8 @@ joints and gives the final ones. Layers share one 2 ms allowance per capture pus
 the one bypassed when it runs out. The live descriptor is a stack of the enabled layers in order; its key joins the layers' keys
 and is what a run acknowledges. The Hand an app reads carries no rotations. While Constraints is the last layer, the Hands viewer
 draws its joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that declare
-`joint-frames-v1` get them from the chain's final output; with Smoothing last there are none. Build and Publish leave every
-layer out and the Build report names each one.
+`joint-frames-v1` get them, with any `thumbRestFrame`, from the chain's final output; with Smoothing last there are none.
+Build and Publish leave every layer out and the Build report names each one.
 
 ## Approved execution and temporal ownership
 
