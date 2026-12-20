@@ -6,7 +6,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
 import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
-import type { JobContext } from './jobs.ts';
+import { throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
 import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
@@ -55,6 +55,7 @@ export async function preparedWithOneFingerprint(file: string, current: { finger
   return (await buildJson(file).catch(() => null))?.inputs === current.whole;
 }
 export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext) {
+  throwIfJobCancelled(ctx);
   const line = (text: string) => ctx.line(text);
   const current = await timed(line, 'component inputs', () => componentInputs(core)), inputs = current.fingerprint, root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
   const lockFile = path.join(root, SERVICE_LOCK), lock = await takeOwnedLock(lockFile, COMPONENT_WORK, text => ctx.line(text));
@@ -62,7 +63,9 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   let started = false, committed = false;
   try {
     if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
-    await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'building' }, core, workspace); started = true;
+    throwIfJobCancelled(ctx);
+    // The setup lock already excludes readers. Keep the last published runtime intact until its replacement commits.
+    started = true;
     // The plan and inputs computed above are used for the whole rebuild. The output is fingerprinted twice (a change while
     // it is walked fails), then the whole input fingerprint, which covers every component input, is rechecked once.
     const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true, components: current.scope === 'units', prepared: { plan: current.plan, before: current.inputs },
@@ -75,10 +78,10 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
       } });
     const { relative, runtime, output } = built.output;
     await writeBuildReceipt(path.dirname(runtime), '.xrb-service-runtime.json', { ...identity, status: 'complete', runtime: 'workspace', output }, core, workspace);
-    await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace); committed = true;
+    await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace, () => throwIfJobCancelled(ctx)); committed = true;
     return { runtime, packages: built.packages };
   } catch (error) {
-    if (started) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed' }, core, workspace);
+    if (started && !ctx.signal?.aborted) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed' }, core, workspace, () => throwIfJobCancelled(ctx));
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
@@ -97,7 +100,9 @@ export async function embeddedServiceReadiness(core: string, workspace: string):
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
   if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK))) return { root: null, installed: true, needsBuild: true };
-  const saved = await buildJson(await containedPath(state, SERVICE_RECEIPT));
+  const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!receipt) return { root: null, installed: false, needsBuild: false };
+  const saved = await buildJson(receipt);
   if (saved?.version !== 1 || saved.core !== canonicalFuturePath(core) || saved.source !== canonicalFuturePath(path.join(core, 'embedded'))
     || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs)) throw new Error('Application component state is invalid or belongs to another source; preserve it for recovery before retrying Rebuild');
   if (saved.status === 'failed' || saved.status === 'building') return { root: null, installed: true, needsBuild: true };

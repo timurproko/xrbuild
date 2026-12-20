@@ -37,6 +37,7 @@ process.on('message', message => {
         log(`[panel] Initial plugin discovery needs recovery: ${(error as Error).message}`);
       });
       state = 'prepared';
+      if (!command.recoverInitial) log('[panel] Replacement prepared');
       send({ type: 'prepared' });
     } else if (command.type === 'activate' && state === 'prepared' && panel) {
       state = 'activating';

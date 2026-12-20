@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { test } from 'node:test';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
+import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -47,6 +48,43 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
     assert.equal(after.opens, before.opens + 1);
     assert.equal(after.label, true);
     assert.equal(after.dialog, false);
+  });
+});
+
+test('approved warm restart leaves the page usable until the worker locks transfer', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'handoff-transfer-label' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const panel = createServer({ port, repo: path.join(root, 'core'), workspace: path.join(root, 'workspace') });
+  onTeardown(t, () => panel.close());
+  panel.panel.warmRestartEnabled = true;
+  const { promise: preparing, resolve: prepare } = Promise.withResolvers<void>();
+  panel.panel.onRestart = prepare;
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && document.body.hasAttribute('data-panel-loaded')`);
+    await evaluate(`window.__warmRestart = import('/navigation.js').then(m => m.restartPanelInPlace()); 'started';`);
+    await preparing;
+    const before = await evaluate(`(async () => {
+      const response = await fetch('/api/activity', { method:'POST', headers:{'content-type':'application/json'},
+        body: JSON.stringify({source:'panel',text:'Worked before the transfer'}) });
+      return { status:response.status, away:!!document.xrbPanelRestarting, label:!document.querySelector('[data-status-reloading]').hidden };
+    })()`);
+    assert.deepEqual(before, { status: 200, away: false, label: false });
+    const entries = await fetch(`${origin}/api/activity`).then(response => response.json());
+    assert.equal(entries.entries.at(-1)?.text, 'Worked before the transfer');
+    // The full launcher journey above owns the replacement; this journey controls exactly when the old worker locks.
+    const until = Date.now() + 5000;
+    while (!panel.panel.tryWarmTransfer()) {
+      if (Date.now() >= until) throw new Error('The old worker did not become idle');
+      await sleep(20);
+    }
+    const label = await evaluate(`new Promise((resolve,reject) => {
+      const end=Date.now()+5000; const check=()=>{ const label=document.querySelector('[data-status-reloading]');
+        if(document.xrbPanelRestarting && !label.hidden) resolve(label.textContent.trim());
+        else if(Date.now()>end) reject(Error('Transfer did not pause the page')); else setTimeout(check,20);
+      }; check();
+    })`);
+    assert.equal(label, 'Reloading automatically…');
   });
 });
 

@@ -99,9 +99,10 @@ async function inspect(scope: CacheScope, ownLock = false): Promise<CacheReview 
 export async function reviewWorkingCache(scope: CacheScope): Promise<CacheReview> {
   const { fingerprints: _private, ...review } = await inspect(scope); return review;
 }
-export async function cleanWorkingCache(scope: CacheScope, request: { revision?: unknown; generations?: unknown; confirm?: unknown }) {
+export async function cleanWorkingCache(scope: CacheScope, request: { revision?: unknown; generations?: unknown; confirm?: unknown }, signal?: AbortSignal) {
   if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => !['revision', 'generations', 'confirm'].includes(key)) || request.confirm !== true || typeof request.revision !== 'string' || !Array.isArray(request.generations) || !request.generations.length || request.generations.some(name => typeof name !== 'string' || !reclaimable(name)) || new Set(request.generations).size !== request.generations.length)
     throw new HttpError(400, 'Confirm an explicit reviewed set of working generations and package stores');
+  signal?.throwIfAborted();
   const target = location(scope), reviewed = await inspect(scope);
   if (reviewed.problem || reviewed.revision !== request.revision || request.generations.some(name => !Object.hasOwn(reviewed.fingerprints, name))) throw new HttpError(409, 'Cache review is stale or unsafe; review it again');
   await buildStateDirectory(scope.core, scope.workspace, target.root); await ancestorProtection(target.root, scope);
@@ -112,6 +113,7 @@ export async function cleanWorkingCache(scope: CacheScope, request: { revision?:
     const current = await inspect(scope, true);
     if (current.problem || current.revision !== request.revision) throw new HttpError(409, 'Cache changed after review; no deletion started');
     for (const name of request.generations) {
+      signal?.throwIfAborted();
       const source = await containedPath(target.root, name), expected = reviewed.fingerprints[name];
       // An install from a package store holds the store's own lock: cleanup takes it too and never waits for one.
       const release = PACKAGE_STORE_NAME.test(name) ? await lockPackageStore(source, { line() {} }, { wait: false }).catch((error: Error) => { throw new HttpError(409, `${error.message}; cleanup stopped`); }) : null;
@@ -119,6 +121,7 @@ export async function cleanWorkingCache(scope: CacheScope, request: { revision?:
       try {
         if ((await tree(source)).fingerprint !== expected) throw new HttpError(409, 'Working generation changed; cleanup stopped');
         assertWritablePath(scope.core, scope.workspace, quarantine);
+        signal?.throwIfAborted();
         await fs.rename(source, quarantine);
       } finally { await release?.(); }
       // Never follow links: absolute pnpm junction targets still name the original generation after rename.

@@ -47,12 +47,19 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 
 #### Scenario: Replacement preparation fails
 - **WHEN** replacement discovery fails before ownership transfers
-- **THEN** the old worker remains available and the restart label gives way to a readable failure notice
+- **THEN** the old worker remains available and the page shows a readable restart failure notice
 
 #### Scenario: Busy app and maintenance work
 - **WHEN** Restart is confirmed while an app or other work is active
-- **THEN** the panel stops the confirmed work and live hand sessions before transferring ownership
-- **AND** work started afterward remains a blocker unless a later Restart confirms it
+- **THEN** the panel stops confirmed runtime-file work at its safe write boundary and waits for cleanup before preparing
+- **AND** saves already committed remain intact, while confirmed apps and live hand sessions stop at the switch
+- **AND** Restart is refused during in-place installs or plugin setup without a safe commit boundary
+
+#### Scenario: The old worker still serves during preparation
+- **WHEN** a warm restart is pending and the old worker has not locked the transfer
+- **THEN** the page keeps its sending controls and treats a preparing old worker's response as restart progress
+- **AND** Update, Rebuild and changes to replacement inputs are refused; newly admitted work holds transfer until it ends or a later Restart confirms it
+- **AND** the reload label appears only when the panel begins transferring or the page detects the replacement
 
 #### Scenario: Front code changed
 - **WHEN** a loaded front file has changed since the front started

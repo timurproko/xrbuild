@@ -229,14 +229,16 @@ export async function buildStateDirectory(core: string, workspace: string, root:
   await nativeDirectory(workspace, root, create);
   return root;
 }
-export async function writeBuildReceipt(root: string, file: string, value: unknown, core: string, workspace: string) {
+export async function writeBuildReceipt(root: string, file: string, value: unknown, core: string, workspace: string, beforeCommit?: () => void) {
   const target = path.join(root, file), temp = `${target}.${randomUUID()}.tmp`, text = JSON.stringify(value);
   if (Buffer.byteLength(text) > 65536) throw new Error('Oversized build metadata');
   assertWritablePath(core, workspace, target);
   try {
     const handle = await fs.open(temp, 'wx', 0o600);
     try { await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
-    assertWritablePath(core, workspace, target); await fs.rename(temp, target);
+    assertWritablePath(core, workspace, target);
+    beforeCommit?.();
+    await fs.rename(temp, target);
   } finally { await fs.unlink(temp).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
 }
 function lstatQuiet(file: string) {

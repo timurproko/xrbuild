@@ -298,6 +298,7 @@ interface AppCursor { cursor?: string; cursorScale?: number }
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
+const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'packager-setup', 'publisher-setup']);
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
 const DELIVERY_PREPARATIONS = ['delivery-runtimes', 'plugin-dependencies'];
@@ -409,6 +410,7 @@ export class Panel {
   private preparingPreview = false;
   private changingPlugins = false;
   private maintainingCache = false;
+  private workspaceInstalls = 0;
   private pluginConsumers = 0;
   private disposing = false;
   private servicesRevision: string | null = null;
@@ -446,11 +448,25 @@ export class Panel {
   private refuseCaptureConflict(): void {
     if (this.captureOwner) throw new HttpError(409, `${this.captureOwner.label} owns capture. Stop it first.`);
   }
+  private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
+  private refuseRestartFileWrite(): void {
+    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
+    if (this.restartPreparing) throw new HttpError(409, 'Wait for the panel restart before changing runtime files');
+  }
+  async withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T> {
+    this.refuseRestartFileWrite();
+    const controller = new AbortController();
+    const check = () => controller.signal.throwIfAborted();
+    const done = Promise.resolve().then(() => { check(); return work(check); });
+    this.restartFileWrites.set(controller, done.then(() => {}, () => {}));
+    try { return await done; } finally { this.restartFileWrites.delete(controller); }
+  }
   private readonly settingsWrites = new Map<string, Set<object>>();
-  private beginSettingsWrite(id: string): () => void {
+  private async withSettingsWrite<T>(id: string, write: (check: () => void) => Promise<T>): Promise<T> {
     const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
     writes.add(activity); this.settingsWrites.set(id, writes);
-    return () => { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); };
+    try { return await this.withRestartFileWrite(write); }
+    finally { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
@@ -753,6 +769,7 @@ export class Panel {
     try { return !await packageGraphReady(this.workspace); } catch { return true; }
   }
   private preparingRebuild = false;
+  private exclusivePreparationJob: number | undefined;
   /** Why an existing embedded working copy is still behind its installed source, by stable project key. */
   private workingCopyRefresh = new Map<string, string>();
   /** A busy project skipped a refresh; retry once apps and jobs are idle. */
@@ -915,7 +932,11 @@ export class Panel {
     const exclusive = pending.some(item => item.entry.exclusive);
     if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
-    if (exclusive) this.preparingRebuild = true;
+    if (exclusive) {
+      this.refuseRestartFileWrite();
+      this.preparingRebuild = true;
+      this.exclusivePreparationJob = ctx.jobId;
+    }
     try {
       return await this.preparations.prepare(pending, request, ctx, () => throwIfJobCancelled(ctx), { line: text => ctx.line(text), steps });
     } catch (error) {
@@ -923,7 +944,7 @@ export class Panel {
       if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
         throw new JobFailure(error.message, error.details, error.message);
       throw error;
-    } finally { if (exclusive) this.preparingRebuild = false; }
+    } finally { if (exclusive) { this.preparingRebuild = false; this.exclusivePreparationJob = undefined; } }
   }
 
   private async withPluginServices<T>(work: () => Promise<T>): Promise<T> {
@@ -946,7 +967,7 @@ export class Panel {
     return [this.runner.busy ? `${this.runner.projectId} is running` : '',
       ...this.jobs.active().map(j => `${j.title} is ${j.state}`),
       this.extensions.busy ? 'Panel extension work is running' : '',
-      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
+      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.workspaceInstalls || this.restartFileWrites.size || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
     ].filter(Boolean);
   }
 
@@ -971,7 +992,7 @@ export class Panel {
   updateActivation() {
     const pending = this.pendingUpdateActivation;
     if (!pending) return null;
-    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending || this.restartPreparing,
+    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure,
       appRun: this.runner.busy ? this.runner.state().startedMs : null };
   }
 
@@ -984,7 +1005,7 @@ export class Panel {
     if (this.updateActivationTimer) return;
     const check = () => {
       this.updateActivationTimer = null;
-      if (this.restartPending || !this.pendingUpdateActivation) return;
+      if (this.restartPending || this.restartPreparing || !this.pendingUpdateActivation) return;
       if (Date.now() >= this.pendingUpdateActivation.notBefore && !this.maintenanceActivity().length) this.beginRestart();
       else this.updateActivationTimer = setTimeout(check, 250).unref();
     };
@@ -1006,7 +1027,25 @@ export class Panel {
     this.restartRequestedMs = Date.now();
     this.hub.send('update-activation', this.updateActivation());
     log('[panel] restart requested');
-    setTimeout(() => this.onRestart(), 50);
+    if (this.warmRestartEnabled) void this.prepareWarmRestart(confirmed);
+    else setTimeout(() => this.onRestart(), 50);
+  }
+
+  private async prepareWarmRestart(confirmed: boolean): Promise<void> {
+    // Freeze admission before cancelling anything. A rename already submitted to the OS is a committed step;
+    // the replacement must not read its inputs until that step and the writer's cleanup have settled.
+    const writers = [...this.restartFileWrites];
+    const jobs = this.jobs.active().filter(job => RUNTIME_FILE_JOBS.has(job.kind) || job.id === this.exclusivePreparationJob);
+    try {
+      if (confirmed) {
+        for (const [controller] of writers) controller.abort(new HttpError(409, 'Save stopped for the panel restart'));
+        for (const job of jobs.sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) {
+          if ((job.state === 'queued' || job.state === 'running') && !cancelBlockedReason(job)) this.jobs.cancel(job.id);
+        }
+      }
+      await within(Promise.all([...writers.map(([, done]) => done), ...jobs.map(job => this.jobs.wait(job))]), this.discoveryTimeoutMs, 'stopping runtime file work');
+      if (!this.disposing && !this.quitPending) this.onRestart();
+    } catch (error) { this.failWarmPreparation((error as Error).message); }
   }
 
   private warmTransferActivity(): (string | object)[] {
@@ -1035,6 +1074,9 @@ export class Panel {
     if (!this.canWarmTransfer()) return false;
     this.restartPending = true;
     this.restartPreparing = false;
+    log('[panel] Warm transfer started');
+    this.hub.send('restart-transfer', { instanceId: this.instanceId });
+    this.hub.send('update-activation', this.updateActivation());
     return true;
   }
 
@@ -1044,13 +1086,14 @@ export class Panel {
     this.hub.send('update-activation', this.updateActivation());
   }
 
-  private async withPluginMutation<T>(work: () => Promise<T>): Promise<T> {
+  private async withPluginMutation<T>(work: (check: () => void) => Promise<T>): Promise<T> {
+    this.refuseRestartFileWrite();
     this.refuseCaptureConflict();
     if (this.extensions.busy) throw new HttpError(409, 'Finish the active panel extension operation before changing plugins');
     if (this.handSessions.busy || this.savingHands || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop running apps and jobs and wait for launch/settings preparation before changing plugins');
     this.markWarmActivity('plugin-change'); this.changingPlugins = true;
-    try { return await work(); } finally { this.changingPlugins = false; }
+    try { return await this.withRestartFileWrite(work); } finally { this.changingPlugins = false; }
   }
 
   private async catalogFingerprint(catalog: PluginCatalog): Promise<string> {
@@ -1184,7 +1227,7 @@ export class Panel {
           this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
-        if (this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
+        if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
         markStage('service refresh');
         await this.withPluginMutation(() => this.refreshPluginServices());
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
@@ -1302,11 +1345,12 @@ export class Panel {
   /** Starts a job that first prepares what `preparation` needs in its own log (startJob uses the kind's usual one). */
   private startPreparedJob(preparation: PanelPreparationRequest | null, ...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
-    if (this.restartPending || this.restartPreparing) throw new HttpError(409, 'The panel is restarting');
+    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
+    if (RUNTIME_FILE_JOBS.has(kind)) this.refuseRestartFileWrite();
     if (kind === 'publication' && this.quitPending) throw new HttpError(409, 'The panel is quitting');
     if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
-    if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
+    if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
       // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
@@ -1974,9 +2018,13 @@ export class Panel {
     const hasLock = await fs.access(path.join(root, 'pnpm-lock.yaml')).then(() => true, () => false);
     // A refreshed core copy that declares different dependencies needs its lock entries updated.
     const lockMode = this.bootstrapPackageLock || unfrozen ? '--no-frozen-lockfile' : '--frozen-lockfile';
-    ctx.line(`${this.bootstrapPackageLock && !hasLock ? 'initializing package lock and installing packages' : 'installing packages'} (corepack pnpm install in ${root})`);
-    await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm install ${lockMode}`], { cwd: root });
-    await writePackageGraphStamp(root);
+    const shared = path.relative(this.workspace, root) === '';
+    if (shared) { this.refuseRestartFileWrite(); this.workspaceInstalls++; }
+    try {
+      ctx.line(`${this.bootstrapPackageLock && !hasLock ? 'initializing package lock and installing packages' : 'installing packages'} (corepack pnpm install in ${root})`);
+      await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm install ${lockMode}`], { cwd: root });
+      await writePackageGraphStamp(root);
+    } finally { if (shared) this.workspaceInstalls--; }
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
@@ -2096,9 +2144,9 @@ export class Panel {
     this.refuseCaptureConflict();
     if (this.handSessions.busy || this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop apps/jobs and wait for preparation before cache maintenance');
-    return this.startJob('cache-cleanup', project?.id ?? null, 'remove reviewed working cache', async () => {
+    return this.startJob('cache-cleanup', project?.id ?? null, 'remove reviewed working cache', async ctx => {
       this.markWarmActivity('cache'); this.maintainingCache = true;
-      try { return await cleanWorkingCache({ core: this.repo, workspace: this.workspace, project }, body); }
+      try { return await cleanWorkingCache({ core: this.repo, workspace: this.workspace, project }, body, ctx.signal); }
       finally { this.maintainingCache = false; }
     });
   }
@@ -2108,6 +2156,7 @@ export class Panel {
     if (this.handSessions.busy || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop apps/jobs and wait for preparation before setting up bundled services');
     // Setup is the explicit recovery path for a failed/stale installed service snapshot.
+    this.refuseRestartFileWrite();
     this.servicesPending = false;
     return this.startJob('tool-setup', null, 'set up bundled services', async ctx => {
       this.markWarmActivity('plugin-change'); this.changingPlugins = true;
@@ -2117,7 +2166,8 @@ export class Panel {
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
         return result;
       } catch (error) {
-        this.servicesPending = true; this.servicesProblem = (error as Error).message; throw error;
+        if (!ctx.signal?.aborted) { this.servicesPending = true; this.servicesProblem = (error as Error).message; }
+        throw error;
       } finally { this.changingPlugins = false; }
     });
   }
@@ -2125,7 +2175,7 @@ export class Panel {
   async selectPluginSource(reference: string, origin: unknown, revision: unknown): Promise<void> {
     if (origin !== 'bundled' && origin !== 'workspace') throw new HttpError(400, 'Select bundled or workspace origin');
     if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) throw new HttpError(409, 'Reload plugin sources before selecting an origin');
-    await this.withPluginMutation(async () => {
+    await this.withPluginMutation(async check => {
       let expected: string | undefined;
       await updatePluginPrefs(this.workspace, async prefs => {
         const catalog = await resolvePluginCatalog(this.workspace, this.repo, true);
@@ -2137,7 +2187,7 @@ export class Panel {
         const candidate = await resolvePluginCatalog(this.workspace, this.repo, true, prefs);
         if (!candidate.selected.some(item => item.id.toLowerCase() === id && item.origin === origin)) throw new HttpError(409, 'The selected plugin origin is missing, invalid or ambiguous');
         expected = await this.catalogFingerprint(candidate);
-      }, this.repo, () => this.refreshPluginServices(expected));
+      }, this.repo, () => this.refreshPluginServices(expected), check);
       this.hub.send('plugins-changed', { reference }); this.hub.send('projects-changed', {});
     });
   }
@@ -2855,12 +2905,11 @@ ${target.identity.slug}`;
   async saveRunSettings(p: Project, overrides: unknown, revision: unknown) {
     this.refuseIfLaunchBlocked(p, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
     this.refuseIfBusy(p.id);
-    const finishSettingsWrite = this.beginSettingsWrite(p.id);
-    try {
-      const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision);
+    return this.withSettingsWrite(p.id, async check => {
+      const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision, {}, check);
       this.hub.send('projects-changed', { projectId: p.id });
       return settings;
-    } finally { finishSettingsWrite(); }
+    });
   }
 
   /** The cursor style and scale a running app reads live (GET /api/app-cursor): this run's temporary choice, else the saved one. */
@@ -2883,13 +2932,12 @@ ${target.identity.slug}`;
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
     const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
-    const finishSettingsWrite = this.beginSettingsWrite(p.id);
-    try {
+    return this.withSettingsWrite(p.id, async check => {
       if (p.readOnly && p.origin === 'bundled') {
         const current = await readProjectRunSettings(this.repo, this.workspace, p);
         const overrides: Record<string, unknown> = { ...current.overrides, cursor };
         if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
-        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
+        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision, {}, check);
       } else {
         // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
         // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
@@ -2898,7 +2946,7 @@ ${target.identity.slug}`;
           if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
           const manifest: Manifest = { ...fresh.manifest, cursor };
           if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
-          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs, check).catch(e => {
             if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
             throw e;
           });
@@ -2909,7 +2957,7 @@ ${target.identity.slug}`;
       }
       this.hub.send('projects-changed', { projectId: p.id });
       return { cursor, cursorScale };
-    } finally { finishSettingsWrite(); }
+    });
   }
 
   /**
@@ -2953,14 +3001,13 @@ ${target.identity.slug}`;
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    const finishSettingsWrite = this.beginSettingsWrite(p.id);
-    try {
+    return this.withSettingsWrite(p.id, async check => {
       const write = async () => {
         const fresh = await readProject(p.dir, p.id, p.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
         const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
         const manifest = withRenderIntent(fresh.manifest, rendering);
-        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs, check).catch(e => {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
           throw e;
         });
@@ -2970,7 +3017,7 @@ ${target.identity.slug}`;
       const saved = this.runner.projectId === p.id ? await write() : await withEmbeddedProjectLock(this.repo, this.projects, p, write);
       this.hub.send('projects-changed', { projectId: p.id });
       return saved;
-    } finally { finishSettingsWrite(); }
+    });
   }
 
   private holdProjectRun(release: () => Promise<void>): boolean {
@@ -3474,11 +3521,10 @@ ${target.identity.slug}`;
   }
 
   /** An idle App settings write keeps launch and other per-project setting operations out until it settles. */
-  async withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> {
+  async withAppSettingsWrite<T>(p: Project, write: (check: () => void) => Promise<T>): Promise<T> {
     if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
     this.assertProjectIdle(p);
-    const finishSettingsWrite = this.beginSettingsWrite(p.id);
-    try { return await write(); } finally { finishSettingsWrite(); }
+    return this.withSettingsWrite(p.id, write);
   }
 
   /** Settings and organization cannot overlap launch preparation or that project's active work. */
@@ -3759,8 +3805,8 @@ ${target.identity.slug}`;
         let saved: UserPluginConfigState | undefined;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.
-          await this.withPluginMutation(async () => {
-            saved = await writeUserPluginConfig(this.workspace, plugin.id, fields, body.values, body.revision);
+          await this.withPluginMutation(async check => {
+            saved = await writeUserPluginConfig(this.workspace, plugin.id, fields, body.values, body.revision, check);
             await this.refreshPluginServices();
           });
         } catch (error) {
@@ -3805,7 +3851,7 @@ ${target.identity.slug}`;
         const body = await readJson<{ enabled?: boolean; settings?: unknown; panelSettings?: unknown }>(req);
         if (typeof body.enabled !== 'boolean' && body.settings === undefined && body.panelSettings === undefined) throw new HttpError(400, 'enabled or settings required');
         const meta = plugin.meta, runtimeChange = body.enabled !== undefined || body.settings !== undefined;
-        const update = () => updatePluginPrefs(this.workspace, prefs => {
+        const update = (check: () => void) => updatePluginPrefs(this.workspace, prefs => {
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
             const other = (item: string) => item !== plugin.id && item !== plugin.key;
@@ -3822,8 +3868,8 @@ ${target.identity.slug}`;
             try { prefs.panelSettings[preferenceKey] = storedSettings(meta.panelSettings ?? [], body.panelSettings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
-        }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined);
-        if (runtimeChange) await this.withPluginMutation(update); else await update();
+        }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined, check);
+        if (runtimeChange) await this.withPluginMutation(update); else await this.withRestartFileWrite(update);
         this.hub.send('plugins-changed', { id });
         this.hub.send('projects-changed', {});
         sendJson(res, 200, { saved: true });
@@ -4354,20 +4400,25 @@ ${target.identity.slug}`;
         return true;
       }
       case 'POST restart': {
-        const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
-        if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
+        const checkRestart = () => {
+          const blocked = restartBlocker(this.jobs.active().map(job => job.kind));
+          if (blocked) throw new HttpError(409, blocked, { retryWhenIdle: true });
+          // In-place installs and plugin-owned setup callbacks cannot guarantee rollback at a file boundary.
+          if (this.warmRestartEnabled && (this.workspaceInstalls || this.jobs.running().some(job => job.kind === 'packager-setup' || job.kind === 'publisher-setup')))
+            throw new HttpError(409, 'Wait for package or plugin setup to finish before restarting', { retryWhenIdle: true });
+        };
+        checkRestart();
         const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{
           confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string; expectedRun?: number; retryUpdateActivation?: boolean;
         }>(req);
-        const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
-        if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
+        checkRestart();
         if ([confirm, ifIdle, retryUpdateActivation].some(flag => flag !== undefined && typeof flag !== 'boolean'))
           throw new HttpError(400, 'Restart flags must be boolean');
         if ((ifIdle || retryUpdateActivation || expectedInstanceId !== undefined || expectedRun !== undefined) && expectedInstanceId !== this.instanceId)
           throw new HttpError(409, 'The panel instance has changed');
         if (ifIdle && confirm !== false) throw new HttpError(409, 'Automatic restart cannot force active work');
         // A person can retry a timed-out Update restart only on the still-serving, idle originating instance.
-        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !(this.restartPending || this.restartPreparing || this.warmRestartFailure) || (!this.warmRestartFailure && Date.now() - this.restartRequestedMs < 30_000)))
+        if (retryUpdateActivation && (!ifIdle || !this.pendingUpdateActivation || !(this.restartPending || this.warmRestartFailure) || (!this.warmRestartFailure && Date.now() - this.restartRequestedMs < 30_000)))
           throw new HttpError(409, 'The previous Update restart has not timed out.');
         const busy = this.maintenanceActivity();
         const appRun = this.runner.busy ? this.runner.state().startedMs : null;
@@ -4379,7 +4430,7 @@ ${target.identity.slug}`;
           if (ifIdle || scopedConfirm) throw new HttpError(409, 'Waiting for the panel to become idle', { retryWhenIdle: true, appRun });
           throw new HttpError(409, `${busy.join('; ')}. Restart anyway? The host is stopped cleanly first.`, { needsConfirm: 'restart' });
         }
-        sendJson(res, 200, { restarting: true, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
+        sendJson(res, 200, { restarting: true, restartPreparing: this.warmRestartEnabled && !this.restartPending, pid: process.pid, instanceId: this.instanceId, repo: this.repo, workspace: this.workspace, projects: this.projects });
         this.beginRestart(retryUpdateActivation, Boolean(confirm && !scopedConfirm), confirm && this.runner.busy ? appRun : null);
         return true;
       }
