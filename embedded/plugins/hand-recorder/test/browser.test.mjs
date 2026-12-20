@@ -119,17 +119,35 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       }
       assert.fail('Range commit did not acknowledge and refresh');
     };
-    // A real held pointer spans multiple polls; immediate synthetic change misses this regression.
-    const track = await evaluate('(()=>{const r=document.querySelector(".recorder-in").getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()');
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + 3, y: track.y + 10 });
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: track.x + 3, y: track.y + 10, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + track.w / 4, y: track.y + 10, button: 'left', buttons: 1 });
+    // At In, the same x-coordinate can select the trim mark or scrub the playhead.
+    const track = await evaluate(`(() => {
+      const marker=document.querySelector('.recorder-in-marker'), label=marker.firstElementChild.getBoundingClientRect();
+      const slider=document.querySelector('.recorder-position').getBoundingClientRect(), tick=getComputedStyle(marker,'::before');
+      const x=label.x+label.width/2, y=label.y+label.height/2, middle=slider.y+slider.height/2;
+      return {x,y,distance:(slider.width-16)/4, center:marker.getBoundingClientRect().y+parseFloat(tick.top)+parseFloat(tick.height)/2,
+        middle, seek:document.elementFromPoint(x,middle)?.getAttribute('aria-label'), trim:document.elementFromPoint(x,y)?.textContent};
+    })()`);
+    assert.equal(track.center, track.middle);assert.equal(track.seek,'Position');assert.equal(track.trim,'In');
+    const seekPosition = async condition => wait(`fetch('/api/panel-extensions/bundled%3Ahand-recorder/state').then(r=>r.json()).then(s=>${condition})`);
+    await send('Input.dispatchMouseEvent', { type:'mousePressed', x:track.x, y:track.middle, button:'left', clickCount:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:track.x+track.distance, y:track.middle, button:'left', buttons:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseReleased', x:track.x+track.distance, y:track.middle, button:'left', clickCount:1 });
+    await seekPosition('s.playback.positionMs>5000&&s.playback.positionMs<7000');
+    await evaluate('document.querySelector(".recorder-position").focus()');
+    for (const [key, windowsVirtualKeyCode, positionMs] of [['Home',36,0],['ArrowRight',39,10],['Home',36,0]]) {
+      await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key, windowsVirtualKeyCode });
+      await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key, windowsVirtualKeyCode });
+      await seekPosition(`s.playback.positionMs===${positionMs}`);
+    }
+    assert.deepEqual(await evaluate('window.__rangeWrites'), [], 'seeking with pointer and keyboard does not change trim');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: track.x, y: track.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + track.distance, y: track.y, button: 'left', buttons: 1 });
     const draftIn = await evaluate('Number(document.querySelector(".recorder-in").value)');
     assert.ok(draftIn > 5 && draftIn < 7, `pointer moved In to ${draftIn}`);
     await pause(1600);
     assert.equal(await evaluate('Number(document.querySelector(".recorder-in").value)'), draftIn, 'polling preserves the held draft');
     assert.equal((await library.entry(ids[0])).in, 0, 'a held drag is not saved before release');
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: track.x + track.w / 4, y: track.y + 10, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: track.x + track.distance, y: track.y, button: 'left', clickCount: 1 });
     await rangeCommitted(1, { in: draftIn });
     assert.equal((await library.entry(ids[0])).in, draftIn, 'release commits the held value');
     await wait('!document.querySelector(".recorder-in").disabled');
@@ -137,9 +155,11 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await rangeCommitted(2, { in: 2 });
     assert.equal((await library.entry(ids[0])).in, 2);
     await wait('!document.querySelector(".recorder-in").disabled');
-    await evaluate('(()=>{const input=document.querySelector(".recorder-out");input.value="19";input.dispatchEvent(new Event("change"))})()');
-    await rangeCommitted(3, { out: 19 });
-    assert.equal((await library.entry(ids[0])).out, 19);
+    await evaluate('document.querySelector(".recorder-out").focus()');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await rangeCommitted(3, { out: 23.99 });
+    assert.equal((await library.entry(ids[0])).out, 23.99);
     await evaluate('window.fetch=window.__beforeRangeFetch');
     assert.deepEqual(await fs.readFile(library.paths(ids[0]).raw), raw);
     await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
@@ -157,6 +177,16 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.getAttribute("title"),b.getAttribute("data-tooltip"),b.hasAttribute("data-no-tooltip")])'), [[null, null, true], [null, null, true]], 'Play/Stop have no tooltips in either enabled state');
     }
     await evaluate('for(const b of document.querySelectorAll(".recorder-play,.recorder-stop"))b.disabled=true');
+    const rowState = () => evaluate(`(() => {
+      const row=document.querySelector('.recorder-row'), name=row.querySelector('.recorder-name'), r=name.getBoundingClientRect();
+      return { x:r.x+6, y:r.y+r.height/2, row:getComputedStyle(row).backgroundColor, title:getComputedStyle(name).backgroundColor,
+        tooltip:name.title||name.dataset.tooltip||null, editing:!!row.querySelector('input') };
+    })()`);
+    const rest = await rowState();
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:rest.x, y:rest.y });
+    const hovered = await rowState();
+    assert.notEqual(hovered.row,rest.row);assert.deepEqual([hovered.title,hovered.tooltip,hovered.editing],['rgba(0, 0, 0, 0)',null,false]);
+    await fs.writeFile(path.join(base, 'recorder-row-hover.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}))`);

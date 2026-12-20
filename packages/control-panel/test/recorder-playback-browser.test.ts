@@ -131,13 +131,13 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     // A held edit cannot retarget another selected clip, even while the old source is releasing.
     await until(`!document.querySelector('.recorder-play').disabled`); await evaluate(`document.querySelector('.recorder-play').click()`);
     await until('page.view.replaying');
-    const handle = await evaluate(`(()=>{const r=document.querySelector('.recorder-in').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x + 3, y: handle.y + 10, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x + handle.w / 4, y: handle.y + 10, button: 'left', buttons: 1 });
+    const handle = await evaluate(`(()=>{const r=document.querySelector('.recorder-in-marker .recorder-marker-label').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,travel:document.querySelector('.recorder-track').clientWidth/4}})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x + handle.travel, y: handle.y, button: 'left', buttons: 1 });
     const heldIn = await evaluate(`Number(document.querySelector('.recorder-in').value)`); assert.ok(heldIn > 1);
     await sleep(900); assert.equal(await evaluate(`Number(document.querySelector('.recorder-in').value)`), heldIn);
     await evaluate(`document.querySelector('[data-id="${ids[1]}"] .recorder-name').click()`);
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x + handle.w / 4, y: handle.y + 10, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x + handle.travel, y: handle.y, button: 'left', clickCount: 1 });
     await until(`document.querySelector('[data-id="${ids[1]}"]').dataset.selected==='true'&&!document.querySelector('.recorder-play').disabled`);
     assert.equal((await state()).selected.id, ids[1]); assert.equal((await state()).busy, false); assert.equal(await evaluate('page.view.replaying'), false, 'selection releases without auto-Play');
     for (const id of ids) assert.equal(JSON.parse(await fs.readFile(path.join(home,'recordings',id+'.meta.json'),'utf8')).in, 0, 'old held edit cannot save into either selection');

@@ -11,6 +11,6 @@
 
 ## 3. Distinguish timeline controls and take selection
 
-- [ ] Show the active range and keep the playhead and labeled trim handles distinct and independently operable at the same position.
-- [ ] Replace title-field hover with row hover while retaining explicit rename behavior.
-- [ ] Verify the Recordings interactions in Chrome and update the recorder documentation.
+- [x] Show the active range and keep the playhead and labeled trim handles distinct and independently operable at the same position.
+- [x] Replace title-field hover with row hover while retaining explicit rename behavior.
+- [x] Verify the Recordings interactions in Chrome and update the recorder documentation.
