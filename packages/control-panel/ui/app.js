@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1389,10 +1389,9 @@ function openFaviconSubmenu(item, id) {
   $('#ctx-menu').hidden = false;
   item.setAttribute('aria-expanded', 'true');
 }
-$('#ctx-menu').addEventListener('click', (e) => {
-  const act = e.target.closest('button')?.dataset.act;
+mountProjectMenu($('#ctx-menu'), (act, button) => {
   const id = $('#ctx-menu').dataset.project;
-  if (act === 'favicon') return openFaviconSubmenu(e.target.closest('button'), id);
+  if (act === 'favicon') return openFaviconSubmenu(button, id);
   closeMenu();
   if (act === 'rename') startRename(id);
   if (act === 'duplicate') duplicateProject(id).catch(report);

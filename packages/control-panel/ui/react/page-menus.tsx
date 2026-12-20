@@ -10,6 +10,18 @@ export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'mi
   </>);
 }
 
+export function mountProjectMenu(menu: HTMLElement, onChoose: (action: string, button: HTMLButtonElement) => void) {
+  return drawInto(menu, <>
+    <button type="button" role="menuitem" data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick={event => onChoose('favicon', event.currentTarget)}>Favicon</button>
+    <button type="button" role="menuitem" data-act="rebuild-app" onClick={event => onChoose('rebuild-app', event.currentTarget)}>Rebuild</button>
+    <button type="button" role="menuitem" data-act="migrate-runtime" hidden onClick={event => onChoose('migrate-runtime', event.currentTarget)}>Migrate app runtime</button>
+    <button type="button" role="menuitem" data-act="rename" onClick={event => onChoose('rename', event.currentTarget)}>Rename</button>
+    <button type="button" role="menuitem" data-act="duplicate" onClick={event => onChoose('duplicate', event.currentTarget)}>Duplicate</button>
+    <button type="button" role="menuitem" data-act="archive" onClick={event => onChoose('archive', event.currentTarget)}>Archive</button>
+    <button type="button" role="menuitem" data-act="delete" className="danger-item" onClick={event => onChoose('delete', event.currentTarget)}>Delete</button>
+  </>);
+}
+
 export function mountSectionMenu(menu: HTMLElement, onChoose: (action: 'new' | 'up' | 'down' | 'rename' | 'delete') => void) {
   return drawInto(menu, <>
     <button type="button" role="menuitem" data-act="new" onClick={() => onChoose('new')}>New section…</button>
