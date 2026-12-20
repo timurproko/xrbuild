@@ -230,7 +230,24 @@ test('real built Desktop and station packages provision once, activate and recov
     const interrupted=await launch();try{
       const view=await interrupted.dialog();await view.evaluate('document.querySelector("[data-setup-choose]").click()');await exec(driver!,[String(interrupted.pid),'choose',slowInput]);
       await until(()=>view.evaluate('!document.querySelector("[data-setup-install]").disabled'),'slow selection');await view.evaluate('document.querySelector("[data-setup-install]").click()');
-      await until(()=>view.evaluate('document.querySelector("[data-setup-install]").disabled && document.querySelector("[data-setup-cancel]").hidden && document.body.innerText.includes("(50%)")'),'real blocked converter, disabled stationary Install');
+      // The title counts stages, not converter percentages. Reaching conversion proves more than clicking Install.
+      const converting = await until(async () => {
+        const state = await view.evaluate(`(() => {
+          const install = document.querySelector('[data-setup-install]');
+          return {
+            stage: document.querySelector('#hands-mesh-setup-title .xrb-title-progress')?.textContent ?? null,
+            message: document.querySelector('[data-setup-message]').textContent,
+            installDisabled: install.disabled,
+            installHidden: install.hidden,
+            cancelHidden: document.querySelector('[data-setup-cancel]').hidden,
+          };
+        })()`);
+        if (state.stage === '(2/3)') return state;
+        throw Error(JSON.stringify(state));
+      }, `${id}: blocked converter reached stage 2/3`);
+      assert.deepEqual([converting.installDisabled, converting.installHidden, converting.cancelHidden], [true, false, true],
+        `${id}: conversion keeps Install visible and disabled, with no Cancel`);
+      t.diagnostic(`${id}: ${converting.stage} ${converting.message}; Install visible and disabled, Cancel hidden`);
       const before=await interrupted.page.evaluate('fixture.hands');await sleep(300);assert.ok(await interrupted.page.evaluate('fixture.hands')>before);
       if(format==='desktop'&&embed)await view.evaluate('document.querySelector("[data-setup-x]").click()');
       else if(format==='desktop')await view.evaluate('document.querySelector("dialog").dispatchEvent(new Event("cancel",{cancelable:true}))');
