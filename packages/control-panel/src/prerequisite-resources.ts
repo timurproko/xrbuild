@@ -204,11 +204,12 @@ import { digest, plainPath } from './package-content.ts';
 // the remaining card inset property to --xrb-sidebar-list-item-inset. The dropped reference is the only removed marker
 // (1135 -> 1134). The setup view has no sidebar list, so nothing it shows or does changed; the other resources are unchanged.
 // Centering the Hands grip removes one shared icon selector; the setup view does not draw the layer cards.
+// The shared status bar uses the page inset, and Runtime owns its title offset and fold spacing. Setup has neither view.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
-  'design-system.css': ['d363df0b3f9731b50c16b78223a4979af6946eca8ea7de520fb9430155402ae9', 1134, 'd5c8f0ca0457b60dc2a4cf67c2cae77c40e6e143fb06b8a78e4c3f0fc56ae265'],
-  'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
-  'hands.css': ['75cd9d63dbe37ab134ace7f98afeddd21cb94086ff142babcd347df2751436d8', 52, '292631f4fb5672d60147df215f49a5a279228cc04d08a1a42f11cb784e173671'],
+  'design-system.css': ['3d3fae14fa07d819e97b2b4e0865f42f7899ea2b28030884e26067248bcb01bd', 1136, '3922525a3b988798bd5b90b9607c0465719162a65293dc16952d5348f197711d'],
+  'style.css': ['fded56e495c131df39b60fef87895794aa5f19446b959a845f63bc334071aebf', 88, 'aa5857b7093c480c980d5d2f412ea0f08a5ca91521af6812a9126aa6b8e95201'],
+  'hands.css': ['e60d44056db94970f4079fb8d37d933e4354a77ca04d14a295acf057cd9d87f1', 53, '1ca53f70e2a5f62a8e34398e08739f83699497e0ed050434427af794298a3b31'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

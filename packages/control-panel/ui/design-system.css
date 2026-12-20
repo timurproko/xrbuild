@@ -897,10 +897,9 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 /* Status bar along the bottom of every page: maintenance (Restart, Rebuild, Update) on the left, grey while not needed,
    in their own colour when needed, always clickable; the console's Jobs, Logs and Debug on the right. Pages reserve its
    height so nothing sits underneath it. */
-/* The page's outer content edges: its gutter, wider once the workspace reaches its maximum width. The status bar items and
-   the console's tabs, lists and Hide chevron start and end on the outer edges of the page's cards. */
+/* The drawer follows the workspace's content edges even when the workspace reaches its maximum width. */
 :root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
-.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-content-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
+.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-workspace-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
 /* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
    subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
 body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }
