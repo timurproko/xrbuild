@@ -133,7 +133,12 @@ test('left list sidebars share Apps geometry without sharing selection or search
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers });
     };
     await tab();
-    assert.equal(await evaluate(`document.activeElement.id`), 'new-project');
+    // The sidebar add-action contract keeps a solid border and a shared keyboard-focus ring.
+    assert.deepEqual(await evaluate(`(() => {
+      const button = document.activeElement, style = getComputedStyle(button);
+      return { id: button.id, focusVisible: button.matches(':focus-visible'),
+        border: style.borderTopStyle, outline: style.outlineStyle, outlineWidth: style.outlineWidth };
+    })()`), { id: 'new-project', focusVisible: true, border: 'solid', outline: 'solid', outlineWidth: '2px' });
     await tab(8);
     assert.equal(await evaluate(`document.activeElement.dataset.id`), 'shape');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 300, deviceScaleFactor: 1, mobile: false });
