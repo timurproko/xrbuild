@@ -23,7 +23,7 @@
 .recorder-row[data-selected="true"] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
 .recorder-row[data-selected="true"] .stripe { background:var(--accent); }
 .recorder-name { display:block; width:100%; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; line-height:inherit; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.recorder-row:not(:has(.xrb-name-editor)):hover { background:var(--surface-2); }
+.recorder-row:not(:has(.xrb-name-editor)):hover { background:color-mix(in srgb, var(--muted) 18%, var(--surface-2)); }
 .recorder-row[data-selected="true"]:not(:has(.xrb-name-editor)):hover { background:color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
 button.recorder-name:is(:hover, :active):not(:disabled) { background:transparent; color:inherit; border-color:transparent; }
 .recorder-row:has(.xrb-name-editor) .title { overflow:visible; }

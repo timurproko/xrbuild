@@ -194,10 +194,12 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       return { x:r.x+6, y:r.y+r.height/2, row:getComputedStyle(row).backgroundColor, title:getComputedStyle(name).backgroundColor,
         tooltip:name.title||name.dataset.tooltip||null, editing:!!row.querySelector('input') };
     })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:1, y:1 });
     const rest = await rowState();
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:rest.x, y:rest.y });
     const hovered = await rowState();
-    assert.notEqual(hovered.row,rest.row);assert.deepEqual([hovered.title,hovered.tooltip,hovered.editing],['rgba(0, 0, 0, 0)',null,false]);
+    assert.notEqual(hovered.row, rest.row, 'hovering an unselected take highlights the row');
+    assert.deepEqual([hovered.title, hovered.tooltip, hovered.editing], ['rgba(0, 0, 0, 0)', null, false]);
     await fs.writeFile(path.join(base, 'recorder-row-hover.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['light', 'dark']) {
