@@ -26,7 +26,7 @@ The recorder SHALL accept verified raw provider publications produced by its own
 
 ### Requirement: Distinct position, trim and name interactions
 
-The existing Recordings strip SHALL distinguish its playhead, In handle, Out handle and playable span. The playhead and trim controls SHALL remain independently operable at coincident positions. Take hover SHALL indicate row selection, not inline editing.
+The existing Recordings strip SHALL use the standard slider thumb for position and labeled vertical handles without horizontal arms for In and Out. The two marks SHALL identify the playable span without a separate range bar. Position and trim SHALL remain independently operable at coincident positions. Take hover SHALL indicate row selection, not inline editing.
 
 #### Scenario: Seek or trim at the same position
 - **WHEN** the playhead coincides with In or Out and the person operates one control using the pointer or keyboard
