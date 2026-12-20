@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
@@ -11,29 +10,10 @@ import configFactory from '../vite.config.js';
 test('Launcher default geometry renders on its first component mount without destination navigation', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const { withBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const entry = path.join(root, 'test', 'card-geometry-probe.tsx').replaceAll(path.sep, '/');
+  const entry = fileURLToPath(new URL('./card-geometry-probe.tsx', import.meta.url));
   const config = configFactory();
   const [bundle] = await build({
     ...config, root, configFile: false, logLevel: 'silent',
-    plugins: [...config.plugins, { name: 'launcher-card-probe', resolveId: id => id === entry ? entry : null, load: id => id === entry ? `
-      import React from 'react';
-      import * as THREE from 'three';
-      import { mountApp } from '@app/runtime/react';
-      import { LauncherCard } from '../src/index.ts';
-      window.launches = 0;
-      const mount = mountApp(document.body, <><hemisphereLight args={[0xffffff,0x444444,3]}/><LauncherCard
-        entry={{title:'Sample app',description:'',launchUrl:new URL('/destination/',location.href).href,defaultIcon3d:true,defaultSphere:true,iconColor:'amber'}}
-        index={0} x={0} launching={null} onLaunch={()=>window.launches++}/></>, {
-        autoStart:false,camera:{position:[0,0,0.67]},runtime:{pointer:false,mapping:{mode:'world',center:new THREE.Vector3(),scale:1}}
-      });
-      await mount.ready;
-      let sphere;
-      mount.app.scene.traverse(o=>{if(o.geometry?.type==='SphereGeometry'&&o.parent?.name==='app-icon')sphere=o;});
-      window.beforeDraw=!!sphere;
-      let frames=0;
-      const off=mount.app.onComponentFrame(()=>{if(++frames<3)return;window.result={icon:!!sphere,mesh:sphere?.isMesh,color:sphere?.material.color.getHexString(),calls:mount.app.renderer.info.render.calls};off();});
-      window.addEventListener('pagehide',()=>void mount.dispose(),{once:true});
-      mount.app.start();` : null }],
     define: { ...config.define, 'process.env.NODE_ENV': '"production"' },
     build: { write: false, target: 'es2022', lib: { entry, formats: ['es'], fileName: () => 'main.js' } },
   });
