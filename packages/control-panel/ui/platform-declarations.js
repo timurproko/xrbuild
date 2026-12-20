@@ -40,7 +40,7 @@ const INPUTS = Object.freeze({
   binding: { projection: 'inputs' }, record: { path: 'inputs' },
 });
 const PERSPECTIVE = Object.freeze({
-  id: 'flat', label: 'Camera Projection', inverted: true, onLabel: '2D', offLabel: '3D', control: 'switch', defaultSource: 'runDefaults', live: true,
+  id: 'flat', label: 'Camera', inverted: true, onLabel: '2D', offLabel: '3D', control: 'switch', defaultSource: 'runDefaults', live: true,
   tooltip: 'Camera projection is perspective when on and orthographic (flat) when off.',
   binding: { preference: 'flat' }, record: { path: 'flat' },
 });

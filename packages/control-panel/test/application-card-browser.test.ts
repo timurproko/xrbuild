@@ -1,7 +1,6 @@
 // Intent (one update to an app's settings cards): the Settings card is titled Runtime and its Render tab holds Adaptive FPS
 // (the frame-rate governor), saved where it always was; the App card is Application, with the app's own settings under
-// General and the sections its app.json declares (Sound), then UI Kit; and the switches name their state, On or Off,
-// beside them, while Camera Projection keeps its own Perspective label.
+// the app's settings and its sections (Sound), then UI Kit; folded first tabs name their cards, and controls retain their values.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -16,7 +15,7 @@ const appSettings = [
 ];
 const appSettingSections = [{ label: 'Sound', settings: ['masterVolume', 'soundEffects', 'music'] }];
 
-test('Runtime holds Adaptive FPS in Render, Application groups Sound apart from General, and switches say On or Off', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('Runtime and Application label their first tabs, omit first-section headings, and keep settings behavior', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { name: 'Sample', inputs: ['mouse', 'keyboard'], appSettings, appSettingSections } });
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const client = runSettingsClient(f.server.url);
@@ -43,11 +42,12 @@ test('Runtime holds Adaptive FPS in Render, Application groups Sound apart from 
     for (let i = 0; i < 100 && (await client.view('launcher')).values.general?.frameGovernor !== false; i++) await sleep(30);
     assert.equal((await client.view('launcher')).values.general.frameGovernor, false, 'switched off, Adaptive FPS saves the frame-rate governor off');
     assert.equal(await evaluate(word('#act-frameGovernor')), 'Off');
-    assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera Projection keeps its own label');
+    assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera keeps its own label');
 
     // Application: General, then Sound, then UI Kit, each under its heading while expanded.
-    const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3').textContent, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
-    assert.deepEqual(await sections(), [['General', true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []]]);
+    const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3')?.textContent ?? null, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
+    assert.deepEqual(await sections(), [[null, true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []]]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
     assert.deepEqual(await evaluate(`[${word('[name="appSettings.soundEffects"]')}, ${word('[name="appSettings.music"]')}]`), ['On', 'On']);
     await evaluate(`document.querySelector('[name="appSettings.music"]').click()`);
     for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.music !== false; i++) await sleep(30);
@@ -55,13 +55,21 @@ test('Runtime holds Adaptive FPS in Render, Application groups Sound apart from 
     assert.deepEqual((await f.get()).manifest.appSettingSections, appSettingSections, 'saving keeps the sections');
     await until(`${word('[name="appSettings.music"]')} === 'Off'`, 'Music says Off');
 
-    // Folded, Application shows one section under its tab; Runtime keeps its own fold.
+    // The folded Runtime tab names its first section after its card, while expanded content has no General heading.
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
+    await until(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`, 'Runtime folds');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.textContent)[0]`), 'Runtime');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
+    await until(`!document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`, 'Runtime expands');
+
+    // Folded, Application shows one section under its tab.
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'Application folds');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['General', 'Sound', 'UI Kit']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['Application', 'Sound', 'UI Kit']);
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
-    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [['General', false], ['Sound', true], ['UI Kit', false]]);
+    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false]]);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
   });
 });
