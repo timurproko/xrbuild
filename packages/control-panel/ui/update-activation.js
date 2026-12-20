@@ -1,7 +1,7 @@
 // An Update restart belongs to its original server. Pages observe it and only POST on an explicit restart action.
 import { waitForRestart } from './restart-wait.js';
 import { toast } from './toast.js';
-import { beginAway, endAway } from './panel-away.js';
+import { beginAway, endAway, watchRestart } from './panel-away.js';
 
 export function observeUpdateActivation(doc, origin, reload) {
   const id = 'update-activation';
@@ -55,22 +55,28 @@ export function observeUpdateActivation(doc, origin, reload) {
 
   const follow = async state => {
     if (disposed || following || doc.xrbPanelRestarting) return;
+    const release = watchRestart(doc);
+    if (!release) return;
     following = true;
-    // The label stands in for the old notice and dialog: the page stays as it is until the new panel is ready.
-    closeNotice();
-    beginAway(doc);
-    const result = await waitForRestart(origin, state);
-    if (disposed) return;
-    if (result.state === 'ready') {
-      // Resuming in place ends the wait for this document too; a reload carries the label to the new page.
-      await reload(result.ping);
-      if (!doc.xrbPanelRestarting) { current = null; following = false; shown = ''; }
-      return;
-    }
-    current = null; following = false;
-    endAway(doc);
-    recovery = { state, detail: result.message.replace('Choose Restart to try again.', '').trim() };
-    await checkRecovery();
+    try {
+      closeNotice();
+      const away = () => { if (!disposed) beginAway(doc); };
+      const transfer = event => { if (event.detail?.instanceId === state.instanceId) away(); };
+      if (state.restarting) away();
+      doc.addEventListener('xrb-restart-transfer', transfer);
+      const result = await waitForRestart(origin, state, { onAway: away }).finally(() => doc.removeEventListener('xrb-restart-transfer', transfer));
+      if (disposed) return;
+      if (result.state === 'ready') {
+        // Resuming in place ends the wait for this document too; a reload carries the label to the new page.
+        await reload(result.ping);
+        if (!doc.xrbPanelRestarting) { current = null; following = false; shown = ''; }
+        return;
+      }
+      current = null; following = false;
+      endAway(doc);
+      recovery = { state, detail: result.message.replace('Choose Restart to try again.', '').trim() };
+      await checkRecovery();
+    } finally { release(); }
   };
 
   const confirm = async state => {
@@ -92,7 +98,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (current && current.instanceId !== state.instanceId) { void follow(current); return; }
     if (current && current.jobId > state.jobId) return;
     current = state;
-    if (state.restarting) { void follow(state); return; }
+    if (state.restarting || state.restartPreparing || state.restartFailure) { void follow(state); return; }
     const key = `${state.instanceId}:${state.jobId}`, noticeKey = `${key}:${state.appRun ?? 'idle'}`;
     if (shown === noticeKey) return;
     shown = noticeKey;

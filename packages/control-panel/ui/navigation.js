@@ -6,7 +6,7 @@ import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
 import {isPanelUnavailable} from './panel-availability.js';
 import { waitForRestart } from './restart-wait.js';
-import { beginAway, endAway } from './panel-away.js';
+import { beginAway, endAway, watchRestart, watchingRestart } from './panel-away.js';
 import { swapPage } from './panel-swap.js';
 import { toast } from './toast.js';
 import { preparationMessage } from './preparation-progress.js';
@@ -100,12 +100,20 @@ function restartFailed(message,origin){
   toast({id:'panel-restart-failed',tone:'err',title:'Restart failed',message,timeoutMs:0,dismissible:false,
     actions:[{label:'Restart',onClick:()=>{void restartPanelInPlace(origin).catch(()=>{});}},{label:'Close',onClick:()=>{}}]});
 }
-/** Waits for the fresh panel (showing any preparation in the label) and swaps this page to it without a dialog. */
-async function finishRestart(safe,previous,{preparing=null}={}){
-  beginAway(document,preparing?preparationMessage(preparing):'');
-  const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onPreparing:state=>beginAway(document,preparationMessage(state))});
-  if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
-  try{return await swapPage(safe,outcome.ping);}catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
+/** The old panel stays usable until its transfer event; ping also detects transfer if the stream was lost. */
+async function finishRestart(safe,previous,{preparing=null, release=watchRestart(document)}={}){
+  if (!release) return 'restarting';
+  const away = () => beginAway(document);
+  const transfer = event => { if (event.detail?.instanceId === previous?.instanceId) away(); };
+  document.addEventListener('xrb-restart-transfer', transfer);
+  try {
+    if (preparing) beginAway(document, preparationMessage(preparing));
+    else if (previous?.restarting && !previous.restartPreparing) away();
+    const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onAway:away,onPreparing:state=>beginAway(document,preparationMessage(state))});
+    if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
+    return await swapPage(safe,outcome.ping);
+  } catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
+  finally { document.removeEventListener('xrb-restart-transfer', transfer); release(); }
 }
 /** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and nothing changes.
  * A panel that is being prepared (a launcher refresh or relaunch from outside the browser) is not a failure: the
@@ -113,15 +121,16 @@ async function finishRestart(safe,previous,{preparing=null}={}){
 export async function restartPanelInPlace(origin=location.origin,{force=true}={}) {
   const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
   if(document.xrbPanelRestarting)return 'restarting';
-  beginAway(document);
-  let result,response;
+  const release = watchRestart(document);
+  if(!release)return 'restarting';
+  let response;
   try {
     try{response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});}
     catch(error){
       // No answer at all: the server may be between the old process and the preparer. A preparation that answers now is
       // followed, not failed. A panel's own refusal (an HTTP status) is reported as it is.
       const preparing=await readPreparation(safe);
-      if(preparing)return finishRestart(safe,null,{preparing});
+      if(preparing)return await finishRestart(safe,null,{preparing,release});
       // Neither the panel nor a preparation answers: the panel stopped. The status bar shows Session closed and reloads
       // the page once the panel is back, rather than reporting the browser's network error as a failed restart.
       const bar=document.xrbStatusBar;
@@ -129,12 +138,12 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
       throw error;
     }
     const body=await response.json().catch(()=>({}));
-    if(body?.preparing===true)return finishRestart(safe,null,{preparing:await readPreparation(safe)??{preparing:true}});
+    if(body?.preparing===true)return await finishRestart(safe,null,{preparing:await readPreparation(safe)??{preparing:true},release});
     if(!force&&response.status===409){endAway(document);return 'busy';}
     if(!response.ok) throw new Error(body.error||`Restart failed (${response.status})`);
-    result=body;
+    return await finishRestart(safe,body,{release});
   } catch(error) { restartFailed(error instanceof Error?error.message:String(error),safe); return; }
-  return finishRestart(safe,result);
+  finally { release(); }
 }
 /** Rebuild waits for the same panel to become idle; Update's activation is owned by the server instead. */
 export async function restartPanelWhenIdle(origin=location.origin, { onWaiting = () => {},
@@ -145,7 +154,7 @@ export async function restartPanelWhenIdle(origin=location.origin, { onWaiting =
   const ping = () => fetch(new URL('/api/ping', safe), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
     .then(r => r.ok ? r.json() : null).catch(() => null);
   for (;;) {
-    if (document.xrbPanelRestarting) return 'restarting';
+    if (document.xrbPanelRestarting || watchingRestart(document)) return 'restarting';
     const current = await ping();
     if (!current?.instanceId) return instanceId ? follow({ instanceId }) : { refused: 'Could not reach the panel to restart it.' };
     instanceId ??= current.instanceId;
@@ -161,7 +170,8 @@ export async function restartPanelWhenIdle(origin=location.origin, { onWaiting =
       onWaiting(body.error ?? '');
       await pause(1000); continue;
     }
-    if (response.ok || response.status === 503 && body?.error === 'The panel is restarting') return follow(current);
+    if (response.ok) return follow({ ...current, ...body });
+    if (response.status === 503 && body?.error === 'The panel is restarting') return follow({ ...current, restarting: true });
     const after = await ping();
     if (after?.instanceId && after.instanceId !== instanceId) return follow(current);
     return { refused: body?.error || `Restart failed (${response.status})` };

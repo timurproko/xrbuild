@@ -648,10 +648,10 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 No restart opens a dialog. Every path (status-bar Restart, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). The page stays visible,
-scrollable and readable; Run, Build, Publish, Update, Rebuild and saves wait, disabled with a tooltip, and a write the
-page would send meanwhile is refused, never queued. A restart that fails or takes over 30 s turns the label into the
-Restart failed notice with Restart and Close.
+**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). During warm preparation the old
+panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
+readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
+30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
 
 `/api/ping` carries `ready` (true once plugin discovery has settled; a warm worker reuses its prepared discovery, while a ping starts the first check if needed) and `uiRevision`
 (a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
@@ -666,9 +666,11 @@ A restart that would stop a running app still asks first. A long-lived front kee
 HTTP, event streams and WebSocket upgrades to a private worker, preserving the public Host and Origin checks. A
 replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
 requests and drains admitted requests before the old worker rechecks activity, closes its services and exits. Only then
-does the replacement activate. If preparation fails, the old worker stays available and the label becomes a failure
-notice. A confirmed Restart stops the confirmed work and live hand sessions; work started afterward remains a blocker
-until confirmed. When a loaded front file changes, Restart instead closes the front and performs a full restart to load
+does the replacement activate. If preparation fails, the old worker stays available and the page shows a failure
+notice. Confirmed runtime-file work stops at a safe commit boundary before preparation starts. In-place package
+installs and plugin setup without a safe cancellation point must finish before Restart. Other confirmed work and live
+hand sessions stop at the switch; ordinary work started afterward delays transfer until it ends or a later
+Restart confirms it. When a loaded front file changes, Restart closes the front and performs a full restart to load
 the changed code. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning
 or an explicit source refresh is different from restarting an existing snapshot.
 

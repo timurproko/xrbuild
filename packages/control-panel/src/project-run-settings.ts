@@ -136,7 +136,7 @@ export async function readProjectRunSettings(core: string, workspace: string, p:
 }
 
 /** Explicit compare-and-swap. A stale lock is never removed by another writer. */
-export async function saveProjectRunSettings(core: string, workspace: string, p: Project, overrides: unknown, expectedRevision: unknown, options: ProviderSettingsOptions = {}): Promise<ProjectRunSettings> {
+export async function saveProjectRunSettings(core: string, workspace: string, p: Project, overrides: unknown, expectedRevision: unknown, options: ProviderSettingsOptions = {}, beforeCommit?: () => void): Promise<ProjectRunSettings> {
   requireBundled(p);
   const valid = validateRunOverrides(overrides);
   const schemas = await providerRunSchemas(core, workspace, p, { ...defaultsOf(p.manifest!), ...valid }, options);
@@ -167,6 +167,7 @@ export async function saveProjectRunSettings(core: string, workspace: string, p:
     const latestSchemas = await providerRunSchemas(core, workspace, p, { ...defaultsOf(p.manifest!), ...valid }, options);
     if (schemaIdentity !== JSON.stringify(latestSchemas.map(schema => [schema.provider, schema.owner, schema.schema, schema.defaults]))) throw new HttpError(409, 'Provider defaults or source changed; reload before saving');
     assertWritablePath(core, workspace, file);
+    beforeCommit?.();
     await fs.rename(temporary, file);
     return await readProjectRunSettings(core, workspace, p, options);
   } finally {
