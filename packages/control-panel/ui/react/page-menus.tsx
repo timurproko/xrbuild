@@ -10,6 +10,16 @@ export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'mi
   </>);
 }
 
+export function mountIconMenu(menu: HTMLElement, onChoose: (button: HTMLButtonElement) => void) {
+  const colors = [['blue', 'Blue (default)', 'Blue'], ['green', 'Green', 'Green'], ['amber', 'Amber', 'Amber'], ['red', 'Red', 'Red'], ['purple', 'Purple', 'Purple'], ['teal', 'Teal', 'Teal'], ['grey', 'Grey', 'Grey']];
+  return drawInto(menu, <>
+    <div className="menu-colors xrb-swatch-group" role="group" aria-label="Default icon colour">{colors.map(([color, title, label]) => <button key={color} type="button" className={`swatch xrb-swatch c-${color}`} data-swatch={color} data-icon-color={color} title={title} aria-label={label} onClick={event => onChoose(event.currentTarget)} />)}</div>
+    <button type="button" role="menuitem" data-act="upload-icon" onClick={event => onChoose(event.currentTarget)}>Upload image…</button>
+    <button type="button" role="menuitem" data-act="render-icon" hidden onClick={event => onChoose(event.currentTarget)}>Render 3D…</button>
+    <button type="button" role="menuitem" className="danger-item" data-act="remove-icon" hidden onClick={event => onChoose(event.currentTarget)}>Remove</button>
+  </>);
+}
+
 export function mountProjectMenu(menu: HTMLElement, onChoose: (action: string, button: HTMLButtonElement) => void) {
   return drawInto(menu, <>
     <button type="button" role="menuitem" data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick={event => onChoose('favicon', event.currentTarget)}>Favicon</button>

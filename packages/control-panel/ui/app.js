@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1211,11 +1211,10 @@ function openIconMenu(x, y, p) {
   placeMenu(menu, x, y);
 }
 
-$('#icon-menu').addEventListener('click', action(async (e) => {
+mountIconMenu($('#icon-menu'), action(async (b) => {
   const menu = $('#icon-menu');
   const p = allProjects().find((x) => x.id === menu.dataset.project);
-  const b = e.target.closest('button');
-  if (!b || !p) return;
+  if (!p) return;
   if (b.dataset.act === 'upload-icon') {
     closeMenu();
     openStudioUpload(p);
