@@ -15,7 +15,8 @@ import { appSettingTabs } from './app-setting-sections.js';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from './run-page-model.js';
 import { runEntryFor } from './run-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
-import { mountHeaderRates, headerRateText } from './header-rates.js';
+import { headerRateText } from './header-rates.js';
+import { showHeaderRates } from './react/header-rates.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -4910,16 +4911,12 @@ function renderStatsDock(running) {
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
-  // Values update in place; rebuilding the dock several times a second made its hover tooltip flash.
-  const { page, hands } = mountHeaderRates(dock, { hands: !handsOff });
-  page.className = `stat ${fpsCls}`; page.querySelector('b').textContent = headerRateText(s.pageFps, 1);
   const pageTip = `App render rate\n${s.frameMs != null ? `${num(s.frameMs, 1)} ms per frame` : 'No frames yet'}`;
-  if (page.dataset.tooltip !== pageTip) page.dataset.tooltip = pageTip;
-  if (hands) {
-    hands.className = `stat ${handsCls}`; hands.querySelector('b').textContent = headerRateText(s.handsHz, 0);
-    const state = String(s.handState ?? '').replace(/-/g, ' ');
-    const tip = `Hand tracking\n${state.charAt(0).toUpperCase()}${state.slice(1)}`; if (hands.dataset.tooltip !== tip) hands.dataset.tooltip = tip;
-  }
+  const handState = String(s.handState ?? '').replace(/-/g, ' ');
+  showHeaderRates(dock, {
+    page: { tone: fpsCls, value: headerRateText(s.pageFps, 1), tooltip: pageTip },
+    hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz, 0), tooltip: `Hand tracking\n${handState.charAt(0).toUpperCase()}${handState.slice(1)}` },
+  });
 }
 
 
