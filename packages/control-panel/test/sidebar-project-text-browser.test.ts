@@ -46,6 +46,25 @@ test('Apps sidebar keeps project names and manifest error details while searchin
     }
     await evaluate(`document.querySelector('#projects .proj').click()`);
     assert.equal(await evaluate(`document.querySelector('#projects .proj').getAttribute('aria-current')`), 'true');
+    await evaluate(`document.querySelector('#search-close').click()`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 420, deviceScaleFactor: 1, mobile: false });
+    for (let i = 0; i < 100 && !await evaluate(`(() => { const list = document.querySelector('#projects .nav-list'); return list.scrollHeight > list.clientHeight; })()`); i++) await sleep(100);
+    const scroll = await evaluate(`(() => { const list = document.querySelector('#projects .nav-list'); list.scrollTop = 50; return list.scrollTop; })()`);
+    assert.ok(scroll > 0, 'the project list scrolls in the constrained viewport');
+    await evaluate(`document.querySelector('.proj[data-id="planet"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#projects .nav-list').scrollTop`), scroll, 'selecting a project preserves list scroll');
+    await evaluate(`document.querySelector('#projects .nav-list').scrollTop = 0`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 240, deviceScaleFactor: 1, mobile: false });
+    for (let i = 0; i < 100 && !await evaluate(`!!document.querySelector('#projects .nav-list > #new-project')`); i++) await sleep(100);
+    assert.equal(await evaluate(`!!document.querySelector('#projects .nav-list > #new-project')`), true);
+    if (process.env.XRB_SIDEBAR_NARROW_SCREENSHOT) {
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(process.env.XRB_SIDEBAR_NARROW_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+    }
+    await evaluate(`document.querySelector('#projects [data-view="archive"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#projects [data-view="archive"]').getAttribute('aria-selected')`), 'true');
+    await evaluate(`document.querySelector('#projects [data-view="projects"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#projects [data-view="projects"]').getAttribute('aria-selected')`), 'true');
     await evaluate(`new Promise(resolve => {
       let idleFrames = 0;
       function check() {

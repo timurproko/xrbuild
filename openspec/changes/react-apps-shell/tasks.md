@@ -7,6 +7,7 @@
 - [x] Draw section names with React and preserve inline renaming.
 - [x] Draw inventory tabs and search controls with React, retaining focus and keyboard behavior.
 - [x] Consolidate list sections, project rows, warnings and unregistered rows into one React tree.
+- [x] Draw the sidebar shell and footer through a single React root.
 - [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
 - [ ] Verify list, search, archive, reorder and recovery in Chrome.
 

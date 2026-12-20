@@ -5,8 +5,7 @@ import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
-import { hideSidebarProjectList, showSidebarProjectList } from './react/sidebar-project-list.tsx';
-import { hideSidebarTabs, showSidebarTabs } from './react/sidebar-tabs.tsx';
+import { hideSidebarShell, showSidebarShell } from './react/sidebar-shell.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -23,7 +22,7 @@ import { SettingsWriter } from './settings-writer.js';
 import { LiveComponentEdits } from './live-component-edits.js';
 import { controllerMappingsChanged, controllerSettingsHtml, loadControllerMappings, mountControllerSettings, onControllerMappingsLoaded, setControllerMappingUsage } from './controller-mapping.js';
 import { mountNameEditor } from './name-editor.js';
-import { sidebarAdd, sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
+import { sidebarEmpty, sidebarItem, sidebarList, sidebarSection } from './sidebar-list.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog} from './job-log.js';
 import {showErrorDialog} from './error-dialog.js';
 import { defaultProjectSlug, hasProjectPublishers } from './project-workflow.js';
@@ -904,10 +903,10 @@ function renderProjects() {
   const nav = $('#projects');
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
+  const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   stopWatchingProjectFooter?.();
   stopWatchingProjectFooter = undefined;
-  hideSidebarTabs();
-  hideSidebarProjectList();
+  hideSidebarShell();
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
@@ -929,10 +928,10 @@ function renderProjects() {
     return;
   }
   hideSidebarRecovery();
-  let body, add = '';
+  let body, add = null;
   if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
     body = { kind: 'empty', text: 'No project yet.' };
-    add = sidebarAdd('+ New project', { id: 'empty-projects' });
+    add = 'empty-projects';
   } else if (searching) {
     // Every word must appear in the name or the id; live projects first, then archived ones.
     const words = query.split(/\s+/);
@@ -956,18 +955,13 @@ function renderProjects() {
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
     body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item) })), unregistered: state.unregistered };
-    add = sidebarAdd('+ New project', { id: 'new-project' });
+    add = 'new-project';
   }
   const empty = emptyUserProjectWorkspace();
-  const head = empty
-    ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact" data-react-root></div>'
-    : state.search === null
-    ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact" role="tablist" data-xrb-tabs-id="project-inventory" data-react-root data-react-enhance></div>'
-    : '<div class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-id="project-inventory" data-xrb-tabs-search data-react-root data-react-enhance></div>';
-  const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  nav.innerHTML = head + '<div class="xrb-workspace-sidebar-content xrb-sidebar-list nav-list" data-react-root></div>' + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
-  showSidebarTabs(nav, { empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length });
-  showSidebarProjectList(nav, body, state.projectProblems);
+  showSidebarShell(nav, {
+    tabs: { empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length },
+    body, problems: state.projectProblems, add,
+  });
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));

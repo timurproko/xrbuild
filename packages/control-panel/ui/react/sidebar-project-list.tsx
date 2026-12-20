@@ -1,11 +1,8 @@
-import { drawInto } from './draw.tsx';
-
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' | 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null };
 type Section = { name: string; index: number; rows: ProjectRow[] };
-type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
-let disposeList: (() => void) | null = null;
+export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
 
 function Empty({ text }: { text: string }) {
   return <div className="empty-note xrb-sidebar-list-empty ">{text}</div>;
@@ -29,7 +26,7 @@ function ProjectSection({ section }: { section: Section }) {
   </section>;
 }
 
-function SidebarProjectList({ body, problems }: { body: Body; problems: string[] }) {
+export function SidebarProjectList({ body, problems }: { body: Body; problems: string[] }) {
   return <>
     {problems.map((problem, index) => <div key={index} className="empty-note xrb-sidebar-list-empty errors" role="alert">{problem}</div>)}
     {body.kind === 'empty' ? <Empty text={body.text} /> : body.kind === 'rows' ? body.rows.map(row => <Project key={row.id} row={row} />) : <>
@@ -37,13 +34,4 @@ function SidebarProjectList({ body, problems }: { body: Body; problems: string[]
       {body.unregistered.length ? <section className="xrb-sidebar-list-section "><h2 className="xrb-sidebar-list-label "><span className="xrb-sidebar-list-label-text ">Without manifest</span></h2><div className="xrb-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id}>Create manifest</button></div>)}</div></section> : null}
     </>}
   </>;
-}
-
-export function hideSidebarProjectList() {
-  disposeList?.();
-  disposeList = null;
-}
-
-export function showSidebarProjectList(nav: Element, body: Body, problems: string[]) {
-  disposeList = drawInto(nav.querySelector('.nav-list')!, <SidebarProjectList body={body} problems={problems} />);
 }
