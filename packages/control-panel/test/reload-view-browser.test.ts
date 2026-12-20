@@ -56,16 +56,21 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
       }
       assert.fail(`Apps did not reach: ${condition}`);
     };
+    // Apps can show its projects before Windows display discovery finishes writing in the fixture's scratch folder.
+    const waitForStartup = () => waitFor(`document.body.hasAttribute('data-panel-loaded')`);
     const restart = async () => {
       const switched = once(panel.events, 'switched', { signal: AbortSignal.timeout(12000) });
       await evaluate(`document.xrbStatusBar.set('restart', { needed: true, reason: 'Panel files changed' });
         document.querySelector('[data-status-item="restart"]').click()`);
       await switched;
     };
+    await waitForStartup();
     await evaluate('window.initialApps = true');
     await restart();
     await waitFor(`window.replacement || (!!document.xrbPanelRefresh && ${label}.hidden)`);
     assert.equal(await evaluate('window.initialApps'), true, 'unchanged UI keeps the same document');
+    // The restart label clears before the resumed panel's background reads settle.
+    await evaluate('document.xrbPanelRefresh.then(() => true)');
 
     const html = await fs.readFile(index, 'utf8');
     await fs.writeFile(index, html.replace('aria-label="Projects"', 'aria-label="Available projects"'));
@@ -83,6 +88,7 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden && !document.documentElement.matches(':active-view-transition')`);
     assert.equal(await evaluate(`document.querySelector('#projects').ariaLabel`), 'Available projects');
+    await waitForStartup();
     t.diagnostic('Chrome held the outgoing Apps frame and Reloading status while projects were pending, then revealed Available projects.');
 
     await evaluate('window.previousApps = true');
@@ -97,6 +103,7 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden`);
     assert.equal(await evaluate('location.href'), url);
     assert.equal(await evaluate('history.length'), historySize, 'reloads replace this history entry');
+    await waitForStartup();
     t.diagnostic('With no snapshot, Chrome showed loading feedback, then revealed Apps at the same address and history entry.');
   });
 });
