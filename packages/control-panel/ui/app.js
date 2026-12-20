@@ -5,10 +5,7 @@ import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
-import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unregistered.tsx';
-import { hideProjectText, showProjectText } from './react/sidebar-project-text.tsx';
-import { hideProjectProblems, showProjectProblems } from './react/sidebar-problems.tsx';
-import { hideSectionNames, showSectionNames } from './react/sidebar-section-names.tsx';
+import { hideSidebarProjectList, showSidebarProjectList } from './react/sidebar-project-list.tsx';
 import { hideSidebarTabs, showSidebarTabs } from './react/sidebar-tabs.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
@@ -800,7 +797,7 @@ function publishedMark(p) {
   const publicationJob = activePublicationJob(p.id);
   if (publicationJob) {
     const activity = publicationJob.state === 'queued' ? 'queued' : PUBLICATION_ACTIVITY[publicationJob.operation] ?? 'publishing';
-    return `<span class="state neutral pub-mark" data-activity="${activity}">${chipLabel(activity)}</span>`;
+    return { tone: 'neutral', activity, label: chipLabel(activity) };
   }
   const selectedPublisher = p.manifest?.publication?.publisher;
   const statuses = new Map();
@@ -813,10 +810,10 @@ function publishedMark(p) {
     ? [...statuses].map(([publisher, status]) => effectivePublicationStatus(p, publisher, status)?.state)
     : [p.publicationStandalone?.status?.state, p.publication?.status?.state];
   const live = states.includes('published');
-  if (!live && !states.includes('failed')) return '';
+  if (!live && !states.includes('failed')) return null;
   return live
-    ? '<span class="state ok pub-mark">Live</span>'
-    : '<span class="state busy pub-mark" data-tooltip="Published, not reachable: the site does not serve it">Live</span>';
+    ? { tone: 'ok', label: 'Live' }
+    : { tone: 'busy', label: 'Live', tooltip: 'Published, not reachable: the site does not serve it' };
 }
 
 let inventoryDragId = null;
@@ -910,29 +907,20 @@ function renderProjects() {
   stopWatchingProjectFooter?.();
   stopWatchingProjectFooter = undefined;
   hideSidebarTabs();
-  hideUnregisteredRows();
-  hideProjectText();
-  hideProjectProblems();
-  hideSectionNames();
+  hideSidebarProjectList();
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
-  const projectTexts = new Map();
-  const sectionNames = new Map();
   const item = (p) => {
     const m = p.manifest;
-    const kind = m?.kind ?? 'app';
-    const meta = !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '';
-    projectTexts.set(p.id, { name: m?.name ?? p.id, meta });
-    const pill = !m ? '<span class="state err">Error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">Archived</span>' : '';
-    const published = m ? publishedMark(p) : '';
-    return sidebarItem(`<span class="stripe"></span>
-      <img data-icon-src="${esc(iconSrc(p))}" alt="" draggable="false">
-      <div class="text" data-react-root></div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}`, {
-      details: true, class: `proj ${kind} ${p.id === state.selected ? 'selected' : ''}`,
-      'data-id': p.id, 'aria-current': p.id === state.selected, draggable: searching ? null : true,
-    });
+    const phase = projectRunning(p) || p.running ? runPhase() : '';
+    const pill = !m ? { kind: 'error' } : projectRunning(p) || p.running ? (phase ? { kind: 'running', phase } : null) : searching && p.archived ? { kind: 'archived' } : null;
+    return {
+      id: p.id, kind: m?.kind ?? 'app', selected: p.id === state.selected, draggable: !searching,
+      icon: iconSrc(p), name: m?.name ?? p.id, meta: !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '',
+      pill, publication: m ? publishedMark(p) : null,
+    };
   };
   if (!state.projectsLoaded) {
     // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
@@ -943,7 +931,7 @@ function renderProjects() {
   hideSidebarRecovery();
   let body, add = '';
   if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
-    body = sidebarEmpty('No project yet.');
+    body = { kind: 'empty', text: 'No project yet.' };
     add = sidebarAdd('+ New project', { id: 'empty-projects' });
   } else if (searching) {
     // Every word must appear in the name or the id; live projects first, then archived ones.
@@ -952,9 +940,9 @@ function renderProjects() {
       const text = `${p.manifest?.name ?? ''} ${p.id}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
-    body = hits.length ? hits.map(item).join('') : sidebarEmpty('Nothing matches.');
+    body = hits.length ? { kind: 'rows', rows: hits.map(item) } : { kind: 'empty', text: 'Nothing matches.' };
   } else if (archive) {
-    body = state.archived.length ? state.archived.map(item).join('') : sidebarEmpty('Nothing is archived yet.');
+    body = state.archived.length ? { kind: 'rows', rows: state.archived.map(item) } : { kind: 'empty', text: 'Nothing is archived yet.' };
   } else {
     // The developer's sections (xrb-panel.json), then "Unsorted" for projects in none of them.
     const editable = state.projects;
@@ -966,13 +954,8 @@ function renderProjects() {
     }));
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
-    for (const section of secs) sectionNames.set(section.index, section.name);
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
-    body = secs.map((s) => sidebarSection(s.items.length ? s.items.map(item).join('') : sidebarEmpty('Drag projects here.'), {
-      heading: '', sectionAttrs: { class: 'sec', 'data-sec': s.index },
-      headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '', 'data-react-root': '' },
-    })).join('') + (state.unregistered.length ? sidebarSection(state.unregistered.map(() =>
-      '<div class="unregistered row" data-react-root></div>').join(''), { heading: 'Without manifest' }) : '');
+    body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item) })), unregistered: state.unregistered };
     add = sidebarAdd('+ New project', { id: 'new-project' });
   }
   const empty = emptyUserProjectWorkspace();
@@ -982,13 +965,9 @@ function renderProjects() {
     ? '<div class="nav-tabs xrb-tabs xrb-tabs-compact" role="tablist" data-xrb-tabs-id="project-inventory" data-react-root data-react-enhance></div>'
     : '<div class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-id="project-inventory" data-xrb-tabs-search data-react-root data-react-enhance></div>';
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  const warnings = state.projectProblems.map(() => '<div class="empty-note xrb-sidebar-list-empty errors" role="alert" data-react-root></div>').join('');
-  nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
+  nav.innerHTML = head + '<div class="xrb-workspace-sidebar-content xrb-sidebar-list nav-list" data-react-root></div>' + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   showSidebarTabs(nav, { empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length });
-  showProjectProblems(nav, state.projectProblems);
-  showSectionNames(nav, sectionNames);
-  if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);
-  showProjectText(nav, projectTexts);
+  showSidebarProjectList(nav, body, state.projectProblems);
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
@@ -4862,10 +4841,6 @@ function runPhase() {
   if (!r || r.phase === 'idle') return '';
   const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps, paused: r.paused }));
   return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
-}
-function runPill() {
-  const phase = runPhase();
-  return phase ? `<span class="run-dot ${phase}" title="${phase}" aria-label="${phase}"></span>` : '';
 }
 /** Updates the list bulb in place with the header status, so it never lags and its blink is not restarted by redraws. */
 function syncRunDot() {

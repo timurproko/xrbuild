@@ -18,6 +18,14 @@ test('Apps sidebar offers manifest creation for an unregistered project', { skip
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ send, evaluate, navigate }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const originalFetch = window.fetch;
+      window.sidebarPendingFetches = 0;
+      window.fetch = (...args) => {
+        window.sidebarPendingFetches++;
+        return originalFetch(...args).finally(() => window.sidebarPendingFetches--);
+      };
+    }` });
     await navigate(panel.url, `!!document.querySelector('[data-create="unsorted/plain"]')`);
     assert.equal(await evaluate(`document.querySelector('#projects .unregistered').textContent`), 'unsorted/plainCreate manifest');
     assert.equal(await evaluate(`document.querySelector('[data-create="unsorted/plain"]').textContent`), 'Create manifest');
@@ -29,5 +37,13 @@ test('Apps sidebar offers manifest creation for an unregistered project', { skip
     for (let i = 0; i < 100 && !await evaluate(`!!document.querySelector('.proj[data-id="plain"]')`); i++) await sleep(100);
     assert.equal(await evaluate(`!!document.querySelector('.proj[data-id="plain"]')`), true);
     assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).name, 'plain');
+    await evaluate(`new Promise(resolve => {
+      let idleFrames = 0;
+      function check() {
+        idleFrames = window.sidebarPendingFetches === 0 ? idleFrames + 1 : 0;
+        if (idleFrames >= 2) resolve(); else requestAnimationFrame(check);
+      }
+      requestAnimationFrame(check);
+    })`);
   });
 });
