@@ -38,6 +38,14 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-corrective-swatch]').hasAttribute('data-away-disabled')`), false);
     await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]');f.value='33';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}));const p=document.querySelector('#hands-layer-value');p.value='core/constraints';p.dispatchEvent(new Event('change',{bubbles:true}));const e=document.querySelector('#hands-correction-root [data-correction-layer-enabled]');e.checked=!e.checked;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await sleep(200);
+    // Mesh brightness and a reset edit the adjustments, which save later: neither may change a value or stage a draft while away.
+    const whole = async () => JSON.stringify((await readHandsState(core, workspace)).raw);
+    const wholeBefore = await whole();
+    assert.deepEqual(await evaluate(`(()=>{const n=document.querySelector('#hands-mesh-brightness'),r=document.querySelector('#hands-mesh-brightness-range'),was=n.value;n.value='1.7';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));r.value='0.4';r.dispatchEvent(new Event('change',{bubbles:true}));return [was, n.value, r.value, document.querySelector('[data-field="appearance.meshBrightness"]').value]})()`), ['1', '1', '1', '1']);
+    await evaluate(`document.querySelector('[data-presets-button]').click()`);
+    assert.equal(await evaluate(`(()=>{const b=document.querySelector('[data-preset-reset]');b.click();return b.getAttribute('data-tooltip')})()`), 'Waiting for the panel to reload');
+    await sleep(200);
+    assert.equal(await whole(), wholeBefore);
     const before = JSON.stringify((await readHandsState(core, workspace)).raw.correction);
     assert.equal(await layers(), 1);
     // A write Retry on an alert shows the wait tooltip and a press leaves the alert in place without sending.
@@ -47,6 +55,7 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
     await sleep(3000);
     assert.equal(JSON.stringify((await readHandsState(core, workspace)).raw.correction), before);
+    assert.equal(await whole(), wholeBefore);
     await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);
     await sleep(100);
     await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);

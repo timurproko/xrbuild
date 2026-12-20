@@ -1978,7 +1978,7 @@ async function openHandsAdjust(presetId, presetName) {
         return listed();
       },
       // Reset edits the values like any other edit, so it lands in Custom too.
-      reset: async () => { await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
+      reset: async () => { if (document.xrbPanelRestarting) return; await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
@@ -2005,11 +2005,11 @@ async function openHandsAdjust(presetId, presetName) {
     for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }
   };
   const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
-  const light = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
+  const light = (value, commit) => { if (document.xrbPanelRestarting) { show(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
   range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
   number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
   swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
-    onInput: color => { meshColor = color; show(); commitMesh(false); }, onClose: color => { meshColor = color; show(); commitMesh(true); } }));
+    onInput: color => { if (document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(false); }, onClose: color => { if (document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } }));
   installNumberSteppers(panel); show();
   // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.

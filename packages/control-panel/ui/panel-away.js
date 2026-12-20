@@ -7,7 +7,7 @@ export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
 /** Controls whose press sends to the panel. A page may mark its own with `data-sends-to-panel`. */
 export const SENDING_CONTROLS = [
   '.action-button', '.xrb-run-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',
-  '[data-preset-store]', '[data-setup-install]', '[data-run-settings-reset]',
+  '[data-preset-store]', '[data-preset-reset]', '[data-setup-install]', '[data-run-settings-reset]',
   // The Hands layer editor (the page's and the Apps dialog's): every control in it but Use saved and the colour swatches of Smoothing and Constraints (browser-local) ends in a write.
   '.hands-postprocessing button:not([data-mesh-discard]):not([data-correction-discard]):not([data-corrective-swatch])', '.hands-postprocessing input', '#hands-layer-picker .dropdown-btn',
 ].join(',');

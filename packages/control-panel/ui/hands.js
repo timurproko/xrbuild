@@ -237,7 +237,7 @@ function mountViewPreferences() {
     // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
     const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
     refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
-    const setMeshLight = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
+    const setMeshLight = (value, commit) => { if (document.xrbPanelRestarting) { applyMesh(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
     meshRange.addEventListener('input', () => setMeshLight(meshRange.value, false));
     meshRange.addEventListener('change', () => setMeshLight(meshRange.value, true));
     meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
@@ -245,8 +245,8 @@ function mountViewPreferences() {
     meshSwatch.addEventListener('click', () => {
       const owner = snapshot?.presetId;
       openColorPopover(meshSwatch, { value: meshColor,
-        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
-        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(true); } });
+        onInput: color => { if (snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(false); },
+        onClose: color => { if (snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
