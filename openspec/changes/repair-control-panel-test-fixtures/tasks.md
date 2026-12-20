@@ -17,7 +17,7 @@
 
 ## 4. Launcher renders its own component from an installed embedded workspace
 
-- [ ] 4.1 Exercise the existing first-mount geometry check with declared dependencies and preserve its browser assertions under the required embedded job.
+- [x] 4.1 Exercise the existing first-mount geometry check with declared dependencies and preserve its browser assertions under the required embedded job.
 
 ## 5. Remaining Windows fixtures complete with their documented prerequisites
 
