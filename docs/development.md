@@ -633,8 +633,8 @@ Some things stay on purpose:
 On Windows, the launcher starts the panel front and its serving workers hidden without creating a new visible
 console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the same
 hidden, cancellable process runner. A normal in-panel Restart replaces the serving worker while the front and wrapper
-keep the snapshot lease. The wrapper still accepts exit code 75 from an older serving child. Changes to the front or
-wrapper itself require Quit and a fresh launch.
+keep the snapshot lease. If the front's loaded files change, the front exits with code 75 and the wrapper starts a fresh
+front under the same lease. Changes to the wrapper itself require Quit and a fresh launch.
 
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and replaces the serving worker.
@@ -667,8 +667,10 @@ HTTP, event streams and WebSocket upgrades to a private worker, preserving the p
 replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
 requests and drains admitted requests before the old worker rechecks activity, closes its services and exits. Only then
 does the replacement activate. If preparation fails, the old worker stays available and the label becomes a failure
-notice. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning or an
-explicit source refresh is different from restarting an existing snapshot.
+notice. A confirmed Restart stops the confirmed work and live hand sessions; work started afterward remains a blocker
+until confirmed. When a loaded front file changes, Restart instead closes the front and performs a full restart to load
+the changed code. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning
+or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency

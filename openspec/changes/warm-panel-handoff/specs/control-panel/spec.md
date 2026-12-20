@@ -26,13 +26,14 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart inside an existing snapshot
 - **WHEN** the person restarts an already running isolated snapshot panel
-- **THEN** the front replaces its worker while the wrapper retains the same lease without recopying the workspace or recreating the snapshot receipt
+- **THEN** the wrapper retains the same lease without recopying the workspace or recreating the snapshot receipt
+- **AND** the front replaces its worker when its loaded files are unchanged, or the wrapper starts a fresh front when they changed
 
 ## ADDED Requirements
 
 ### Requirement: Warm panel handoff
 
-The panel SHALL keep its public loopback port available during a restart and prepare a replacement without opening exclusive services. It SHALL transfer service ownership only after the old worker is idle and has released its services. A failed preparation SHALL leave the old worker serving and expose the failure.
+When the front's loaded files are unchanged, the panel SHALL keep its public loopback port available during a restart and prepare a replacement without opening exclusive services. It SHALL transfer service ownership only after unconfirmed work has finished and the old worker has released its services. A failed preparation SHALL leave the old worker serving and expose the failure. If the front's loaded files changed, Restart SHALL perform a full restart so the front loads them too.
 
 #### Scenario: Idle restart switches workers
 - **WHEN** a replacement prepares successfully and the old worker becomes idle
@@ -48,8 +49,14 @@ The panel SHALL keep its public loopback port available during a restart and pre
 - **THEN** the old worker remains available and the restart label gives way to a readable failure notice
 
 #### Scenario: Busy app and maintenance work
-- **WHEN** an app or panel work is active during restart admission or transfer
-- **THEN** existing confirmation and idle-work protections remain in force
+- **WHEN** Restart is confirmed while an app or other work is active
+- **THEN** the panel stops the confirmed work and live hand sessions before transferring ownership
+- **AND** work started afterward remains a blocker unless a later Restart confirms it
+
+#### Scenario: Front code changed
+- **WHEN** a loaded front file has changed since the front started
+- **THEN** Restart closes the old front and starts a fresh process, using the snapshot wrapper or silent shortcut relaunch
+- **AND** an unchanged front retains the warm handoff
 
 #### Scenario: Public loopback authorization
 - **WHEN** the front forwards HTTP or a WebSocket upgrade to a worker
