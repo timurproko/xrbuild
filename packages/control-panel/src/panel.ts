@@ -1308,6 +1308,7 @@ export class Panel {
     const usage: Record<string, number> = {};
     const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects).catch(() => ({ projects: [] }));
     for (const { project } of catalog.projects) {
+      if (project.manifest?.kind !== 'app' || project.manifest.target !== 'webxr') continue;
       const settings = project.readOnly ? await readProjectRunSettings(this.repo, this.workspace, project).catch(() => null) : null;
       const effective = settings ? withRunSettings(project, settings) : project;
       const m = effective.manifest;
