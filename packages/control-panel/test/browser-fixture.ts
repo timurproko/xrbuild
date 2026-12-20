@@ -6,8 +6,15 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+interface BrowserSession {
+  send(method: string, params?: object): Promise<any>;
+  on<T>(method: string, listener: (params: T) => void): () => void;
+  evaluate(expression: string): Promise<any>;
+  navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void>;
+}
+
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
+export async function withBrowser(run: (browser: BrowserSession) => Promise<void>) {
   // No test context here: the run boundary owns the profile; it is still removed below once the browser has exited.
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
@@ -57,6 +64,15 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
       pending.set(key, { resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } });
       socket!.send(JSON.stringify({ id: key, method, params }));
     });
+    const on = <T>(method: string, listener: (params: T) => void) => {
+      const connection = socket!;
+      const receive = (event: MessageEvent) => {
+        const message = JSON.parse(String(event.data));
+        if (message.method === method) listener(message.params as T);
+      };
+      connection.addEventListener('message', receive);
+      return () => connection.removeEventListener('message', receive);
+    };
     const evaluate = async (expression: string) => {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
@@ -72,7 +88,7 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
     await send('Page.bringToFront');
     startup.remaining('initial CDP readiness');
     started = true;
-    await run({ send, evaluate, navigate });
+    await run({ send, on, evaluate, navigate });
     closing = true;
     await send('Browser.close');
   } finally {

@@ -65,7 +65,12 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
         const auto release = OpenEventW(SYNCHRONIZE, FALSE, releaseName(start).c_str());
         if (release) { WaitForSingleObject(release, 1500); CloseHandle(release); }
       }
-      json result{{"type", "result"}, {"version", start["version"]}, {"runId", start["runId"]}, {"settingsGeneration", 1}, {"epoch", j["epoch"]}, {"sequence", j["sequence"]}, {"revision", j["revision"]}, {"meshes", json::array({{{"id", 1}, {"topology", j["hands"].empty() || !j["hands"][0].contains("jointFrames") ? "triangle" : "triangle-frames"}, {"vertices", 3}, {"indices", 3}, {"normals", false}}})}};
+      std::string topology = "triangle";
+      if (!j["hands"].empty()) {
+        if (j["hands"][0].contains("jointFrames")) topology += "-frames";
+        if (j["hands"][0].contains("thumbRestFrame")) topology += "-thumb-rest";
+      }
+      json result{{"type", "result"}, {"version", start["version"]}, {"runId", start["runId"]}, {"settingsGeneration", 1}, {"epoch", j["epoch"]}, {"sequence", j["sequence"]}, {"revision", j["revision"]}, {"meshes", json::array({{{"id", 1}, {"topology", topology}, {"vertices", 3}, {"indices", 3}, {"normals", false}}})}};
       const float vertices[]{0,0,0, .01f,0,0, 0,.01f,0}; const uint32_t indices[]{0,1,2}; std::vector<char> payload(sizeof(vertices) + sizeof(indices)); memcpy(payload.data(), vertices, sizeof(vertices)); memcpy(payload.data() + sizeof(vertices), indices, sizeof(indices)); packet(result, payload);
     }
   }
@@ -154,8 +159,16 @@ int wmain(int argc, wchar_t** argv) {
       timingTests(fs::path(argv[2]) / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
     }
 #endif
-    require(argc == 2, "Pass an external scratch directory");
-    const fs::path root = fs::path(argv[1]) / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
+    const bool jointFramesOnly = argc == 2 && std::wstring(argv[1]) == L"--joint-frame-tests";
+    require(argc == 2, "Pass an external scratch directory or use --joint-frame-tests under the test runner");
+    fs::path scratch = argv[1];
+    if (jointFramesOnly) {
+      wchar_t ownedRoot[MAX_PATH];
+      const auto length = GetEnvironmentVariableW(L"XRB_TEST_ROOT", ownedRoot, MAX_PATH);
+      require(length && length < MAX_PATH && GetEnvironmentVariableW(L"XRB_TEST_RUN", nullptr, 0), "Run --joint-frame-tests under the scratch-owning test runner");
+      scratch = ownedRoot;
+    }
+    const fs::path root = scratch / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
     wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
     // Launch the purpose-built processor, not this increasingly large test runner.
     // Cold smoke gets a finite launch allowance; injected-clock policy tests keep 1 s.
@@ -164,6 +177,41 @@ int wmain(int argc, wchar_t** argv) {
     json manifest{{"version", 1}, {"owner", "workspace:fixture"}, {"id", "surface"}, {"protocolVersion", 2}, {"program", "worker.exe"}, {"cwd", "."}, {"args", {"--worker"}}, {"supervisorSha256", hash(root / "mesh-supervisor.exe")}, {"settingsVersion", 1}, {"settings", {{"quality", 2}}}, {"capabilities", json::array()}, {"preparationTimeoutMs", 1000}, {"files", json::array({{{"file", "worker.exe"}, {"sha256", hash(root / "hand-mesh/worker.exe")}}})}};
     auto smoke = manifest; smoke["preparationTimeoutMs"] = 10000;
     std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump(); const json selection{{"version", 1}, {"manifest", "hand-mesh/mesh.json"}};
+    const auto testJointFrames = [&] {
+      // Intent: joint-frames-v1 and its thumb reference reach only declaring processors after their respective offers.
+      std::ifstream input(fs::path(PACKAGED_MESH_FIXTURES) / "joint-frame-hand.json");
+      auto recorded = json::parse(input); recorded["id"] = 1;
+      const auto topologyOf = [](const std::string& bytes) { uint32_t header[3]; require(bytes.size() >= sizeof(header), "Mesh result must contain a header"); memcpy(header, bytes.data(), sizeof(header)); return json::parse(bytes.begin() + 12, bytes.begin() + 12 + header[1])["meshes"][0]["topology"].get<std::string>(); };
+      for (const bool declared : {true, false}) for (const bool offered : {true, false}) for (const bool thumbOffered : {true, false}) {
+        auto jointManifest = smoke; jointManifest["capabilities"] = declared ? json::array({"joint-frames-v1"}) : json::array();
+        std::ofstream(root / "hand-mesh/mesh.json") << jointManifest.dump();
+        PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "A joint-frames-v1 manifest must be accepted");
+        json hello{{"epoch", "joint-frames"}, {"protocolVersion", 2}}; if (offered) hello["capabilities"] = json::array({"joint-frames-v1"});
+        if (thumbOffered) hello["thumbRestFrames"] = true;
+        int code; auto negotiated = json::parse(request(descriptor, L"/connect", hello, &code)); require(code == 200, "Modern consumer must negotiate");
+        const bool sendsFrames = declared && offered, sendsThumb = sendsFrames && thumbOffered;
+        require(negotiated["capabilities"].size() == (sendsFrames ? 1u : 0u), "joint-frames-v1 requires the page offer and processor declaration");
+        require(sendsThumb ? negotiated.value("thumbRestFrames", false) : !negotiated.contains("thumbRestFrames"), "Thumb negotiation requires its own offer beside negotiated joint frames");
+        waitReady(run, descriptor, hello);
+        json frame{{"type", "frame"}, {"epoch", "joint-frames"}, {"version", 2}, {"runId", negotiated["runId"]}, {"settingsGeneration", 1}, {"sequence", 1}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"hands", json::array({recorded})}};
+        const auto fitted = request(descriptor, L"/frame", frame, &code); require(code == 200, "A valid recorded frame must reach the processor");
+        require(topologyOf(fitted) == (sendsThumb ? "triangle-frames-thumb-rest" : sendsFrames ? "triangle-frames" : "triangle"), "The processor observes only the negotiated fields");
+        auto old = frame; old["sequence"] = 2; old["hands"][0].erase("thumbRestFrame");
+        const auto fallback = request(descriptor, L"/frame", old, &code); require(code == 200, "A packet without a thumb reference must still fit");
+        require(topologyOf(fallback) == (sendsFrames ? "triangle-frames" : "triangle"), "No thumb reference is carried over to a later packet");
+        auto reject = [&](json bad) { bad["sequence"] = 3; request(descriptor, L"/frame", bad, &code); require(code == 400, "Malformed frame must be refused"); };
+        auto shortFrames = frame; shortFrames["hands"][0]["jointFrames"].erase(0); reject(shortFrames);
+        auto skewed = frame; skewed["hands"][0]["jointFrames"][4] = json::array({0, 0, 0, 2}); reject(skewed);
+        auto badRest = frame; badRest["hands"][0]["thumbRestFrame"] = json::array({0, 0, 0, 2}); reject(badRest);
+        auto missing = frame; missing["hands"][0].erase("jointFrames"); reject(missing);
+        auto unknownSide = frame; unknownSide["hands"][0]["handedness"] = "unknown"; reject(unknownSide);
+        require(run.stop(), "Joint-frames run cleanup must verify");
+      }
+      std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump();
+      std::cout << "PASS packaged gateway: recorded joint and thumb rest frames, negotiation and legacy fallback, malformed frames refused\n";
+    };
+    // The test runner reclaims the focused fixture's copied executables after this process exits.
+    if (jointFramesOnly) { testJointFrames(); return 0; }
     {
       PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Packaged mesh must start");
       json hello{{"epoch", "fixture-epoch"}, {"protocolVersion", 2}, {"capabilities", json::array()}}; int code;
@@ -210,31 +258,7 @@ int wmain(int argc, wchar_t** argv) {
       std::cout << "PASS start, negotiation, authenticated mesh result, forced child/grandchild stop\n";
       std::cout << "PASS replacement epochs, retired connects/frames/results, sequence reset and invalid negotiation rollback\n";
     }
-    {
-      // joint-frames-v1 is optional on both sides: only a processor that declared it, behind a page that offered it, ever sees joint frames.
-      json points = json::array(), quaternions = json::array(); for (int i = 0; i < 21; ++i) { points.push_back({0, 0, 0}); quaternions.push_back({0, 0, 0, 1}); }
-      const auto topologyOf = [](const std::string& bytes) { uint32_t header[3]; memcpy(header, bytes.data(), sizeof(header)); return json::parse(bytes.begin() + 12, bytes.begin() + 12 + header[1])["meshes"][0]["topology"].get<std::string>(); };
-      for (const bool declared : {true, false}) for (const bool offered : {true, false}) {
-        auto jointManifest = smoke; jointManifest["capabilities"] = declared ? json::array({"joint-frames-v1"}) : json::array();
-        std::ofstream(root / "hand-mesh/mesh.json") << jointManifest.dump();
-        PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "A joint-frames-v1 manifest must be accepted");
-        json hello{{"epoch", "joint-frames"}, {"protocolVersion", 2}}; if (offered) hello["capabilities"] = json::array({"joint-frames-v1"});
-        int code; auto negotiated = json::parse(request(descriptor, L"/connect", hello, &code)); require(code == 200, "Modern consumer must negotiate");
-        require(negotiated["capabilities"].size() == (declared && offered ? 1u : 0u), "joint-frames-v1 is answered only to a page that offered it, for a processor that declared it");
-        waitReady(run, descriptor, hello);
-        json frame{{"type", "frame"}, {"epoch", "joint-frames"}, {"version", 2}, {"runId", negotiated["runId"]}, {"settingsGeneration", 1}, {"sequence", 1}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0},
-          {"hands", json::array({{{"id", 1}, {"handedness", "right"}, {"keypoints", points}, {"jointFrames", quaternions}}})}};
-        const auto fitted = request(descriptor, L"/frame", frame, &code); require(code == 200, "A frame with joint frames must reach the processor");
-        require(topologyOf(fitted) == (declared && offered ? "triangle-frames" : "triangle"), "Joint frames reach only a declaring processor behind an offering page");
-        auto shortFrames = frame; shortFrames["sequence"] = 2; shortFrames["hands"][0]["jointFrames"].erase(0);
-        request(descriptor, L"/frame", shortFrames, &code); require(code == 400, "Joint frames must be 21 quaternions");
-        auto skewed = frame; skewed["sequence"] = 3; skewed["hands"][0]["jointFrames"][4] = json::array({0, 0, 0, 2});
-        request(descriptor, L"/frame", skewed, &code); require(code == 400, "Joint frames must be unit quaternions");
-        require(run.stop(), "Joint-frames run cleanup must verify");
-      }
-      std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump();
-      std::cout << "PASS joint-frames-v1 declaration, negotiation, relay only when declared and offered, and wire validation\n";
-    }
+    testJointFrames();
 #ifdef PACKAGED_MESH_TESTING
     const auto waitFor = [](const std::function<bool()>& condition) {
       const auto end = GetTickCount64() + 15000;

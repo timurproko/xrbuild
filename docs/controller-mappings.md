@@ -108,6 +108,7 @@ after the app's own settings and UI Kit, while Controllers is one of the Headset
 - **Left** and **Right** are small groups of the Controllers part, shown together in APP in both the expanded and the
   compact view; there are no separate LEFT or RIGHT tabs. Each has a drawing with a field per input, listing None first
   and then only the choices that fit that input (button or axis) and this app's own actions; an edit saves at once.
+  If you open another input's menu during the first Custom save, you can finish that choice without reopening the menu.
 - The schema menu and binding edits are locked while the app runs. No extra Duplicate button or read-only
   instructional text is shown in the content; missing-schema and store-error diagnostics are retained.
 

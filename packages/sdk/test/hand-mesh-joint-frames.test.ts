@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { HandInput } from '../src/hands.ts';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
@@ -34,11 +35,11 @@ test('joint-frames-v1 is the only optional capability, is answered only when off
   assert.equal(validMeshCapabilities([...MESH_CAPABILITIES, 'joint-frames-v1', 'joint-frames-v1']), false);
 });
 
-function setup(answered: readonly string[]) {
+function setup(answered: readonly string[], thumbRestAnswered?: true) {
   const sent: any[] = [];
   const fetcher = (async (url: string, init: RequestInit) => {
     sent.push(JSON.parse(init.body as string));
-    return url.endsWith('/connect') ? Response.json({ protocolVersion: 2, capabilities: answered, runId: 'run', settingsGeneration: 1 }) : new Response(null, { status: 204 });
+    return url.endsWith('/connect') ? Response.json({ protocolVersion: 2, capabilities: answered, runId: 'run', settingsGeneration: 1, thumbRestFrames: thumbRestAnswered }) : new Response(null, { status: 204 });
   }) as typeof fetch;
   const client = new HandMeshClient({ version: 1, url: 'http://127.0.0.1:12', token: 'a'.repeat(64) }, fetcher);
   const input = new HandInput(); input.push(decodeMessage(handsMessage([{ id: 1 }, { id: 2 }], 0)) as HandsMessage, 0);
@@ -75,11 +76,42 @@ test('frames that are not 21 unit quaternions are dropped rather than sent', asy
   } finally { client.close(); }
 });
 
-test('a two-hand frame with every field present stays under the 16 KiB control limit', async () => {
-  const { sent, client, hands } = setup(bothAnswered);
+const recorded = JSON.parse(readFileSync(new URL('../../../native/packaged-mesh-tests/fixtures/joint-frame-hand.json', import.meta.url), 'utf8'));
+
+test('a two-hand frame with both thumb references stays under the 16 KiB control limit', async t => {
+  const { sent, client, hands } = setup(bothAnswered, true);
   try {
-    const wild = (id: number) => Array.from({ length: 21 }, (_, j) => { const v = [Math.sin(id * j + 1), Math.cos(id * j + 2), Math.sin(j * 3.7), Math.cos(j * 1.3)], n = Math.hypot(...v); return v.map(x => -x / n); });
-    await tick(); client.update(hands.map(h => ({ ...h, keypoints: h.keypoints.map(p => p.map(v => v + Math.PI * 1e-3) as typeof p) })), 1, 0, true, wild); await tick();
-    assert.ok(new TextEncoder().encode(JSON.stringify(sent[1])).length < 16384);
+    const both = hands.map((h, i) => ({ ...h, handedness: i ? 'left' as const : 'right' as const,
+      keypoints: (recorded.keypoints as [number, number, number][]).map(([x, y, z]) => [i ? -x : x, y, z] as [number, number, number]) }));
+    await tick(); client.update(both, 1, 0, true, () => ({ rotations: recorded.jointFrames, thumbRestFrame: recorded.thumbRestFrame })); await tick();
+    assert.equal(sent[1].hands.length, 2);
+    assert.ok(sent[1].hands.every((h: { thumbRestFrame?: unknown }) => h.thumbRestFrame));
+    const size = new TextEncoder().encode(JSON.stringify(sent[1])).length;
+    assert.ok(size < 16384);
+    t.diagnostic(`Two hands with 42 joint rotations and two thumb rest quaternions: ${size} bytes`);
   } finally { client.close(); }
+});
+
+// Intent: an older gateway only acknowledges joint frames and must never receive the optional thumb reference.
+for (const thumbRestAnswered of [true, undefined] as const) {
+  test(`the client ${thumbRestAnswered ? 'includes' : 'omits'} a solved thumb reference when the gateway ${thumbRestAnswered ? 'acknowledges it' : 'answers only joint-frames-v1'}`, async () => {
+    const { sent, client, hands } = setup(bothAnswered, thumbRestAnswered);
+    try {
+      await tick();
+      const hand = { ...hands[0], handedness: 'right' as const, keypoints: recorded.keypoints };
+      client.update([hand], 1, 0, true, () => ({ rotations: recorded.jointFrames, thumbRestFrame: recorded.thumbRestFrame }));
+      await tick();
+      assert.equal(sent[0].thumbRestFrames, true);
+      assert.deepEqual(sent[1].hands[0].jointFrames, recorded.jointFrames);
+      assert.deepEqual(sent[1].hands[0].thumbRestFrame, thumbRestAnswered ? recorded.thumbRestFrame : undefined);
+    } finally { client.close(); }
+  });
+}
+
+test('a rest quaternion is valid only beside joint frames on a known hand', () => {
+  const good = { ...frame(), hands: [recorded] };
+  assert.equal(validMeshFrame(good), true);
+  for (const change of [{ jointFrames: undefined }, { handedness: 'unknown' }, { thumbRestFrame: [0, 0, 0, 2] }, { thumbRestFrame: [0, 0, NaN, 1] }, { thumbRestFrame: null }]) {
+    assert.equal(validMeshFrame({ ...good, hands: [{ ...recorded, ...change }] }), false, JSON.stringify(change));
+  }
 });

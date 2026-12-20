@@ -2,8 +2,6 @@
 // controllers with a menu per input. Schemas are the workspace's (GET /api/controllers/mappings); built-ins are
 // read-only and a Duplicate makes an editable copy. The app's choice saves through the Settings form like every
 // setting (`controllerMapping`); a schema's edits save to the store at once, with its revision.
-import { refreshDropdown } from '/design-system.js';
-
 // The map (and the runtime's slot rules it reads under /sdk/) loads with the schemas, so the page never waits on it.
 let map = null, presets = null;
 
@@ -82,7 +80,7 @@ export function controllerSettingsHtml(p, { running = false, hands = ['left', 'r
   const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   const bindings = schema?.bindings ?? store.defaultBindings ?? schemasOf(store).find(s => s.id === store.defaultId)?.bindings ?? { left: {}, right: {} };
   return hands.map(hand => `${head(hand)}${hand === first ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
-    ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false, fieldGrid: true })}
+    ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false, fieldGrid: true, appId: p.id })}
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
 }
 
@@ -125,7 +123,6 @@ export async function mountControllerSettings(section, p, { api, selectSchema, r
   };
   const wire = () => {
     for (const part of sections) {
-      for (const owner of part.querySelectorAll('.dropdown')) refreshDropdown(owner);
       disposers.push(map.mountControllerMap(part, {
         slots: store.slots,
         onChange: (slot, value) => { void saveBinding(slot, value); },

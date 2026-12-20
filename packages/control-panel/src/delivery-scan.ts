@@ -37,6 +37,12 @@ function pathCandidates(text: string, binary: boolean): PathCandidate[] {
   }
   return found;
 }
+function utf16Text(bytes: Buffer, start: number): string {
+  const view = bytes.subarray(start);
+  // Windows Node can corrupt the heap when decoding an unaligned UTF-16 view.
+  return (view.byteOffset % 2 ? Buffer.from(view) : view).toString('utf16le');
+}
+
 /** Same path recognizer for a structurally restricted config scan view. */
 export function containsDeliveryPath(text: string): boolean { return pathCandidates(text, false).length > 0; }
 const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bAKIA[0-9A-Z]{16}\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[a-z0-9_+\/.=-]{8,}/i;
@@ -55,7 +61,11 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
   const paths = new Map<string, UpstreamPathFinding>();
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   let pixels: Awaited<ReturnType<typeof radiancePixels>> = null;
-  const texts = (bytes: Buffer) => [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: bytes.subarray(1).toString('utf16le'), width: 2, start: 1 }];
+  const texts = (bytes: Buffer) => [
+    { text: bytes.toString('latin1'), width: 1, start: 0 },
+    { text: utf16Text(bytes, 0), width: 2, start: 0 },
+    { text: utf16Text(bytes, 1), width: 2, start: 1 },
+  ];
   const inspect = (bytes: Buffer, base: number, end: number) => {
     protectedAuthorBytes ||= backstop?.test(bytes) ?? false;
     protectedAuthor ||= protectedAuthorBytes;

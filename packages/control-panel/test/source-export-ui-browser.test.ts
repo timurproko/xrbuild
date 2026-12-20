@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { JobRunner } from '../src/jobs.ts';
@@ -12,12 +13,22 @@ import vm from 'node:vm';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { runSettingsClient, withReceipt } from './run-settings.client.ts';
 
-async function fixture(t: { after(fn: () => Promise<void>): void }) {
+const sampleManifest = { name: 'Source sample', kind: 'app', entry: 'dist', inputs: ['mouse'] };
+
+async function fixture(t: TestContext, { browser = false } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'source-ui' }), workspace = path.join(root, 'workspace'), core = path.join(root, 'core');
   await fs.mkdir(core);
+  if (browser) {
+    const runtime = 'packages/runtime/src';
+    for (const name of ['controller-schemas.ts', 'controller-mapping.ts', 'interaction/core/cursor-drawing.ts']) {
+      const target = path.join(core, runtime, name);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.copyFile(path.join(REPO, runtime, name), target);
+    }
+  }
   const put = async (name: string, text: string) => { const file = path.join(workspace, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); };
   await put('package.json', JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
-  await put('projects/unsorted/sample/app.json', JSON.stringify({ name: 'Source sample', kind: 'app', entry: 'dist', inputs: ['mouse'] }));
+  await put('projects/unsorted/sample/app.json', JSON.stringify(sampleManifest));
   await put('projects/unsorted/sample/package.json', JSON.stringify({ name: 'sample', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
   await put('projects/unsorted/sample/index.html', '<html><head></head><body>Source sample</body></html>');
   await put('projects/unsorted/sample/runtime/package.json', JSON.stringify({ name: '@app/runtime', version: '1.0.0' }));
@@ -56,43 +67,52 @@ test('HTTP source export is a job, opens output only on success and reports gate
   assert.deepEqual(await fs.readdir(path.join(f.workspace, 'builds/source')), first);
 });
 
-test('gear menu preserves JSON, keyboard dismissal and source export progress', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
-  const f = await fixture(t);
+// Control-panel spec: the project tools keep the manifest link and start a logged source export.
+test('project tools preserve JSON, keyboard dismissal and source export progress', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await fixture(t, { browser: true });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    const openMenu = () => evaluate(`document.querySelector('#project-tools').click()`);
+    const press = async (key: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key });
+    };
+    const refreshWithName = async (name: string) => {
+      await f.put('projects/unsorted/sample/app.json', JSON.stringify({ ...sampleManifest, name }));
+      f.server.hub.send('projects-changed', {});
+      await until(`document.querySelector('.proj[data-id="sample"] .name')?.textContent === ${JSON.stringify(name)}`);
+    };
     await navigate(f.server.url, `!!document.querySelector('#project-tools')`);
-    await evaluate(`document.querySelector('#project-tools').click()`);
-    assert.equal(await evaluate(`document.querySelector('#project-tools').getAttribute('aria-expanded')`), 'true');
-    assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), false);
     for (let i = 0; i < 100 && !f.server.hub.size; i++) await sleep(20);
-    assert.ok(f.server.hub.size);
-    await evaluate(`window.previousToolsButton=document.querySelector('#project-tools')`);
-    f.server.hub.send('projects-changed', {});
-    await until(`document.querySelector('#project-tools') !== window.previousToolsButton`);
+    assert.ok(f.server.hub.size, 'the page is listening for project changes');
+    await openMenu();
     assert.equal(await evaluate(`document.querySelector('#project-tools').getAttribute('aria-expanded')`), 'true');
     assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), false);
+    await press('ArrowDown');
     assert.equal(await evaluate(`document.activeElement.id`), 'export-source');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#project-tools-menu [role="menuitem"]')).map(el=>el.textContent)`), ['Export ZIP…', 'Open JSON…']);
+    await refreshWithName('Source sample renamed');
+    assert.equal(await evaluate(`document.querySelector('#project-tools').getAttribute('aria-expanded')`), 'true');
+    assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), false);
+    assert.equal(await evaluate(`document.activeElement.id`), 'export-source', 'the open menu keeps focus through a project refresh');
+    assert.deepEqual(await evaluate(`['#export-source', '#open-manifest'].map(id => document.querySelector(id)?.textContent)`), ['Export ZIP…', 'Open JSON…']);
     assert.ok(await evaluate(`document.querySelector('#open-manifest').href.endsWith('/projects/unsorted/sample/app.json')`));
-    await evaluate(`document.querySelector('#export-source').focus()`);
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await press('Escape');
     await until(`document.querySelector('#project-tools-menu').hidden`);
     assert.equal(await evaluate(`document.activeElement.id`), 'project-tools');
-    await evaluate(`window.dismissedToolsButton=document.querySelector('#project-tools')`);
-    f.server.hub.send('projects-changed', {});
-    await until(`document.querySelector('#project-tools') !== window.dismissedToolsButton`);
-    assert.equal(await evaluate(`document.activeElement.id`), 'project-tools','closed-menu trigger focus survives asynchronous project refresh');
-    await evaluate(`document.querySelector('#project-tools').click()`);
-    if (process.env.XRB_SOURCE_PROOF) {
-      const picture = await send('Page.captureScreenshot', { format: 'png' });
-      await fs.writeFile(process.env.XRB_SOURCE_PROOF, Buffer.from(picture.data, 'base64'));
-    }
+    await refreshWithName(sampleManifest.name);
+    assert.equal(await evaluate(`document.querySelector('#project-tools-menu').hidden`), true);
+    assert.equal(await evaluate(`document.activeElement.id`), 'project-tools', 'the closed menu trigger keeps focus through a project refresh');
+    await openMenu();
     await evaluate(`document.querySelector('#export-source').click()`);
     await until(`document.querySelector('#job-progress').open`);
     await until(`document.querySelector('#job-progress-title').textContent === 'Source exported'`);
     assert.equal(await evaluate(`(() => { const close = document.querySelector('#job-progress-close'); return close.checkVisibility() && close.classList.contains('primary'); })()`), true, 'success ends with a primary Close');
     assert.equal(f.opened.length, 1);
     assert.ok(await evaluate(`document.querySelector('#job-progress-output').textContent.includes('source export:')`));
+    if (process.env.XRB_SOURCE_PROOF) {
+      const picture = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(process.env.XRB_SOURCE_PROOF, Buffer.from(picture.data, 'base64'));
+    }
   });
 });
 
@@ -128,8 +148,9 @@ test('the admitted Headset settings are in the exported source, with simple rays
   assert.deepEqual(touched, [], 'no packager, signing or setup takes part'); assert.deepEqual(await fs.readFile(file), before); assert.deepEqual(await fs.readFile(path.join(path.dirname(file), 'index.html')), index);
 });
 
-test('gear menu exports the admitted settings the page shows, once its own last edit is saved', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
-  const f = await fixture(t), bodies: any[] = [], exportSource = f.server.panel.sourceExport.bind(f.server.panel), client = runSettingsClient(f.server.url);
+// Source-export contract: the ZIP uses what the Run surface shows at the time of the press.
+test('project tools export the admitted settings the page shows, once its own last edit is saved', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await fixture(t, { browser: true }), bodies: unknown[] = [], exportSource = f.server.panel.sourceExport.bind(f.server.panel), client = runSettingsClient(f.server.url);
   f.server.panel.sourceExport = async (p, body) => { bodies.push(structuredClone(body)); return exportSource(p, body); };
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
@@ -137,6 +158,7 @@ test('gear menu exports the admitted settings the page shows, once its own last 
     await evaluate(`(document.querySelector('[data-run-param="fullscreen"]')).click(); document.querySelector('#project-tools').click(); document.querySelector('#export-source').click()`);
     await until(`document.querySelector('#job-progress-title')?.textContent === 'Source exported'`);
   });
-  const { receipt } = await client.view('sample');
+  const { receipt, values } = await client.view('sample');
+  assert.equal(values.general?.fullscreen, true, 'the last edit was saved');
   assert.deepEqual(bodies, [{ receipt }], 'Export sends the receipt of what was just saved, and nothing else');
 });

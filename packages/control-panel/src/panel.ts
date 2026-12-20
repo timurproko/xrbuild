@@ -4347,6 +4347,7 @@ ${target.identity.slug}`;
     if (this.runner.busy) await this.runner.stop();
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
-    await Promise.all([hands, mesh, extensions, recorded]);
+    // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
+    await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {})]);
   }
 }

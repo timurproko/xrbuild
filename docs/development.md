@@ -647,7 +647,7 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 No restart opens a dialog. Every path (status-bar Restart, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading automatically…**, in the left slot where Restart sits (`ui/panel-away.js`). The page stays visible,
+**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). The page stays visible,
 scrollable and readable; Run, Build, Publish, Update, Rebuild and saves wait, disabled with a tooltip, and a write the
 page would send meanwhile is refused, never queued. A restart that fails or takes over 30 s turns the label into the
 Restart failed notice with Restart and Close.
