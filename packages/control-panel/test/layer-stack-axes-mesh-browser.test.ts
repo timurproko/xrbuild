@@ -51,8 +51,9 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === 'Skeleton: Constraints').click()`);
       for (let i = 0; i < 100 && !(await evaluate(`!!(${axesBox})`)); i++) await sleep(50);
       assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Display card offers Joint axes while Constraints runs');
-      const off = await shot(), offArea = await areaShot(), before = await evaluate(`meshFrames.length`), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
-      await evaluate(`(${axesBox}).click()`);
+      const off = await shot(), offArea = await areaShot(), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
+      // The frame count is read inside the click, so only frames sent after it can satisfy the fresh-frame assertion.
+      const before = await evaluate(`(() => { const mark = meshFrames.length; (${axesBox}).click(); return mark; })()`) as number;
       const on = await shot(), onArea = await areaShot();
       assert.equal(await evaluate(`(${axesBox}).checked`), true, 'the checkbox is ticked');
       assert.equal(await evaluate(`v.meshStatus`), 'Running', 'the mesh keeps running');

@@ -34,19 +34,19 @@ const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
   if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
   // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
-  const sent = moved.request(endpoint, body);
+  const sent = moved.request(endpoint, body), started = moved.epoch();
   const res = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(sent.body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
   // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
   const edited = body?.presetId ?? snapshot?.presetId;
-  if (method !== 'GET' && !sent.redirected && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) { moved.note(edited, 'default'); queueMicrotask(() => void followCustom()); }
+  if (method !== 'GET' && !sent.redirected && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) { const token = moved.epoch(); if (moved.note(edited, 'default', started)) queueMicrotask(() => void followCustom(token)); }
   return moved.answer(data, sent.redirected);
 }
-async function followCustom() {
+async function followCustom(token) {
   // The reload reads run inside the write queue, so an action taken meanwhile waits for the editors to adopt Custom; the move stays
   // known until a preset is chosen, so an action that began on the saved preset still goes to Custom.
-  await enqueue(async () => { if (!disposed) await reloadPreset().catch(() => {}); });
-  if (disposed) return;
+  await enqueue(async () => { if (!disposed && moved.epoch() === token) await reloadPreset().catch(() => {}); });
+  if (disposed || moved.epoch() !== token) return;
   presetsMenu?.refresh();
 }
 function renderSource() {
@@ -111,9 +111,9 @@ async function load(discard = false) {
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
     if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
-      if (snapshot.runtime || data.runtime) { await reloadPreset(data); return; }
+      if (snapshot.runtime || data.runtime) { moved.clear(); await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') { moved.adopt(data.presetId); await reloadPreset(data); }
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);

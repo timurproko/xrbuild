@@ -1872,11 +1872,11 @@ async function openHandsAdjust(presetId, presetName) {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
     // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
-    const sent = moved.request(endpoint, body);
+    const sent = moved.request(endpoint, body), started = moved.epoch();
     const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
     // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
-    if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; moved.note(body?.presetId ?? presetId, custom); queueMicrotask(() => void followCustom(custom)); }
+    if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId, token = moved.epoch(); if (moved.note(body?.presetId ?? presetId, custom, started)) queueMicrotask(() => void followCustom(custom, token)); }
     return moved.answer(data, sent.redirected);
   };
   const request = handsRuntimeRequests(send);
@@ -1894,10 +1894,10 @@ async function openHandsAdjust(presetId, presetName) {
     presetsMenu?.refresh();
     await saving;
   }
-  async function followCustom(custom) {
+  async function followCustom(custom, token) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { const follow = () => usePreset(custom, 'Custom', { save: false }); await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
+    try { const follow = async () => { if (moved.epoch() === token) await usePreset(custom, 'Custom', { save: false }); }; await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
