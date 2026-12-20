@@ -55,6 +55,8 @@ import { copyBundledProject, duplicateProject, projectFile, projectPath } from '
 import { projectIconSource } from './project-icons.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
+import { listProviders } from './host-build.ts';
+import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
@@ -256,8 +258,8 @@ async function mtime(file: string | null): Promise<number | null> {
 }
 
 /** A project as the UI sees it (`projects`: the project repository root). */
-export async function describeProject(projects: string, p: Project, panel: Panel, discoveryPending = false) {
-  const runSettings = p.readOnly && p.manifest ? await readProjectRunSettings(panel.repo, panel.workspace, p)
+export async function describeProject(projects: string, p: Project, panel: Panel, discoveryPending = false, options: ProviderSettingsOptions = {}) {
+  const runSettings = p.readOnly && p.manifest ? await readProjectRunSettings(panel.repo, panel.workspace, p, options)
     .then(value => ({ value, problem: null as string | null }), error => ({ value: null, problem: (error as Error).message })) : null;
   const m = runSettings?.value ? withRunSettings(p, runSettings.value).manifest : p.manifest;
   const output = p.workingRoot && m ? await effectiveProjectOutput(panel.repo, panel.workspace, p).catch(error => ({ entry: null, origin: 'cache' as const, generation: null, problem: (error as Error).message }))
@@ -809,9 +811,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
       const archived = catalog.projects.map(record => record.project).filter(p => isArchivedId(p.id));
+      let providers: ReturnType<typeof listProviders> | undefined;
+      const options: ProviderSettingsOptions = { probe: () => providers ??= listProviders(core, workspace) };
       return sendJson(res, 200, {
-        projects: await Promise.all(liveProjects.map((p) => describeProject(projects, p, panel, discoveryPending))),
-        archived: await Promise.all(archived.map((p) => describeProject(projects, p, panel, discoveryPending))),
+        projects: await Promise.all(liveProjects.map((p) => describeProject(projects, p, panel, discoveryPending, options))),
+        archived: await Promise.all(archived.map((p) => describeProject(projects, p, panel, discoveryPending, options))),
         layout: await readLayout(projects, liveProjects),
         problems: catalog.problems,
         unregistered: await unregisteredApps(projects),
