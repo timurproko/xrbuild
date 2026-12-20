@@ -3764,7 +3764,10 @@ function generalModel(rp, { renderShown = true } = {}) {
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel);
-  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f => runSwitchModel(f, core));
+  // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
+  const projectionWaiting = core && !rp.runShown && !view.facts.running;
+  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
+    runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
   // Fullscreen and Camera Projection each take a grid cell; plugin switches keep their own line.
   return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
 }
