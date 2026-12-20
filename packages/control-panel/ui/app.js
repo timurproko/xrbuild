@@ -2009,10 +2009,10 @@ async function openHandsAdjust(presetId, presetName) {
   range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
   number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
   swatch?.addEventListener('click', () => {
-    // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it.
+    // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
     let discarded = false;
     openColorPopover(swatch, { value: meshColor,
-      onInput: color => { if (document.xrbPanelRestarting) discarded = true; if (discarded) return; meshColor = color; show(); commitMesh(false); },
+      onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded) return; meshColor = color; show(); commitMesh(false); },
       onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
   });
   installNumberSteppers(panel); show();
