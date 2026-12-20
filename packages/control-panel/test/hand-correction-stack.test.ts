@@ -41,7 +41,7 @@ test('a format 1 preset reads as one layer, keeping its on/off and its values', 
   assert.deepEqual((await none.request('GET', undefined, '?presetId=p-old')).data.choice, { version: 2, layers: [] });
 });
 
-test('layers are added beside each other, kept in run order, and removed one by one', async t => {
+test('layers are added beside each other, run in the order added, and removed one by one', async t => {
   const s = await serve(t, v1({ correction: { version: 1, selected: null, settings: {} } }));
   const edit = async (body: object) => {
     const { data } = await s.request('GET', undefined, '?presetId=p-old');
@@ -50,9 +50,9 @@ test('layers are added beside each other, kept in run order, and removed one by 
   assert.equal((await edit({ layer: constraints, selected: constraints, values: {} })).status, 200);
   const both = await edit({ layer: smoothing, selected: smoothing, values: {} });
   assert.equal(both.status, 200);
-  assert.deepEqual(both.data.choice.layers.map((l: any) => l.key), [smoothing, constraints], 'Smoothing runs first whichever was added first');
+  assert.deepEqual(both.data.choice.layers.map((l: any) => l.key), [constraints, smoothing], 'a layer added later runs after the ones already there');
   const off = await edit({ layer: smoothing, selected: smoothing, enabled: false, values: {} });
-  assert.deepEqual(off.data.choice.layers.map((l: any) => [l.key.id, l.enabled]), [['experimental-refiner', false], ['constraints', true]]);
+  assert.deepEqual(off.data.choice.layers.map((l: any) => [l.key.id, l.enabled]), [['constraints', true], ['experimental-refiner', false]], 'an edited layer keeps its place in the order');
   const removed = await edit({ layer: smoothing, selected: null });
   assert.deepEqual(removed.data.choice.layers.map((l: any) => l.key), [constraints]);
   const stored = JSON.parse(await fs.readFile(path.join(s.workspace, 'config/hands/presets.json'), 'utf8')).presets[0].correction;
@@ -70,6 +70,8 @@ test('a run is told the enabled layers in run order, and a disabled layer is lef
   assert.equal(stack.key, 'core/experimental-refiner+core/constraints');
   assert.equal(stack.layers[1].settings.jointLimits, false);
   assert.deepEqual(stack.layers.map(l => l.filteringPolicy), ['owns-smoothing', 'post-filter']);
+  const reversed = (await artifacts.prepare(f.core, f.workspace, { ...choice, layers: [choice.layers[1], choice.layers[0]] }, 'run', 'core/test', 'http://127.0.0.1:5180'))!;
+  assert.deepEqual(reversed.layers.map(l => l.key), ['core/constraints', 'core/experimental-refiner'], 'a run is told the layers in the saved order');
   const one = (await artifacts.prepare(f.core, f.workspace, { ...choice, layers: [{ ...choice.layers[0], enabled: false }, choice.layers[1]] }, 'run', 'core/test', 'http://127.0.0.1:5180'))!;
   assert.deepEqual(one.layers.map(l => l.key), ['core/constraints']);
   assert.equal(await artifacts.prepare(f.core, f.workspace, { version: 2, layers: choice.layers.map(l => ({ ...l, enabled: false })) }, 'run', 'core/test', 'http://127.0.0.1:5180'), null);
@@ -85,7 +87,34 @@ test('a saved stack must have at most one layer in each place', () => {
   assert.throws(() => correctionChoice({ version: 2, layers: [{ key: smoothing, enabled: true, settings: null }, { key: smoothing, enabled: true, settings: null }] }));
   assert.throws(() => correctionChoice({ version: 2, layers: [{ key: constraints, enabled: true, settings: null }, { key: constraints, enabled: false, settings: null }] }));
   assert.throws(() => correctionChoice({ version: 3, layers: [] }));
-  assert.deepEqual(correctionChoice({ version: 2, layers: [{ key: constraints, enabled: true, settings: null }, { key: smoothing, enabled: true, settings: null }] }).layers.map(l => l.key.id), ['experimental-refiner', 'constraints']);
+  assert.deepEqual(correctionChoice({ version: 2, layers: [{ key: constraints, enabled: true, settings: null }, { key: smoothing, enabled: true, settings: null }] }).layers.map(l => l.key.id), ['constraints', 'experimental-refiner'], 'the saved order is read as it is');
+});
+
+// Intent (XR2-135): dragging a skeleton card saves the new order, which is the order the layers run in.
+test('a reorder request saves the layers in the order named and keeps each layer as it was', async t => {
+  const s = await serve(t, v1({ correction: { version: 1, selected: null, settings: {} } }));
+  const read = async () => (await s.request('GET', undefined, '?presetId=p-old')).data;
+  const edit = async (body: object) => { const data = await read(); return s.request('PUT', { presetId: 'p-old', revision: data.revision, registryRevision: data.registryRevision, ...body }); };
+  await edit({ layer: smoothing, selected: smoothing, values: { predictionMs: 20 } });
+  await edit({ layer: constraints, selected: constraints, enabled: false, values: { jointLimits: false } });
+  const before = await read();
+  assert.deepEqual(before.choice.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints']);
+  const moved = await edit({ order: ['core/constraints', 'core/experimental-refiner'] });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(moved.data.choice.layers, [before.choice.layers[1], before.choice.layers[0]], 'only the order changes: each layer keeps its on/off and values');
+  const file = JSON.parse(await fs.readFile(path.join(s.workspace, 'config/hands/presets.json'), 'utf8')).presets[0].correction;
+  assert.deepEqual(file.layers.map((l: any) => l.key.id), ['constraints', 'experimental-refiner'], 'the preset file keeps the new order');
+  const edited = await edit({ layer: smoothing, selected: smoothing, values: { predictionMs: 30 } });
+  assert.deepEqual(edited.data.choice.layers.map((l: any) => l.key.id), ['constraints', 'experimental-refiner'], 'editing a layer after a reorder keeps the order');
+  for (const order of [['core/constraints'], ['core/constraints', 'core/constraints'], ['core/constraints', 'core/other'], ['core/constraints', 'core/experimental-refiner', 'core/other']]) {
+    const stale = await edit({ order });
+    assert.equal(stale.status, 409, `an order naming other layers than the saved ones is refused: ${order}`);
+    assert.match(JSON.stringify(stale.data), /reload before reordering/);
+  }
+  assert.equal((await edit({ order: 'core/constraints' })).status, 400);
+  const current = await read();
+  assert.equal((await s.request('PUT', { presetId: 'p-old', revision: 'stale', registryRevision: current.registryRevision, order: ['core/experimental-refiner', 'core/constraints'] })).status, 409, 'a reorder of an older revision is refused');
+  assert.deepEqual((await read()).choice.layers.map((l: any) => l.key.id), ['constraints', 'experimental-refiner'], 'no refused request changed the order');
 });
 
 test('Build and Publish leave every running layer out and say which', () => {

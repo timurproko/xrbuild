@@ -160,7 +160,7 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
     const state = await readHandsState(core, workspace);
-    assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved, Smoothing first');
+    assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved in the order added');
     for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
     assert.deepEqual((await rows()).slice(0, 3), ['Skeleton', 'Constraints', 'Joint axes'], 'the corrected row takes the last enabled layer and Joint axes is offered');
     const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };

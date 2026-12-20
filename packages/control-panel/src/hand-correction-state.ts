@@ -13,7 +13,7 @@ export interface CorrectionLayer { key: HandProviderKey; enabled: boolean; setti
 export interface CorrectionChoice { version: 2; layers: CorrectionLayer[]; stored?: Record<string, NonNullable<CorrectionLayer['settings']>> }
 const CONSTRAINTS_KEY = 'core/constraints';
 const MAX_LAYERS = 2;
-/** A layer's place in the fixed run order: Smoothing and the other filters first, the post-filter Constraints layer after. */
+/** A layer's place, which holds one layer at a time: Smoothing and the other filters, or the post-filter Constraints layer. Places say nothing of the run order, which is the list's order. */
 const slotOf = (key: string): 0 | 1 => key === CONSTRAINTS_KEY ? 1 : 0;
 const keyPattern = /^(core|(?:bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*)\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 function layerSettings(key: string, entry: unknown): CorrectionLayer['settings'] {
@@ -44,7 +44,7 @@ export function correctionChoice(value: unknown): CorrectionChoice {
   const places = layers.map(l => slotOf(correctionKey(l.key)));
   if (new Set(places).size !== places.length) throw new HttpError(409, 'Invalid correction settings');
   for (const l of layers) delete stored[correctionKey(l.key)];
-  return { version: 2, layers: layers.sort((a, b) => slotOf(correctionKey(a.key)) - slotOf(correctionKey(b.key))), ...(Object.keys(stored).length ? { stored } : {}) };
+  return { version: 2, layers, ...(Object.keys(stored).length ? { stored } : {}) };
 }
 /** The layers a run applies: enabled ones, in run order. */
 export const runningCorrectionLayers = (choice: CorrectionChoice): CorrectionLayer[] => choice.layers.filter(l => l.enabled);
@@ -56,12 +56,23 @@ export async function liveCorrectionRegistry(core: string, workspace: string) {
   return { plugins, revision: createHash('sha256').update(JSON.stringify([discovered.revision, builtins])).digest('hex') };
 }
 /**
- * Saves one change to the skeleton stack. With `layer` the request edits that layer alone: `selected` equal to it adds
- * or updates it (replacing the other layer of its place), `selected: null` removes it. Without `layer` it is the
- * format-1 request, one module chosen for the whole stack (`null` clears it).
+ * Saves one change to the skeleton stack. With `order` the request only reorders the layers, naming every layer's
+ * `owner/id` in the new run order. With `layer` the request edits that layer alone: `selected` equal to it adds it at
+ * the end or updates it in place (taking the place of the other layer of its place), `selected: null` removes it.
+ * Without either it is the format-1 request, one module chosen for the whole stack (`null` clears it).
  */
-export async function saveCorrectionChoice(core: string, workspace: string, registry: Awaited<ReturnType<typeof liveCorrectionRegistry>>, request: { selected?: unknown; layer?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null, write = writeHandsState) {
+export async function saveCorrectionChoice(core: string, workspace: string, registry: Awaited<ReturnType<typeof liveCorrectionRegistry>>, request: { selected?: unknown; layer?: unknown; order?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null, write = writeHandsState) {
   if (request.registryRevision !== registry.revision) throw new HttpError(409, 'Correction modules changed; reload before saving');
+  if (request.order !== undefined) {
+    if (!Array.isArray(request.order) || request.order.some(k => typeof k !== 'string')) throw new HttpError(400, 'Give the skeleton layers in their new order');
+    const order = request.order as string[];
+    return write(core, workspace, request.revision, state => {
+      const previous = correctionChoice(state.raw.correction), keys = previous.layers.map(l => correctionKey(l.key));
+      if (order.length !== keys.length || new Set(order).size !== order.length || order.some(k => !keys.includes(k))) throw new HttpError(409, 'Skeleton layers changed; reload before reordering');
+      const correction: CorrectionChoice = { ...previous, layers: order.map(k => previous.layers[keys.indexOf(k)]) };
+      return { provider: state.exists ? state.provider : initialProvider, correction };
+    });
+  }
   if (request.selected !== null && !validHandProviderKey(request.selected)) throw new HttpError(400, 'Choose Off or an available correction');
   if (request.layer !== undefined && !validHandProviderKey(request.layer)) throw new HttpError(400, 'Choose a skeleton layer');
   const selected = request.selected as HandProviderKey | null, layer = request.layer as HandProviderKey | undefined;
@@ -76,9 +87,11 @@ export async function saveCorrectionChoice(core: string, workspace: string, regi
     if (selected && !plugin?.available && (!before || request.enabled !== false)) throw new HttpError(409, 'Selected correction is unavailable');
     const entry: CorrectionLayer | null = selected ? { key: selected, enabled: typeof request.enabled === 'boolean' ? request.enabled : before?.enabled ?? true,
       settings: plugin?.available ? { version: plugin.declaration.settingsVersion, values } : before?.settings ?? null } : null;
-    // Another layer of the same place gives way; the run order is Smoothing first whatever the order saved.
-    const kept = layer ? previous.layers.filter(l => correctionKey(l.key) !== correctionKey(layer) && (!entry || slot(l.key) !== slot(entry.key))) : [];
-    const layers = [...kept, ...(entry ? [entry] : [])].sort((a, b) => slot(a.key) - slot(b.key));
+    // The list's order is the run order. An edited layer, or the one it takes the place of, keeps its index; a new one runs last.
+    const gives = (l: CorrectionLayer) => correctionKey(l.key) === correctionKey(layer!) || (!!entry && slot(l.key) === slot(entry.key));
+    const at = layer && entry ? previous.layers.findIndex(gives) : -1;
+    const layers = layer ? previous.layers.filter(l => !gives(l)) : [];
+    if (entry) layers.splice(at < 0 ? layers.length : at, 0, entry);
     // Every module's settings stay saved: a layer taken out or replaced moves its values to `stored`, as format 1's per-module map did.
     const all = { ...previous.stored, ...Object.fromEntries(previous.layers.filter(l => l.settings).map(l => [correctionKey(l.key), l.settings!])) };
     for (const l of layers) delete all[correctionKey(l.key)];
