@@ -63,6 +63,41 @@ test('cleanup and launch contend on one identity checked lease', async t => {
   assert.deepEqual(await fs.readdir(f.base), []);
 });
 
+// Restart keeps the snapshot lease (control-panel spec); a real Windows reader can overlap the next spawn.
+test('Windows restart records the next spawn after a reader releases the snapshot lease file', { skip: process.platform !== 'win32' }, async t => {
+  const { root } = await fixture(t), lease = await acquireDevSnapshotLease(root), file = `${root}.lock`;
+  await lease.setPhase('between-children');
+  const reader = await fs.open(file, 'r'), rename = fs.rename;
+  let held = true, sharingError: unknown;
+  const observedRename = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to !== file || !held) return rename(from, to);
+    try { await rename(from, to); }
+    catch (error) { sharingError = (error as NodeJS.ErrnoException).code; throw error; }
+    finally { held = false; await reader.close(); }
+  });
+  try { await lease.setPhase('starting'); }
+  finally { observedRename.mock.restore(); if (held) await reader.close(); }
+  assert.match(String(sharingError), /^(EPERM|EACCES|EBUSY)$/);
+  assert.equal((await readDevSnapshotLock(root)).owner?.phase, 'starting');
+  await assert.rejects(lease.release(), /child has not been drained/);
+  await lease.setPhase('between-children');
+  await lease.release();
+  assert.equal((await readDevSnapshotLock(root)).disposition, 'missing');
+  t.diagnostic(`Windows refused the first phase rename (${sharingError}); the same lease recorded starting after the reader closed`);
+});
+
+test('Windows leaves the prior snapshot phase releasable when the next spawn cannot be recorded', { skip: process.platform !== 'win32' }, async t => {
+  const { root } = await fixture(t), lease = await acquireDevSnapshotLease(root);
+  await lease.setPhase('between-children');
+  const reader = await fs.open(`${root}.lock`, 'r');
+  try {
+    await assert.rejects(lease.setPhase('starting'), { syscall: 'rename' });
+    assert.equal((await readDevSnapshotLock(root)).owner?.phase, 'between-children');
+  } finally { await reader.close(); }
+  await lease.release();
+  assert.equal((await readDevSnapshotLock(root)).disposition, 'missing');
+});
+
 test('a replacement lock is never updated or removed by the previous lease', async t => {
   const f = await fixture(t), lease = await acquireDevSnapshotLease(f.root);
   await fs.unlink(`${f.root}.lock`); await f.seed(f.owner({ pid: process.pid }));

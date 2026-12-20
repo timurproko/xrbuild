@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
 
 export type DevSnapshotPhase = 'preparing' | 'starting' | 'running' | 'between-children';
@@ -93,11 +94,32 @@ export async function acquireDevSnapshotLease(root: string, { probe = probeProce
       const lock = await guard();
       try {
         await assertMine();
-        owner = { ...owner, phase, childPid };
+        const next = { ...owner, phase, childPid };
         const temporary = `${file}.${owner.token}.update`;
-        await fs.writeFile(temporary, JSON.stringify(owner), { flag: 'wx', mode: 0o600 });
-        try { await fs.rename(temporary, file); } finally { await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
-        identity = (await observe(file))!.identity;
+        const record = JSON.stringify(next);
+        await fs.writeFile(temporary, record, { flag: 'wx', mode: 0o600 });
+        let staged: Awaited<ReturnType<typeof observe>> = null;
+        try {
+          staged = await observe(temporary);
+          if (!staged || staged.text !== record) throw new Error(`Development snapshot lease update changed: ${temporary}`);
+          for (let attempt = 0; ; attempt++) {
+            await assertMine();
+            if ((await observe(temporary))?.identity !== staged.identity) throw new Error(`Development snapshot lease update changed: ${temporary}`);
+            try { await fs.rename(temporary, file); break; }
+            catch (error) {
+              // Windows can refuse replacement while sandbox inventory or another reader holds the current lease open.
+              const code = (error as NodeJS.ErrnoException).code;
+              if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 9) throw error;
+              await delay(15 * (attempt + 1));
+            }
+          }
+        } catch (error) {
+          if (staged?.text === record && (await observe(temporary))?.identity === staged.identity) await fs.unlink(temporary);
+          throw error;
+        }
+        // Rename preserves the staged file identity. An uncommitted starting phase must not imply a child was spawned.
+        identity = staged.identity;
+        owner = next;
       } finally { await lock.release(); }
     },
     async release() {

@@ -677,7 +677,9 @@ The old panel continues serving, including project settings saves that do not ch
 work and live hand sessions stop at the switch; ordinary work started afterward delays transfer until it ends or a later
 Restart confirms it. When a loaded front file changes, Restart closes the front and performs a full restart to load
 the changed code. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning
-or an explicit source refresh is different from restarting an existing snapshot.
+or an explicit source refresh is different from restarting an existing snapshot. On Windows, if a reader briefly
+blocks replacement of the lease record, the wrapper waits for the record to be committed before spawning the next
+child. An unsuccessful write leaves the previous phase in force.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
