@@ -1,6 +1,8 @@
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createPanelFront } from './panel-front.ts';
 import type { ServerOptions } from './server.ts';
 
@@ -26,7 +28,20 @@ function request(child: ChildProcess, command: object, accepted: string[], timeo
   });
 }
 
-export function createHandoffSupervisor(options: ServerOptions & { port: number }) {
+export function createHandoffSupervisor(options: ServerOptions & { port: number }, frontFiles = ['server.ts', 'panel-handoff.ts', 'panel-front.ts', 'panel-worker.ts'].map(name => fileURLToPath(new URL(name, import.meta.url))), coldRestartAction: () => Promise<void> = async () => {}) {
+  async function frontRevision() {
+    const hash = createHash('sha256');
+    for (const file of frontFiles) {
+      hash.update(file).update('\0');
+      try { hash.update(await readFile(file)); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        hash.update('\0missing');
+      }
+      hash.update('\0');
+    }
+    return hash.digest('hex');
+  }
+  let loadedFrontRevision = '';
   const front = createPanelFront(options.port), events = new EventEmitter();
   const children = new Set<ChildProcess>();
   const stopping = new Map<ChildProcess, Promise<void>>();
@@ -77,6 +92,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
   async function start() {
     if (started) throw new Error('Panel front is already started');
     started = true;
+    loadedFrontRevision = await frontRevision();
     const child = spawnWorker();
     try {
       await prepare(child, true);
@@ -93,10 +109,15 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     return switching ??= (async () => {
       const old = active;
       if (!old || closing) return;
-      let replacement: ChildProcess | null = spawnWorker(), locked = false;
+      let replacement: ChildProcess | null = null, locked = false;
       try {
-        await prepare(replacement);
+        let cold = await frontRevision() !== loadedFrontRevision;
+        if (!cold) { replacement = spawnWorker(); await prepare(replacement); }
         while (!closing) {
+          if (!cold && await frontRevision() !== loadedFrontRevision) {
+            cold = true;
+            if (replacement) { await stopWorker(replacement); replacement = null; }
+          }
           const idle = await request(old, { type: 'transfer-check' }, ['transfer-idle', 'transfer-busy']);
           if (idle.type === 'transfer-busy') { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           front.select(null);
@@ -111,6 +132,12 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
         if (closing) return;
         active = null;
         await stopWorker(old);
+        if (cold || await frontRevision() !== loadedFrontRevision) {
+          if (replacement) { await stopWorker(replacement); replacement = null; }
+          await close(true);
+          return;
+        }
+        if (!replacement) throw new Error('The replacement panel was not prepared');
         const port = await activate(replacement);
         active = replacement; replacement = null;
         activePort = port;
@@ -131,11 +158,15 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
       }
     })().finally(() => { switching = null; });
   }
-  function close() {
+  function close(coldRestart = false) {
     return closingWork ??= (async () => {
       closing = true;
       if (started) await front.close();
       await Promise.all([...children].map(child => stopWorker(child).catch(() => {})));
+      if (coldRestart) {
+        try { await coldRestartAction(); events.emit('cold-restart'); }
+        catch (error) { events.emit('fatal', (error as Error).message); }
+      }
       events.emit('closed');
     })();
   }

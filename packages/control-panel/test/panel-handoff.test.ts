@@ -39,6 +39,32 @@ test('approved warm handoff preserves requests and transfers a single plugin ser
   assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\nstop\nstart\n');
 });
 
+test('review choice closes the front for a full restart when its loaded file changes', { timeout: 30000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'front-code-change' });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
+  const frontFile = path.join(root, 'panel-front.ts');
+  await fs.copyFile(new URL('../src/panel-front.ts', import.meta.url), frontFile);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace: path.join(root, 'workspace') }, [frontFile]);
+  onTeardown(t, () => supervisor.close());
+  await supervisor.start();
+  const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+  const unrelated = path.join(root, 'panel-ui.js');
+  await fs.writeFile(unrelated, 'export const page = true;');
+  const switched = once(supervisor.events, 'switched');
+  assert.equal((await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' })).status, 200);
+  await switched;
+  const warm = await fetch(`${origin}/api/ping`).then(response => response.json());
+  assert.notEqual(warm.instanceId, before.instanceId);
+  assert.equal(warm.pid, before.pid);
+  await fs.appendFile(frontFile, '\n');
+  const outcome = Promise.race([once(supervisor.events, 'cold-restart').then(() => 'cold'), once(supervisor.events, 'switched').then(() => 'warm')]);
+  const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(restart.status, 200);
+  assert.equal(await outcome, 'cold');
+  await assert.rejects(fetch(`${origin}/api/ping`));
+});
+
 test('approved warm handoff never activates a replacement when the old service refuses to close', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-close' });
   const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
