@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
-type Pill = { kind: 'error' | 'archived' } | { kind: 'running'; phase: string };
+type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null };
 type Section = { name: string; index: number; rows: ProjectRow[] };
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };

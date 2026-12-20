@@ -71,7 +71,9 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 0, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
+    assert.deepEqual(await evaluate(`(() => { const tabs = document.querySelector('#projects [data-xrb-tabs-id="project-inventory"]'); return { role: tabs?.getAttribute('role'), compact: tabs?.classList.contains('xrb-tabs-compact'), tabs: [...tabs.querySelectorAll('[role="tab"]')].map(tab => [tab.getAttribute('data-view'), !!tab.querySelector('.xrb-tab-count')]) }; })()`), { role: 'tablist', compact: true, tabs: [['projects', true], ['archive', true]] });
     const projectRow = `document.querySelector('#projects [data-id="beta"]')`;
+    assert.equal(await evaluate(`${projectRow}.matches('.xrb-sidebar-list-item--details.proj')`), true, 'project cards retain their detailed sidebar contract');
     assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
     assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
     // A heading with no inset makes the rename field grow left of the cards; it must stay inside the list's scrollport.
