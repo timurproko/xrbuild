@@ -186,7 +186,7 @@ test('sorting an empty Plugins sidebar keeps the empty message and hides details
   });
 });
 
-test('a wrapped project remains fully reachable and the footer repins when the window grows', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a wrapped project stays reachable and the Apps footer resizes without a global ResizeObserver error', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'wrapped-sidebar' });
   const ids = Array.from({ length: 14 }, (_, i) => `sample-${i + 1}`);
   for (const id of ids) {
@@ -220,7 +220,14 @@ test('a wrapped project remains fully reachable and the footer repins when the w
     assert.ok(result.extraHeight > 30, 'the regression uses an actual wrapped row');
     assert.equal(result.visible, true, 'both edges of the wrapped row are below the sticky heading and visible');
     assert.equal(result.addIsLast, true);
-    await evaluate(`document.querySelector('#new-project').focus()`);
+    // The reported Chrome error is delivered on window, not necessarily through the page console.
+    await evaluate(`{
+      window.sidebarResizeErrors = [];
+      window.addEventListener('error', event => {
+        if (event.message.startsWith('ResizeObserver loop ')) window.sidebarResizeErrors.push(event.message);
+      });
+      document.querySelector('#new-project').focus();
+    }`);
     await resize(650);
     await wait(`!!document.querySelector('#projects > .xrb-sidebar-list-footer > #new-project')`);
     assert.equal(await evaluate(`document.activeElement.id`), 'new-project', 'repinning keeps focus on the same button');
@@ -240,5 +247,8 @@ test('a wrapped project remains fully reachable and the footer repins when the w
       return { cap: getComputedStyle(card).maxHeight, listScroll: list.scrollTop, pageScrolled: scrollY > 0,
         rowVisible: [top + 2, bottom - 2].every(y => document.elementFromPoint(x, y)?.closest('.proj') === last) };
     })()`), { cap: 'none', listScroll: 0, pageScrolled: true, rowVisible: true }, 'a very short viewport scrolls the page, not a capped sidebar, and reveals both edges of the last row');
+    const resizeErrors = await evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+      requestAnimationFrame(() => resolve(window.sidebarResizeErrors))))`);
+    assert.deepEqual(resizeErrors, [], 'changing between pinned and inline never reports an undelivered ResizeObserver notification');
   });
 });
