@@ -1,10 +1,23 @@
-import { RELOADING_LABEL } from './panel-away.js';
-import { applyView, takeView } from './view-state.js';
+import { beginAway, RELOADING_LABEL } from './panel-away.js';
+import { applyView, saveView, takeView } from './view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
-/** A Restart tells the page it reloads to show the Reloading label from its first paint: set just before the reload, read once by that page. */
 export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
 const RESTART_HANDOFF_MS = 120000;
-export function markRestartHandoff(view = globalThis) { try { view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now())); } catch { /* no storage: the page shows Loading */ } }
+export function replacePanelDocument(doc = document) {
+  const view = doc.defaultView;
+  beginAway(doc);
+  saveView(doc);
+  try {
+    view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now()));
+    // An unfinished view has nothing useful to retain; let the replacement show its loading feedback.
+    if (!doc.body.hasAttribute('data-page-shell-pending') && doc.xrbEnableReloadTransition) {
+      doc.xrbEnableReloadTransition();
+      // Chromium checks the outgoing opt-in at navigation commit; publish the rule before starting navigation.
+      void view.getComputedStyle(doc.documentElement).display;
+    }
+  } catch { /* Without storage the replacement uses ordinary loading feedback. */ }
+  view.location.replace(view.location.href);
+}
 function takeRestartHandoff(view) {
   try { const at = Number(view.sessionStorage.getItem(RESTART_HANDOFF_KEY)); view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); return at > 0 && Date.now() - at < RESTART_HANDOFF_MS; }
   catch { return false; }
@@ -12,8 +25,7 @@ function takeRestartHandoff(view) {
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
-  // After a restart reload: the status bar shows the reload label (the mark below) until the page is ready, so
-  // there is no Loading card in between and no dialog. The page's saved view is applied once it has drawn.
+  // The replacement keeps the reload label and restores the saved view before releasing the old frame.
   let handoff = !!(restartHandoff ?? takeRestartHandoff(view));
   if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = '';
   let savedView = handoff ? takeView(doc) : null;
@@ -48,7 +60,13 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     indicator.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
     doc.body.append(indicator);
   }
-  const reveal = () => { dropHandoff(); doc.body?.removeAttribute('data-page-shell-pending'); for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; } restoreView(); };
+  const reveal = () => {
+    dropHandoff();
+    doc.body?.removeAttribute('data-page-shell-pending');
+    for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; }
+    restoreView();
+    doc.xrbReleaseReloadFrame?.();
+  };
   const start = elapsed => {
     view.clearTimeout(timer); indicator.hidden = true; doc.body?.setAttribute('data-page-shell-pending','');
     for (const target of targets) { target.setAttribute('data-page-pending',''); target.setAttribute('aria-busy','true'); target.inert = true; }

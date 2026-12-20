@@ -1,8 +1,6 @@
 // Only a development panel emits browser asset changes on the page's existing stream.
 import { requirePanelAssetsRestart } from './status-bar.js';
-import { beginAway } from './panel-away.js';
-import { saveView } from './view-state.js';
-import { markRestartHandoff } from './page-loading.js';
+import { replacePanelDocument } from './page-loading.js';
 
 const idleStates = new WeakMap();
 function idleState(doc) {
@@ -41,10 +39,7 @@ function schedulePageSwap(doc) {
       state.preparing = false;
       if (!busy()) {
         state.pending = false;
-        beginAway(doc);
-        saveView(doc);
-        markRestartHandoff(doc.defaultView);
-        doc.defaultView.location.replace(doc.defaultView.location.href);
+        replacePanelDocument(doc);
         return;
       }
     }
