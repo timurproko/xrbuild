@@ -4,6 +4,7 @@ import { pageLoading } from './page-loading.js';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
+import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -920,11 +921,11 @@ function renderProjects() {
   };
   if (!state.projectsLoaded) {
     // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
-    if (!state.projectsLoadError) { nav.replaceChildren(); return; }
-    nav.innerHTML = sidebarList(sidebarEmpty(`Projects could not be loaded: ${state.projectsLoadError}`) + sidebarAdd('Retry', { id: 'projects-retry' }));
-    nav.querySelector('#projects-retry').addEventListener('click', action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
+    if (!state.projectsLoadError) { hideSidebarRecovery(); nav.replaceChildren(); return; }
+    showSidebarRecovery(nav, state.projectsLoadError, action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
     return;
   }
+  hideSidebarRecovery();
   let body, add = '';
   if (emptyUserProjectWorkspace() && !state.layout.sections.length) {
     body = sidebarEmpty('No project yet.');
