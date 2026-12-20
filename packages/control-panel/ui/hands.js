@@ -244,9 +244,11 @@ function mountViewPreferences() {
     meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
     meshSwatch.addEventListener('click', () => {
       const owner = snapshot?.presetId;
+      // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it.
+      let discarded = false;
       openColorPopover(meshSwatch, { value: meshColor,
-        onInput: color => { if (snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(false); },
-        onClose: color => { if (snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
+        onInput: color => { if (document.xrbPanelRestarting) discarded = true; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
+        onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);

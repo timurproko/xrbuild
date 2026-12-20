@@ -2008,8 +2008,13 @@ async function openHandsAdjust(presetId, presetName) {
   const light = (value, commit) => { if (document.xrbPanelRestarting) { show(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
   range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
   number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
-  swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
-    onInput: color => { if (document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(false); }, onClose: color => { if (document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } }));
+  swatch?.addEventListener('click', () => {
+    // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it.
+    let discarded = false;
+    openColorPopover(swatch, { value: meshColor,
+      onInput: color => { if (document.xrbPanelRestarting) discarded = true; if (discarded) return; meshColor = color; show(); commitMesh(false); },
+      onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
+  });
   installNumberSteppers(panel); show();
   // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.

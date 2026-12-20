@@ -56,6 +56,15 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await sleep(3000);
     assert.equal(JSON.stringify((await readHandsState(core, workspace)).raw.correction), before);
     assert.equal(await whole(), wholeBefore);
+    // A colour typed into the open mesh popover during the wait is discarded: closing it after the panel is back saves nothing.
+    await evaluate(`document.querySelector('#hands-mesh-color').click()`);
+    await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);
+    await evaluate(`(()=>{const h=document.querySelector('.xrb-color-popover .xrb-color-hex');h.value='#1122aa';h.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
+    await evaluate(`document.querySelector('.xrb-color-popover .xrb-color-hex').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+    await sleep(3000);
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-color-popover')`), false);
+    assert.equal(await whole(), wholeBefore);
     await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);
     await sleep(100);
     await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
