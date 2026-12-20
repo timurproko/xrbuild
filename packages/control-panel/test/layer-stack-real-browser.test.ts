@@ -148,11 +148,12 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
     await evaluate(`document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]').click()`);
     await waitFor('picker', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] #hands-layer-value')`));
     const held = mode !== 'plain';
+    let writesBeforeDrain = -1;
     await slowSaves(evaluate);
     // The reads of the app's Custom values are the slow ones, so a choice made meanwhile reads faster and would be overtaken by them.
     await evaluate(`window.readDelay = url => url.includes('/presets') ? 200 : url.includes(${JSON.stringify(encodeURIComponent(showcase.selected))}) ? ${held ? 3500 : 200} : ${held ? 200 : 4500}`);
     if (mode === 'retry') {
-      // The first save fails, which raises the Retry alert; the later reads are slow as after any save.
+      // The first save fails, which raises the Retry alert; reads are slow from here on, as after an answered save.
       await evaluate(`(() => { const inner = window.fetch; window.wroteOnce = true; window.failedOnce = false; window.fetch = (url, init) => String(url).startsWith('/api/hands') && init?.method && init.method !== 'GET' && !window.failedOnce ? (window.failedOnce = true, Promise.reject(new Error('offline'))) : inner(url, init); })()`);
       await pick(evaluate, 'Skeleton: Smoothing');
       await waitFor('Retry alert', () => evaluate(`!!document.querySelector('.xrb-toast-actions button')`));
@@ -161,7 +162,7 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
       await waitFor('first save answered', () => evaluate(`(window.writesDone ?? 0) >= 1`));
     }
     await sleep(300);
-    // The first save has been answered: the dialog is now reading the app's Custom values, slowly. Choose Showcase meanwhile.
+    // In the other modes the first save has been answered and the dialog is reading the app's Custom values slowly; here its Retry alert is up. Choose Showcase meanwhile.
     const showcaseRow = `.hands-adjust-dialog[open] [data-preset-id=${JSON.stringify(showcase.selected)}]`;
     await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-presets-button]').click()`);
     await waitFor('Showcase offered', () => evaluate(`!!document.querySelector(${JSON.stringify(showcaseRow)})`));
@@ -172,11 +173,12 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
       await sleep(600);
       const before = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);
       await evaluate(`[...document.querySelectorAll('.xrb-toast-actions button')].find(b => b.textContent === 'Retry').click()`);
-      await sleep(1500);
-      assert.equal(await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`), before, 'Retry during the switch queued no write');
       assert.equal(await evaluate(`!!document.querySelector('.xrb-toast-actions button')`), true, 'the alert stays up while the preset is being chosen');
+      writesBeforeDrain = before;
     }
     await sleep(7000);
+    // The held reads have drained, so a write that Retry had queued behind the choice would have been sent by now.
+    if (mode === 'retry') assert.equal(await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`), writesBeforeDrain, 'Retry during the switch queued no write');
     assert.equal(await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-hands-adjust-preset]').textContent.trim()`), 'Showcase', 'the dialog names the chosen preset');
     const menu = await openMenu(evaluate);
     assert.deepEqual(menu.filter(label => label.endsWith('(greyed)')), [], 'the chosen preset has no layers, so none shows as added');
