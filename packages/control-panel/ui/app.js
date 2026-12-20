@@ -8,6 +8,7 @@ import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recove
 import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unregistered.tsx';
 import { hideProjectText, showProjectText } from './react/sidebar-project-text.tsx';
 import { hideProjectProblems, showProjectProblems } from './react/sidebar-problems.tsx';
+import { hideSectionNames, showSectionNames } from './react/sidebar-section-names.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -907,12 +908,14 @@ function renderProjects() {
   hideUnregisteredRows();
   hideProjectText();
   hideProjectProblems();
+  hideSectionNames();
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
   const projectTexts = new Map();
+  const sectionNames = new Map();
   const item = (p) => {
     const m = p.manifest;
     const kind = m?.kind ?? 'app';
@@ -959,10 +962,11 @@ function renderProjects() {
     }));
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
+    for (const section of secs) sectionNames.set(section.index, section.name);
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
     body = secs.map((s) => sidebarSection(s.items.length ? s.items.map(item).join('') : sidebarEmpty('Drag projects here.'), {
-      heading: s.name, sectionAttrs: { class: 'sec', 'data-sec': s.index },
-      headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '' },
+      heading: '', sectionAttrs: { class: 'sec', 'data-sec': s.index },
+      headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '', 'data-react-root': '' },
     })).join('') + (state.unregistered.length ? sidebarSection(state.unregistered.map(() =>
       '<div class="unregistered row" data-react-root></div>').join(''), { heading: 'Without manifest' }) : '');
     add = sidebarAdd('+ New project', { id: 'new-project' });
@@ -984,6 +988,7 @@ function renderProjects() {
   const warnings = state.projectProblems.map(() => '<div class="empty-note xrb-sidebar-list-empty errors" role="alert" data-react-root></div>').join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   showProjectProblems(nav, state.projectProblems);
+  showSectionNames(nav, sectionNames);
   if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);
   showProjectText(nav, projectTexts);
   keepProjectIcons(nav);
