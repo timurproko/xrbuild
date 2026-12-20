@@ -2,6 +2,7 @@
 
 - [x] Move the first-load error and Retry state to React.
 - [x] Draw unregistered project row content with React and preserve manifest creation.
+- [x] Draw project names and manifest-error metadata with React.
 - [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
 - [ ] Verify list, search, archive, reorder and recovery in Chrome.
 

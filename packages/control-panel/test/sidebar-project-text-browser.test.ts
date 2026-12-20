@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+test('Apps sidebar keeps project names and manifest error details while searching', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'sidebar-project-text' });
+  for (const [name, manifest] of [['planet', JSON.stringify({ name: 'Planet Explorer', kind: 'app', entry: 'dist' })], ['broken', '{ not json']]) {
+    const dir = path.join(workspace, 'projects', 'Demos', name);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), manifest);
+  }
+  const port = await freePort(), panel = createServer({ repo: process.cwd(), workspace, port });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ send, evaluate, navigate }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const originalFetch = window.fetch;
+      window.sidebarPendingFetches = 0;
+      window.fetch = (...args) => {
+        window.sidebarPendingFetches++;
+        return originalFetch(...args).finally(() => window.sidebarPendingFetches--);
+      };
+    }` });
+    await navigate(panel.url, `!!document.querySelector('.proj[data-id="planet"]') && !!document.querySelector('.proj[data-id="broken"]')`);
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="planet"] .name').textContent`), 'Planet Explorer');
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="broken"] .name').textContent`), 'broken');
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="broken"] .meta').textContent`), 'manifest has errors');
+    if (process.env.XRB_SIDEBAR_SCREENSHOT) {
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(process.env.XRB_SIDEBAR_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+    }
+    await evaluate(`document.querySelector('#search-open').click(); const input = document.querySelector('#projects .xrb-search-input'); input.value = 'planet'; input.dispatchEvent(new Event('input', {bubbles:true}))`);
+    for (let i = 0; i < 100 && !await evaluate(`document.querySelectorAll('#projects .proj').length === 1`); i++) await sleep(100);
+    assert.equal(await evaluate(`document.querySelector('#projects .proj .name').textContent`), 'Planet Explorer');
+    await evaluate(`document.querySelector('#projects .proj').click()`);
+    assert.equal(await evaluate(`document.querySelector('#projects .proj').getAttribute('aria-current')`), 'true');
+    await evaluate(`new Promise(resolve => {
+      let idleFrames = 0;
+      function check() {
+        idleFrames = window.sidebarPendingFetches === 0 ? idleFrames + 1 : 0;
+        if (idleFrames >= 2) resolve(); else requestAnimationFrame(check);
+      }
+      requestAnimationFrame(check);
+    })`);
+  });
+});

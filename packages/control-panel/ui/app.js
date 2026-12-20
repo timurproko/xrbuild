@@ -6,6 +6,7 @@ import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
 import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unregistered.tsx';
+import { hideProjectText, showProjectText } from './react/sidebar-project-text.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -903,20 +904,23 @@ function renderProjects() {
   stopWatchingProjectFooter?.();
   stopWatchingProjectFooter = undefined;
   hideUnregisteredRows();
+  hideProjectText();
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
+  const projectTexts = new Map();
   const item = (p) => {
     const m = p.manifest;
     const kind = m?.kind ?? 'app';
     const meta = !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '';
+    projectTexts.set(p.id, { name: m?.name ?? p.id, meta });
     const pill = !m ? '<span class="state err">Error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">Archived</span>' : '';
     const published = m ? publishedMark(p) : '';
     return sidebarItem(`<span class="stripe"></span>
       <img data-icon-src="${esc(iconSrc(p))}" alt="" draggable="false">
-      <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}`, {
+      <div class="text" data-react-root></div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}`, {
       details: true, class: `proj ${kind} ${p.id === state.selected ? 'selected' : ''}`,
       'data-id': p.id, 'aria-current': p.id === state.selected, draggable: searching ? null : true,
     });
@@ -978,6 +982,7 @@ function renderProjects() {
   const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);
+  showProjectText(nav, projectTexts);
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
