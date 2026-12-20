@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+
 inline void sdkLaunchFixture(const fs::path& root, const fs::path& binaries) {
   auto manifest = launchFixture(root, binaries); manifest["preparationTimeoutMs"] = 10000;
   std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
@@ -28,7 +30,14 @@ inline void sdkLaunchFixture(const fs::path& root, const fs::path& binaries) {
     else throw std::runtime_error("Unknown SDK fixture control");
     command.clear();
   }
-  release = true; const bool stopped = run.stop();
-  std::cout << json({{"kind", "stopped"}, {"verified", stopped}, {"measurements", run.measurements()}}).dump() << std::endl;
-  require(stopped, "SDK fixture must verify owned cleanup"); fs::remove_all(root);
+  {
+    // EOF can arrive before launch; only a ready fixture is known to have created all three processes.
+    std::optional<FixtureProcesses> processes;
+    if (run.status() == "Ready") processes.emplace(run, 3);
+    release = true;
+    require(run.stop(), "SDK fixture must verify owned cleanup");
+    if (processes) processes->waitForExit();
+  }
+  fs::remove_all(root);
+  std::cout << json({{"kind", "stopped"}, {"verified", true}, {"measurements", run.measurements()}}).dump() << std::endl;
 }

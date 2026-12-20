@@ -48,6 +48,7 @@ inline void timingTests(const fs::path& root, const fs::path& binaries) {
     LaunchProbe probe("unused"); auto descriptor = probe.run->start(root, meshSelection); int code;
     const auto hello = json::parse(request(descriptor, L"/connect", meshHello(), &code));
     awaitMesh([&] { return probe.run->status() == "Ready"; }, "Frame deadline probe requires acknowledged Ready");
+    const FixtureProcesses processes(*probe.run, 3);
     auto frame = emptyFrame(hello); json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
     frame["hands"] = json::array({{{"id", 1}, {"handedness", "left"}, {"keypoints", points}}});
     request(descriptor, L"/frame", frame, &code); require(code == 204, "In-flight frame stays outstanding beyond response allowance");
@@ -56,6 +57,7 @@ inline void timingTests(const fs::path& root, const fs::path& binaries) {
     const auto metrics = probe.run->measurements();
     require(metrics["frameMs"] == 2001 && metrics["consumerMs"] == 2 && metrics["failurePhase"] == "Ready", "Frame and consumer clocks are independently attributed");
     require(probe.run->stop(), "Frame timeout drains worker and descendant");
+    processes.waitForExit();
   }
   fs::remove_all(root); std::cout << "PASS exact timeout causes, pre-Ready elapsed phases, independent consumer/frame clocks and frozen failure snapshots\n";
 }

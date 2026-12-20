@@ -29,6 +29,7 @@ class PackagedMesh {
     std::function<uint64_t()> freeBytes;
   };
   explicit PackagedMesh(TestHooks hooks);
+  void* jobForTest() const;
 #endif
   ~PackagedMesh();
   // Before start: the runtime user's app data folder for a private verified copy of a hard-linked install
