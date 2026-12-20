@@ -490,6 +490,8 @@ async function followJobStatus(safe, started, options, progress) {
         options.onComplete?.(job);
         if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
+        // A visible Retry must not share the failed job's operation while a restart check is pending.
+        if (job.state !== 'done' || job.cancelled) return job;
         if (autoRestartsAfter(job)) {
           // The originating panel owns Update activation even if this page reloads or closes.
           progress.close({ restart: false });

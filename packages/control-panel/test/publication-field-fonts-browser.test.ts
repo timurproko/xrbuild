@@ -28,8 +28,10 @@ test('publication read-only, dropdown and editable fields share typography in em
     for(const history of [false,true]){
       retained=history;
       await navigate(panel.url,`!!document.querySelector('[data-surface=publish]')`);
-      await evaluate(`document.querySelector('[data-surface=publish]').click()`);
-      await until(`!!document.querySelector('[name="publication.version"]')`);
+      if (!await evaluate(`document.querySelector('[data-surface=publish]').getAttribute('aria-selected')==='true'`)) {
+        await evaluate(`document.querySelector('[data-surface=publish]').click()`);
+      }
+      await until(`!!document.querySelector('[name="publication.version"]') && !!document.querySelector('${history ? '[name="publication.live"]' : '.publication-live'}')`);
       assert.equal(await evaluate(`document.querySelector('.publication-live')?.value??document.querySelector('[name="publication.live"]').closest('.dropdown').querySelector('.xrb-option-label').textContent`),'Not live');
       for(const theme of ['light','dark'])for(const width of [1280,390]){
         await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
@@ -37,7 +39,8 @@ test('publication read-only, dropdown and editable fields share typography in em
       }
       if(!history){
         assert.equal(await evaluate(`document.querySelector('.publication-live').getAttribute('aria-disabled')`),'true');
-        assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('.publication-live')).color`),await evaluate(`getComputedStyle(document.querySelector('[name="publication.slug"]')).color`),'disabled color remains distinct');
+        const opacity=await evaluate(`['.publication-live','[name="publication.slug"]'].map(selector=>Number(getComputedStyle(document.querySelector(selector)).opacity))`);
+        assert.ok(opacity[0]<opacity[1],'the disabled Live version is visually faded');
       }else{
         // Let responsive layout and focus-reveal scrolling settle before opening the floating list.
         await send('Page.bringToFront');

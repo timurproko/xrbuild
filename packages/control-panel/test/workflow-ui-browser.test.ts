@@ -4,6 +4,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { copyAppRuntime } from '../src/app-runtime.ts';
+import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { defaultProjectSlug, hasProjectPublishers } from '../ui/project-workflow.js';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -26,7 +28,9 @@ test('empty capability UI hides Publish/All and workflow switches retain the tit
   const workspace = await temporaryDirectory(t, { prefix: 'workflow-ui' });
   const project = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Stable Sample', kind: 'app', entry: 'dist' }));
-  const core = path.join(workspace, 'core'); await fs.mkdir(core);
+  const core = path.join(workspace, 'core');
+  await fs.mkdir(path.join(core, 'packages'), { recursive: true });
+  await copyAppRuntime(REPO, core, path.join(core, 'packages/runtime'));
   const port = await freePort(), panel = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
@@ -39,7 +43,7 @@ test('empty capability UI hides Publish/All and workflow switches retain the tit
     assert.equal(await evaluate(`!!document.querySelector('[data-surface="publish"], #build-settings [name="publication.publisher"]')`), false);
     assert.equal(await evaluate(`localStorage.getItem('panel.surface')`), 'display');
     for (const query of ['', '?module=all', '?module=missing', '?module=control-panel']) {
-      await navigate(`${panel.url}settings/${query}`, `!!document.querySelector('#app-preferences')`);
+      await navigate(`${panel.url}settings/${query}`, `!!document.querySelector('#panel-appearance [name="theme"]')`);
       assert.deepEqual(await evaluate(`({all:!!document.querySelector('[data-settings-filter="all"]'),current:document.querySelector('[data-settings-filter="control-panel"]').getAttribute('aria-current'), count:document.querySelectorAll('[data-settings-filter]').length})`), { all: false, current: 'true', count: 1 });
     }
     // Adding a second settings owner restores All, including disabled modules with inspectable settings.
@@ -47,22 +51,27 @@ test('empty capability UI hides Publish/All and workflow switches retain the tit
     await fs.writeFile(path.join(workspace, 'plugins/settings-fixture/xrb-plugin.json'), JSON.stringify({ title: 'Settings fixture', type: 'input', version: '0.1.0', settings: [{ key: 'debug', label: 'Debug', type: 'boolean', default: false }] }));
     await navigate(`${panel.url}settings/?module=all`, `!!document.querySelector('[data-settings-filter="all"][aria-current="true"]')`);
     assert.equal(await evaluate(`document.querySelectorAll('[data-settings-filter]').length`), 3);
+    await panel.panel.loadInitialServices();
     panel.panel.publishers = { found: [publisher], problems: [] };
-    await navigate(panel.url, `!!document.querySelector('[data-surface="publish"]')`);
-    await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
-    await until(`document.querySelector('[data-surface="publish"]').getAttribute('aria-selected') === 'true'`);
-    await sleep(350);
-    await evaluate(`window.fixtureTitle=document.querySelector('.project-title-row h3'); window.fixtureHeader=document.querySelector('.project-hero-top'); window.fixtureTitleRemoved=false;
-      window.fixtureObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(node===fixtureTitle || node.contains?.(fixtureTitle))fixtureTitleRemoved=true;});
+    const title = '#projects [data-id="sample"][aria-current="true"] .name';
+    const tabs = '#detail [aria-label="Project workflow"]';
+    await navigate(panel.url, `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('[data-surface="publish"]')`);
+    assert.equal(await evaluate(`document.querySelector('${title}')?.textContent`), 'Stable Sample');
+    // Apps now draws the name in its sidebar, whose list can be redrawn after a workflow save. Only the workflow tab strip must stay mounted.
+    await evaluate(`window.fixtureTabs=document.querySelector('${tabs}'); window.fixtureTabsRemoved=false;
+      window.fixtureObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(node===fixtureTabs || node.contains?.(fixtureTabs))fixtureTabsRemoved=true;});
       fixtureObserver.observe(document.querySelector('#detail'),{childList:true,subtree:true});`);
-    for (const surface of ['display', 'publish', 'display']) {
-      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
-      await until(`document.querySelector('[data-surface="${surface}"]').getAttribute('aria-selected') === 'true'`);
-      const frames = await evaluate(`new Promise(resolve=>{const frames=[];let start;const tick=time=>{start??=time;const title=document.querySelector('.project-title-row h3');const box=title.getBoundingClientRect();frames.push({same:title===fixtureTitle,connected:fixtureTitle.isConnected,top:box.top,opacity:getComputedStyle(title).opacity});if(time-start<300)requestAnimationFrame(tick);else resolve(frames);};requestAnimationFrame(tick);})`);
-      assert.ok(frames.every((frame: any) => frame.same && frame.connected && frame.opacity === '1'), JSON.stringify(frames));
+    for (const surface of ['publish', 'display', 'publish', 'display']) {
+      const frames = await evaluate(`new Promise(resolve=>{const frames=[];let start;const tick=time=>{start??=time;
+        const title=document.querySelector('${title}'),tabs=document.querySelector('${tabs}');
+        frames.push({name:title?.textContent,sameTabs:tabs===fixtureTabs,visible:!!title?.checkVisibility() && !!tabs?.checkVisibility(),top:title?.getBoundingClientRect().top,opacity:title&&getComputedStyle(title).opacity});
+        if(time-start<300)requestAnimationFrame(tick);else resolve(frames);};
+        document.querySelector('[data-surface="${surface}"]').click();requestAnimationFrame(tick);})`);
+      await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`);
+      assert.ok(frames.every((frame: any) => frame.name === 'Stable Sample' && frame.sameTabs && frame.visible && frame.opacity === '1'), JSON.stringify(frames));
       assert.ok(Math.max(...frames.map((frame: any) => frame.top)) - Math.min(...frames.map((frame: any) => frame.top)) < 1, 'title stays in place during height easing');
     }
-    assert.equal(await evaluate('fixtureTitleRemoved'), false);
+    assert.equal(await evaluate('fixtureTabsRemoved'), false);
     await evaluate('fixtureObserver.disconnect()');
     panel.panel.publishers = { found: [], problems: [] };
     await evaluate(`localStorage.setItem('panel.surface','publish')`);

@@ -44,7 +44,9 @@ test('Hands and Debug browser favicons match their plugin glyphs and track light
       await evaluate(`window.xrbTheme.set('system')`);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-      assert.equal(await evaluate(`decodeURIComponent(document.querySelector('link[rel="icon"]').href).includes('filter:'+getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim())`), true);
+      const systemIcon = `matchMedia('(prefers-color-scheme: dark)').matches && decodeURIComponent(document.querySelector('link[rel="icon"]').href).includes('filter:'+getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim())`;
+      for (let i = 0; i < 120 && !await evaluate(systemIcon); i++) await evaluate('new Promise(requestAnimationFrame)');
+      assert.equal(await evaluate(systemIcon), true, `${page}: the favicon follows the system theme`);
     }
   });
 });
