@@ -46,6 +46,10 @@ test('Build package version menu previews choices and saves the selected bump', 
       await until(`window.versionEvents.includes('2.5.0')`, 'the bubbling input event carries the selected version');
       for (let i = 0; i < 100 && await saved() !== '2.5.0'; i++) await sleep(50);
       assert.equal(await saved(), '2.5.0', 'the bump saves without a second commit');
+      await until(`document.querySelector('#act-version')?.value === '2.5.0'`, 'the saved version returns after redraw');
+      await evaluate(`(() => { const input = document.querySelector('#act-version'); input.value = '2.4'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()`);
+      assert.equal(await evaluate(`document.querySelector('#version-menu').hidden`), true, 'a version without three parts cannot open the increment menu');
+      assert.equal(await saved(), '2.5.0', 'an uncommitted invalid menu target does not replace the saved version');
     });
   } finally { await server.close(); }
 });
