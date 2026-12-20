@@ -113,22 +113,20 @@ test('Hands viewport relays a recorded thumb rest frame and keeps fitting after 
           const slot=Promise.withResolvers(); witnesses.set(thumb,slot); return slot.promise;
         };
         window.fetch=async(url,init)=>{
+          const hand=String(url).endsWith('/frame') && JSON.parse(init.body).hands.find(h=>h.jointFrames);
+          const key=Boolean(hand?.thumbRestFrame), slot=hand&&witnesses.get(key);
           const reply=await original(url,init);
-          if(String(url).endsWith('/frame') && reply.status===200){
-            const hand=JSON.parse(init.body).hands.find(h=>h.jointFrames);
-            const key=Boolean(hand?.thumbRestFrame), slot=hand&&witnesses.get(key);
-            if(slot){
-              witnesses.delete(key);
-              try {
-                const result=decodeMeshResult(new Uint8Array(await reply.clone().arrayBuffer()));
-                slot.resolve({joints:hand.jointFrames.length,rest:hand.thumbRestFrame??null,topology:result.meshes.find(m=>m.id===hand.id)?.topology});
-              } catch(error) { slot.reject(error); }
-            }
+          if(slot && reply.status===200){
+            witnesses.delete(key);
+            try {
+              const result=decodeMeshResult(new Uint8Array(await reply.clone().arrayBuffer()));
+              slot.resolve({joints:hand.jointFrames.length,rest:hand.thumbRestFrame??null,topology:result.meshes.find(m=>m.id===hand.id)?.topology});
+            } catch(error) { slot.reject(error); }
           }
           return reply;
         };
-        await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});
-        v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});
+        if(!await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}}))throw Error('Initial Hands profile was not applied');
+        if(!v.beginSession({epoch:'mesh-frames'})||!v.setMeshRuntime(${JSON.stringify(descriptor)}))throw Error('Hands did not admit the mesh session');
         const input=${JSON.stringify(frame)};let seq=0,active=true;
         window.stopInput=()=>{active=false;};
         function feed(){if(!active)return;const f=structuredClone(input),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;
@@ -136,16 +134,22 @@ test('Hands viewport relays a recorded thumb rest frame and keeps fitting after 
         window.solved=waitForFit(true);
         requestAnimationFrame(feed);
       })()`);
-      const solved = await evaluate('solved');
+      const observeFit = async (result: string, setting: string) => {
+        try { return await evaluate(result); }
+        catch (cause) { throw new Error(`No supervised mesh observation with thumb hinges ${setting}`, { cause }); }
+      };
+      const solved = await observeFit('solved', 'enabled');
       assert.equal(solved.joints, 21);
       assert.ok(Math.abs(Math.hypot(...solved.rest) - 1) < 1e-6);
       assert.equal(solved.topology, 'fixture-3-frames-thumb-rest');
-      await evaluate(`(async()=>{ window.unsolved=waitForFit(false);
-        await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify({ ...constraints, settings: { thumbHinges: false } })}});
+      t.diagnostic(`Chrome Hands → managed sidecar, thumb hinges enabled: ${JSON.stringify(solved)}`);
+      await evaluate(`(async()=>{
+        if(!await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify({ ...constraints, settings: { thumbHinges: false } })}}))throw Error('Edited Hands profile was not applied');
+        window.unsolved=waitForFit(false);
       })()`);
-      const unsolved = await evaluate('unsolved');
+      const unsolved = await observeFit('unsolved', 'disabled');
       assert.deepEqual(unsolved, { joints: 21, rest: null, topology: 'fixture-3-frames' });
-      t.diagnostic(`Chrome Hands → managed sidecar: ${JSON.stringify({ solved, unsolved })}`);
+      t.diagnostic(`Chrome Hands → managed sidecar, thumb hinges disabled: ${JSON.stringify(unsolved)}`);
       await evaluate(`stopInput();dispatchEvent(new Event('pagehide'))`);
     });
   } finally { await run.stop(); await app.close(); }

@@ -56,9 +56,15 @@ export class HandCorrectionLoader {
   async load(value: unknown): Promise<void> {
     let stack: HandCorrectionStack | null = null, invalid = false;
     try { stack = correctionDescriptor(value); } catch { invalid = true; }
-    // Setting values do not change which module runs, so they must not reload it or drop the loaded instance.
+    // Keeping the same module lets ingress apply settings in place without resetting the live skeleton.
     const signature = invalid ? 'invalid' : JSON.stringify(stack && { ...stack, layers: stack.layers.map(l => ({ ...l, settings: undefined })) });
-    if (signature === this.signature && (this.layers.length || this.problem)) return;
+    if (signature === this.signature) {
+      if (stack && this.layers.length) {
+        this.layers = stack.layers.map((descriptor, index) => ({ ...this.layers[index], settings: descriptor.settings }));
+        return;
+      }
+      if (this.problem) return;
+    }
     this.signature = signature;
     const generation = ++this.generation; this.layers = []; this.problem = '';
     if (invalid) { this.problem = 'Invalid correction configuration'; return; }
