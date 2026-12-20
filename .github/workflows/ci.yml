@@ -254,6 +254,16 @@ jobs:
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
+      - name: Publisher default selection in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the Publisher selection browser check' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 --test-name-pattern='^Publish defaults to the first publisher' packages/control-panel/test/workspace-onboarding.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/publisher-default
       - name: Hands preset, Layers and live-tuning browser regressions
         shell: pwsh
         timeout-minutes: 3

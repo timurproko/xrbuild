@@ -29,7 +29,6 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /publication is not enabled/);
   assert.match(app, /options: publisherNames/, 'publisher choices contain installed publishers only');
   assert.doesNotMatch(app, /options: \['', \.\.\.publisherNames\]/, 'there is no empty Select publisher choice');
-  assert.match(app, /p\.publication\?\.publishers\.length === 1/, 'a sole installed publisher is persisted as the default');
   assert.doesNotMatch(app, /<select name="publication\.publisher"/);
   assert.match(app, /new URL\(item\.origin\)\.hostname/, 'publisher choices show their actual origin hostname');
   assert.match(app, /catch \{ return item\.label \?\? item\.name; \}/, 'unexpected invalid origins retain a readable fallback');

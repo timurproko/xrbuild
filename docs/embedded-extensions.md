@@ -96,6 +96,7 @@ startup still supports ordinary retry. Shutdown stops accepting reconnects befor
 Arbitrary JSON runtime-state writes are not executable-code changes.
 
 Project workflow tabs hide Publish when the installed publisher list is empty, including stale saved Publish selections.
+Without a saved publisher, Publish selects the first listed publisher. Restoring the tab does not save that choice.
 An installed but unconfigured publisher still exposes its configuration workflow. Workflow switches preserve the mounted
 project identity/title while updating fields and actions. Global Settings hides the redundant All filter when Apps is the
 only settings module, selecting Apps instead; All remains available when another settings-owning module exists.
