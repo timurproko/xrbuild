@@ -831,13 +831,13 @@ function endProjectDrag() {
   clearProjectDragMarks($('#projects'));
 }
 
-function inventoryDragHandlers(nav) {
+function wireInventoryDrag(nav) {
   const draggedProject = () => allProjects().find((project) => project.id === inventoryDragId);
   return {
     onDragOver: (event) => {
       const tab = event.currentTarget;
       const project = draggedProject();
-      if (!project || project.running || (tab.dataset.view === 'archive') === project.archived) return;
+      if (!(project && !project.running && (tab.dataset.view === 'archive') !== project.archived)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       tab.classList.add('xrb-drop-target');
@@ -984,7 +984,7 @@ function renderProjects() {
       empty, search: state.search, view: state.view, activeCount: state.projects.length, archiveCount: state.archived.length,
       onView: (view) => { if (view !== state.view) setView(view); }, onOpenSearch: openSearch, onCloseSearch: closeSearch,
       onSearch: (value) => { state.search = value; renderProjects(); },
-      ...inventoryDragHandlers(nav),
+      ...wireInventoryDrag(nav),
       onOpenFirst: () => nav.querySelector('.nav-list .proj')?.click(),
     },
     body, problems: state.projectProblems, add, onNewProject: action(newProject),
