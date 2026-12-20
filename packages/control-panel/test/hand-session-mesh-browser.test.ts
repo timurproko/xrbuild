@@ -9,7 +9,7 @@ import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { decodeMessage } from '@app/runtime';
-import { handsMessage } from '@xr-build/sdk/testing';
+import { handsMessage, readHandsRecording } from '@xr-build/sdk/testing';
 import { handProfile } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { surfaceFor, poseAt } from '@xr-build/sdk/testing';
@@ -59,26 +59,34 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
       assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
-      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)});v.beginSession({epoch:'mesh-fixture'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
+      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.shownPoses=new Map();
+        const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};
+        await v.setProfile(${JSON.stringify(profile)});v.beginSession({epoch:'mesh-fixture'});v.setMeshRuntime(${JSON.stringify(descriptor)});
+        let active=true;window.stopPoseWatch=()=>{active=false;};
+        function keepPose(sampleMs){if(!active)return;const hand=v.currentHands[0];if(hand)shownPoses.set(sampleMs,structuredClone(hand.keypoints));requestAnimationFrame(keepPose);}
+        requestAnimationFrame(keepPose);
+      })()`);
       const frame = decodeMessage(handsMessage([{ id: 1 }], 0));
       await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'mesh-fixture',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
       for (let i = 0; i < 100 && !await evaluate(`v.meshState?.drawingGeneration !== null && v.meshState?.phase === 'Ready'`); i++) await sleep(20);
       assert.equal(await evaluate(`v.meshStatus`), 'Running');
-      const input = await evaluate(`meshFrames.find(f=>f.hands.length)?.hands[0]`), pose = await evaluate(`v.currentHands[0]`);
-      assert.deepEqual(input.keypoints, pose.keypoints); assert.equal(input.keypoints[0][0], .02);
+      // Fetch may send an earlier pending fit, so compare it with the displayed sample at its own animation timestamp.
+      const fitted = await evaluate(`(()=>{const f=meshFrames.find(f=>f.hands.length);return {input:f.hands[0],shown:shownPoses.get(f.sampleMs)};})()`);
+      const { input, shown } = fitted;
+      assert.deepEqual(input.keypoints, shown); assert.equal(input.keypoints[0][0], .02);
       assert.equal(input.observations.confidence.length, 21); assert.equal(await evaluate(`v.active`), true);
       run.configure(plugin, { vertices: 9 }, 'changed');
       for (let i = 0; i < 100 && await evaluate(`v.meshState?.appliedGeneration`) !== 2; i++) await sleep(20);
       assert.equal(await evaluate(`v.meshState.appliedGeneration`), 2);
-      await evaluate(`clearInterval(feed);v.clearHands()`); assert.equal(await evaluate(`v.currentHands.length`), 0); assert.equal(await evaluate(`v.meshState.drawingGeneration`), null);
+      await evaluate(`clearInterval(feed);stopPoseWatch();v.clearHands()`); assert.equal(await evaluate(`v.currentHands.length`), 0); assert.equal(await evaluate(`v.meshState.drawingGeneration`), null);
       await evaluate(`v.clearSession()`); assert.equal(await evaluate(`v.meshState`), null); assert.equal(await evaluate(`v.setMeshRuntime(${JSON.stringify(descriptor)})`), false);
       await evaluate(`dispatchEvent(new Event('pagehide'))`);
     });
   } finally { await run.stop(); await app.close(); }
 });
 
-// Intent: the Hands page sends joint frames to a processor that declares joint-frames-v1 while a layer supplies them there (here Constraints).
-test('Hands viewport sends joint frames to a declaring processor while a layer supplies frames', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+// Intent: a declaring processor fits the final Hands viewport skeleton with a thumb rest reference only while the thumb is solved.
+test('Hands viewport relays a recorded thumb rest frame and keeps fitting after thumb hinges are disabled', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-frames' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -93,13 +101,52 @@ test('Hands viewport sends joint frames to a declaring processor while a layer s
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
-      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
-      const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
-      await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'mesh-frames',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
-      for (let i = 0; i < 150 && !await evaluate(`meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`); i++) await sleep(20);
-      const sent = await evaluate(`meshFrames.find(f=>f.hands.some(h=>h.jointFrames))?.hands[0].jointFrames`);
-      assert.equal(sent.length, 21); assert.ok(sent.every((q: number[]) => q.length === 4 && Math.abs(Math.hypot(...q) - 1) < 1e-3));
-      await evaluate(`clearInterval(feed)`);
+      const clips = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url)));
+      const frame = clips.find(f => f.seq === 3634);
+      assert.ok(frame, 'the recorded thumb sample is available');
+      await evaluate(`(async()=>{
+        window.v=(await import('/hands.js')).handsPage.view;
+        const {decodeMeshResult}=await import('/sdk/hand-mesh-protocol.js');
+        const original=fetch;
+        const witnesses=new Map();
+        window.waitForFit=thumb=>{
+          const slot=Promise.withResolvers(); witnesses.set(thumb,slot); return slot.promise;
+        };
+        window.fetch=async(url,init)=>{
+          const reply=await original(url,init);
+          if(String(url).endsWith('/frame') && reply.status===200){
+            const hand=JSON.parse(init.body).hands.find(h=>h.jointFrames);
+            const key=Boolean(hand?.thumbRestFrame), slot=hand&&witnesses.get(key);
+            if(slot){
+              witnesses.delete(key);
+              try {
+                const result=decodeMeshResult(new Uint8Array(await reply.clone().arrayBuffer()));
+                slot.resolve({joints:hand.jointFrames.length,rest:hand.thumbRestFrame??null,topology:result.meshes.find(m=>m.id===hand.id)?.topology});
+              } catch(error) { slot.reject(error); }
+            }
+          }
+          return reply;
+        };
+        await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});
+        v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});
+        const input=${JSON.stringify(frame)};let seq=0,active=true;
+        window.stopInput=()=>{active=false;};
+        function feed(){if(!active)return;const f=structuredClone(input),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;
+          v.pushFrame({epoch:'mesh-frames',sequence:seq++,capturePageMs:at,frame:f});requestAnimationFrame(feed);}
+        window.solved=waitForFit(true);
+        requestAnimationFrame(feed);
+      })()`);
+      const solved = await evaluate('solved');
+      assert.equal(solved.joints, 21);
+      assert.ok(Math.abs(Math.hypot(...solved.rest) - 1) < 1e-6);
+      assert.equal(solved.topology, 'fixture-3-frames-thumb-rest');
+      await evaluate(`(async()=>{ window.unsolved=waitForFit(false);
+        await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify({ ...constraints, settings: { thumbHinges: false } })}});
+      })()`);
+      const unsolved = await evaluate('unsolved');
+      assert.deepEqual(unsolved, { joints: 21, rest: null, topology: 'fixture-3-frames' });
+      t.diagnostic(`Chrome Hands → managed sidecar: ${JSON.stringify({ solved, unsolved })}`);
+      await evaluate(`stopInput();dispatchEvent(new Event('pagehide'))`);
     });
   } finally { await run.stop(); await app.close(); }
 });

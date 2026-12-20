@@ -8,6 +8,7 @@
  * Plain typed arrays, with small per-call objects (ranges, penalties) left to the allocator: the measured cost is 0.017 to 0.025 ms per hand. Lengths are those of the incoming joints, so scale never matters.
  */
 import type { ConstraintsSettings } from './hand-constraints-settings.ts';
+import type { CorrectionQuaternion } from './hand-correction.ts';
 
 type V = Float64Array;
 const DEG = Math.PI / 180;
@@ -195,6 +196,7 @@ export interface ConstrainedHand {
   /** 21 x 4 quaternions (x, y, z, w) in the keypoints' space: x is the joint's hinge axis, y its bone direction. */
   readonly rotations: Float64Array;
   readonly solved: Uint8Array;
+  thumbRestFrame?: CorrectionQuaternion;
 }
 const FINGER_BASES = [5, 9, 13, 17] as const;
 const basisQuaternion = (o: Float64Array, at: number, x: V, y: V, z: V) => {
@@ -215,6 +217,7 @@ export class HandConstraintSolver {
   private readonly x = vec(); private readonly y = vec(); private readonly n = vec(); private readonly z = vec();
   private readonly w = vec(); private readonly tmp = vec(); private readonly tmp2 = vec();
   private readonly point = vec(); private readonly point2 = vec();
+  private readonly thumbRestRotation = new Float64Array(4);
 
   private load(v: V, p: readonly number[]) { v[0] = p[0]; v[1] = p[1]; v[2] = p[2]; }
   private store(joint: number, v: V) { this.result.positions[joint * 3] = v[0]; this.result.positions[joint * 3 + 1] = v[1]; this.result.positions[joint * 3 + 2] = v[2]; }
@@ -226,7 +229,8 @@ export class HandConstraintSolver {
    * by the next call.
    */
   solve(k: readonly (readonly number[])[], right: boolean, supported: ArrayLike<boolean | number>, s: ConstraintsSettings): ConstrainedHand | null {
-    const { x, y, n, w, tmp, result, finger, thumb } = this;
+    const { x, y, n, w, tmp, tmp2, result, finger, thumb } = this;
+    result.thumbRestFrame = undefined;
     if (!supported[0] || !supported[5] || !supported[9] || !supported[17]) return null;
     for (let j = 0; j < 21; j++) { this.load(tmp, k[j]); this.store(j, tmp); }
     result.solved.fill(0);
@@ -267,6 +271,14 @@ export class HandConstraintSolver {
         this.load(thumb.base, k[1]);
         for (let i = 0; i < 3; i++) this.load(thumb.target[i], k[2 + i]);
         this.run(thumb, { ...penalties, mcp: null, pip: s.jointLimits ? range(THUMB_MCP) : null, dip: s.jointLimits ? range(THUMB_IP) : null, spread: 0, coupling: 0 }, 1);
+        if (result.solved[2]) {
+          // Express the existing neutral basis in the same wrist frame the receiver gets: (sign * x, y, n).
+          const toWrist = (out: V, axis: V) => { out[0] = sign * dot(x, axis); out[1] = dot(y, axis); out[2] = dot(n, axis); };
+          toWrist(w, thumb.am); toWrist(tmp, thumb.m); toWrist(tmp2, thumb.nm);
+          const q = this.thumbRestRotation;
+          basisQuaternion(q, 0, w, tmp, tmp2);
+          result.thumbRestFrame = [q[0], q[1], q[2], q[3]];
+        }
       }
     }
     return result;

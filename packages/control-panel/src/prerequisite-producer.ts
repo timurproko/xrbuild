@@ -223,7 +223,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // fixture sources that wait on it are not producer inputs. Prerequisite consumers, audited setup resources, dependency
 // pins, build recipe and admission checks are unchanged. Restoring these two inputs alone reproduces the previous
 // producer fingerprint b4ba6fdf0a30e8a434aed8a73055dfe56fbb215938f8418741a6980722d436f6.
-export const REVIEWED_PREREQUISITE_PRODUCER = '544de5cdfca33096ef6eb05608c77f88ce99aac738a4a880e6463545cda9c7c6';
+// Reviewed over the fixture-wait producer: the thumb-rest extension changes only packaged gateway negotiation,
+// frame validation and relay. The prerequisite capability, admission checks, setup resources and build recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'b7590072fe1fdd64900f4966df82c67fccef030158564a7a532b12d06b6e3a59';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

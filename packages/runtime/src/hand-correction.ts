@@ -49,6 +49,8 @@ export interface CorrectionPoseHand {
   readonly provenance: readonly CorrectionJointProvenance[];
   /** Optional: one unit rotation (x, y, z, w) per joint in the keypoints' space, kept by the runtime beside the positions. */
   readonly rotations?: readonly CorrectionQuaternion[];
+  /** Neutral thumb basis in wrist-local coordinates; only if the matching thumb rotations describe the posed bones. */
+  readonly thumbRestFrame?: CorrectionQuaternion;
 }
 /**
  * owns-smoothing and pre-filter modules sit before the SDK input; post-filter modules (core only) run on the final
@@ -116,6 +118,10 @@ function point(v: unknown): CorrectionPoint {
   if (!items(v, 3) || !v.every(finite)) return fail();
   return Object.freeze([v[0], v[1], v[2]] as [number, number, number]);
 }
+function rotation(v: unknown): CorrectionQuaternion {
+  if (!items(v, 4) || !v.every(finite) || Math.abs(Math.hypot(...(v as number[])) - 1) > 1e-3) return fail();
+  return Object.freeze([v[0], v[1], v[2], v[3]] as [number, number, number, number]);
+}
 const tokenKeys = ['provider', 'epoch', 'sequence', 'ingressGeneration', 'geometryGeneration', 'configurationGeneration'] as const;
 function token(v: unknown): CorrectionToken {
   if (!object(v)) return fail();
@@ -173,7 +179,7 @@ function checkedPose(input: CorrectionCaptureInput, value: unknown, predicted: b
   if (value.version !== 1 || !tokenKeys.every(k => resultToken[k] === input.token[k]) || !items(value.hands, input.hands.length)) return fail();
   const hands = value.hands.map((raw, i) => {
     if (!object(raw)) return fail();
-    keys(raw, ['id', 'handedness', 'keypoints', 'provenance', 'rotations']);
+    keys(raw, ['id', 'handedness', 'keypoints', 'provenance', 'rotations', 'thumbRestFrame']);
     const source = input.hands[i], id = identity(raw);
     if (id.id !== source.id || id.handedness !== source.handedness || !items(raw.keypoints, 21) || !items(raw.provenance, 21)) return fail();
     const keypoints = raw.keypoints.map(point);
@@ -198,12 +204,11 @@ function checkedPose(input: CorrectionCaptureInput, value: unknown, predicted: b
     let rotations: readonly CorrectionQuaternion[] | undefined;
     if (raw.rotations !== undefined) {
       if (!items(raw.rotations, 21)) return fail();
-      rotations = Object.freeze(raw.rotations.map(q => {
-        if (!items(q, 4) || !q.every(finite) || Math.abs(Math.hypot(...(q as number[])) - 1) > 1e-3) return fail();
-        return Object.freeze([q[0], q[1], q[2], q[3]] as [number, number, number, number]);
-      }));
+      rotations = Object.freeze(raw.rotations.map(rotation));
     }
-    return Object.freeze({ ...id, keypoints: Object.freeze(keypoints), provenance: Object.freeze(provenance), displacementM: Object.freeze(displacementM), ...(rotations ? { rotations } : {}) });
+    const thumbRestFrame = raw.thumbRestFrame === undefined ? undefined : rotations && id.handedness !== -1 ? rotation(raw.thumbRestFrame) : fail();
+    return Object.freeze({ ...id, keypoints: Object.freeze(keypoints), provenance: Object.freeze(provenance), displacementM: Object.freeze(displacementM),
+      ...(rotations ? { rotations } : {}), ...(thumbRestFrame ? { thumbRestFrame } : {}) });
   });
   return Object.freeze({ version: 1, token: resultToken, hands: Object.freeze(hands), ...(value.status === undefined ? {} : { status: value.status as CorrectionOutcome }) });
 }

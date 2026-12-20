@@ -224,3 +224,56 @@ test('a later capture and a later shown sample that carry no rotations clear the
   withRotations = false; r.ingress.sample(frames[1].captureTimeMs + 21);
   assert.equal(r.ingress.jointFrames(frames[1].hands[0].id), undefined);
 });
+
+// Intent: a thumb roll reference belongs to the shown skeleton, including a mirrored hand and the transition to unsolved.
+test('recorded thumbs carry a palm-relative rest basis only while each thumb is solved', async () => {
+  const { Quaternion, Vector3 } = await import('three');
+  const source = frames.find(f => f.hands[0].handedness === 1 && [0, 1, 2, 3, 4, 5, 9, 17].every(j => f.hands[0].scores[j] > 0))!;
+  assert.ok(source, 'the rig recording contains a fully supported right thumb and palm');
+  const right = source.hands[0], left = { ...right, id: right.id + 1, handedness: 0 as const, keypoints: right.keypoints.map(([x, y, z]) => [-x, y, z] as [number, number, number]) };
+  const on = rig(constraints), start = source.captureTimeMs + 5;
+  on.ingress.push('native', { ...source, hands: [right, left] }, start);
+  const shown = on.ingress.sample(start + 8);
+  assert.equal(shown.length, 2);
+  const orientations = shown.map(h => {
+    const sample = on.ingress.jointFrameSample(h.id);
+    assert.ok(sample?.thumbRestFrame, `${h.handedness} thumb has a rest frame`);
+    const { rotations, thumbRestFrame: rest } = sample;
+    assert.ok(Math.abs(Math.hypot(...rest) - 1) < 1e-9);
+    const base = new Quaternion().fromArray([...rotations[0]]).multiply(new Quaternion().fromArray([...rest]));
+    const along = new Vector3(0, 1, 0).applyQuaternion(base);
+    const palm = new Vector3(0, 1, 0).applyQuaternion(new Quaternion().fromArray([...rotations[0]]));
+    assert.ok(along.angleTo(palm) > .5, 'the thumb rest direction is not the wrist fallback');
+    const axes = [base, ...rotations.slice(1, 4).map(q => new Quaternion().fromArray([...q]))];
+    for (let j = 1; j <= 3; j++) {
+      const outgoing = new Vector3().fromArray(h.keypoints[j + 1]).sub(new Vector3().fromArray(h.keypoints[j])).normalize();
+      assert.ok(new Vector3(0, 1, 0).applyQuaternion(axes[j]).distanceTo(outgoing) < 1e-6, `thumb bone ${j} follows the shown joint positions`);
+    }
+    assert.deepEqual(rotations[4], rotations[3]);
+    return axes.map(q => [new Vector3(1, 0, 0).applyQuaternion(q), new Vector3(0, 1, 0).applyQuaternion(q)]);
+  });
+  orientations[0].forEach(([axis, direction], i) => {
+    const [otherAxis, otherDirection] = orientations[1][i];
+    assert.ok(axis.multiply(new Vector3(1, -1, -1)).distanceTo(otherAxis) < 1e-6, 'a mirrored hinge is an axial vector');
+    assert.ok(direction.multiply(new Vector3(-1, 1, 1)).distanceTo(otherDirection) < 1e-6, 'a mirrored bone is a direction');
+  });
+  on.ingress.configureConstraints(constraints, { thumbHinges: false }, () => 0);
+  on.ingress.sample(start + 16);
+  for (const { id } of shown) {
+    const sample = on.ingress.jointFrameSample(id);
+    assert.ok(sample, 'other joint frames remain available');
+    assert.equal(sample.thumbRestFrame, undefined);
+    assert.deepEqual(sample.rotations[1], sample.rotations[0], 'the legacy wrist fallback remains');
+  }
+  const cold = constraints.create({ version: 1, settingsVersion: 1, settings: {} });
+  const sampleWithoutCapture = cold.sample({ token: { provider: 'recording', epoch: 'start', sequence: 0, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 0 },
+    samplePageMs: start, hands: [right] });
+  assert.ok(sampleWithoutCapture.hands[0].rotations);
+  assert.equal(sampleWithoutCapture.hands[0].thumbRestFrame, undefined, 'an earlier capture must provide support for the thumb');
+  cold.dispose();
+  const solver = new HandConstraintSolver();
+  assert.ok(solver.solve(right.keypoints, true, right.scores.map(score => score > 0), constraintsSettings())?.thumbRestFrame);
+  const missing = solver.solve(right.keypoints, true, right.scores.map((score, j) => j !== 3 && score > 0), constraintsSettings());
+  assert.ok(missing);
+  assert.equal(missing.thumbRestFrame, undefined, 'an unsupported thumb cannot keep the preceding solution');
+});
