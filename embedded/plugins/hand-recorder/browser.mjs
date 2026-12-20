@@ -51,14 +51,14 @@ export function mount(host) {
   }
   async function operate(action, fields = {}, captured = null) {
     const entry = captured ?? chosen(); if (action !== 'stop' && (!entry || entry.id !== selected || pendingSelection)) return;
-    if (action === 'seek') acceptPlayback(playback);
     const serial = ++commandSerial, selection = selected; operating++; readGeneration++; renderControls();
     try {
       const next = await host.request(action, { method: 'POST', body: action === 'stop' ? {} : { id: entry.id, revision: entry.revision, ...fields } });
       if (!disposed && serial === commandSerial && selection === selected) acceptPlayback(next);
       if (pendingRead) await pendingRead.catch(() => {}); await refresh(true);
-    } catch (error) { if (!disposed && serial === commandSerial && selection === selected) report(error); }
-    finally { operating--; if (!disposed) renderControls(); }
+    } catch (error) {
+      if (!disposed && serial === commandSerial && selection === selected) { if (action === 'seek') acceptPlayback(playback); report(error); }
+    } finally { operating--; if (!disposed) renderControls(); }
   }
   const report = error => {
     if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
@@ -182,6 +182,8 @@ export function mount(host) {
     if (!draft) return; positionDraft = null;
     if (draft.cancelled || draft.id !== selected) { acceptPlayback(playback); renderControls(); return; }
     const value = Math.max(draft.in, Math.min(draft.out, draft.value));
+    // Keep the thumb at the committed draft while the backend acknowledges it, so the next native key starts there.
+    at = value;
     if (value !== draft.originalPosition && state?.playback) void operate('seek', { positionMs: value * 1000 }, draft);
     else renderControls();
   };

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { execFileSync } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -13,6 +14,7 @@ import { decodeMessage, type HandsMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { execCommand } from '@xr-build/test-runner/run';
 
 for (const order of [null, ['experimental-refiner', 'constraints'], ['constraints', 'experimental-refiner']]) test(order ? `captured raw Hands plays with active layers in order: ${order.join(', ')}` : 'actual plugin/Hands replay survives renderer/drawer closure, retains acquisition/current geometry and waits for post-Resume live capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const layered = order !== null;
@@ -27,16 +29,9 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
       return { trackId: 'hands', trackSequence: i + 1, clipSequence: i + 1, offsetMs, sourceSequence: i + 1, clocks: { captureMs: frame.captureTimeMs, publishMs: frame.hostTimeMs, arrivalMs: null }, uncertaintyMs: 0, origin: 'physical', data: { type: 'publication', sample: { sequence: i + 1, captureTimeMs: frame.captureTimeMs, publishTimeMs: frame.hostTimeMs, frame } } };
     });
     if (layered) {
-      const { createCaptureWriter } = await import('../../../embedded/plugins/hand-recorder/capture-writer.mjs');
-      const { handsCaptureAdapter } = await import('../../../embedded/plugins/hand-recorder/hands-capture.mjs');
-      const track = handsCaptureAdapter().descriptor({ owner: 'core', provider: 'simulated', sourceEpoch: 'source', observationEpoch: 'track', sessionId: 'session' }, 0);
-      const writer = await createCaptureWriter(home, { id, tracks: [track], maxDurationSeconds: 20 });
-      const step = { trackId: track.trackId, trackSequence: 1, offsetMs: 0, sourceSequence: null, clocks: { captureMs: null, publishMs: null, arrivalMs: null }, uncertaintyMs: null, origin: 'boundary', data: { type: 'clock-segment', mapping: { segment: 1, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 } } };
-      try {
-        assert.ok(writer.enqueue(step, 1));
-        for (const { clipSequence, ...event } of events) assert.ok(writer.enqueue({ ...event, trackId: track.trackId, trackSequence: clipSequence + 1 }, clipSequence + 1));
-      } catch (error) { await writer.abandon(); throw error; }
-      await writer.finish(20000, 'user', `Hands take ${index + 1}`);
+      const [command, args, options] = execCommand('corepack', ['pnpm', 'run', 'test:write-hands']);
+      execFileSync(command, args, { ...options, cwd: path.join(REPO, 'embedded', 'plugins', 'hand-recorder'), windowsHide: true, timeout: 30000,
+        input: JSON.stringify({ workspace: home, id, durationMs: 20000, name: `Hands take ${index + 1}`, frames: events.map(event => event.data.sample.frame) }) });
       continue;
     }
     const doc = { kind: 'xrbuild-input-session', version: 3, id, createdUtc: `2026-12-11T12:00:0${index}Z`, durationMs: 20000, complete: false, stopReason: 'synthetic', integrity: { endMs: 20000, reason: 'synthetic-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: [{ trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: { owner: 'fixture', id: 'hands', sourceEpoch: 'source', trackEpoch: 'track' }, capture: { stage: 'provider-publication', fidelity: 'provider-published' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: 'synthetic-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events }] };

@@ -129,16 +129,28 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     })()`);
     assert.equal(track.center, track.middle);assert.equal(track.seek,'Position');assert.equal(track.trim,'In');
     const seekPosition = async condition => wait(`fetch('/api/panel-extensions/bundled%3Ahand-recorder/state').then(r=>r.json()).then(s=>${condition})`);
+    await evaluate(`window.__beforeSeekFetch=window.fetch;window.__holdSeek=true;
+      window.fetch=async (input,init)=>{
+        const response=await window.__beforeSeekFetch(input,init);
+        if(window.__holdSeek&&String(input).endsWith('/seek')&&init?.method==='POST'){
+          window.__holdSeek=false;await new Promise(resolve=>window.__releaseSeek=resolve);
+        }
+        return response;
+      };`);
     await send('Input.dispatchMouseEvent', { type:'mousePressed', x:track.x, y:track.middle, button:'left', clickCount:1 });
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:track.x+track.distance, y:track.middle, button:'left', buttons:1 });
     await send('Input.dispatchMouseEvent', { type:'mouseReleased', x:track.x+track.distance, y:track.middle, button:'left', clickCount:1 });
     await seekPosition('s.playback.positionMs>5000&&s.playback.positionMs<7000');
+    await wait('typeof window.__releaseSeek==="function"');
+    const pendingPosition = await evaluate('Number(document.querySelector(".recorder-position").value)');
+    assert.ok(pendingPosition > 5 && pendingPosition < 7, `the thumb keeps the released pointer position while the seek response is held; got ${pendingPosition}`);
     await evaluate('document.querySelector(".recorder-position").focus()');
     for (const [key, windowsVirtualKeyCode, positionMs] of [['Home',36,0],['ArrowRight',39,10],['Home',36,0]]) {
       await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key, windowsVirtualKeyCode });
       await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key, windowsVirtualKeyCode });
       await seekPosition(`s.playback.positionMs===${positionMs}`);
     }
+    await evaluate('window.__releaseSeek();window.fetch=window.__beforeSeekFetch');
     assert.deepEqual(await evaluate('window.__rangeWrites'), [], 'seeking with pointer and keyboard does not change trim');
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: track.x, y: track.y, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: track.x + track.distance, y: track.y, button: 'left', buttons: 1 });
