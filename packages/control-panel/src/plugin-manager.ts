@@ -106,7 +106,7 @@ export async function readPluginPrefs(workspace: string): Promise<PluginPrefs> {
   };
 }
 
-export async function updatePluginPrefs(workspace: string, change: (prefs: PluginPrefs) => void | Promise<void>, core = workspace, afterWrite?: () => Promise<void>): Promise<void> {
+export async function updatePluginPrefs(workspace: string, change: (prefs: PluginPrefs) => void | Promise<void>, core = workspace, afterWrite?: () => Promise<void>, beforeCommit?: () => void): Promise<void> {
   const file = path.join(workspace, PLUGIN_PREFS), lockFile = `${file}.lock`, temp = `${file}.${randomUUID()}.tmp`;
   assertWritablePath(core, workspace, file);
   await fs.mkdir(workspace, { recursive: true });
@@ -131,6 +131,7 @@ export async function updatePluginPrefs(workspace: string, change: (prefs: Plugi
       // A Windows sharing violation can delay the commit. Recheck before each attempt so an outside edit wins.
       assertWritablePath(core, workspace, file);
       if (before !== await pluginPrefsRevision(workspace)) throw new Error('Plugin preferences changed; reload before saving');
+      beforeCommit?.();
       await fs.rename(from, to);
     });
     await afterWrite?.();
