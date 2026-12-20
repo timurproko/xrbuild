@@ -63,17 +63,21 @@ export class ManagedTools {
   }
 
   async navigation(): Promise<{ tools: Array<ToolLink | { id: string; label: string; route: string }>; error?: string }> {
+    if (this.closing) return { tools: [] };
     this.loaded = null;
     this.loadError = '';
     const current = await this.tools();
     for (const runtime of this.runtimes.values()) {
+      if (this.closing) break;
       const selected = current.find(tool => tool.id === runtime.tool.id);
       if (!selected || JSON.stringify(selected) !== JSON.stringify(runtime.tool)) this.invalidate(runtime);
       else if (isManagedTool(selected) && runtime.identity && !runtime.sourceChanged) {
         try {
           const identity = this.moduleIdentity(await this.toolModule(selected));
+          if (this.closing) break;
           if (identity !== runtime.identity) { if (this.movedGeneration(runtime, identity)) this.replace(runtime); else this.invalidate(runtime); }
         } catch (error) {
+          if (this.closing) break;
           // Its generation is no longer current until Rebuild prepares the next one: the tool stops, and its next start
           // reports that Rebuild is needed or loads the new generation, without a restart.
           if (error instanceof ServiceRebuildRequired && runtime.tool.owner?.key.startsWith('bundled:') && !runtime.work) this.replace(runtime);

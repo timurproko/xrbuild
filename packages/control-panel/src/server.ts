@@ -388,7 +388,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   }
   panel.restartActivities = () => [...activeMutations, ...managedTools.pendingActivities()];
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
-  panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
+  panel.onPluginSourcesInvalidated = () => managedTools.invalidatePluginRuntimes();
+  panel.onPluginSourcesChanged = async () => { await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;

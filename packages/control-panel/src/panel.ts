@@ -420,13 +420,14 @@ export class Panel {
   private servicesProblem: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
-  private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; changesServices: boolean } | null = null;
+  private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
   discoveryMaxAgeMs = 1000;
   discoveryTimeoutMs = 10_000;
   discoverPluginServices = pluginDiscoverySnapshot;
-  onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
+  onPluginSourcesInvalidated: () => void = () => {};
+  onPluginSourcesChanged: () => Promise<void> = async () => {};
   restartPending = false;
   private quitPending = false;
   warmRestartEnabled = false;
@@ -1231,9 +1232,16 @@ export class Panel {
         this.servicesPending = true;
         this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
         const restartRequired = this.codeChanged(snapshot);
-        scan.changesServices = true;
-        markStage('extension invalidation and tool discovery');
-        await this.onPluginSourcesChanged(restartRequired);
+        if (restartRequired) {
+          markStage('extension invalidation');
+          await changeServices(async () => {
+            this.onPluginSourcesInvalidated();
+            await this.extensions.invalidate();
+          });
+        }
+        if (this.disposing) return;
+        markStage('tool metadata');
+        await this.onPluginSourcesChanged();
         if (this.disposing) return;
         if (snapshot.problem || restartRequired) {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
@@ -1243,8 +1251,11 @@ export class Panel {
         }
         if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
         markStage('service refresh');
-        await this.withPluginMutation(() => this.refreshPluginServices());
-        this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+        await changeServices(() => this.withPluginMutation(() => this.loadPluginServices()));
+        if (this.disposing) return;
+        markStage('tool metadata');
+        await this.onPluginSourcesChanged();
+        if (!this.disposing) { this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {}); }
       } catch (error) {
         if (this.disposing) return;
         this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
@@ -1257,9 +1268,14 @@ export class Panel {
       if (performance.now() - started > slowMs) warn('settled');
     });
     let deadlineLogged = false;
-    const scan = { work, changesServices: false, deadline: started + this.discoveryTimeoutMs, onTimeout: () => {
+    const scan: NonNullable<Panel['servicesSync']> = { work, serviceChange: null, deadline: started + this.discoveryTimeoutMs, onTimeout: () => {
       if (!deadlineLogged) { deadlineLogged = true; warn(`deadline exceeded in ${stage}`); }
     } };
+    const changeServices = async (change: () => Promise<void>): Promise<void> => {
+      const changing = Promise.resolve().then(() => { if (!this.disposing) return change(); });
+      scan.serviceChange = changing;
+      try { await changing; } finally { scan.serviceChange = null; }
+    };
     return this.servicesSync = scan;
   }
 
@@ -1282,6 +1298,11 @@ export class Panel {
   }
 
   private async refreshPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
+    await this.loadPluginServices(expected, prepared);
+    if (!prepared && !this.disposing) await this.onPluginSourcesChanged();
+  }
+
+  private async loadPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
     this.reloadFallback = null;
     // Services of a previous generation are released before the new generation's are created (plugin-reload.ts).
     const retiring = prepared ? [] : await this.retiringServices(), swap = retiring.length > 0 && pluginReloadMode() === 'in-place';
@@ -1331,7 +1352,6 @@ export class Panel {
     this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
-    if (!prepared) await this.onPluginSourcesChanged();
     this.servicesCheckedMs = Date.now();
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
@@ -4483,9 +4503,9 @@ ${target.identity.slug}`;
     this.updateActivationTimer = null;
     this.pendingUpdateActivation = null;
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
-    const scan = this.servicesSync;
-    const discoveryFailure = scan?.changesServices
-      ? await within(scan.work, this.discoveryTimeoutMs, 'Plugin discovery').then(() => null, (error: Error) => error)
+    const serviceChange = this.servicesSync?.serviceChange;
+    const discoveryFailure = serviceChange
+      ? await within(serviceChange, this.discoveryTimeoutMs, 'Plugin service change').then(() => null, (error: Error) => error)
       : null;
     const jobs = this.jobs.active().filter(job => !cancelBlockedReason(job));
     // Cancel queued jobs first so ending a running job cannot start another during shutdown.
