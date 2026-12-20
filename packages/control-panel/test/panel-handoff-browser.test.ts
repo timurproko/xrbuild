@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
+import { RELOADING_LABEL } from '../ui/panel-away.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -60,7 +61,9 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
 test('approved warm restart keeps the page usable and lets a later Restart confirm new work', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-transfer-label' });
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
-  const panel = createServer({ port, repo: path.join(root, 'core'), workspace: path.join(root, 'workspace') });
+  const core = path.join(root, 'core');
+  await stageBrowserCore(core, root);
+  const panel = createServer({ port, repo: core, workspace: path.join(root, 'workspace') });
   onTeardown(t, () => panel.close());
   panel.panel.warmRestartEnabled = true;
   const { promise: preparing, resolve: prepare } = Promise.withResolvers<void>();
@@ -95,7 +98,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
         else if(Date.now()>end) reject(Error('Transfer did not pause the page')); else setTimeout(check,20);
       }; check();
     })`);
-    assert.equal(label, 'Reloading automatically…');
+    assert.equal(label, RELOADING_LABEL);
   });
 });
 
