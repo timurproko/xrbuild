@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { HandMeshRun } from '../src/hand-mesh-run.ts';
+import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
+import { MESH_CAPABILITIES, handProfile } from '@app/runtime/core';
+import { decodeMessage } from '@app/runtime';
+import { handsMessage } from '@xr-build/sdk/testing';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+// Intent (layer-stack part 3a): Joint axes is a viewer-only overlay. Switching it on beside a running hand mesh redraws the
+// preview and changes neither the mesh's state nor what the mesh is sent (the same keypoints and joint frames).
+test('Joint axes beside a running hand mesh redraw the preview only, not the mesh or what it receives', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 90000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'layers-axes-mesh' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
+  const app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  const origin = new URL(app.url).origin, run = new HandMeshRun(() => [origin], () => {}, { supervisor: process.env.XRB_TEST_MESH_SUPERVISOR });
+  const plugin = { owner: 'workspace:fixture', id: 'surface', label: 'Surface', available: true, reason: '', program: process.execPath,
+    declaration: handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', args: [fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url))], capabilities: [...MESH_CAPABILITIES, 'joint-frames-v1'], settingsVersion: 1,
+      settings: [{ key: 'vertices', label: 'Quality', type: 'number', min: 3, max: 9, default: 3, changeMode: 'live' }] }) };
+  const descriptor = await run.start(plugin), profile = handProfile({});
+  const constraints = { version: 1, key: 'core/constraints', provider: 'core/constraints', filteringPolicy: 'post-filter', settingsVersion: 1, settings: {} };
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
+      await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView === 'ready'`);
+      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
+      const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
+      await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'axes-mesh',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
+      for (let i = 0; i < 200 && !(await evaluate(`v.meshStatus === 'Running' && meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`)); i++) await sleep(25);
+      assert.equal(await evaluate(`v.meshStatus`), 'Running');
+      const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
+      const sentOf = () => evaluate(`JSON.stringify(meshFrames.filter(f=>f.hands.length).at(-1).hands.map(h=>({k:h.keypoints,j:h.jointFrames})))`);
+      const off = await shot(), sentOff = await sentOf();
+      await evaluate(`v.setDisplay({axes:true})`);
+      const on = await shot(), sentOn = await sentOf();
+      assert.equal(await evaluate(`v.meshStatus`), 'Running', 'the mesh keeps running');
+      assert.notEqual(off, on, 'the preview draws the axes');
+      assert.equal(sentOn, sentOff, 'the mesh receives the same keypoints and joint frames with Joint axes on');
+      if (process.env.XRB_PROOF_DIR) {
+        await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
+        await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'axes-with-mesh-on.png'), Buffer.from(on, 'base64'));
+        await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'axes-with-mesh-off.png'), Buffer.from(off, 'base64'));
+      }
+      await evaluate(`clearInterval(feed)`);
+    });
+  } finally { await run.stop(); }
+});

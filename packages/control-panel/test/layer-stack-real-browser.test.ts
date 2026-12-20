@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { REPO } from '../src/env.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+// Intent (layer-stack part 3a): what the Layers tab saves, read back from the real panel's stored presets, on the real Hands
+// page and in the real Apps Hands dialog, with a Hand mesh choice offered beside the Skeleton layers.
+const smoothingKey = { owner: 'core', id: 'experimental-refiner' };
+const meshManifest = { title: 'Example', type: 'plugin', version: '1.0.0', handMesh: { version: 1, id: 'surface', label: 'Example hand mesh', program: 'runtime.exe', settingsVersion: 1, settings: [] } };
+type Evaluate = (expression: string) => Promise<any>;
+
+async function start(t: import('node:test').TestContext, prefix: string, seed: (workspace: string) => Promise<void>) {
+  const workspace = await temporaryDirectory(t, { prefix }); await seed(workspace);
+  const port = await freePort(), app = createServer({ repo: REPO, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  return { port, workspace, app };
+}
+const base = async (workspace: string) => JSON.parse(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8').catch(() => '{}'));
+const library = async (workspace: string) => JSON.parse(await fs.readFile(path.join(workspace, 'config/hands/presets.json'), 'utf8'));
+const waitFor = async (what: string, ready: () => Promise<boolean>) => { for (let i = 0; i < 150; i++) { if (await ready()) return; await sleep(60); } assert.fail(what); };
+const pick = async (evaluate: Evaluate, key: string) => { await waitFor(`${key} offered`, async () => String(await evaluate(`document.querySelector('.hands-adjust-dialog[open] #hands-layer-picker, #hands-layer-picker')?.dataset.groups ?? ''`)).includes(key)); await evaluate(`(()=>{const v=document.querySelector('#hands-layer-value');v.value=${JSON.stringify(key)};v.dispatchEvent(new Event('change',{bubbles:true}))})()`); };
+
+test('editing a populated format 1 Smoothing card saves the base settings as format 2 and leaves the saved preset as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { port, workspace } = await start(t, 'layers-v1-save', async w => {
+    await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
+    const correction = { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } };
+    await fs.writeFile(path.join(w, 'config/hands/presets.json'), JSON.stringify({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, correction }] }));
+  });
+    await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
+    await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]').value`), '20');
+    await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]');f.value='33';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await waitFor('saved as format 2', async () => (await base(workspace)).correction?.version === 2);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+  // A Hands page edit never overwrites the selected preset: it lands in the base settings, and the saved format 1 preset stays as it was.
+  assert.deepEqual((await base(workspace)).correction.layers.map((l: any) => [l.key.id, l.enabled, l.settings.values.predictionMs]), [['experimental-refiner', true, 33]]);
+  assert.equal((await library(workspace)).presets[0].correction.version, 1, 'the saved preset is not rewritten');
+});
+
+test('the real Hands page offers Skeleton then Hand mesh and keeps a skeleton layer and a mesh choice together', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { port, workspace } = await start(t, 'layers-mesh-picker', async w => {
+    await fs.mkdir(path.join(w, 'plugins/example'), { recursive: true });
+    await fs.writeFile(path.join(w, 'plugins/example/runtime.exe'), 'inert discovery file, never executed');
+    await fs.writeFile(path.join(w, 'plugins/example/xrb-plugin.json'), JSON.stringify(meshManifest));
+  });
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-layer-picker')`);
+    await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+    await waitFor('mesh choice listed', async () => String(await evaluate(`document.querySelector('#hands-layer-picker').dataset.groups`)).includes('workspace:example/surface'));
+    const groups = JSON.parse(await evaluate(`document.querySelector('#hands-layer-picker').dataset.groups`));
+    assert.deepEqual(Object.entries(groups), [['core/experimental-refiner', 'Skeleton'], ['core/constraints', 'Skeleton'], ['workspace:example/surface', 'Hand mesh']]);
+    await pick(evaluate, 'core/experimental-refiner');
+    await waitFor('smoothing card', async () => String(await evaluate(`document.querySelector('#hands-layer-picker').dataset.checked`)).includes('experimental-refiner'));
+    await pick(evaluate, 'workspace:example/surface');
+    await waitFor('both checked', async () => await evaluate(`document.querySelector('#hands-layer-picker').dataset.checked`) === 'core/experimental-refiner|workspace:example/surface');
+    await sleep(1500);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+  const stored = (await Promise.all((await fs.readdir(path.join(workspace, 'config/hands'))).map(f => fs.readFile(path.join(workspace, 'config/hands', f), 'utf8')))).join('\n');
+  assert.ok(stored.includes('experimental-refiner') && stored.includes('workspace:example'), 'the skeleton layer and the mesh choice are both stored');
+});
+
+test('the real Apps Hands dialog adds Smoothing and Constraints and stores both on the app own preset values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const { workspace, app } = await start(t, 'layers-apps-dialog', async w => {
+    const dir = path.join(w, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));
+    await fs.writeFile(path.join(dir, 'dist/index.html'), '<title>sample</title>');
+  });
+  const post = (url: string, body: object) => fetch(app.url + url, { method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+  const added = await post('api/hands/presets', { name: 'Showcase', revision: (await fetch(app.url + 'api/hands/presets').then(r => r.json())).revision });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1200, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${app.url}?project=sample`, `!!document.querySelector('[data-id="sample"]')`);
+    await evaluate(`document.querySelector('[data-id="sample"]').click()`);
+    await waitFor('display surface', () => evaluate(`!!document.querySelector('[data-surface="display"]')`));
+    await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    await waitFor('Hands gear', () => evaluate(`(()=>{const b=document.querySelector('[data-hands-adjust]');return !!b&&!b.disabled})()`));
+    await evaluate(`document.querySelector('[data-hands-adjust]').click()`);
+    await waitFor('dialog open', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]') && !document.querySelector('.hands-adjust-body.is-loading')`));
+    await evaluate(`document.querySelector('.hands-adjust-dialog[open] [id$="-tab-mesh"]').click()`);
+    await waitFor('picker', () => evaluate(`!!document.querySelector('.hands-adjust-dialog[open] #hands-layer-value')`));
+    await pick(evaluate, 'core/experimental-refiner');
+    await waitFor('smoothing card', async () => String(await evaluate(`document.querySelector('#hands-layer-picker')?.dataset.checked ?? ''`)).includes('experimental-refiner'));
+    // A person adds the second layer once the first is saved: that first save moves the app to its own Custom values.
+    const custom = async () => ((await library(workspace)).presets.find((p: any) => p.owner === 'sample')?.correction?.layers ?? []).map((l: any) => l.key.id);
+    await waitFor('smoothing stored', async () => (await custom()).length === 1);
+    await sleep(500);
+    await pick(evaluate, 'core/constraints');
+    await waitFor('both stored', async () => (await custom()).length === 2);
+    if (process.env.XRB_PROOF_DIR) { await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true }); await sleep(400); await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'apps-dialog-layers.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+  const stored = await library(workspace);
+  assert.deepEqual(stored.presets.find((p: any) => p.owner === 'sample').correction.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], "both layers on the app's own values, Smoothing first");
+  assert.deepEqual(stored.presets.find((p: any) => p.id === added.selected).correction.layers, [], 'the workspace preset the app started from is untouched');
+});
