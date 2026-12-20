@@ -35,7 +35,7 @@ export function mountHandsShell(view) {
   const sidebarToggle = document.getElementById('hands-sidebar-toggle');
   const showSidebar = open => {
     workspace.toggleAttribute('data-sidebar-open', open);
-    sidebarToggle.innerHTML = iconSvg(open ? 'sidebar-open' : 'sidebar');
+    sidebarToggle.innerHTML = iconSvg('sidebar');
     sidebarToggle.setAttribute('aria-label', open ? 'Hide sidebar' : 'Show sidebar');
     sidebarToggle.setAttribute('aria-expanded', String(open));
   };
@@ -53,7 +53,7 @@ export function mountHandsShell(view) {
     }
     const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.xrb-app-bar');
     if (stats && statsSlot && bar) { if (active) statsSlot.append(stats); else if (stats.parentElement !== bar) bar.append(stats); }
-    button.innerHTML = iconSvg(active || detached ? 'exit-fullscreen' : 'fullscreen');
+    button.innerHTML = iconSvg('fullscreen');
     button.setAttribute('aria-label', detached ? 'Bring the view back' : active ? 'Exit fullscreen' : 'Enter fullscreen');
   };
   const report = work => void work.catch(error => { const output = document.getElementById('hands-view-error'); output.textContent = error.message; output.hidden = false; });
