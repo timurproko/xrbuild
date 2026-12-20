@@ -831,6 +831,17 @@ button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outlin
 .xrb-loading-card[hidden] { display: none; }
 [data-page-pending] { visibility: hidden; }
 [data-page-shell-pending] > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
+/* Keep the outgoing frame opaque instead of cross-fading to a document still waiting for its data. */
+:root[data-restart-handoff]::view-transition-group(root) { animation: xrb-hold-reload-frame 1s paused; }
+:root[data-restart-handoff]::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+:root[data-restart-handoff]::view-transition-new(root) { animation: none; opacity: 0; }
+@keyframes xrb-hold-reload-frame { from, to { opacity: 1; } }
+/* The replacement draws this from its first paint if the browser skips the frame or the wait expires. */
+[data-restart-handoff] > body[data-page-shell-pending]::after {
+  content: 'The updated page is loading.'; position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  max-width: calc(100vw - 32px); padding: 12px 20px; border-radius: 8px; background: var(--surface); color: var(--fg);
+  pointer-events: none; text-align: center;
+}
 dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, calc(100vw - 32px)); }
 .xrb-rebuild-dialog .xrb-progress-status, .xrb-job-progress-dialog .xrb-progress-status { min-height: 64px; }
 .xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { height: min(33vh, 280px); max-height: none; }
