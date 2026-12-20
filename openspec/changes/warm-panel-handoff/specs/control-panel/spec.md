@@ -7,6 +7,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 #### Scenario: Replacement swaps in
 - **WHEN** a replacement panel answers
 - **THEN** the page swaps once it reports ready or after a short grace, keeps its document when its served files are unchanged, and otherwise loads the same document URL fresh
+- **AND** an unchanged page resumes its controls while its data refreshes in the background
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
@@ -37,7 +38,7 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 
 #### Scenario: Idle restart switches workers
 - **WHEN** a replacement prepares successfully and the old worker becomes idle
-- **THEN** the front drains admitted requests, the old worker releases services and exits, and the replacement activates before held requests resume
+- **THEN** the front drains admitted requests, the old worker releases services and exits, and the replacement activates from its prepared discovery before held requests resume
 - **AND** the existing event stream ends and the page reconnects to the replacement
 
 #### Scenario: Exclusive service cannot close

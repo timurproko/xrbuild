@@ -653,13 +653,13 @@ scrollable and readable; Run, Build, Publish, Update, Rebuild and saves wait, di
 page would send meanwhile is refused, never queued. A restart that fails or takes over 30 s turns the label into the
 Restart failed notice with Restart and Close.
 
-`/api/ping` carries `ready` (true once the first plugin discovery after start settled; a ping starts it) and `uiRevision`
+`/api/ping` carries `ready` (true once plugin discovery has settled; a warm worker reuses its prepared discovery, while a ping starts the first check if needed) and `uiRevision`
 (a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
 outside it, `src/ui-revision.ts`).
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
-keeps its document, opens its event stream again and reads its data again (`ui/panel-swap.js`). Otherwise, and always
+keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
 typed but not saved) to `sessionStorage`, reloads, and restores it once the startup reads settle (`page-loading.js`).
 A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { containedPath, resolvePluginCatalog } from './extension-catalog.ts';
+import { containedPath, resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
@@ -84,14 +84,14 @@ export class PanelExtensions {
     if (this.loaded.get(entry.key) === entry) this.loaded.delete(entry.key);
     entry.abort.abort(); await this.cleanup(entry.instance);
   }
-  async refresh(): Promise<void> {
+  async refresh(prepared?: PluginCatalog): Promise<void> {
     if (this.closed || this.blocked) return;
     if (this.refreshing) return this.refreshing;
-    this.refreshing = this.reconcile().finally(() => { this.refreshing = null; });
+    this.refreshing = this.reconcile(prepared).finally(() => { this.refreshing = null; });
     return this.refreshing;
   }
-  private async reconcile() {
-    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+  private async reconcile(prepared?: PluginCatalog) {
+    const catalog = prepared ?? await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(p => p.meta.exports?.[EXPORT]);
     this.problems = [...catalog.problems];
     const wanted = new Set(owners.map(p => p.key));
