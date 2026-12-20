@@ -1,7 +1,42 @@
 #pragma once
 // Included only in the native regression runner, never the processor fixture.
+#include <array>
+#include <cstddef>
 #include <memory>
 #include <string_view>
+#include <vector>
+
+// A job's active count can reach zero while a terminated process still holds its image.
+class FixtureProcesses {
+  static constexpr DWORD capacity = MAXIMUM_WAIT_OBJECTS;
+  using ProcessHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+  std::vector<ProcessHandle> processes;
+ public:
+  FixtureProcesses(const PackagedMesh& run, DWORD minimum) {
+    const auto job = run.jobForTest();
+    struct JobProcesses { DWORD assigned, listed; ULONG_PTR pids[capacity]; } ids{};
+    static_assert(offsetof(JobProcesses, pids) == offsetof(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList));
+    require(job != nullptr, "Fixture process snapshot requires its own job");
+    if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, &ids, sizeof(ids), nullptr))
+      throw std::system_error(GetLastError(), std::system_category(), "Query fixture job process IDs");
+    if (ids.listed < minimum || ids.listed != ids.assigned)
+      throw std::runtime_error("Fixture job expected at least " + std::to_string(minimum) + " processes, listed " +
+                               std::to_string(ids.listed) + " of " + std::to_string(ids.assigned));
+    processes.reserve(ids.listed);
+    for (DWORD i = 0; i < ids.listed; ++i) {
+      ProcessHandle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(ids.pids[i])), CloseHandle);
+      BOOL owned = FALSE;
+      require(process && IsProcessInJob(process.get(), job, &owned) && owned, "Fixture process must belong to its job");
+      processes.push_back(std::move(process));
+    }
+  }
+  void waitForExit() const {
+    std::array<HANDLE, capacity> handles{};
+    for (size_t i = 0; i < processes.size(); ++i) handles[i] = processes[i].get();
+    require(WaitForMultipleObjects(DWORD(processes.size()), handles.data(), TRUE, 5000) == WAIT_OBJECT_0,
+            "Fixture process tree must exit before its images are removed");
+  }
+};
 
 inline void awaitMesh(const std::function<bool()>& condition, const char* message) {
   const auto end = GetTickCount64() + 15000;
@@ -76,7 +111,9 @@ inline void launchTests(const fs::path& root, const fs::path& binaries) {
     } while (GetTickCount64() - began < 2200);
     probe.release = true;
     awaitMesh([&] { return probe.run->status() == "Ready"; }, "Released host launch must become Ready");
+    const FixtureProcesses processes(*probe.run, 3);
     require(probe.run->stop(), "Released host launch tree must drain");
+    processes.waitForExit();
   }
   for (const char* stage : {"reserved", "created", "bootstrap"}) for (bool expire : {false, true}) {
     LaunchProbe probe(stage); const auto descriptor = probe.run->start(root, meshSelection);
@@ -107,12 +144,14 @@ inline void launchTests(const fs::path& root, const fs::path& binaries) {
     WorkerBarrier barrier(stage); LaunchProbe probe("unused"); auto descriptor = probe.run->start(root, meshSelection); int code;
     request(descriptor, L"/connect", meshHello(), &code);
     awaitMesh([&] { return WaitForSingleObject(barrier.entered, 0) == WAIT_OBJECT_0; }, "Supervisor worker barrier must be reached");
+    const FixtureProcesses processes(*probe.run, std::wstring_view(stage) == L"worker-create" ? 1 : 2);
     probe.clock += 999; request(descriptor, L"/connect", meshHello(), &code); Sleep(60);
     require(probe.run->status() == "Preparing", "Worker creation alone cannot claim Ready");
     probe.clock += 2;
     awaitMesh([&] { return probe.run->status().find("Skeleton fallback") == 0; }, "Delayed worker must spend preparation allowance");
     require(probe.run->measurements()["timeoutCause"] == "preparation" && probe.run->measurements()["preparationMs"] == 1001, "Stalled supervisor worker must attribute preparation expiry");
     SetEvent(barrier.release); require(probe.run->stop(), "Expired worker generation and descendants must drain");
+    processes.waitForExit();
   }
   fs::remove_all(root);
   std::cout << "PASS stalled host connect/heartbeat/status, Stop retirement, cancelled late spawn, worker-create/resume and owned drain\n";
