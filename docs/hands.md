@@ -49,7 +49,7 @@ on bypass, stale/empty input, reset and Stop; it is not shown for retained repla
 The sliders-style Presets icon appears on Setup, Transform, Display and Mesh, but not Log. It opens the shared preset menu used by Debug, with a compact inline name editor and Apply/Cancel icons. The menu lists added presets, not the permanent base settings. Presets can be dragged into order (or moved with Alt+Up/Down); the first listed preset is the implicit app default. The base settings remain editable and cannot be renamed or deleted. Add preset copies the selected values and selects the copy. Right-click a
 named preset to Rename, Duplicate or Delete. A rename keeps its stable id.
 Reset to defaults resets Transform, Display and the chosen Mesh layer's settings, retaining its provider and layer.
-Idle edits stay in the selected preset, which remains checked at the right edge, matching standard dropdowns. Preset management is unavailable while driving an app, so tuning cannot accidentally modify a preset. The empty Mesh tab reads “No plugins installed.” Presets saved by older versions in this browser are
+Editing or resetting a named preset works in Custom; the named preset keeps its saved values until **Save preset…** is used. A selected named preset has a check at the right edge. Preset management is unavailable while driving an app, so tuning cannot accidentally modify a preset. The empty Mesh tab reads “No plugins installed.” Presets saved by older versions in this browser are
 imported once into the workspace; successful import removes the browser copy, and duplicate names get a number.
 Other browsers connected to the same workspace see the same presets and selection.
 
