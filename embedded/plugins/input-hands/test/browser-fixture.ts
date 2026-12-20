@@ -3,17 +3,22 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
-export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
+type BrowserTarget = { type: string; url: string; webSocketDebuggerUrl?: string };
+type Browser = { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any> };
+
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(t: any, run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
+export async function withBrowser(t: TestContext, url: string, ready: string, run: (browser: Browser) => Promise<void>) {
   const profile = await temporaryDirectory(t, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Start the real page in Chrome's initial tab so the first renderer navigation shares the cold-start budget.
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, url), { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
@@ -25,10 +30,16 @@ export async function withBrowser(t: any, run: (browser: { send(method: string, 
       state: () => ({ error: launchError, exitCode: processHandle.exitCode, signalCode: processHandle.signalCode }),
       stderr: () => stderr.toString('utf8'),
     });
-    const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
-    assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
-    const target = await response.json() as { webSocketDebuggerUrl: string };
-    socket = new WebSocket(target.webSocketDebuggerUrl);
+    const targetPhase = `initial browser target for ${url}`;
+    let debuggerUrl: string | undefined;
+    while (!debuggerUrl) {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(startup.remaining(targetPhase)) });
+      assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
+      const targets = await response.json() as BrowserTarget[];
+      debuggerUrl = targets.find(target => target.type === 'page' && target.url === url)?.webSocketDebuggerUrl;
+      if (!debuggerUrl) await delay(Math.min(100, startup.remaining(targetPhase)));
+    }
+    socket = new WebSocket(debuggerUrl);
     await new Promise<void>((resolve, reject) => {
       const clear = () => { clearTimeout(timer); socket!.removeEventListener('open', opened); socket!.removeEventListener('error', failed); socket!.removeEventListener('close', closed); };
       const opened = () => { clear(); resolve(); };
@@ -64,17 +75,13 @@ export async function withBrowser(t: any, run: (browser: { send(method: string, 
       assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
-    const navigate = async (url: string, ready: string, { loading = false } = {}) => {
-      await evaluate('window.__fixturePreviousDocument = true');
-      await send('Page.navigate', { url });
-      for (let i = 0; i < 100; i++) { if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready})`)) return; await sleep(100); }
-      assert.fail(`Page not ready: ${url}`);
-    };
-    await send('Page.enable');
-    await send('Page.bringToFront');
-    startup.remaining('initial CDP readiness');
+    const pagePhase = `page readiness for ${url}`;
+    while (!await evaluate(`location.href === ${JSON.stringify(url)} && !document.body?.classList.contains('workspace-pending') && !document.querySelector('[data-page-pending]') && (${ready})`)) {
+      await delay(Math.min(100, startup.remaining(pagePhase)));
+    }
+    startup.remaining(pagePhase);
     started = true;
-    await run({ send, evaluate, navigate });
+    await run({ send, evaluate });
     closing = true;
     await send('Browser.close');
   } finally {
