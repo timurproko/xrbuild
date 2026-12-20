@@ -5,7 +5,7 @@ type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase:
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null };
 type Section = { name: string; index: number; rows: ProjectRow[] };
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
-export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onCreateManifest: (id: string) => void };
+export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onCreateManifest: (id: string) => void; onSectionRename: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionMenu: (index: number, event: MouseEvent<HTMLHeadingElement>) => void };
 
 function Empty({ text }: { text: string }) {
   return <div className="empty-note xrb-sidebar-list-empty ">{text}</div>;
@@ -24,7 +24,7 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
 
 function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {
   return <section className="xrb-sidebar-list-section sec" data-sec={section.index}>
-    <h2 className="xrb-sidebar-list-label sec-head" data-tooltip="Double-click to rename"><span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span></h2>
+    <h2 className="xrb-sidebar-list-label sec-head" data-tooltip="Double-click to rename" onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}><span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span></h2>
     <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
   </section>;
 }

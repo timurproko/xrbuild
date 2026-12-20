@@ -990,6 +990,7 @@ function renderProjects() {
     body, problems: state.projectProblems, add, onNewProject: action(newProject),
     actions: {
       onSelect: selectProject, onMenu: showProjectMenu,
+      onSectionRename: action(renameSection), onSectionMenu: showSectionMenu,
       onCreateManifest: action(async (id) => {
         const project = await api('POST', '/api/projects/create', { id });
         state.selected = project.id;
@@ -1083,45 +1084,43 @@ function editName(container, value) {
   });
 }
 
-function wireSections(nav) {
-  const taken = (name, except = -1) => state.layout.sections.some((s, i) => i !== except && s.name.toLowerCase() === name.toLowerCase());
+const sectionNameTaken = (name, except = -1) => state.layout.sections.some((s, i) => i !== except && s.name.toLowerCase() === name.toLowerCase());
 
-  nav.querySelectorAll('.sec-head').forEach((h) => h.addEventListener('dblclick', action(async (e) => {
-    if (state.renaming) return;
-    const index = Number(h.closest('.sec').dataset.sec);
-    if (index < 0) {
-      // Naming "Unsorted" turns it into a real section holding the projects it shows now.
-      const name = (await editName(h, ''))?.toLowerCase();  // section folders are lower case
-      if (!name || taken(name)) { if (name) await ask({ title: 'Section exists', message: `There is already a section named "${name}".`, cancel: null }); return renderProjects(); }
-      const placed = new Set(state.layout.sections.flatMap((s) => s.items));
-      const l = cloneLayout();
-      l.sections.push({ name, items: state.projects.map((p) => p.id).filter((id) => !placed.has(id)) });
-      return saveLayout(l);
-    }
-    const name = (await editName(h, state.layout.sections[index].name))?.toLowerCase();
-    if (!name || name === state.layout.sections[index].name || taken(name, index)) return renderProjects();
+async function renameSection(index, e) {
+  const h = e.currentTarget;
+  if (state.renaming) return;
+  if (index < 0) {
+    // Naming "Unsorted" turns it into a real section holding the projects it shows now.
+    const name = (await editName(h, ''))?.toLowerCase();  // section folders are lower case
+    if (!name || sectionNameTaken(name)) { if (name) await ask({ title: 'Section exists', message: `There is already a section named "${name}".`, cancel: null }); return renderProjects(); }
+    const placed = new Set(state.layout.sections.flatMap((s) => s.items));
     const l = cloneLayout();
-    // A rename, not a new section: the server renames the folder with everything in it.
-    l.sections[index].from = l.sections[index].name;
-    l.sections[index].name = name;
-    await saveLayout(l);
-  })));
+    l.sections.push({ name, items: state.projects.map((p) => p.id).filter((id) => !placed.has(id)) });
+    return saveLayout(l);
+  }
+  const name = (await editName(h, state.layout.sections[index].name))?.toLowerCase();
+  if (!name || name === state.layout.sections[index].name || sectionNameTaken(name, index)) return renderProjects();
+  const l = cloneLayout();
+  // A rename, not a new section: the server renames the folder with everything in it.
+  l.sections[index].from = l.sections[index].name;
+  l.sections[index].name = name;
+  await saveLayout(l);
+}
 
-  // Right-click a section heading: move it up or down, or rename it. Unsorted stays last.
-  nav.querySelectorAll('.sec-head').forEach((h) => h.addEventListener('contextmenu', (e) => {
-    if (state.renaming) return;
-    const index = Number(h.closest('.sec').dataset.sec);
-    e.preventDefault();
-    closeMenu();
-    const menu = $('#sec-menu');
-    menu.dataset.sec = String(index);
-    const visible = visibleSectionIndices(), position = visible.indexOf(index);
-    menu.querySelector('[data-act="up"]').hidden = position <= 0;
-    menu.querySelector('[data-act="down"]').hidden = position < 0 || position >= visible.length - 1;
-    menu.querySelector('[data-act="delete"]').hidden = index < 0;  // Unsorted is not a section to delete
-    placeMenu(menu, e.clientX, e.clientY);
-  }));
+function showSectionMenu(index, e) {
+  if (state.renaming) return;
+  e.preventDefault();
+  closeMenu();
+  const menu = $('#sec-menu');
+  menu.dataset.sec = String(index);
+  const visible = visibleSectionIndices(), position = visible.indexOf(index);
+  menu.querySelector('[data-act="up"]').hidden = position <= 0;
+  menu.querySelector('[data-act="down"]').hidden = position < 0 || position >= visible.length - 1;
+  menu.querySelector('[data-act="delete"]').hidden = index < 0;  // Unsorted is not a section to delete
+  placeMenu(menu, e.clientX, e.clientY);
+}
 
+function wireSections(nav) {
   // Drag a live project onto a section (end of it) or onto another project (before/after it).
   const clearMarks = () => nav.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
   const target = (e) => {
