@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
+import {serveStatic} from '../src/http.ts';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
@@ -14,7 +16,7 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
   const port=await freePort(),panel=createServer({repo,workspace,port});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
   onTeardown(t,()=>panel.close());
-  await withBrowser(async({navigate,evaluate})=>{
+  await withBrowser(async({send,navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
     const items=`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;
     for(const page of ['/','/hands/']){
@@ -22,16 +24,16 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
       assert.deepEqual((await evaluate(items)).map((item:string)=>item.split(':')[0]),['restart','rebuild','update'],`${page}: in order`);
       assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #host-rebuild, #panel-restart, #panel-update')`),false,`${page}: not in the header or the menu`);
     }
-    // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
-    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
-    // Needed states come from the status routes; stand in for them and refresh.
-    await evaluate(`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+    // Needed states come from the status routes. Stand in for them before the page loads: a read of the real routes still in
+    // flight would land after the states this test sets and undo them.
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
       if(route==='/api/panel')return Promise.resolve(Response.json({outdated:false}));
       if(route==='/api/host')return Promise.resolve(Response.json({exists:true,outdated:true,newestSource:'native/host/src/main.cpp'}));
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
-      return original(url,init);};document.xrbStatusBar.refresh();}`);
-    // (A status read already in flight from before the stand-in may land late: read again until the stand-in wins.)
-    await until(`(void document.xrbStatusBar.refresh(), ${items}.join()==='restart:false,rebuild:true,update:true')`);
+      return original(url,init);};}`});
+    // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
+    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
+    await until(`${items}.join()==='restart:false,rebuild:true,update:true'`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),'Host sources changed','a short reason shows on hover');
     const state = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
@@ -55,8 +57,8 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false,disabled:null});document.body.click()`);
     assert.equal(await evaluate(`document.querySelector('.xrb-status-more-menu').hidden`), true, 'a click outside closes the menu');
     assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
-    // The bar's top line stays visible: the page's bottom fade ends above the border instead of painting over it.
-    assert.deepEqual(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),style=getComputedStyle(bar),fade=getComputedStyle(bar,'::before');return [style.borderTopWidth,style.borderTopStyle,parseFloat(fade.bottom)>=bar.offsetHeight]})()`), ['1px', 'solid', true]);
+    // The bar keeps its top line. Where the page fade covers it, the fade draws the same line (its own test below).
+    assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.xrb-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
     // Local Restart takes priority over both Rebuild and Update.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'a needed Restart shows alone, enabled');
@@ -131,5 +133,29 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     await evaluate(`window.fetch=window.__fetch0`);
     // Shared by every mount: releasing one mount keeps the bar for the others.
     assert.equal(await evaluate(`import('/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.xrb-status-bar').length;})`),1,'one bar, still there');
+  });
+});
+
+// Reported on a display at 187.5%: a part-row of page content showed along the status bar's top line. The fade above the bar
+// ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
+test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const ui=path.resolve(import.meta.dirname,'../ui');
+  const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system.css"></head><body class="xrb-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="xrb-status-bar"></footer></body></html>`;
+  const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('content-type','text/html');res.end(html);}else {try{serveStatic(res,ui,req.url!);}catch{res.writeHead(404);res.end();}}});
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as {port:number}).port;
+  t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  await withBrowser(async({send,navigate,evaluate})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1400,height:600,deviceScaleFactor:1,mobile:false});
+    await navigate(`http://127.0.0.1:${port}/`,`!!document.querySelector('.xrb-status-bar')&&getComputedStyle(document.querySelector('.xrb-status-bar')).position==='fixed'`);
+    // The fade is placed against the bar's padding box, which starts below the line and ends at the bar's bottom.
+    const bar=JSON.parse(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),top=bar.getBoundingClientRect().top,fade=getComputedStyle(bar,'::before');
+      const probe=document.body.appendChild(document.createElement('i'));probe.style.color='var(--line)';const line=getComputedStyle(probe).color;probe.remove();
+      return JSON.stringify({lineTop:top,lineBottom:top+bar.clientTop,fadeBottom:top+bar.clientTop+bar.clientHeight-parseFloat(fade.bottom),line:line.match(/\\d+/g).map(Number)});})()`));
+    assert.ok(bar.fadeBottom>=bar.lineBottom,`the fade reaches down over the whole status bar line, leaving no row of page content between them ${JSON.stringify(bar)}`);
+    const {data}=await send('Page.captureScreenshot',{format:'png',clip:{x:100,y:bar.lineTop,width:400,height:1,scale:1}});
+    const off=await evaluate(`(async()=>{const bitmap=await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob());
+      const context=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d');context.drawImage(bitmap,0,0);const pixels=context.getImageData(0,0,bitmap.width,bitmap.height).data,line=${JSON.stringify(bar.line)};
+      let off=0;for(let i=0;i<pixels.length;i+=4)for(let k=0;k<3;k++)off=Math.max(off,Math.abs(pixels[i+k]-line[k]));return off;})()`);
+    assert.ok(off<=2,`the status bar line still shows in the line colour over the white page (largest channel difference ${off})`);
   });
 });
