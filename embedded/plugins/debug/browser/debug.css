@@ -28,7 +28,7 @@
 .debug-board-empty { grid-column: 1 / -1; }
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
-.debug-library { display: grid; gap: var(--xrb-card-gap, 16px); }
+.debug-panel > .debug-library { display: grid; gap: var(--xrb-space-stack); padding-top: var(--xrb-space-stack); }
 .debug-library-group { display: grid; gap: 8px; }
 /* At rest each widget is an outlined tile like + New project, so it reads as something to drag onto the board. */
 .debug-widget-item { width: 100%; min-height: 38px; padding: 7px 12px 7px 10px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }
