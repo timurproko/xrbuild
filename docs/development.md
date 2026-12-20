@@ -630,13 +630,14 @@ Some things stay on purpose:
 - A destination tracked by Git, or in a checkout Git cannot read, is never replaced.
 - The core's `.cache/native-deps` downloads keep their own owner.
 
-On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
-visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
-same hidden, cancellable process runner. Updating launcher code requires a clean Quit and relaunch of the wrapper;
-a normal in-panel Restart intentionally replaces only its serving child and keeps the snapshot lease.
+On Windows, the launcher starts the panel front and its serving workers hidden without creating a new visible
+console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the same
+hidden, cancellable process runner. A normal in-panel Restart replaces the serving worker while the front and wrapper
+keep the snapshot lease. If the front's loaded files change, the front exits with code 75 and the wrapper starts a fresh
+front under the same lease. Changes to the wrapper itself require Quit and a fresh launch.
 
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
-then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
+then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and replaces the serving worker.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
 An explicit Restart follows a responsive snapshot preparer's real named step (shown on the status-bar
 label's hover) even if initial provisioning takes longer than 30 seconds. Only an explicit preparation failure or a
@@ -647,22 +648,32 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 No restart opens a dialog. Every path (status-bar Restart, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). The page stays visible,
-scrollable and readable; Run, Build, Publish, Update, Rebuild and saves wait, disabled with a tooltip, and a write the
-page would send meanwhile is refused, never queued. A restart that fails or takes over 30 s turns the label into the
-Restart failed notice with Restart and Close.
+**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). During warm preparation the old
+panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
+readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
+30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
 
-`/api/ping` carries `ready` (true once the first plugin discovery after start settled; a ping starts it) and `uiRevision`
+`/api/ping` carries `ready` (true once plugin discovery has settled; a warm worker reuses its prepared discovery, while a ping starts the first check if needed) and `uiRevision`
 (a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
 outside it, `src/ui-revision.ts`).
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
-keeps its document, opens its event stream again and reads its data again (`ui/panel-swap.js`). Otherwise, and always
+keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
 typed but not saved) to `sessionStorage`, reloads, and restores it once the startup reads settle (`page-loading.js`).
-A restart that would stop a running app still asks first. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
-workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
+A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards
+HTTP, event streams and WebSocket upgrades to a private worker, preserving the public Host and Origin checks. A
+replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
+requests and drains admitted requests before the old worker rechecks activity, closes its services and exits. Only then
+does the replacement activate. If preparation fails, the old worker stays available and the page shows a failure
+notice. Confirmed runtime-file work stops at a safe commit boundary before preparation starts. Restart is accepted
+while an in-place package install or plugin setup runs, but preparation starts by itself only after setup finishes.
+The old panel continues serving, including project settings saves that do not change replacement inputs. Other confirmed
+work and live hand sessions stop at the switch; ordinary work started afterward delays transfer until it ends or a later
+Restart confirms it. When a loaded front file changes, Restart closes the front and performs a full restart to load
+the changed code. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning
+or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
@@ -679,7 +690,7 @@ Private copies/binaries stay ignored and must never be committed or exported as 
 
 Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
 recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
-only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, installers and
+only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
 status bar explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
 its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
@@ -763,7 +774,8 @@ Its header comment lists the cases, options and output format; speed changes com
 `XRB_REBUILD_SCOPE=units` to measure the development panel's per-package fingerprints; the header names the scope. It runs
 plain Rebuild's recipe (the native step only when it is outdated), including the panel's in-place `plugin services
 reload` after application components, and once per run times a `panel restart` (a new panel process until its first
-`/api/panel` answer; `XRB_BENCH_RESTART=0` skips it), the cost that reload saves; the measured results of each speed change are in
+`/api/panel` answer) and a warm handoff gap (last old ping to first replacement ping, with failed probes counted).
+`XRB_BENCH_RESTART=0` skips both; the measured results of each speed change are in
 its OpenSpec design file.
 
 ### Development reload of the panel UI

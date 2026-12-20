@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { effectiveSettings, type SettingValue } from './plugin-manager.ts';
-import { containedModule, containedPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
+import { containedModule, containedPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
@@ -267,7 +267,11 @@ function isPublisher(value: unknown): value is Publisher {
   return typeof p.validate === 'function' && typeof p.status === 'function' && typeof p.publish === 'function' && typeof p.unpublish === 'function';
 }
 export async function discoverPublishers(workspace: string, core?: string): Promise<PublisherDiscovery> {
-  const catalog = await resolvePluginCatalog(workspace, core);
+  return discoverPublishersWithCatalog(workspace, core);
+}
+
+export async function discoverPublishersWithCatalog(workspace: string, core: string | undefined, prepared?: PluginCatalog): Promise<PublisherDiscovery> {
+  const catalog = prepared ?? await resolvePluginCatalog(workspace, core);
   const found: PublisherDiscovery['found'] = [], problems = [...catalog.problems], prefs = catalog.prefs;
   const candidates = (await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ plugin, dir }))))).flat();
   const conflicts = new Set<string>();

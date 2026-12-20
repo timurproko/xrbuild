@@ -48,7 +48,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // never holds such a backup and every other input is copied as before, so built output cannot differ.
 // plugin-manager.ts retries only the final preference-file rename on Windows. The saved bytes, build inputs and commands
 // are unchanged, so existing build receipts remain valid.
-const RECORDED = { recipe: 1, files: '6f2d2b04bbb84396e755ad75498a12ffcad052941049ab73a7617c8313906810' };
+// Warm handoff checks cancellation before committing preferences and component receipts and keeps the
+// last service runtime on cancellation. Successful builds use the same inputs, commands and output.
+const RECORDED = { recipe: 1, files: '279b81ed77aec40df225bef31ff81885265340df3d4e206d1953717d98566924' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

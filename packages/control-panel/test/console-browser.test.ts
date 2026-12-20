@@ -107,10 +107,11 @@ test('the console opens from the status bar on every page, resizes, closes with 
       assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
-    // A needed (coloured) item and the open console item react to hover in their own colour.
+    // Install the status fixture before startup so an earlier live response cannot overwrite Restart.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};
+    }` });
     await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
-    // The panel's status routes say Restart is needed (stand in for them, as the status bar test does).
-    await evaluate(`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};}`);
     await evaluate(`document.xrbStatusBar.refresh()`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.needed==='true'`);
     const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
@@ -294,21 +295,20 @@ test('each console tab scrolls as one full-width container down to its last item
 test('the open console shrinks the workspace scrollport without adding an outer page scrollbar', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const until = async (js: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(js); };
+    const until = async (js: string, message = js) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(message); };
     const noOuterScroll = `document.scrollingElement.scrollHeight<=innerHeight+1 && document.scrollingElement.scrollTop===0 &&
       ![...document.querySelectorAll('.xrb-scrollbar-y:not([hidden])')].some(b=>b.getAttribute('aria-controls')===document.scrollingElement.id)`;
     const workspace = `document.querySelector('body > .xrb-workspace-layout:not([hidden]), body > #hands-app > .xrb-workspace-layout:not([hidden])')`;
     for (const [width, height] of [[1440, 900], [850, 740]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {
-        await navigate(new URL(route, panel.url).href, ready, { loading: true });
+        await navigate(new URL(route, panel.url).href, `${ready} && !!${workspace} && !!document.querySelector('link[data-xrb-console-layout]')?.sheet`);
         await evaluate(`document.xrbConsole.show('debug')`);
         for (const [key, drawerHeight] of [['End', 160], ['Home', Math.round(height * .7)]] as const) {
           await evaluate(`document.querySelector('.xrb-console-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
-          await sleep(100);
-          assert.ok(await evaluate(`(()=>{const m=${workspace}.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();
-            return Math.abs(m.bottom-d.top)<=1 && Math.round(d.height)===${drawerHeight} && (${noOuterScroll})})()`),
-            `${route} at ${width}x${height}: ${drawerHeight}px drawer leaves only the workspace scrollport above it`);
+          const layout = `(()=>{const m=${workspace}?.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();
+            return !!m && Math.abs(m.bottom-d.top)<=1 && Math.round(d.height)===${drawerHeight} && (${noOuterScroll})})()`;
+          await until(layout, `${route} at ${width}x${height}: ${drawerHeight}px drawer leaves only the workspace scrollport above it`);
         }
         await evaluate(`document.xrbConsole.hide()`);
         assert.equal(await evaluate(`getComputedStyle(document.body).paddingBottom`), '30px', 'closing restores only the status-bar reserve');

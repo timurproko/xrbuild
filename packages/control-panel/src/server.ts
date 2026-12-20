@@ -3,9 +3,9 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { uiRevision } from './ui-revision.ts';
+import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
+export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
-import { useDevelopmentIdentityStore } from './plugin-service.ts';
-import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -43,8 +43,6 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
-import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
-import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -74,7 +72,6 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 
 export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
-const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -133,6 +130,7 @@ export interface ServerOptions {
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
   port?: number;
+  frontPid?: number;
   workspaceKind?: WorkspaceKind;
   /** Expose developer-only navigation for this process's explicit launch mode. */
   developerMode?: boolean;
@@ -376,7 +374,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
   }
   let server: http.Server;
-  let closing = false, activeMutations = 0;
+  let closing = false;
+  const activeMutations = new Set<IncomingMessage>();
   const discoveryReaders = new Set<ServerResponse>();
   async function waitForPluginRead(res: ServerResponse, options?: Parameters<Panel['readPluginServices']>[0]) {
     if (res.destroyed) return null;
@@ -387,9 +386,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     try { return await Promise.race([panel.readPluginServices(options), closed]); }
     finally { discoveryReaders.delete(res); res.off('close', disconnect); }
   }
-  panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork() || panel.extensions.busy;
+  panel.restartActivities = () => [...activeMutations, ...managedTools.pendingActivities()];
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
-  panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
+  panel.onPluginSourcesInvalidated = () => managedTools.invalidatePluginRuntimes();
+  panel.onPluginSourcesChanged = async () => { await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;
@@ -497,7 +497,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      if (await debugTools.handle(req, res)) {
+      if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
         // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
         if (method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets') && res.statusCode >= 200 && res.statusCode < 300) panel.runSettings.debugLibraryChanged();
         return;
@@ -675,7 +675,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId, updateActivation: panel.updateActivation(),
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
       ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
@@ -1086,7 +1086,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
 
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
-    if (mutation) activeMutations++;
+    if (mutation) activeMutations.add(req);
     const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
@@ -1106,7 +1106,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
-    }).finally(() => { if (mutation) activeMutations--; });
+    }).finally(() => { if (mutation) activeMutations.delete(req); });
   });
   let retirement: Promise<void> | null = null;
   server.once('listening', () => {
@@ -1119,6 +1119,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   function closeServer(): Promise<void> {
     return closeWork ??= (async () => {
       closing = true;
+      panel.beginDisposal();
       assetWatcher?.close();
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1202,8 +1203,19 @@ export function findStaleShortcutPanel(port: number, marker: ShortcutLaunch, ser
   });
 }
 
-function stopStaleShortcutPanel(pid: number): Promise<void> {
-  return new Promise((resolve) => execFile('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true }, () => resolve()));
+function stopStaleShortcutPanel(pid: number, port: number, marker: ShortcutLaunch, serverPath: string): Promise<void> {
+  const patterns = shortcutRecoveryPatterns(marker);
+  const script = [
+    "$ErrorActionPreference='Stop';",
+    `$listener = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue); if ($listener.Count -ne 1 -or $listener[0].OwningProcess -ne ${pid}) { exit 3 };`,
+    `$process = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; $server = ${powerShellString(serverPath)}; $marker = ${powerShellString(patterns.marker)}; $legacy = ${powerShellString(patterns.legacy ?? '')};`,
+    'if (!$process.CommandLine -or !$process.CommandLine.Contains($server) -or !([regex]::IsMatch($process.CommandLine, $marker) -or ($legacy -and [regex]::IsMatch($process.CommandLine, $legacy)))) { exit 3 };',
+    `$workers = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${pid}' | Where-Object { $_.Name -ieq 'node.exe' -and $_.CommandLine -match '(?i)(?:^|[\\s"\\\\/])panel-worker\\.ts(?:["\\s]|$)' });`,
+    '$owned = @($workers | ForEach-Object { try { [Diagnostics.Process]::GetProcessById($_.ProcessId) } catch {} });',
+    `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue;`,
+    'foreach ($worker in $owned) { try { if (!$worker.HasExited) { $worker.Kill() }; if (!$worker.WaitForExit(5000)) { exit 4 } } catch { if (!$worker.HasExited) { exit 4 } } }; exit 0',
+  ].join(' ');
+  return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, error => error ? reject(error) : resolve()));
 }
 
 /** Stops a verified stale shortcut panel and waits until its loopback port is free. */
@@ -1211,7 +1223,7 @@ export async function recoverStaleShortcutPanel(port: number, options: ShortcutR
   const serverPath = options.serverPath ?? path.resolve(process.argv[1] ?? '');
   const pid = await (options.find ?? findStaleShortcutPanel)(port, options.marker, serverPath);
   if (!pid) return false;
-  await (options.stop ?? stopStaleShortcutPanel)(pid);
+  try { if (options.stop) await options.stop(pid); else await stopStaleShortcutPanel(pid, port, options.marker, serverPath); } catch { return false; }
   const inspect = options.probe ?? probePanel;
   const until = Date.now() + (options.timeoutMs ?? 5_000);
   while (Date.now() < until) {
@@ -1237,28 +1249,18 @@ export function openBrowser(url: string): void {
   spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
-/** Starts a detached Node process with CREATE_NO_WINDOW on Windows. */
-export function hiddenNodeInvocation(argv = process.argv.slice(1), cwd = process.cwd(), execPath = process.execPath, env = process.env) {
-  return { command: execPath, args: argv.filter((arg) => arg !== '--open'),
-    options: { cwd, env, detached: true, stdio: 'ignore' as const, windowsHide: true } };
-}
-
-/** WScript starts the console-subsystem Node process with window style 0, avoiding terminal flashes. */
-export function silentRestartInvocation(argv = process.argv.slice(1), cwd = process.cwd(), execPath = process.execPath, env = process.env) {
-  return { command: 'wscript.exe', args: [RESTART_SILENT, cwd, execPath, ...argv.filter((arg) => arg !== '--open')],
-    options: { cwd, env, detached: true, stdio: 'ignore' as const, windowsHide: true } };
-}
+export { hiddenNodeInvocation } from './panel-front-lifecycle.ts';
 
 /**
  * Single-instance start (design D2): when a panel already answers on the port, only open the
  * browser on it; when another program holds the port, give up with a message.
  */
-export async function launch(opts: { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void }): Promise<
-  { result: 'started'; server: PanelServer } | { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null }
-> {
+type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void };
+type LaunchRefusal = { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null };
+
+async function existingLaunch(opts: LaunchOptions, selectedProjects: string): Promise<LaunchRefusal | null> {
   const browser = opts.browser ?? openBrowser;
   const url = `http://127.0.0.1:${opts.port}/`;
-  const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   let found = await probePanel(opts.port);
   if (found.state === 'other' && opts.shortcutRecovery) {
     if (await recoverStaleShortcutPanel(opts.port, { ...opts.shortcutRecovery, probe: probePanel })) {
@@ -1285,6 +1287,15 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     log(`[panel] port ${opts.port} is used by another program; set XRB_PANEL_PORT to use another port`);
     return { result: 'port-taken', server: null };
   }
+  return null;
+}
+
+export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; server: PanelServer } | LaunchRefusal> {
+  const browser = opts.browser ?? openBrowser;
+  const url = `http://127.0.0.1:${opts.port}/`;
+  const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
+  const existing = await existingLaunch(opts, selectedProjects);
+  if (existing) return existing;
   const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
@@ -1301,6 +1312,18 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
   void s.panel.refreshEmbeddedWorkingCopies('after start');
   if (opts.open) browser(url);
   return { result: 'started', server: s };
+}
+
+async function launchFront(opts: LaunchOptions) {
+  const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
+  const existing = await existingLaunch(opts, projects);
+  if (existing) return existing;
+  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  await supervisor.start();
+  const url = `http://127.0.0.1:${opts.port}/`;
+  log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
+  if (opts.open) (opts.browser ?? openBrowser)(url);
+  return { result: 'started' as const, supervisor };
 }
 
 async function main(): Promise<void> {
@@ -1328,13 +1351,8 @@ async function main(): Promise<void> {
   const port = selection?.port ?? panelPort(explicitWorkspace, process.env, explicitProjects ?? process.env.XRB_PROJECTS_HOME);
   const workspaceKind: WorkspaceKind = selection?.kind ?? (explicitWorkspace ? 'repository' : 'user');
   openLog((await probe(port)) === 'free');
-  // A development child gets the development signing store its wrapper bound into the sandbox receipt; a problem is
-  // kept as an unavailable reference so signing refuses instead of writing identities into the disposable sandbox.
-  const identityStore = await issueDevelopmentIdentityStore(process.env);
-  if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
-  useDevelopmentIdentityStore(identityStore);
   if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
-  const r = await launch({
+  const r = await launchFront({
     port,
     open: process.argv.includes('--open'),
     workspace,
@@ -1345,34 +1363,8 @@ async function main(): Promise<void> {
     shortcutRecovery: shortcutLaunch ? { marker: shortcutLaunch } : undefined,
   });
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
-  if (r.server) {
-    const s = r.server;
-    // Bounded retention of this workspace's generated output: once after readiness when idle, after each producer
-    // commit and on the last reader lease release. Its results go to the cleanup ledger; it never delays the panel.
-    configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: s.panel.repo, workspace: s.panel.workspace, projects, log });
-    void scheduleOutputRetention({ kind: 'startup-idle' });
-    if (process.env.XRB_DEV_SNAPSHOT) {
-      // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
-      const stop = () => { void s.close().then(() => process.exit(0)); };
-      process.on('SIGINT', stop);
-      process.on('SIGTERM', stop);
-    }
-    s.panel.onQuit = () => {
-      void s.close().then(() => {
-        log('[panel] stopped');
-        process.exit(0);
-      });
-    };
-    s.panel.onRestart = () => {
-      void s.close().then(() => {
-        log('[panel] restarting');
-        // The development wrapper restarts the child while retaining its snapshot lease.
-        if (process.env.XRB_DEV_SNAPSHOT) process.exit(75);
-        const restart = silentRestartInvocation();
-        spawn(restart.command, restart.args, restart.options).unref();
-        process.exit(0);
-      });
-    };
+  if (r.result === 'started') {
+    handleFrontLifetime(r.supervisor);
   }
 }
 

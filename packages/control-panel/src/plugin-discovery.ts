@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { resolvePluginCatalog, pluginEnabled, pluginPackageDirs, containedPath } from './extension-catalog.ts';
+import { resolvePluginCatalog, pluginEnabled, pluginPackageDirs, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { pluginPrefsRevision } from './plugin-manager.ts';
 import { metadataText } from './embedded-inputs.ts';
 import { embeddedServiceRuntime } from './service-artifacts.ts';
@@ -23,7 +23,7 @@ async function installedDependencies(dir: string, pkg: any): Promise<string> {
   return state.join('|');
 }
 
-export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null }
+export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; catalog?: PluginCatalog }
 export async function pluginDiscoverySnapshot(core: string, workspace: string, stage: (name: string) => void = () => {}): Promise<DiscoverySnapshot> {
   stage('catalog');
   const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
@@ -87,5 +87,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem };
+  return { revision: hash.digest('hex'), code, roots, problem, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
 }

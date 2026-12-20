@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
+import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
@@ -317,7 +317,11 @@ export function targetOf(p: Packager): BuildTarget {
 
 /** Finds and loads every declared packager. A module exports the contract as `packager` (or default). */
 export async function discoverPackagers(repo: string, workspace: string): Promise<PackagerDiscovery> {
-  const catalog = await resolvePluginCatalog(workspace, repo);
+  return discoverPackagersWithCatalog(repo, workspace);
+}
+
+export async function discoverPackagersWithCatalog(repo: string, workspace: string, prepared?: PluginCatalog): Promise<PackagerDiscovery> {
+  const catalog = prepared ?? await resolvePluginCatalog(workspace, repo);
   const found: FoundPackager[] = [], problems = [...catalog.problems];
   const packages = path.join(repo, 'packages');
   const coreDirs = existsSync(packages) ? readdirSync(packages, { withFileTypes: true }).filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== 'node_modules').map(entry => path.join(packages, entry.name)) : [];

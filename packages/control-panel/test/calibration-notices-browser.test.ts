@@ -37,6 +37,7 @@ test('Calibration prerequisite notices retain result access and use shared expli
     // Test-only responses. Real module/styles/storage reads, but no compiler, service or device starts.
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `
       const cases=${JSON.stringify(cases)}, originalFetch=window.fetch;
+      sessionStorage.views=String(Number(sessionStorage.views||0)+1);
       window.finishRebuild=false;window.mutations=[];
       window.fetch=(input,options={})=>{
         const url=new URL(input,location.href),name=new URL(location.href).searchParams.get('case'),reply=value=>Promise.resolve(new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}}));
@@ -51,8 +52,9 @@ test('Calibration prerequisite notices retain result access and use shared expli
         if(url.pathname==='/api/calibration/capture')return Promise.resolve(new Response(JSON.stringify({error:'Camera device runtime could not start; restore the reviewed device runtime.',detail:'Fixture loader error 3221225781.'}),{status:409,headers:{'content-type':'application/json'}}));
         return originalFetch(input,options);
       };` });
+    const panelReady = "document.getElementById('calibration-loading')?.hidden === true && !document.querySelector('[data-page-pending]')";
     for (const [name, value] of Object.entries(cases)) {
-      await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=${name}`, "document.getElementById('calibration-loading')?.hidden === true");
+      await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=${name}`, panelReady);
       const text = await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')?.innerText || ''");
       if (!value.available) assert.ok(text.includes(value.reason), text);
       if (!value.available) assert.equal(await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').dataset.tone"), 'warn', 'unavailability shows as a warning toast');
@@ -70,13 +72,18 @@ test('Calibration prerequisite notices retain result access and use shared expli
     assert.match(await browser.evaluate("document.getElementById('cal-error').textContent"), /device runtime could not start/);
     assert.equal(await browser.evaluate("document.getElementById('cal-error').className"), 'xrb-error-banner');
     await shot('runtime-failed');
-    await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=bridge-stale`, "document.getElementById('calibration-loading')?.hidden === true");
+    await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=bridge-stale`, panelReady);
+    const beforeRebuild = await browser.evaluate('Number(sessionStorage.views)');
     await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.xrb-toast-actions button').click()");
     for (let i = 0; i < 100; i++) { if (await browser.evaluate("!!document.querySelector('dialog[open]')")) break; await new Promise(resolve => setTimeout(resolve, 20)); }
     await shot('rebuild-progress');
     assert.deepEqual(await browser.evaluate('mutations'), ['/api/host/rebuild']);
     await browser.evaluate('finishRebuild=true');
-    for (let i = 0; i < 100; i++) { if (await browser.evaluate("sessionStorage.rebuilt==='done' && !document.getElementById('calibration-root').hidden && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')")) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    const recovered = `Number(sessionStorage.views)===${beforeRebuild + 1} && (${panelReady}) &&
+      sessionStorage.rebuilt==='done' && document.getElementById('calibration-root')?.hidden === false &&
+      !document.querySelector('.xrb-toast[data-toast-id="calibration-availability"]:not([data-leaving])')`;
+    for (let i = 0; i < 100; i++) { if (await browser.evaluate(recovered)) break; await new Promise(resolve => setTimeout(resolve, 50)); }
+    assert.equal(await browser.evaluate(recovered), true, 'the completed build reloads and clears its warning');
     assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"), false);
     await shot('rebuild-recovered');
     await browser.evaluate(`(async()=>{

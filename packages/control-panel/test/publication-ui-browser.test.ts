@@ -25,6 +25,7 @@ test('published host app uses Unpublish and locked destination across stale pack
   let state: 'published' | 'unpublished' | 'failed' | 'pending' = 'published', removals = 0;
   panel.panel.awaitPublicationStatus = true;
   panel.panel.publicationStatusMaxAgeMs = 0;
+  await panel.panel.loadInitialServices();
   panel.panel.publishers = { found: [{ dir: workspace, publisher: {
     name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state, selectedUrl: '', deployedSlug: 'sample', ...(state === 'published' || state === 'failed' ? { deployedUrl: 'https://example.test/apps/sample/' } : {}) }),
@@ -36,9 +37,14 @@ test('published host app uses Unpublish and locked destination across stale pack
     assert.equal((await fetch(`${panel.url}preview/sample/`)).status, 200);
     await withBrowser(async ({ send, evaluate, navigate }) => {
       // Reproduce the original mismatch as well as checking the corrected backend independently.
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=window.fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/projects')){const data=await response.clone().json();for(const p of data.projects)p.publication={...p.publication,available:false,status:null};return new Response(JSON.stringify(data),{status:response.status,headers:response.headers});}if(/\\/(publish|unpublish)$/.test(String(args[0])))await new Promise(resolve=>setTimeout(resolve,150));return response;};` });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');const originalFetch=window.fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/projects')){const data=await response.clone().json();for(const p of data.projects)p.publication={...p.publication,available:false,status:null};return new Response(JSON.stringify(data),{status:response.status,headers:response.headers});}if(/\\/(publish|unpublish)$/.test(String(args[0])))await new Promise(resolve=>setTimeout(resolve,150));return response;};` });
       const until = async (expression: string) => { for (let i=0;i<60;i++) { if(await evaluate(expression))return;await sleep(100); } assert.fail(expression + '\n' + await evaluate(`document.querySelector('#detail').innerText`)); };
-      const show = async () => { await navigate(panel.url, `!!document.querySelector('[data-surface="publish"]') && !document.body.classList.contains('workspace-pending')`);await sleep(150);await evaluate(`document.querySelector('[data-surface="publish"]').click()`); };
+      const show = async () => {
+        await navigate(panel.url, `!!document.querySelector('[data-id="sample"][aria-current="true"]') && !!document.querySelector('[data-surface="publish"]')`);
+        if (!await evaluate(`document.querySelector('[data-surface="publish"]').getAttribute('aria-selected')==='true'`)) {
+          await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
+        }
+      };
       const fields = () => evaluate(`({slug:document.querySelector('[name="publication.slug"]').readOnly,publisher:document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('button').disabled})`);
       await show(); await until(`!!document.querySelector('#publication-live-list .publication-live-unpublish:not(:disabled)')`);
       assert.deepEqual(await fields(), { slug: true, publisher: false }, 'the deployed slug is read-only while another destination stays selectable');

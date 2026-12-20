@@ -32,13 +32,20 @@ for (const kind of ['host-rebuild', 'update'] as const) test(`${kind} shows a re
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   await withBrowser(async browser => {
-    await browser.navigate(origin, 'document.body');
+    await browser.navigate(origin, `document.readyState === 'complete'`);
     await browser.evaluate(`(async()=>{const {followStartedJobInPlace}=await import('/rebuild-dialog.js');window.result=followStartedJobInPlace(location.origin,${JSON.stringify(job)});})()`);
     for (const [theme, width] of [['light', 1200], ['dark', 1200], ['dark', 360]] as const) {
       await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-      const layout = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),cancel=q('[data-xrb-rebuild-cancel]'),toggle=q('[data-xrb-rebuild-autoclose]').closest('label'),a=cancel.getBoundingClientRect(),b=toggle.getBoundingClientRect();return {visible:cancel.checkVisibility(),sameRow:Math.abs(a.y+a.height/2-b.y-b.height/2)<2,right:a.x>b.right,border:getComputedStyle(q('[data-xrb-rebuild-output]')).borderWidth,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent};})()`);
-      assert.equal(layout.visible, true); assert.equal(layout.sameRow, true); assert.equal(layout.right, true); assert.equal(layout.border, '0px');
+      const layout = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),cancel=q('[data-xrb-rebuild-cancel]'),toggle=q('[data-xrb-rebuild-autoclose]').closest('label'),a=cancel.getBoundingClientRect(),b=toggle.getBoundingClientRect(),footer=q('[data-xrb-rebuild-actions]').getBoundingClientRect();
+        return {visible:cancel.checkVisibility(),autoClose:toggle.checkVisibility(),sameRow:Math.abs(a.y+a.height/2-b.y-b.height/2)<2,right:a.x>b.right,footerRight:Math.abs(footer.right-a.right)<2 && a.top>=footer.top && a.bottom<=footer.bottom,border:getComputedStyle(q('[data-xrb-rebuild-output]')).borderWidth,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent};})()`);
+      assert.equal(layout.visible, true); assert.equal(layout.border, '0px');
+      if (kind === 'update') {
+        assert.equal(layout.autoClose, false, 'Update restarts on its own');
+        assert.equal(layout.footerRight, true, 'Cancel occupies the right edge of the Update footer');
+      } else {
+        assert.equal(layout.autoClose, true); assert.equal(layout.sameRow, true); assert.equal(layout.right, true);
+      }
       // The step count follows the title, never the description (panel feedback conventions).
       assert.equal(layout.title, kind === 'update' ? 'Updating (4/6)' : 'Rebuilding');
       if (kind === 'update') assert.equal(layout.message, 'Apply latest changes…');
