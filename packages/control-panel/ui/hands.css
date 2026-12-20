@@ -208,6 +208,7 @@
 /* The header reaches 6px into the card padding so the x icon lines up with the content edge without overflowing. */
 .hands-mesh-layer > .hands-mesh-layer-header { margin-right: -6px; }
 .hands-mesh-layer.is-off :is([data-mesh-fields], [data-correction-fields]) { opacity: .5; }
+.hands-layers [data-correction-fields] .xrb-switch { color: var(--muted); font-weight: 400; }
 /* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
 .hands-adjustments-recovery { display: none !important; }
 /* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
