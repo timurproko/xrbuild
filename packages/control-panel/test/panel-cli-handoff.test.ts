@@ -64,6 +64,8 @@ test('review choice returns exit 75 when loaded front files change in a snapshot
   const waitPing = async () => {
     const until = Date.now() + 15000;
     while (Date.now() < until) {
+      const current = children.at(-1);
+      if (current?.exitCode !== null && current?.exitCode !== undefined) throw new Error(`The isolated launcher exited ${current.exitCode} before answering`);
       const ping = await fetch(`${origin}/api/ping`).then(response => response.ok ? response.json() : null, () => null);
       if (ping?.app === 'xrb-control-panel') return ping;
       await new Promise(resolve => setTimeout(resolve, 50));
@@ -73,6 +75,16 @@ test('review choice returns exit 75 when loaded front files change in a snapshot
   const first = launch(); children.push(first);
   const firstExit = once(first, 'exit');
   const before = await waitPing();
+  await fs.appendFile(entry, '\n');
+  assert.equal((await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' })).status, 200);
+  let afterServerEdit = before;
+  const deadline = Date.now() + 15000;
+  while (afterServerEdit.instanceId === before.instanceId && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    afterServerEdit = await waitPing();
+  }
+  assert.notEqual(afterServerEdit.instanceId, before.instanceId);
+  assert.equal(afterServerEdit.pid, before.pid);
   await fs.appendFile(path.join(panel, 'src', 'panel-front.ts'), '\n');
   assert.equal((await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' })).status, 200);
   assert.equal((await firstExit)[0], 75);

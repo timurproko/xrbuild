@@ -3,6 +3,8 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { uiRevision } from './ui-revision.ts';
+import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
+export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
@@ -70,7 +72,6 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 
 export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
-const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -373,7 +374,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
   }
   let server: http.Server;
-  let closing = false, activeMutations = 0;
+  let closing = false;
+  const activeMutations = new Set<IncomingMessage>();
   const discoveryReaders = new Set<ServerResponse>();
   async function waitForPluginRead(res: ServerResponse, options?: Parameters<Panel['readPluginServices']>[0]) {
     if (res.destroyed) return null;
@@ -384,7 +386,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     try { return await Promise.race([panel.readPluginServices(options), closed]); }
     finally { discoveryReaders.delete(res); res.off('close', disconnect); }
   }
-  panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork() || panel.extensions.busy;
+  panel.restartActivities = () => [...activeMutations, ...managedTools.pendingActivities()];
   const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
   panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) { managedTools.invalidatePluginRuntimes(); await panel.extensions.invalidate(); } await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
@@ -1083,7 +1085,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
 
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
-    if (mutation) activeMutations++;
+    if (mutation) activeMutations.add(req);
     const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
@@ -1103,7 +1105,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
-    }).finally(() => { if (mutation) activeMutations--; });
+    }).finally(() => { if (mutation) activeMutations.delete(req); });
   });
   let retirement: Promise<void> | null = null;
   server.once('listening', () => {
@@ -1245,17 +1247,7 @@ export function openBrowser(url: string): void {
   spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
-/** Starts a detached Node process with CREATE_NO_WINDOW on Windows. */
-export function hiddenNodeInvocation(argv = process.argv.slice(1), cwd = process.cwd(), execPath = process.execPath, env = process.env) {
-  return { command: execPath, args: argv.filter((arg) => arg !== '--open'),
-    options: { cwd, env, detached: true, stdio: 'ignore' as const, windowsHide: true } };
-}
-
-/** WScript starts the console-subsystem Node process with window style 0, avoiding terminal flashes. */
-export function silentRestartInvocation(argv = process.argv.slice(1), cwd = process.cwd(), execPath = process.execPath, env = process.env) {
-  return { command: 'wscript.exe', args: [RESTART_SILENT, cwd, execPath, ...argv.filter((arg) => arg !== '--open')],
-    options: { cwd, env, detached: true, stdio: 'ignore' as const, windowsHide: true } };
-}
+export { hiddenNodeInvocation } from './panel-front-lifecycle.ts';
 
 /**
  * Single-instance start (design D2): when a panel already answers on the port, only open the
@@ -1324,14 +1316,7 @@ async function launchFront(opts: LaunchOptions) {
   const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, projects);
   if (existing) return existing;
-  const { createHandoffSupervisor } = await import('./panel-handoff.ts');
-  const supervisor = createHandoffSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute }, undefined, async () => {
-    if (process.env.XRB_DEV_SNAPSHOT) { process.exitCode = 75; return; }
-    const invocation = process.platform === 'win32' ? silentRestartInvocation() : hiddenNodeInvocation();
-    const child = spawn(invocation.command, invocation.args, invocation.options);
-    await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
-    child.unref();
-  });
+  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
   await supervisor.start();
   const url = `http://127.0.0.1:${opts.port}/`;
   log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
@@ -1377,12 +1362,7 @@ async function main(): Promise<void> {
   });
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.result === 'started') {
-    const supervisor = r.supervisor;
-    supervisor.events.on('fatal', message => { log(`[panel] handoff failed: ${message}`); process.exitCode = 1; });
-    supervisor.events.on('closed', () => { log('[panel] stopped'); process.exit(process.exitCode ?? 0); });
-    const stop = () => { void supervisor.close(); };
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    handleFrontLifetime(r.supervisor);
   }
 }
 

@@ -90,8 +90,8 @@ export class ManagedTools {
     return this.prepareWork ??= Promise.resolve().then(() => this.options.prepare!()).finally(() => { this.prepareWork = null; });
   }
 
-  pendingWork(): boolean {
-    return this.retirements.size > 0 || [...this.runtimes.values()].some(runtime => !!runtime.retireWork || !!runtime.work && !runtime.sourceChanged);
+  pendingActivities(): object[] {
+    return [...this.retirements, ...[...this.runtimes.values()].flatMap(runtime => [runtime.retireWork, !runtime.sourceChanged ? runtime.work : null].filter((work): work is Promise<void> => !!work))];
   }
 
   /** Closes of tools replaced by a new application component generation that are still running. */
