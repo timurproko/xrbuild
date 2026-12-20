@@ -386,12 +386,12 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height}})()`);
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
-    const hands = '#settings-sections [data-settings-section="hands"]';
-    await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.' && !!document.querySelector('${hands} h2')`);
+    await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.'`);
     // In the console the same note is plain centred text on the drawer surface (no dashed box), at the shared size.
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:'none',align:style.align,font:style.font,padding:style.padding });
-    // Compare the space inside the Hands divider; intervening Runtime controls do not contribute to heading spacing.
-    const handsSpacing = await evaluate(`(()=>{const section=document.querySelector('${hands}'),h=section.querySelector('h2').getBoundingClientRect();return {gap:h.top-section.getBoundingClientRect().top-section.clientTop,height:h.height}})()`);
+    for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#settings-sections h2')`)); i++) await sleep(30);
+    // Hands is the first section of the Settings card, under its divider header (as a palette group under its tabs).
+    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#settings-sections h2'),head=document.querySelector('.component-settings-card .settings-owner-heading');return {gap:h.getBoundingClientRect().top-head.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
     assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
     assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);
