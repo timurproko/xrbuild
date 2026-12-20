@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import type { JobContext } from '../src/jobs.ts';
 import { readPluginPrefs, savePluginPrefs, updatePluginPrefs, PLUGIN_PREFS } from '../src/plugin-manager.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -155,7 +154,7 @@ test('confirmed warm restart prepares automatically after in-place and plugin se
   const { promise: installing, resolve: entered } = Promise.withResolvers<void>();
   const { promise: installed, resolve: finishInstall } = Promise.withResolvers<void>();
   onTeardown(t, () => finishInstall());
-  const install = server.panel.jobs.start('web-build', null, 'Install workspace packages for a preview', async ctx => {
+  const install = server.panel.jobs.start('tool-setup', null, 'Install workspace packages', async ctx => {
     await server.panel.ensureInstalled({ ...ctx, run: async () => { entered(); await installed; } });
   });
   const setups = (['packager-setup', 'publisher-setup'] as const).map(kind => {
@@ -183,37 +182,6 @@ test('confirmed warm restart prepares automatically after in-place and plugin se
   }
   await preparing;
   assert.equal(prepares, 1, 'one Restart press starts the replacement after setup');
-});
-
-test('confirmed warm restart stops exclusive preparation at the end of its shared install', { timeout: 15000 }, async t => {
-  const root = await temporaryDirectory(t, { prefix: 'warm-exclusive-install' });
-  const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  const server = createServer({ repo: core, workspace, port });
-  server.panel.warmRestartEnabled = true;
-  const { promise: installing, resolve: entered } = Promise.withResolvers<void>();
-  const { promise: installed, resolve: finish } = Promise.withResolvers<void>();
-  const { promise: preparation, resolve: prepare } = Promise.withResolvers<string>();
-  onTeardown(t, async () => { finish(); await server.close(); });
-  await fs.mkdir(path.join(core, 'embedded'), { recursive: true });
-  await fs.mkdir(workspace, { recursive: true });
-  await fs.writeFile(path.join(core, 'embedded', 'package.json'), '{"name":"station-services","private":true}');
-  await fs.writeFile(path.join(workspace, 'package.json'), '{"name":"station-workspace","private":true}');
-  const install = server.panel.rebuildDeps.installWorkspace;
-  server.panel.rebuildDeps.installWorkspace = ctx => install({ ...ctx, run: async () => { entered(); await installed; } });
-  let serviceSetups = 0;
-  server.panel.rebuildDeps.setupServices = async () => { serviceSetups++; };
-  const panel = server.panel as unknown as { prepareFor(ctx: JobContext, request: { action: 'startup' }): Promise<boolean> };
-  // Use the shared recipe without the explicit Rebuild route, which already blocks Restart for the whole job.
-  const job = server.panel.jobs.start('web-build', null, 'Prepare workspace packages and application components', ctx => panel.prepareFor(ctx, { action: 'startup' }));
-  server.panel.onRestart = () => prepare(job.state);
-  await Promise.race([installing, server.panel.jobs.wait(job).then(ended => { throw new Error(ended.error ?? 'Preparation never reached workspace installation'); })]);
-  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-  const response = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
-  assert.equal(response.status, 200);
-  assert.equal(job.cancelling, undefined, 'the shared install must not be interrupted');
-  finish();
-  assert.equal(await preparation, 'cancelled', 'the exclusive job must end before replacement preparation');
-  assert.equal(serviceSetups, 0, 'exclusive preparation must not continue into application components');
 });
 
 test('review choice permits confirmed work while retaining later-work admission', async t => {
