@@ -10,8 +10,9 @@ test('Debug has no Hand timeline before or during a capture', { skip: !process.e
   const project = await get();
   assert.equal(project.id, 'launcher');
 
-  await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${server.url}?project=launcher`, `!!document.querySelector('[data-console-item="debug"]') && !!document.querySelector('#component-settings[data-dropdown-scope="launcher:host:"]')`);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', ${JSON.stringify(project.id)})` });
+    await navigate(server.url, `!!document.querySelector('[data-console-item="debug"]') && !!document.querySelector('#projects .proj.selected[data-id="launcher"]')`);
     await evaluate(`(async () => { document.querySelector('[data-console-item="debug"]').click(); await document.xrbConsole.debug.load(); })()`);
     const drawer = () => evaluate(`(() => {
       const panel = document.querySelector('#activity-debug');
