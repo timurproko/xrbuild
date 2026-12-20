@@ -94,7 +94,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
       await navigate(panel.url, `document.querySelector('#activity-jobs-tab')?.getAttribute('aria-selected')==='true'`);
       const appsFavicon = await evaluate(`document.querySelector('link[rel=icon]').href`);
-      await navigate(`${panel.url}settings`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
+      await navigate(`${panel.url}settings/`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
       assert.equal(await evaluate(`document.querySelector('[data-settings-filter="all"] .meta').textContent`), 'settings');
       assert.equal(await evaluate(`document.querySelector('[data-settings-filter="control-panel"] .meta').textContent`), 'core');
       const appsEmoji = await evaluate(`document.querySelector('[data-settings-filter="control-panel"] .plugin-symbol-emoji').textContent`);
@@ -109,7 +109,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         assert.ok(decodeURIComponent(appsIdentity.favicon).includes(`filter:${appsIdentity.filter}`), 'Apps favicon uses the sidebar detail tint');
         if (previousAppsFavicon) assert.notEqual(appsIdentity.favicon, previousAppsFavicon, 'Apps favicon updates on theme change');
         previousAppsFavicon = appsIdentity.favicon;
-        await navigate(`${panel.url}settings`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
+        await navigate(`${panel.url}settings/`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
         const detail = await evaluate(`(async () => {
           const {emojiFavicon}=await import('/design-system.js');
           const image=new Image();image.src=emojiFavicon(${JSON.stringify(appsEmoji)});await image.decode();
@@ -146,7 +146,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
           }
         }
       }
-      await navigate(`${panel.url}settings?module=control-panel`, `location.pathname==='/settings/'&&document.querySelector('#panel-appearance [name=theme]')?.value==='system'&&document.querySelector('[data-settings-filter="control-panel"]')?.getAttribute('aria-current')==='true'`);
+      await navigate(`${panel.url}settings/?module=control-panel`, `location.pathname==='/settings/'&&document.querySelector('#panel-appearance [name=theme]')?.value==='system'&&document.querySelector('[data-settings-filter="control-panel"]')?.getAttribute('aria-current')==='true'`);
       assert.equal(await evaluate(`document.querySelector('[data-settings-filter="control-panel"]').getAttribute('aria-current')`), 'true');
       // A stale local selection must not override a fresh Settings menu destination.
       await evaluate(`localStorage.setItem('panel.settingsFilter','control-panel');document.querySelector('#panel-menu-button').click();document.querySelector('#settings-open').click()`);

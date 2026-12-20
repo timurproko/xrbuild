@@ -2,6 +2,8 @@ import { enhanceSelects, installDropdowns, installTabs, installIcons, installToo
 import { installFullscreenScreenMenu } from './fullscreen-screens.js';
 import { openViewWindow } from './hands-view-window.js';
 
+const TEXT_FIELD = 'input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="image"], [type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+
 /** Shell mounts once: changing tabs never remounts or discards either settings form. */
 export function mountHandsShell(view) {
   const events = new AbortController(), signal = events.signal;
@@ -72,15 +74,22 @@ export function mountHandsShell(view) {
   }, { signal });
   signal.addEventListener('abort', () => away?.close());
   document.addEventListener('fullscreenchange', sync, { signal }); sync();
+  // Idle fades the view's controls and the open side panel together (hands.css keys both on the view's data-idle).
+  // Input anywhere in the fullscreen workspace wakes them, as the panel and the menus it opens live there too.
+  // Only shown elements count: a menu left open inside a hidden panel must not hold the controls forever. A checkbox,
+  // switch or slider keeps focus after a click, so only a text-entry field holds them while focused.
   let idleTimer = 0;
-  const busy = () => viewport.querySelector('.dropdown-btn[aria-expanded="true"]') || viewport.querySelector('.hands-view-tools:hover, .hands-display-widget:hover, .hands-view-run:hover');
+  const shown = selector => [...workspace.querySelectorAll(selector)].some(element => element.getClientRects().length > 0);
+  const typing = () => { const field = document.activeElement; return !!field && workspace.contains(field) && field.matches(TEXT_FIELD) && field.getClientRects().length > 0; };
+  const busy = () => shown('[aria-haspopup][aria-expanded="true"], .menu:not([hidden])') || typing()
+    || !!workspace.querySelector('.hands-view-tools:hover, .hands-display-widget:hover, .hands-view-run:hover, .hands-panel:hover');
   const wake = () => {
     viewport.removeAttribute('data-idle'); clearTimeout(idleTimer);
     if (document.fullscreenElement !== workspace) return;
     const sleep = () => { if (busy()) { idleTimer = setTimeout(sleep, 2500); return; } viewport.setAttribute('data-idle', ''); };
     idleTimer = setTimeout(sleep, 2500);
   };
-  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) viewport.addEventListener(type, wake, { signal, passive: true });
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) workspace.addEventListener(type, wake, { signal, passive: true });
   document.addEventListener('fullscreenchange', wake, { signal });
   signal.addEventListener('abort', () => clearTimeout(idleTimer));
   return () => { events.abort(); disposers.reverse().forEach(dispose => dispose?.()); };

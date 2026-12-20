@@ -40,6 +40,8 @@ const palette=`(()=>{const s=getComputedStyle(document.documentElement);return O
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
   const f=await fixture(t);
+  // This case starts an ordinary panel with discovery already settled; the next case tests a late inventory.
+  await f.panel.panel.loadInitialServices();
   await withBrowser(async({navigate,evaluate,send})=>{
     // CSS media changes may precede the JS identity listener on a busy runner.
     // Exercise that ordering deterministically, without delaying explicit Theme actions.
@@ -315,7 +317,8 @@ test('Design system offers dependency cases on the normal page background with s
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
     assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['restart:Restart','rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
-    assert.equal(await evaluate(`(()=>{const resolve=name=>{const sample=document.createElement('span');sample.style.color=getComputedStyle(document.documentElement).getPropertyValue(name).trim();document.body.append(sample);const value=getComputedStyle(sample).color;sample.remove();return value;};const bar=document.xrbStatusBar,colour=id=>getComputedStyle(document.querySelector('[data-status-item="'+id+'"]')).color;bar.set('restart',{needed:true,reason:'Panel code changed'});bar.set('rebuild',{needed:false});const result=colour('restart')===resolve('--warn')&&colour('rebuild')===resolve('--muted')&&document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Panel code changed';bar.set('restart',{needed:false});return result;})()`),true,'idle status items stay muted while needed ones carry their status colour and reason');
+    const status=await evaluate(`(()=>{const resolve=name=>{const sample=document.createElement('span');sample.style.color=getComputedStyle(document.documentElement).getPropertyValue(name).trim();document.body.append(sample);const value=getComputedStyle(sample).color;sample.remove();return value;};const bar=document.xrbStatusBar,colour=id=>getComputedStyle(document.querySelector('[data-status-item="'+id+'"]')).color;bar.set('restart',{needed:true,reason:'Panel code changed'});bar.set('rebuild',{needed:false});const result={restart:colour('restart'),warn:resolve('--warn'),rebuild:colour('rebuild'),muted:resolve('--muted'),tooltip:document.querySelector('[data-status-item="restart"]').dataset.tooltip,blocked:document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')};bar.set('restart',{needed:false});return result;})()`);
+    assert.ok(status.restart===status.warn && status.rebuild===status.muted && status.tooltip==='Panel code changed',JSON.stringify(status));
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
     assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
@@ -489,24 +492,44 @@ test('approved Design caption, gaps, log font and external help match their exis
   const f=await fixture(t,true),opened:string[]=[];
   f.panel.panel.openSetupHelp=async url=>{opened.push(url);};
   await withBrowser(async({navigate,evaluate,send})=>{
+    const states=['first-start','file-chosen','installing','done','failed'];
+    const waitForPreview=async(kind:string,state:string,theme:string)=>{
+      // A prior frame can still report ready, and Chrome can expose the next URL before creating its root element.
+      await until(evaluate,`(()=>{const d=document.querySelector('#preview')?.contentDocument,q=new URLSearchParams(d?.location?.search);return q.get('case')==='${kind}'&&q.get('state')==='${state}'&&d?.documentElement?.dataset.theme==='${theme}'&&(${frameReady});})()`);
+      await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
+    };
+    const chooseCase=async(kind:string,defaultState:string,theme:string)=>{
+      await evaluate(`(()=>{const picker=document.querySelector('#case');picker.value='${kind}';picker.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await waitForPreview(kind,defaultState,theme);
+    };
+    const chooseState=async(kind:string,state:string,theme:string)=>{
+      await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);
+      await waitForPreview(kind,state,theme);
+    };
     const logStyle=`(()=>{const d=document.querySelector('#preview').contentDocument,s=d.defaultView.getComputedStyle(d.querySelector('pre.log'));return Object.fromEntries(['font-family','font-size','font-weight','line-height','letter-spacing','color','white-space'].map(k=>[k,s.getPropertyValue(k)]));})()`;
+    // Keep the gallery shell mounted so preview changes do not reload its scripts and assets.
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?case=install-dependencies&state=blocked`,frameReady);
     for(const [width,height]of [[1280,800],[1850,2000]])for(const theme of ['light','dark']){
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-      await navigate(`${f.url}design?case=install-dependencies&state=blocked&proof=${width}-${theme}`,frameReady);
-      await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#preview').contentDocument.fonts.ready`);
+      await evaluate(`window.xrbTheme.set('${theme}')`);
+      if(await evaluate(`document.querySelector('#case').value`)!=='install-dependencies'){
+        await chooseCase('install-dependencies','ready',theme);
+        await chooseState('install-dependencies','blocked',theme);
+      }else await waitForPreview('install-dependencies','blocked',theme);
       const reference=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,e=d.querySelector('[data-desktop-error]'),card=d.querySelector('[data-desktop-group="toolchain"]'),buttons=d.querySelector('.xrb-dialog-actions'),s=w.getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`);
-      await navigate(`${f.url}design?case=dialogs&state=progress&proof=${width}-${theme}`,frameReady);
-      await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
+      await chooseCase('dialogs','confirmation',theme);
+      await chooseState('dialogs','progress',theme);
       const log=await evaluate(logStyle);
       const standardFaces=await evaluate(`[...document.querySelector('#preview').contentDocument.fonts].map(f=>[f.family,f.weight]).sort()`);
-      for(const state of ['first-start','file-chosen','installing','done','failed']){
-        await navigate(`${f.url}design?case=prerequisite-setup&state=${state}&proof=${width}-${theme}`,frameReady);
-        await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
+      await chooseCase('prerequisite-setup','first-start',theme);
+      for(const state of states){
+        if(state!=='first-start')await chooseState('prerequisite-setup',state,theme);
         const actual=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,line=d.querySelector('.hands-mesh-setup-label-line'),row=d.querySelector('.hands-mesh-setup-file-row'),block=d.querySelector('.xrb-copy-block');return{above:line.getBoundingClientRect().top-block.getBoundingClientRect().bottom,below:row.getBoundingClientRect().top-line.getBoundingClientRect().bottom,fonts:[...line.children].map(e=>{const s=w.getComputedStyle(e);return[s.fontSize,s.fontWeight,s.lineHeight]}),tops:[...line.children].map(e=>e.getBoundingClientRect().top),label:d.querySelector('[data-setup-file-label]').textContent,file:d.querySelector('[data-setup-file-name]').textContent,details:d.querySelector('pre.log').textContent,state:d.querySelector('.xrb-progress-status-icon').dataset.state,cancel:d.querySelector('[data-setup-cancel]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled}})()`);
         if(state!=='done'){
           assert.equal(actual.above,reference.above);assert.equal(actual.below,reference.below);
           actual.fonts.forEach((font:unknown)=>assert.deepEqual(font,reference.font));
-          actual.tops.forEach((top:number)=>assert.equal(top,actual.tops[0],'label, separator and link share a baseline/line box'));
+          actual.tops.forEach((top:number)=>assert.equal(top,actual.tops[0],`label, separator and link share a baseline/line box: ${width}/${theme}/${state} ${JSON.stringify(actual)}`));
         }
         assert.deepEqual(await evaluate(logStyle),log,'the shared log properties are identical');
         assert.deepEqual(await evaluate(`[...document.querySelector('#preview').contentDocument.fonts].map(f=>[f.family,f.weight]).sort()`),standardFaces,'the same real font faces are enrolled, not a different fallback');
@@ -516,8 +539,9 @@ test('approved Design caption, gaps, log font and external help match their exis
         if(state==='installing'){assert.equal(actual.state,'running');assert.equal(actual.cancel,true);assert.equal(actual.installDisabled,true);}
         if(state==='failed'){assert.equal(actual.state,'failed');assert.equal(actual.installDisabled,false);}
       }
+      t.diagnostic(`${path.basename(process.env.XRB_TEST_BROWSER!)} ${width}×${height} ${theme}: ${states.join(', ')}`);
     }
-    await navigate(`${f.url}design?case=prerequisite-setup&state=first-start`,frameReady);
+    await chooseState('prerequisite-setup','first-start','dark');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').title`),prerequisiteSetupFixture.helpLink.url);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]')).cursor`),'pointer');
     const before=await evaluate('location.href');
@@ -544,7 +568,7 @@ test('React cases draw the Settings card sections and the building blocks with w
       await until(evaluate,`document.querySelector('#preview').contentDocument?.documentElement.dataset.fixtureReady==='true'`);
     };
     await open('react-settings','full');
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['General','Mouse','Hands','Debug','Render']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Runtime','Mouse','Hands','Debug','Render']);
     assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),5,'expanded: every section shows');
     assert.equal(await frame(`!!doc.querySelector('.component-settings-card + .app-settings-card')`),true,'App is the card after Settings');
     assert.equal(await frame(`doc.querySelector('[data-settings-section="hands"] .dropdown-btn').textContent.trim()`),'Studio');
@@ -556,7 +580,7 @@ test('React cases draw the Settings card sections and the building blocks with w
     await open('react-settings','attention');
     assert.equal(await frame(`doc.querySelector('#settings-tab-hands').dataset.dot`),'warning','a Hands preset needing a prerequisite marks its tab');
     await open('react-settings','minimal');
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['General']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Runtime']);
     await open('react-workflow','run');
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Run','Publish','Build']);
     await open('react-workflow','locked-run');

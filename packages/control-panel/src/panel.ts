@@ -3817,7 +3817,7 @@ ${target.identity.slug}`;
         if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
         this.savingHands = true;
         try {
-          const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
+          const body = await readJson<{ presetId?: unknown; selected?: unknown; layer?: unknown; order?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
           let preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
           if (method === 'PUT') preset = await this.customHandsEdit(req, preset, body);
           const registry = await liveCorrectionRegistry(this.repo, this.workspace);

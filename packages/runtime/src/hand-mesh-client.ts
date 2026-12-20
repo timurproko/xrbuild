@@ -4,7 +4,7 @@ export { meshDiagnostics } from './hand-mesh-diagnostics.ts';
 import { meshMotion, retainedMeshMotion, rebaseRetainedMeshTransform } from './hand-mesh-motion.ts';
 import { buildMeshSkin, skinHeldMesh, type MeshSkin } from './hand-mesh-skin.ts';
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
-import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_OPTIONAL_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshJointFrames, type MeshQuaternion, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshTransport, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
+import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_OPTIONAL_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshJointFrames, validMeshQuaternion, type MeshPose, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshTransport, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
 
 export function pageMeshRuntime(host: import('./host.ts').HostInfo | null): MeshTransport | null {
   if (typeof host?.meshRequest !== 'function' || typeof host.meshActive !== 'function') return null;
@@ -19,7 +19,12 @@ export function meshRuntime(value: string | undefined): MeshRuntime | null {
     return { version: 1, url: u.origin, token: v.token };
   } catch { return null; }
 }
-/** Optional drawing transport, deliberately independent of HandInput/filter/gesture state. */
+type JointFramesSource = (id: number) => readonly (readonly number[])[] | {
+  rotations: readonly (readonly number[])[];
+  thumbRestFrame?: readonly number[];
+} | undefined;
+
+/** The mesh transport does not own filter or gesture state. */
 export class HandMeshClient {
   status = 'Starting';
   private diagnosticClient = meshDiagnosticClient();
@@ -52,7 +57,8 @@ export class HandMeshClient {
   private verificationState = false;
   /** The gateway answered `joint-frames-v1`; without it a frame never carries joint frames. */
   private jointFrames = false;
-  private jointFramesOf: ((id: number) => readonly (readonly number[])[] | undefined) | undefined;
+  private thumbRestFrames = false;
+  private jointFramesOf: JointFramesSource | undefined;
   private runId = '';
   private settingsGeneration = 1;
   private configuration: MeshState | null = null;
@@ -87,7 +93,7 @@ export class HandMeshClient {
     this.runtime = runtime; this.fetcher = fetcher; this.now = now;
     const controller = new AbortController(); this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 2000);
-    void this.send('/connect', { ...this.frame([], 0), protocolVersion: 2, capabilities: [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES], stateCapabilities: [...MESH_STATE_CAPABILITIES] }, controller.signal).then(async r => {
+    void this.send('/connect', { ...this.frame([], 0), protocolVersion: 2, capabilities: [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES], stateCapabilities: [...MESH_STATE_CAPABILITIES], thumbRestFrames: true }, controller.signal).then(async r => {
       if (this.closed) return;
       if (!r.ok) throw new Error('mesh connection refused');
       if (r.status === 200) {
@@ -97,6 +103,7 @@ export class HandMeshClient {
         if (hello.stateCapabilities !== undefined && !validMeshStateCapabilities(hello.stateCapabilities)) throw new Error('mesh state negotiation failed');
         this.verificationState = hello.stateCapabilities?.includes('verification-phase-v1') === true;
         this.jointFrames = hello.capabilities.includes('joint-frames-v1');
+        this.thumbRestFrames = this.jointFrames && hello.thumbRestFrames === true;
         this.protocol = 2; this.runId = hello.runId; this.settingsGeneration = hello.settingsGeneration;
         if (hello.state !== undefined) this.applyState(hello.state);
       }
@@ -122,17 +129,20 @@ export class HandMeshClient {
       maxAgeMs: this.maxAgeMs,
       hands: hands.slice(0, 2).map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints.map(p => [...p]),
         ...(this.protocol === 2 ? { observations: h.observations ? structuredClone(h.observations) : unknownMeshObservations() } : {}),
-        ...this.jointFramesFor(h.id) })) };
+        ...this.jointFramesFor(h) })) };
     this.sampledAt.set(frame, this.now());
     this.frameHands.set(frame, new Map(hands.map(h => [h.id, this.handTokens.get(h.id)!])));
     return frame;
   }
   /** Seven decimals keep a quaternion's norm within 1e-6 and a two-hand frame well under the 16 KiB control limit. */
-  private jointFramesFor(id: number): { jointFrames?: MeshQuaternion[] } {
-    const frames = this.jointFrames ? this.jointFramesOf?.(id) : undefined;
-    if (!frames) return {};
-    const rounded = frames.map(q => q.map(n => Math.round(n * 1e7) / 1e7) as MeshQuaternion);
-    return validMeshJointFrames(rounded) ? { jointFrames: rounded } : {};
+  private jointFramesFor(hand: Hand): Pick<MeshPose, 'jointFrames' | 'thumbRestFrame'> {
+    const sample = this.jointFrames ? this.jointFramesOf?.(hand.id) : undefined;
+    if (!sample) return {};
+    const round = (q: readonly number[]) => q.map(n => Math.round(n * 1e7) / 1e7);
+    const frames = ('rotations' in sample ? sample.rotations : sample).map(round);
+    if (!validMeshJointFrames(frames)) return {};
+    const rest = this.thumbRestFrames && hand.handedness !== 'unknown' && 'rotations' in sample && sample.thumbRestFrame && round(sample.thumbRestFrame);
+    return { jointFrames: frames, ...(validMeshQuaternion(rest) ? { thumbRestFrame: rest } : {}) };
   }
   private currentHand(frame: MeshFrame, id: number): boolean {
     const token = this.handTokens.get(id);
@@ -156,8 +166,8 @@ export class HandMeshClient {
     this.revision++; this.pending = null; this.accepted = null; this.held.clear();
     this.drawing = null; this.topologies.clear(); this.associations.clear(); this.handTokens.clear();
   }
-  /** `jointFramesOf` supplies a hand's 21 joint quaternions from the layer chain's final output; it is read only when the gateway negotiated them. */
-  update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true, jointFramesOf?: (id: number) => readonly (readonly number[])[] | undefined): MeshDrawSurface[] {
+  /** The source is read only after negotiation, and the rest reference must belong to the same final output as its joint frames. */
+  update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true, jointFramesOf?: JointFramesSource): MeshDrawSurface[] {
     this.jointFramesOf = jointFramesOf;
     if (this.runtime.version === 2 && !this.runtime.active()) this.close();
     if (this.closed) return [];

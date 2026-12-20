@@ -107,10 +107,11 @@ test('the console opens from the status bar on every page, resizes, closes with 
       assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
-    // A needed (coloured) item and the open console item react to hover in their own colour.
+    // Install the status fixture before startup so an earlier live response cannot overwrite Restart.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};
+    }` });
     await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
-    // The panel's status routes say Restart is needed (stand in for them, as the status bar test does).
-    await evaluate(`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};}`);
     await evaluate(`document.xrbStatusBar.refresh()`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.needed==='true'`);
     const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
@@ -294,21 +295,20 @@ test('each console tab scrolls as one full-width container down to its last item
 test('the open console shrinks the workspace scrollport without adding an outer page scrollbar', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const until = async (js: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(js); };
+    const until = async (js: string, message = js) => { for (let i = 0; i < 100; i++) { if (await evaluate(js)) return; await sleep(50); } assert.fail(message); };
     const noOuterScroll = `document.scrollingElement.scrollHeight<=innerHeight+1 && document.scrollingElement.scrollTop===0 &&
       ![...document.querySelectorAll('.xrb-scrollbar-y:not([hidden])')].some(b=>b.getAttribute('aria-controls')===document.scrollingElement.id)`;
     const workspace = `document.querySelector('body > .xrb-workspace-layout:not([hidden]), body > #hands-app > .xrb-workspace-layout:not([hidden])')`;
     for (const [width, height] of [[1440, 900], [850, 740]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {
-        await navigate(new URL(route, panel.url).href, ready, { loading: true });
+        await navigate(new URL(route, panel.url).href, `${ready} && !!${workspace} && !!document.querySelector('link[data-xrb-console-layout]')?.sheet`);
         await evaluate(`document.xrbConsole.show('debug')`);
         for (const [key, drawerHeight] of [['End', 160], ['Home', Math.round(height * .7)]] as const) {
           await evaluate(`document.querySelector('.xrb-console-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
-          await sleep(100);
-          assert.ok(await evaluate(`(()=>{const m=${workspace}.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();
-            return Math.abs(m.bottom-d.top)<=1 && Math.round(d.height)===${drawerHeight} && (${noOuterScroll})})()`),
-            `${route} at ${width}x${height}: ${drawerHeight}px drawer leaves only the workspace scrollport above it`);
+          const layout = `(()=>{const m=${workspace}?.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();
+            return !!m && Math.abs(m.bottom-d.top)<=1 && Math.round(d.height)===${drawerHeight} && (${noOuterScroll})})()`;
+          await until(layout, `${route} at ${width}x${height}: ${drawerHeight}px drawer leaves only the workspace scrollport above it`);
         }
         await evaluate(`document.xrbConsole.hide()`);
         assert.equal(await evaluate(`getComputedStyle(document.body).paddingBottom`), '30px', 'closing restores only the status-bar reserve');
@@ -343,7 +343,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
   });
 });
 
-test('the console and status bar line up with the page content gutters on Apps', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('with the console open on Apps, the console and status bar line up with the content gutters, the sidebar with the content top and the page scrollbar with the window edge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityTab','jobs')` });
@@ -362,6 +362,21 @@ test('the console and status bar line up with the page content gutters on Apps',
       near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');
       near(x.line.right, x.card, 'console lists end at the content card right edge');
       near(x.consoleEnd, x.card, 'the last console item ends at the content card right edge');
+      // Asked for wide monitors: the content keeps its capped width while the page scrollbar sits at the window edge, as on
+      // narrower windows, and the sidebar starts level with the content.
+      const edges = await evaluate(`(async()=>{const track=()=>document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"]:not([hidden])');
+        for(let i=0;i<100&&!track();i++)await new Promise(r=>setTimeout(r,50));
+        const box=e=>e.getBoundingClientRect(),side=box(document.querySelector('#projects')),bar=track()&&box(track());
+        const first=box([...document.querySelectorAll('#dashboard :is(.card, .xrb-card)')].find(e=>!e.closest('#projects')&&box(e).height>0));
+        const splitter=box(document.querySelector('#dashboard > .xrb-sidebar-splitter'));
+        return {inset:parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-scrollbar-inset')),trackEnd:bar?innerWidth-bar.right:null,
+          sidebarTop:side.top,contentTop:first.top,sidebarEnd:side.right,contentStart:first.left,splitter:{left:splitter.left,right:splitter.right}}})()`);
+      const level = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 1, `${width}px: ${what} ${JSON.stringify(edges)}`);
+      level(edges.sidebarTop, edges.contentTop, 'the sidebar card starts level with the first content card');
+      assert.notEqual(edges.trackEnd, null, `${width}px: the workspace scrolls and shows its scrollbar`);
+      level(edges.trackEnd, edges.inset, 'the page scrollbar sits at the window right edge');
+      level(edges.splitter.left, edges.sidebarEnd, 'the sidebar resize handle starts at the sidebar right edge');
+      level(edges.splitter.right, edges.contentStart, 'and fills the gap up to the content');
       assert.equal(await evaluate(`(()=>{const look=e=>{const s=getComputedStyle(e,'::after'),c=getComputedStyle(e.closest('button'));return [e.className,s.width,s.height,s.borderRightWidth,s.borderBottomWidth,s.transform,s.borderRightColor,c.width,c.height].join()};return look(document.querySelector('.xrb-console-close .card-chevron'))===look(document.querySelector('.component-settings-card:not([data-collapsed]) .card-chevron'))})()`), true, 'the Hide chevron is the Settings card chevron');
     }
   });

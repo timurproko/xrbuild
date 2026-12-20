@@ -7,6 +7,7 @@ import {REPO} from '../src/env.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
+// Control panel spec: shared thin tab and search indicators, and shared tab-block motion and bright selection.
 test('text, activity, compact, legacy and icon tabs share underline geometry and selection motion',{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'tab-style'}),app=createServer({repo:REPO,workspace,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
@@ -20,7 +21,16 @@ test('text, activity, compact, legacy and icon tabs share underline geometry and
     await evaluate(`window.xrbTheme.set('dark')`);
     const geometry=await evaluate(`(()=>{const lists=[...document.querySelectorAll('#tab-style-fixtures [role=tablist]'),document.querySelector('[aria-label="Icon tabs"]')];return lists.map(list=>{const selected=list.querySelector('[aria-selected=true]'),line=list.querySelector('.xrb-tab-indicator'),a=selected.getBoundingClientRect(),b=line.getBoundingClientRect(),divider=(list.closest('.xrb-tab-toolbar')??list).getBoundingClientRect(),s=getComputedStyle(line);return{height:b.height,radius:s.borderRadius,color:s.backgroundColor,left:Math.abs(a.left-b.left),width:Math.abs(a.width-b.width),bottom:Math.abs(divider.bottom-b.bottom),fallback:getComputedStyle(selected,'::after').display,border:getComputedStyle(selected).borderBottomColor,selectedColor:getComputedStyle(selected).color,foreground:getComputedStyle(document.body).color}})})()`);
     for(const g of geometry){assert.equal(g.height,1);assert.equal(g.radius,'999px');assert.equal(g.color,geometry[0].color);assert.ok(g.left<.6&&g.width<.6&&g.bottom<.6,JSON.stringify(g));assert.equal(g.fallback,'none');assert.equal(g.selectedColor,g.foreground);assert.equal(g.border,'rgba(0, 0, 0, 0)');}
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-workspace-sidebar .xrb-choice-list [aria-pressed=true]')).color===getComputedStyle(document.body).color`),true,'selected sidebar choices use foreground rather than accent blue');
+    const sidebar = await evaluate(`(() => {
+      const selected = document.querySelectorAll('#states button[aria-pressed="true"]');
+      return {
+        count: selected.length,
+        color: selected.length === 1 ? getComputedStyle(selected[0]).color : null,
+        foreground: getComputedStyle(document.body).color,
+      };
+    })()`);
+    assert.equal(sidebar.count, 1, 'Design navigation has one selected sidebar choice');
+    assert.equal(sidebar.color, sidebar.foreground, 'selected sidebar choices use foreground rather than accent blue');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('[aria-label="Icon tabs"] [aria-selected=true] svg')).color===getComputedStyle(document.body).color`),true,'selected icons inherit the bright foreground');
     assert.equal(await evaluate(`document.querySelector('[data-xrb-tabs-search] .xrb-tab-indicator').getBoundingClientRect().height`),1,'search uses the same thin underline');
     assert.ok(await evaluate(`(async()=>{const list=document.getElementById('test-tabs-standard');for(const tab of list.querySelectorAll('[role=tab]'))tab.setAttribute('aria-selected',String(tab.dataset.tab==='second'));await new Promise(requestAnimationFrame);return list.querySelector('.xrb-tab-indicator').getAnimations().some(animation=>animation.playState==='running')})()`),'tabs without IDs still animate selection changes');

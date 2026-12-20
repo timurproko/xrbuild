@@ -16,12 +16,12 @@ const module: HandCorrectionModule = {
     const solver = new HandConstraintSolver();
     /** Which joints the last capture measured, so a display sample of the same hand does not rebuild a joint the tracker never saw. */
     const measured = new Map<number, readonly boolean[]>();
-    const solveHand = (id: number, handedness: -1 | 0 | 1, keypoints: readonly CorrectionPoint[], supported: readonly boolean[]): CorrectionPoseHand => {
+    const solveHand = (id: number, handedness: -1 | 0 | 1, keypoints: readonly CorrectionPoint[], supported: readonly boolean[] | undefined): CorrectionPoseHand => {
       // The palm frame needs one chirality; guessing it for a left hand bends a curled finger as if it were hyperextended, so a hand with no reported side is left as measured.
       if (handedness === -1) return { id, handedness, keypoints, provenance: keypoints.map(() => ({ kind: 'unchanged', reason: 'handedness-unknown', residualM: 0 })) };
-      const result = solver.solve(keypoints, handedness !== 0, supported, settings);
+      const result = solver.solve(keypoints, handedness !== 0, supported ?? Array(21).fill(true), settings);
       if (!result) return { id, handedness, keypoints, provenance: keypoints.map(() => ({ kind: 'unchanged', reason: 'palm-unmeasured', residualM: 0 })) };
-      const { positions, rotations, solved } = result;
+      const { positions, rotations, solved, thumbRestFrame } = result;
       const out: CorrectionPoint[] = [], provenance: CorrectionJointProvenance[] = [], rotation: CorrectionQuaternion[] = [];
       for (let j = 0; j < 21; j++) {
         if (solved[j]) {
@@ -30,7 +30,8 @@ const module: HandCorrectionModule = {
         } else { out.push(keypoints[j]); provenance.push({ kind: 'unchanged', reason: j === 0 || j === 1 || j % 4 === 1 ? 'palm' : 'not-constrained', residualM: 0 }); }
         rotation.push([rotations[4 * j], rotations[4 * j + 1], rotations[4 * j + 2], rotations[4 * j + 3]]);
       }
-      return { id, handedness, keypoints: out, provenance, rotations: rotation };
+      // A shown pose without capture support can retain legacy rotations but cannot claim a measured thumb solution.
+      return { id, handedness, keypoints: out, provenance, rotations: rotation, ...(supported && thumbRestFrame ? { thumbRestFrame } : {}) };
     };
     return {
       configure(next) { settings = constraintsSettings(next); },
@@ -44,7 +45,7 @@ const module: HandCorrectionModule = {
       },
       sample({ token, samplePageMs, hands }): CorrectionSampleOutput {
         if (!hands) throw new Error('Constraints needs the shown joints');
-        return { version: 1, token, samplePageMs, status: 'converged', hands: hands.map(h => solveHand(h.id, h.handedness, h.keypoints, measured.get(h.id) ?? Array(21).fill(true))) };
+        return { version: 1, token, samplePageMs, status: 'converged', hands: hands.map(h => solveHand(h.id, h.handedness, h.keypoints, measured.get(h.id))) };
       },
       reset({ handId }) { if (handId === undefined) measured.clear(); else measured.delete(handId); },
       dispose() { measured.clear(); },

@@ -353,8 +353,8 @@ const correctionRequest = async (method, body, suffix = '') => {
 /** A skeleton layer's card has an edit or a save in flight. */
 const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
 const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
-  // The corrected skeleton's row is named by the last enabled skeleton layer; Joint axes is offered while Constraints runs.
-  onLayer: (layer, layers) => { const axes = !!layers?.constraints; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
+  // The corrected skeleton's row is named by the last enabled skeleton layer in run order. Joint axes is offered while Constraints is that last layer: only then does it give the final joints' frames.
+  onLayer: (layer, layers) => { const axes = layers?.last === 'constraints'; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
@@ -384,16 +384,26 @@ async function reloadPreset(data = null) {
   closeColorPopover(); refreshDrawing(next);
   await applyViewProfile(next);
 }
+async function resetPreset() {
+  if (!adjustments?.presetReady || snapshot?.runtime || document.xrbPanelRestarting) return;
+  beginWrite();
+  try {
+    await adjustments.applyPreset(adjustments.presetDefaults());
+    if (adjustments.dirty) return;
+    for (const editor of [postprocessing, correction, constraints]) {
+      // A section's first save can copy the named preset into Custom. Let its queued reload rebind the next editor before staging defaults.
+      await enqueue(async () => {});
+      if (disposed || document.xrbPanelRestarting) return;
+      if (editor.presetReady) await editor.applyPreset(editor.presetDefaults());
+    }
+    await enqueue(async () => {});
+  } finally { endWrite(); }
+}
 const endSwitch = () => { document.xrbHandsSwitching = false; };
 // One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
-  if (tabBar) presetsMenu = mountHandsPresets(tabBar, [
-    { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
-    { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
-    { id: 'correction', get: () => correction?.presetReady ? correction : null },
-    { id: 'constraints', get: () => constraints?.presetReady ? constraints : null },
-  ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
+  if (tabBar) presetsMenu = mountHandsPresets(tabBar, { reset: resetPreset, canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
     onSwitch: () => { document.xrbHandsSwitching = true; return endSwitch; },
     onSelected: () => { moved.clear(); return enqueue(async () => { try { if (!disposed) await reloadPreset(); } finally { endSwitch(); } }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');

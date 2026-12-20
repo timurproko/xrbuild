@@ -221,7 +221,7 @@ jobs:
           if (-not $browser) { throw 'An existing browser is required for the shared prerequisite view checks' }
           $env:XRB_TEST_BROWSER = $browser
           New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
-          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/run-header-layout-browser.test.ts packages/control-panel/test/panel-extensions-browser.test.ts packages/control-panel/test/session-closed-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/sidebar-lists-browser.test.ts packages/control-panel/test/hand-preset-status.test.ts packages/control-panel/test/update-activation-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/browser-launch.test.ts packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/setup-help.test.ts packages/control-panel/test/setup-file-row-browser.test.ts packages/control-panel/test/run-header-layout-browser.test.ts packages/control-panel/test/panel-extensions-browser.test.ts packages/control-panel/test/session-closed-browser.test.ts packages/control-panel/test/design-gallery-browser.test.ts packages/control-panel/test/sidebar-lists-browser.test.ts packages/control-panel/test/hand-preset-status.test.ts packages/control-panel/test/update-activation-browser.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts packages/control-panel/test/calibration-retry-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-foundation
       - name: Bounded Run declaration wiring
@@ -234,6 +234,26 @@ jobs:
           pnpm --filter @xr-build/control-panel test:run-wiring
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/run-wiring
+      - name: Project settings save in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings save browser checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
+      - name: Hands preset and live-tuning browser regressions
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser)) { throw 'Chrome is required for Hands browser checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-presets-safety-browser.test.ts packages/control-panel/test/hand-adjustments-menu-browser.test.ts packages/control-panel/test/hands-live-tuning-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/hands-browser
       - name: Recorder browser regressions
         shell: pwsh
         run: |

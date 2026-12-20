@@ -43,14 +43,14 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
 });
 
-test('Desktop and Browser label Camera Projection and store a positive Perspective', () => {
+test('Desktop and Browser label Camera and store a positive Perspective', () => {
   for (const platform of ['desktop', 'browser'] as const) {
     const declaration = BUILTIN_RUN_DECLARATIONS[platform];
     const flat = declaration.parameters.find((p: { id: string }) => p.id === 'flat');
     assert.deepEqual({ label: flat.label, inverted: flat.inverted, sides: flat.sides, onLabel: flat.onLabel, path: flat.record.path, preference: flat.binding.preference },
-      { label: 'Camera Projection', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
+      { label: 'Camera', inverted: true, sides: undefined, onLabel: '2D', path: 'flat', preference: 'flat' }, platform);
     const field = runFields(declaration, { values: { display: 'desktop:0', inputs: [], fullscreen: false, flat: true, dev: false } }).find(f => f.id === 'flat')!;
-    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Camera Projection', true, undefined, true], platform);
+    assert.deepEqual([field.label, field.inverted, field.sides, field.value], ['Camera', true, undefined, true], platform);
     // The switch shows `flat` inverted; the saved Run value is Perspective itself, positive, and no chip names it.
     for (const flatValue of [true, false]) assert.deepEqual(runFieldValues({ platform, values: {} }, 'flat', flatValue), { general: { perspective: !flatValue } }, `${platform} ${flatValue}`);
   }

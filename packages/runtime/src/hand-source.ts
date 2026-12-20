@@ -56,8 +56,13 @@ export class HandFrameIngress {
   private correction: HandCorrectionStage | null = null;
   private correctionModule: HandCorrectionModule | null = null;
   private correctionSettingsVersion = 0;
-  /** The post-filter layer (Constraints): runs on the final joints, after the SDK filter or after the correction above. */
+  /**
+   * The post-filter layer (Constraints). Listed after the layer above, or alone, it runs on the final joints, after the SDK
+   * filter or that layer; listed before it, it runs on each measured capture and that layer works on the joints it makes.
+   */
   private constraints: HandCorrectionStage | null = null;
+  /** Constraints is listed before the Smoothing-place layer and both run, so the Smoothing-place layer is the last one. */
+  private constraintsFirst = false;
   private constraintsModule: HandCorrectionModule | null = null;
   private constraintsSettingsVersion = 0;
   /** What the layers of this push or sample have used of their one shared allowance. */
@@ -75,14 +80,19 @@ export class HandFrameIngress {
   providerIdentity: string | null = null;
   /** The stack's state: the first layer that is not running well, else the last layer that runs. */
   get correctionState(): CorrectionState {
-    const layers = [this.correction, this.constraints].filter((s): s is HandCorrectionStage => !!s);
+    const layers = (this.constraintsLead ? [this.constraints, this.correction] : [this.correction, this.constraints]).filter((s): s is HandCorrectionStage => !!s);
     return layers.find(s => s.state.state === 'failed' || s.state.state === 'bypassed')?.state ?? layers.at(-1)?.state ?? { state: 'off', reason: '', failures: 0 };
   }
   get correctionStage() { return this.correction; }
   /** The post-filter layer's stage, whose joint rotations and state are read from here. */
   get constraintsStage() { return this.constraints; }
-  /** The hand's 21 joint quaternions from the layer chain's final output (the last layer, which today is the post-filter one); undefined when no layer supplies them, it is latched, the side is unknown or the palm is unmeasured. Any other unsolved joint carries the palm frame. */
-  readonly jointFrames = (id: number) => this.constraints?.jointRotations(id);
+  /**
+   * The hand's 21 joint quaternions, with the thumb's rest frame, from the layer chain's final output: only the post-filter
+   * layer supplies them, and only while it is the last layer. Undefined when the last layer supplies none, it is latched,
+   * the side is unknown or the palm is unmeasured. Any other unsolved joint carries the palm frame.
+   */
+  readonly jointFrameSample = (id: number) => this.constraintsLead ? undefined : this.constraints?.jointFrameSample(id);
+  readonly jointFrames = (id: number) => this.jointFrameSample(id)?.rotations;
   /**
    * Chooses the one correction a picker offers. A post-filter module runs as the constraints layer on its own; any
    * other module replaces both layers, as selecting it always has.
@@ -91,14 +101,33 @@ export class HandFrameIngress {
     this.configureCorrectionLayers(module ? [{ module, settings, settingsVersion }] : [], now);
   }
   /**
-   * Sets the whole stack. The run order is fixed whatever the order given: the layer that filters or smooths first, then
-   * the post-filter layer (Constraints) on the joints that come out. A layer is kept running as it is when only its values
-   * changed; a layer left out of the list stops. One layer per place, the first given.
+   * Sets the whole stack, run in the order given. There is one layer per place, the first given: the Smoothing place (any
+   * module that is not post-filter) and the Constraints place (post-filter). A layer is kept running as it is when only its
+   * values changed; a layer left out of the list stops. A new order restarts tracked hands once, as any layer change does.
    */
   configureCorrectionLayers(layers: readonly { module: HandCorrectionModule; settings?: Readonly<Record<string, boolean | number | string>>; settingsVersion?: number }[], now?: () => number): void {
-    const first = layers.find(l => l.module.filteringPolicy !== 'post-filter'), last = layers.find(l => l.module.filteringPolicy === 'post-filter');
+    const smoothing = layers.findIndex(l => l.module.filteringPolicy !== 'post-filter'), post = layers.findIndex(l => l.module.filteringPolicy === 'post-filter');
+    const first = layers[smoothing], last = layers[post];
+    this.setConstraintsFirst(!!first && !!last && post < smoothing);
     this.configureCorrectionStage(first?.module ?? null, first?.settings, now, first?.settingsVersion);
     this.configureConstraints(last?.module ?? null, last?.settings, now, last?.settingsVersion);
+  }
+  /** Constraints runs before a running Smoothing-place layer, which is then the last layer. */
+  private get constraintsLead(): boolean { return this.constraintsFirst && !!this.constraints && !!this.correction; }
+  private setConstraintsFirst(value: boolean): void {
+    if (this.closed || value === this.constraintsFirst) return;
+    const running = this.constraintsLead;
+    this.constraintsFirst = value;
+    if (running === this.constraintsLead) return;
+    // Each layer now gets other joints than the ones it learned from, so both start over, as at a configuration change.
+    this.configuration++; this.correction?.reset('configuration'); this.constraints?.reset('configuration');
+    this.boundary();
+    this.installFinalizer();
+  }
+  /** Constraints is the last step of every SDK capture (its finalizer) only while it is the last layer. */
+  private installFinalizer(): void {
+    const stage = this.constraints;
+    this.input.finalizer = stage && !this.constraintsLead ? (id, handedness, keypoints, scores, capturePageMs) => stage.constrainCapture({ id, handedness, keypoints, scores }, capturePageMs) : null;
   }
   /** Sets or clears the constraints layer alone, leaving the smoothing or pre-filter correction as it is. */
   configureConstraints(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
@@ -107,11 +136,8 @@ export class HandFrameIngress {
     this.constraints?.close(); this.constraints = null; this.configuration++; this.offViewer = null;
     this.constraintsModule = module; this.constraintsSettingsVersion = settingsVersion;
     this.boundary();
-    this.input.finalizer = null;
-    if (module) {
-      const stage = this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {}, this.budget);
-      this.input.finalizer = (id, handedness, keypoints, scores, capturePageMs) => stage.constrainCapture({ id, handedness, keypoints, scores }, capturePageMs);
-    }
+    if (module) this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {}, this.budget);
+    this.installFinalizer();
   }
   private configureCorrectionStage(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
     if (this.closed || !module && !this.correction) return;
@@ -121,6 +147,7 @@ export class HandFrameIngress {
     this.correctionModule = module; this.correctionSettingsVersion = settingsVersion;
     this.boundary();
     if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); }, this.budget);
+    this.installFinalizer();
   }
   private resetInput(now: number): void {
     const previous = this.resettingInput; this.resettingInput = true;
@@ -150,7 +177,7 @@ export class HandFrameIngress {
     let effective = frame;
     if (this.constraints && this.constraints.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry) === false) return false;
     if (this.correction) {
-      const processed = this.correction.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
+      const processed = this.correction.process(this.constraintsLead ? this.constrainFrame(frame, capturePageMs) : frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
       if (processed === false) return false;
       effective = processed;
     }
@@ -166,19 +193,29 @@ export class HandFrameIngress {
     else this.input.push(prepared, capturePageMs, undefined, observation);
     return true;
   }
+  /** Constraints first: each hand of a measured frame with the joints the layer makes of it; a hand it leaves alone stays as measured. */
+  private constrainFrame(frame: HandsMessage, capturePageMs: number): HandsMessage {
+    const stage = this.constraints!;
+    return { ...frame, hands: frame.hands.map(h => {
+      const keypoints = stage.constrainCapture({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, scores: h.scores }, capturePageMs);
+      return keypoints ? { ...h, keypoints } : h;
+    }) };
+  }
   /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
   comparison(samplePageMs = this.inputNow()) {
     if (!this.correction && this.constraints) return this.constraintsComparison(samplePageMs);
-    const stage = this.correction, input = stage?.captureInput, output = stage?.output;
-    if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
-    const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
+    const stage = this.correction, input = stage?.captureInput, output = stage?.output, lead = this.constraintsLead;
+    // With Constraints first the Smoothing-place stage saw constrained joints; the provider's own frame is the one Constraints kept.
+    const provider = lead ? this.constraints!.raw : stage?.raw;
+    if (!input || !output || !stage?.raw || !provider || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
+    const rawAdjusted = prepareHandFrame(provider, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
     const points = (values: readonly Vec3[]) => Object.freeze(values.map(p => Object.freeze([...p] as Vec3)));
     this.offViewerWanted = true;
     const off = this.offViewer?.sample(samplePageMs) ?? [];
     return Object.freeze({ token: input.token, capturePageMs: input.capturePageMs, hands: Object.freeze(input.hands.map((h, i) => Object.freeze({
-      id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: output.hands[i].keypoints,
-      rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(this.constrainedOf(h.id, input.capturePageMs) ?? correctedAdjusted.hands[i].keypoints),
-      provenance: output.hands[i].provenance, jointRotations: this.constraints?.jointRotations(h.id) ?? null,
+      id: h.id, handedness: h.handedness, providerKeypoints: lead ? provider.hands[i].keypoints : h.keypoints, correctedKeypoints: output.hands[i].keypoints,
+      rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points((lead ? null : this.constrainedOf(h.id, input.capturePageMs)) ?? correctedAdjusted.hands[i].keypoints),
+      provenance: output.hands[i].provenance, jointRotations: (lead ? null : this.constraints?.jointRotations(h.id)) ?? null,
       offKeypoints: ((k) => k ? points(k) : null)(off.find(o => o.id === h.id)?.keypoints),
     }))) });
   }
@@ -208,7 +245,7 @@ export class HandFrameIngress {
   sample(samplePageMs: number, observe?: HandObservationSink): Hand[] {
     this.spentMs = 0;
     const shown = this.sampleCorrected(samplePageMs, observe), layer = this.constraints;
-    if (!layer || !shown.length) return shown;
+    if (!layer || this.constraintsLead || !shown.length) return shown;
     const constrained = layer.constrainSample(shown.map(h => ({ id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1, keypoints: h.keypoints })), samplePageMs);
     if (!constrained) return shown;
     return shown.map(h => {

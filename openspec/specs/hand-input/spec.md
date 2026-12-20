@@ -1066,18 +1066,30 @@ The default hand filter SHALL smooth and predict the palm as one rigid frame and
 - **WHEN** the rig recording is replayed with the previous and the new default
 - **THEN** every pinch and grab start and end happens on the same frame
 
-### Requirement: Skeleton layers share one allowance and a fixed order
+### Requirement: Skeleton layers share one allowance and run in the listed order
 
-Correction layers SHALL run in a fixed order, Smoothing then Constraints, whatever order they are listed in. Each frame's capture and each display sample SHALL give all layers together one 2 ms allowance; a layer that would exceed what remains SHALL fall back to its existing failure behaviour for that frame instead of delaying the frame.
+Correction layers SHALL run in the order the stack lists them. With Constraints first, Constraints SHALL solve each capture and Smoothing SHALL work on the solved joints and give the final ones. Each frame's capture and each display sample SHALL give all layers together one 2 ms allowance, spent in run order; a layer that would exceed what remains SHALL fall back to its existing failure behaviour for that frame instead of delaying the frame.
 
-#### Scenario: Fixed order
-- **WHEN** a stack lists Constraints before Smoothing
+#### Scenario: Smoothing listed first
+- **WHEN** a stack lists Smoothing before Constraints
 - **THEN** the corrected joints equal Smoothing's output passed through Constraints
+
+#### Scenario: Constraints listed first
+- **WHEN** a stack lists Constraints before Smoothing
+- **THEN** Smoothing works on each capture as Constraints solved it, and the corrected joints are Smoothing's output
 
 #### Scenario: Shared allowance
 - **WHEN** each of two layers alone fits within 2 ms but together they do not
-- **THEN** the layer that overruns the remaining allowance is bypassed for that frame and the frame is delivered on time
+- **THEN** the later layer in the order is bypassed for that frame and the frame is delivered on time
+
+#### Scenario: Order changed while running
+- **WHEN** the order of two running layers changes
+- **THEN** both layers keep running, tracked hands restart once, and the following frames run in the new order
 
 #### Scenario: Joint rotations for the viewer
-- **WHEN** both layers run and the viewer asks for a comparison
+- **WHEN** both layers run with Constraints last and the viewer asks for a comparison
 - **THEN** the comparison carries each joint's rotation from Constraints and the joints Smoothing produced, while the hand an app receives carries neither
+
+#### Scenario: No joint rotations with Smoothing last
+- **WHEN** both layers run with Constraints first
+- **THEN** neither the viewer comparison nor hand mesh plugins receive joint rotations, because Smoothing gives the final joints

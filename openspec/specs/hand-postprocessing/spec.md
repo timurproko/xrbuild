@@ -366,7 +366,7 @@ Standard mesh drawing SHALL share a tracked-hand lifetime policy in managed apps
 
 ### Requirement: Independent per-preset correction choice
 
-Each hand preset SHALL store Off by default or an ordered list of skeleton layers (correction format version 2), each with a correction identity, enabled state and schema-versioned per-module settings, independently of mesh. The list SHALL hold at most one layer per place, in run order, Smoothing before Constraints. Revision-safe writes SHALL preserve everything else, and reading or saving an idle preset SHALL NOT start anything.
+Each hand preset SHALL store Off by default or an ordered list of skeleton layers (correction format version 2), each with a correction identity, enabled state and schema-versioned per-module settings, independently of mesh. The list SHALL hold at most one layer per place, and its order SHALL be the run order. Revision-safe writes SHALL preserve everything else, and reading or saving an idle preset SHALL NOT start anything.
 
 #### Scenario: Existing workspace
 - **WHEN** an existing preset has no correction choice
@@ -380,9 +380,21 @@ Each hand preset SHALL store Off by default or an ordered list of skeleton layer
 - **WHEN** a preset saved with one correction choice at version 1 is read
 - **THEN** it shows as one layer with its enabled state and settings intact, and nothing is rewritten until correction is edited
 
+#### Scenario: Layer added
+- **WHEN** a skeleton layer is added to a preset that already has one
+- **THEN** the new layer runs after the layers already saved
+
 #### Scenario: Layer disabled or replaced
 - **WHEN** a correction layer is switched off or another module is chosen for its place
-- **THEN** per-module settings survive and mesh/provider choices and the other layer remain unchanged
+- **THEN** per-module settings survive, the layer keeps its place in the order, and mesh/provider choices and the other layer remain unchanged
+
+#### Scenario: Reorder
+- **WHEN** a reorder names every saved layer once, in a new order
+- **THEN** the preset saves that order with each layer's enabled state and settings unchanged, and a run applies the layers in that order
+
+#### Scenario: Stale reorder
+- **WHEN** a reorder names other layers than the saved ones, or comes from an older revision
+- **THEN** it is refused and the saved order stays
 
 #### Scenario: Concurrent edits
 - **WHEN** two editors change unrelated fields or the same correction field
@@ -832,3 +844,30 @@ Packaging, native export and publication SHALL leave out every enabled skeleton 
 #### Scenario: Build with two layers selected
 - **WHEN** a Hand app is packaged with Smoothing and Constraints enabled
 - **THEN** Build proceeds without correction and its report names both layers
+
+### Requirement: Optional thumb rest reference for mesh processors
+
+Within `joint-frames-v1`, a hand MAY carry a `thumbRestFrame` alongside its `jointFrames` only when the final pose supplies meaningful posed thumb frames and the side is known. The finite unit quaternion rotates the neutral thumb frame into wrist-local space. Its X is the signed hinge axis, Y points along the neutral first thumb bone, and Z is X cross Y. The frame SHALL NOT identify a supplying layer or change any keypoint.
+
+#### Scenario: Solved thumb
+- **WHEN** a hand's final pose supplies a thumb rest reference and posed frames after successful negotiation
+- **THEN** the relayed hand packet carries the rest quaternion and the 21 joint frames for that pose
+- **AND** applying the wrist frame after the rest quaternion yields the neutral thumb basis in keypoints space
+- **AND** thumb joints 1 through 3 carry posed X hinge axes and Y bone directions, and joint 4 repeats joint 3
+
+#### Scenario: Mirrored pose
+- **WHEN** a solved hand is mirrored and solved for the opposite side
+- **THEN** the rest and posed frames preserve the physical direction of positive thumb bending on both sides
+
+#### Scenario: Unsolved or unavailable thumb
+- **WHEN** the current final pose has no solved thumb frames or the source does not supply a thumb rest reference
+- **THEN** the packet omits `thumbRestFrame`, including after a previous pose supplied it, and the processor retains its existing thumb fit
+
+#### Scenario: Mixed versions and optional relay
+- **WHEN** a consumer offers `thumbRestFrames: true` and a gateway answers it alongside `joint-frames-v1`
+- **THEN** the consumer may send the rest reference and the gateway relays it only to a processor that declared `joint-frames-v1`
+- **AND** without the offer and answer no new field is delivered to the processor and the original frame exchange continues unchanged
+
+#### Scenario: Malformed rest reference
+- **WHEN** a frame contains a `thumbRestFrame` that is not a finite unit quaternion, or its hand lacks joint frames or a known side
+- **THEN** both gateways reject the frame before processing

@@ -160,7 +160,7 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
     const state = await readHandsState(core, workspace);
-    assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved, Smoothing first');
+    assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved in the order added');
     for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
     assert.deepEqual((await rows()).slice(0, 3), ['Skeleton', 'Constraints', 'Joint axes'], 'the corrected row takes the last enabled layer and Joint axes is offered');
     const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };
@@ -175,6 +175,51 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id);
     for (let i = 0; i < 100 && (await saved()).length !== 1; i++) await sleep(30);
     assert.deepEqual(await saved(), ['experimental-refiner']);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
+// Intent: dragging a skeleton card on the Hands page saves the run order in the preset; the Display row and Joint axes follow the new
+// last layer, and the order and a collapsed card are kept after a reload.
+test('a skeleton card dragged on the Hands page saves the run order, and the order and a collapsed card survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'layer-order-browser' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const url = `http://127.0.0.1:${port}/hands/`;
+    // Room for both cards beside the viewer, so the drag happens on screen.
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(url, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
+    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
+    const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? [];
+    const cards = () => evaluate(`[...document.querySelectorAll('[data-layer-group="skeleton"] [data-correction-layer]')].filter(c => !c.hidden).map(c => [c.querySelector('strong').textContent, c.hasAttribute('data-collapsed'), !c.querySelector('[data-layer-body]').hidden])`) as Promise<[string, boolean, boolean][]>;
+    await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
+    await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
+    for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
+    assert.deepEqual((await rows()).slice(1, 3), ['Constraints', 'Joint axes'], 'with Constraints last, its joint frames are offered');
+    await evaluate(`document.querySelector('[data-tab="post"]').click()`);
+    await evaluate(`document.querySelector('#hands-correction-root [data-layer-collapse]').click()`);
+    assert.deepEqual(await cards(), [['Smoothing', true, false], ['Constraints', false, true]], 'Smoothing folds to its header');
+    const box = (selector: string) => evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`) as Promise<{ x: number; y: number; width: number; height: number }>;
+    const grip = await box('#hands-constraints-root [data-layer-grip]'), target = await box('#hands-correction-root [data-correction-layer]');
+    const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }, to = { x: from.x, y: target.y + 4 };
+    assert.equal(await evaluate(`document.elementFromPoint(${from.x}, ${from.y})?.closest('[data-layer-grip]') === document.querySelector('#hands-constraints-root [data-layer-grip]')`), true, 'the grip is on screen');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 8; i++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y + (to.y - from.y) * i / 8, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 });
+    for (let i = 0; i < 100 && (await saved())[0] !== 'constraints'; i++) await sleep(30);
+    assert.deepEqual(await saved(), ['constraints', 'experimental-refiner'], 'the preset keeps the dragged order');
+    for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
+    const display = await rows();
+    assert.ok(display[1] === 'Smoothing' && !display.includes('Joint axes'), `the corrected row names Smoothing, now last, and Joint axes is not offered: ${display}`);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    await navigate(url, `document.body?.dataset.handsView==='ready' && document.querySelector('#hands-constraints-root [data-correction-layer]')?.hidden===false && document.querySelector('#hands-correction-root [data-correction-layer]')?.hidden===false`);
+    assert.deepEqual(await cards(), [['Constraints', false, true], ['Smoothing', true, false]], 'after a reload the cards keep the saved order and Smoothing stays folded');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });

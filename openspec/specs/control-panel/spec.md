@@ -1528,11 +1528,16 @@ A platform chosen on an app SHALL stay selected from the click until its save co
 - **THEN** the selector shows the platform the server still holds, also after a later reload
 
 ### Requirement: Status bar top line
-The status bar SHALL show a one-pixel top line in the card outline colour across its full width, in every theme, and the page's bottom fade SHALL end above that line rather than cover it.
+
+The status bar SHALL show a one-pixel top line in the card outline colour across its full width, in every theme. The page's bottom fade SHALL meet that line with no page content showing between them at any display scale, and the line SHALL stay visible.
 
 #### Scenario: Page content behind the bar
 - **WHEN** a page with the bottom fade shows the status bar
 - **THEN** the bar's top line is visible between the fade and the bar
+
+#### Scenario: Fractional display scale
+- **WHEN** bright content scrolls under the status bar on a display scaled to 187.5%
+- **THEN** no row of that content shows between the fade and the bar's top line, at the bar's corners or elsewhere
 
 ### Requirement: App Hands preset has no unavailability sentence
 An app's Hands preset field SHALL show only its label, the preset choice and the status pill. It SHALL NOT show a sentence under the field explaining why Hand input does not run on the selected platform; the pill's hover text carries the reason.
@@ -3359,23 +3364,23 @@ A panel restart SHALL open no dialog. From the moment it starts until the page i
 
 ### Requirement: The Perspective switch says what on means
 
-Desktop and Browser General SHALL label the switch Camera Projection and show one current mode immediately to its right: Perspective when on, Orthographic when off. The accessible name SHALL remain Camera Projection; the checked state, mode text and tooltip SHALL agree. Saved intent SHALL remain positive Perspective and authorized live edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
+Desktop and Browser Runtime SHALL label the switch Camera and show one current mode immediately to its right: Perspective when on, Orthographic when off. The accessible name SHALL be Camera; the checked state, mode text and tooltip SHALL agree. Saved intent SHALL remain positive Perspective and authorized live edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
 
 #### Scenario: On is perspective
 - **WHEN** General shows an app using perspective projection
-- **THEN** Camera Projection is checked, uses the same switch styling as Fullscreen and shows Perspective after the switch
+- **THEN** Camera is checked, uses the same switch styling as Fullscreen and shows Perspective after the switch
 
 #### Scenario: Switches align with the dropdowns
 - **WHEN** General has room for two columns
-- **THEN** Fullscreen sits under Display in the first column and Camera Projection sits under Input in the second column on the same row
-- **AND** when the grid narrows to one column Camera Projection follows Fullscreen without clipping the mode text
+- **THEN** Fullscreen sits under Display in the first column and Camera sits under Input in the second column on the same row
+- **AND** when the grid narrows to one column Camera follows Fullscreen without clipping the mode text
 
 #### Scenario: Camera projection help
-- **WHEN** the person hovers over the Camera Projection label or switch before or during a run, including on a 3D display
+- **WHEN** the person hovers over the Camera label or switch before or during a run, including on a 3D display
 - **THEN** the tooltip explains in one sentence that On uses perspective and Off uses orthographic (flat) projection
 
 #### Scenario: Off stores the flat run
-- **WHEN** the person turns Camera Projection off at idle and reloads the panel
+- **WHEN** the person turns Camera off at idle and reloads the panel
 - **THEN** Orthographic appears immediately on switching off and remains beside the unchecked switch after reload
 - **AND** the saved portable value is `perspective: false`, not a saved `flat` field or a summary chip
 
@@ -3384,7 +3389,7 @@ Desktop and Browser General SHALL label the switch Camera Projection and show on
 - **THEN** the switch turns on and Perspective replaces Orthographic without a reload
 
 #### Scenario: Temporary projection change
-- **WHEN** the person changes Camera Projection during an authorized run
+- **WHEN** the person changes Camera during an authorized run
 - **THEN** the switch and its mode text change together for that run only and Stop restores both saved indications, with no change to saved intent, preset matching or the next package
 
 ### Requirement: The Jobs count matches the Logs dot
@@ -4341,3 +4346,32 @@ The design gallery SHALL show the workflow card in its Run, Build, Publish, lock
 
 - **WHEN** a person opens one of the card's gallery states
 - **THEN** the real components draw it with sample data
+
+### Requirement: Page edges on wide windows
+
+On a window wider than the maximum content width, a page SHALL keep its content at that width, centred, and its scrollbar SHALL sit at the window's right edge whether the console drawer is open or closed. With the drawer open, a workspace sidebar SHALL start level with the top of the content column, and its resize handle SHALL stay between the sidebar and the content.
+
+#### Scenario: Wide window with the drawer open
+- **WHEN** the Apps page is shown with the drawer open in a window wider than the maximum content width
+- **THEN** the content keeps that width, centred, and the page scrollbar sits at the window's right edge
+
+#### Scenario: Sidebar top with the drawer open
+- **WHEN** the Apps page is at its top with the drawer open, in a wide or a narrower window
+- **THEN** the project sidebar's top is level with the top of the first content card
+- **AND** the sidebar resize handle spans the gap between the sidebar and the content
+
+### Requirement: First tabs identify their cards
+
+When Runtime or Application is folded, its first tab SHALL be named Runtime or Application, respectively. When either card is expanded, its first section SHALL have no General subheading.
+
+#### Scenario: Folded Runtime
+- **WHEN** the Runtime card is folded
+- **THEN** its General section tab is named Runtime
+
+#### Scenario: Folded Application
+- **WHEN** the Application card is folded
+- **THEN** its General section tab is named Application
+
+#### Scenario: Expanded first sections
+- **WHEN** either card is expanded
+- **THEN** its first section has no General subheading

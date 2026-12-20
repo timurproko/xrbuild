@@ -68,6 +68,7 @@ test('missing calibration contribution does not remove the page or silently star
 });
 test('Calibration browser opens passively in existing panel styles', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   await fixture(t, false, async (base, root) => withBrowser(async browser => {
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
     assert.equal(await browser.evaluate("document.querySelector('#cal-connect').disabled"), true);
     assert.match(await browser.evaluate("document.querySelector('[data-toast-id=calibration-availability]').textContent"), /Native bridge|Camera device SDK/);

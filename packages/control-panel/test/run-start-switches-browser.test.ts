@@ -66,7 +66,7 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     await sleep(300);
     const projection = `document.querySelector('#act-flat[data-run-inverted]')`;
     const hint = 'Camera projection is perspective when on and orthographic (flat) when off.';
-    assert.equal(await evaluate(`document.getElementById(${projection}.getAttribute('aria-labelledby')).textContent`), 'Camera Projection');
+    assert.equal(await evaluate(`document.getElementById(${projection}.getAttribute('aria-labelledby')).textContent`), 'Camera');
     assert.equal(await evaluate(`${projection}.nextElementSibling.textContent`), 'Perspective');
     assert.equal(await evaluate(`${projection}.closest('[data-tooltip]').dataset.tooltip`), hint);
     await evaluate(SAMPLER);

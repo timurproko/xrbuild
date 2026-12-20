@@ -1139,7 +1139,7 @@ export class Runtime {
       if (!this.closeModalHandRearm) this.pointer?.update(this.currentHands, [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], this.display, handEvidence);
     }
     // Optional mesh dispatch/upload is after every interaction and pointer update, never an input gate.
-    if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible, this.handIngress.jointFrames), this.view.panel);
+    if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible, this.handIngress.jointFrameSample), this.view.panel);
     const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
     const inputs = foreground ? [this.handsObject, this.cursorObject].filter(o => o.visible && o.parent) : [];

@@ -46,6 +46,7 @@ export class HandMeshRun {
   private epoch = '';
   private modernConsumer: boolean | null = null;
   private jointFramesConsumer = false;
+  private thumbRestFramesConsumer = false;
   private retired = new Set<string>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private lastSequence = -1;
@@ -249,12 +250,12 @@ export class HandMeshRun {
     this.current = this.pending; this.pending = null; const work = this.current;
     if (stage.plugin.declaration.version === 2) {
       const f = work.frame;
+      const relayFrames = this.jointFramesConsumer && stage.plugin.declaration.capabilities?.includes('joint-frames-v1');
       work.frame = { type: 'frame', epoch: f.epoch, sequence: f.sequence, revision: f.revision, sentMs: f.sentMs, sampleMs: f.sampleMs,
         version: 2, runId: this.runId, settingsGeneration: stage.generation,
-        hands: f.hands.map(({ id, handedness, keypoints, observations, jointFrames }) => ({ id, handedness, keypoints,
+        hands: f.hands.map(({ id, handedness, keypoints, observations, jointFrames, thumbRestFrame }) => ({ id, handedness, keypoints,
           ...(stage.plugin.declaration.capabilities?.includes('final-pose-observations-v1') ? { observations } : {}),
-          // Only a processor that declared it, for a consumer that negotiated it, ever sees joint frames.
-          ...(this.jointFramesConsumer && jointFrames && stage.plugin.declaration.capabilities?.includes('joint-frames-v1') ? { jointFrames } : {}) })) };
+          ...(relayFrames && jointFrames ? { jointFrames, ...(this.thumbRestFramesConsumer && thumbRestFrame ? { thumbRestFrame } : {}) } : {}) })) };
     } else {
       const f = work.frame;
       work.frame = { type: 'frame', epoch: f.epoch, sequence: f.sequence, revision: f.revision, sentMs: f.sentMs, sampleMs: f.sampleMs,
@@ -344,7 +345,10 @@ export class HandMeshRun {
       this.data.drawingGeneration = this.deliveredGeneration = null; this.reply(this.pending); this.pending = null;
       this.modernConsumer = frame.protocolVersion === 2 && MESH_CAPABILITIES.every(c => frame.capabilities?.includes(c)); this.headers(res);
       this.jointFramesConsumer = this.modernConsumer && frame.capabilities!.includes('joint-frames-v1');
-      if (this.modernConsumer) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ protocolVersion: 2, capabilities: negotiatedMeshCapabilities(frame.capabilities), runId: this.runId, settingsGeneration: this.data.requestedGeneration, state: this.state() })); }
+      this.thumbRestFramesConsumer = this.jointFramesConsumer && frame.thumbRestFrames === true;
+      if (this.modernConsumer) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ protocolVersion: 2,
+        capabilities: negotiatedMeshCapabilities(frame.capabilities), ...(this.thumbRestFramesConsumer ? { thumbRestFrames: true } : {}),
+        runId: this.runId, settingsGeneration: this.data.requestedGeneration, state: this.state() })); }
       else { res.writeHead(204); res.end(); } return;
     }
     if (req.url !== '/frame' || frame.epoch !== this.epoch || frame.sequence <= this.lastSequence) { res.writeHead(409); res.end(); return; }

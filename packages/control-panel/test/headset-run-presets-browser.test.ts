@@ -8,7 +8,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
-test('Headset Run configures shared presets, Build starts with General and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Headset Run configures shared presets, Build starts with Runtime and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const saved = async () => (await client.view('launcher')).values;
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
@@ -33,29 +33,57 @@ test('Headset Run configures shared presets, Build starts with General and heads
       assert.fail(`${expression}\n` + JSON.stringify(await evaluate(`({text:document.querySelector('#detail')?.textContent,errors:[...document.querySelectorAll('.field-error,.errors')].map(e=>e.textContent)})`)));
     };
     const assertMultiAnchored = async (selector: string) => {
-      const original = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
-      await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      // An unavailable choice is listed only while it stays chosen (it reads "(not available)", last): cycling the others
-      // keeps every index valid, and clearing it is covered where unavailable Run choices are tested.
-      const count = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].filter(o=>!o.textContent.includes('(not available)')).length`);
-      const padding = await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.settings-grid').style.paddingTop`);
-      for (let index = 0; index < count; index++) for (let repeat = 0; repeat < 2; repeat++) {
-        await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]')[${index}].click()`);
-        const draft = await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
-        // Force the background-rerender failure: stale server value in a replacement anchor, then a layout shift.
-        await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)}),owner=input.closest('.dropdown'),copy=owner.cloneNode(true);copy.querySelector('input').value=${JSON.stringify(original)};owner.replaceWith(copy);copy.closest('.settings-grid').style.paddingTop='${repeat ? 0 : 18}px';})()`);
-        // The menu follows its field once per animation frame, and the page also re-renders the form in the background
-        // while the toggles save. Read it in the frame it follows in, before paint: a later task can see a re-render the
-        // menu has not followed yet, which no frame ever shows.
-        const result = await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const input=document.querySelector(${JSON.stringify(selector)}),a=input.closest('.dropdown').getBoundingClientRect(),list=document.querySelector('.dropdown-list'),b=list?.getBoundingClientRect();resolve({value:input.value,anchored:!!b&&Math.abs(b.left-a.left)<2&&Math.abs(b.top-a.bottom-4)<2,focused:!!list?.contains(document.activeElement)});})))`);
-        assert.equal(result.value, draft, `${selector}: pending multi-selection survives anchor replacement`);
+      const field = `document.querySelector(${JSON.stringify(selector)})`;
+      const { original, order, choices, padding } = await evaluate(`(() => {
+        const input = ${field}, owner = input.closest('.dropdown');
+        owner.querySelector('.dropdown-btn').click();
+        return {
+          original: input.value, order: owner.dataset.options.split('|'), padding: owner.closest('.settings-grid').style.paddingTop,
+          choices: [...document.querySelectorAll('.dropdown-list [role="option"]')]
+            .filter(option => !option.disabled && !option.textContent.includes('(not available)')).map(option => Number(option.dataset.i)),
+        };
+      })()`);
+      assert.ok(choices.length, `${selector}: menu offers inputs to toggle`);
+      const checked = new Set(JSON.parse(original));
+      for (const index of choices) for (let repeat = 0; repeat < 2; repeat++) {
+        const choice = order[index];
+        if (checked.has(choice)) checked.delete(choice); else checked.add(choice);
+        const expected = order.filter((value: string) => checked.has(value));
+        const result = await evaluate(`new Promise(resolve => {
+          const stale = ${field}.value, list = document.querySelector('.dropdown-list');
+          list.querySelector('[data-i="${index}"]').click();
+          const owner = ${field}.closest('.dropdown'), replacement = owner.cloneNode(true);
+          replacement.querySelector('input').value = stale;
+          replacement.querySelector('.dropdown-btn').setAttribute('aria-expanded', 'false');
+          owner.replaceWith(replacement);
+          replacement.closest('.settings-grid').style.paddingTop = '${repeat ? 0 : 18}px';
+
+          // A redraw can land later in the same frame as the menu follower. Read the current field only after the menu claims it.
+          const observer = new MutationObserver(() => {
+            const input = ${field}, anchor = input?.closest('.dropdown');
+            if (anchor?.querySelector('.dropdown-btn').getAttribute('aria-expanded') !== 'true') return;
+            const a = anchor.getBoundingClientRect(), b = list.getBoundingClientRect();
+            finish({
+              value: JSON.parse(input.value),
+              selected: [...list.querySelectorAll('[aria-selected="true"]')].map(option => Number(option.dataset.i)),
+              anchored: Math.abs(b.left-a.left) < 2 && Math.abs(b.top-a.bottom-4) < 2,
+              focused: list.contains(document.activeElement),
+            });
+          });
+          const deadline = setTimeout(() => finish(null), 3000);
+          function finish(result) { observer.disconnect(); clearTimeout(deadline); resolve(result); }
+          observer.observe(document.querySelector('#detail'), { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded'] });
+        })`);
+        assert.ok(result, `${selector}: the open menu claims the replacement anchor`);
+        assert.deepEqual(result.value, expected, `${selector}: pending multi-selection survives anchor replacement`);
+        assert.deepEqual(result.selected.map((i: number) => order[i]), expected, `${selector}: the menu keeps those options selected`);
         assert.equal(result.anchored, true, `${selector}: menu stays under its current field, not page origin`);
         assert.equal(result.focused, true, `${selector}: keyboard focus stays in the menu`);
       }
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
-      await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.settings-grid').style.paddingTop=${JSON.stringify(padding)}`);
-      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), original);
+      await evaluate(`${field}.closest('.settings-grid').style.paddingTop=${JSON.stringify(padding)}`);
+      assert.equal(await evaluate(`${field}.value`), original);
     };
     // The minimal core has no runtime plugin metadata; declare Browser's capability in this browser fixture only.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=fetch;window.__manifestWrites=0;window.fetch=async(...args)=>{const write=args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run');if(write)window.__manifestWrites++;let response;try{response=await originalFetch(...args);}finally{if(write)window.__manifestWrites--;}if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
@@ -104,16 +132,16 @@ test('Headset Run configures shared presets, Build starts with General and heads
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['general', 'General']]);
+      [['general', 'Runtime']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
-    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'General shows them on Build too');
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Runtime shows them on Build too');
     await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="general"]').click();})()`);
     const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':e.closest('[data-controller-presets]')?'controllers':'other');})()`);
     assert.deepEqual(await headerActions(), ['run'], 'the header holds only the one Run presets icon');
     await until(`document.querySelector('.app-settings-card [data-controller-group] [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
     assert.deepEqual(await headerActions(), ['run'], 'App\'s controller schema menu stays on its Controllers heading');
-    assert.ok(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').getClientRects().length`), 'General remains visible');
+    assert.ok(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').getClientRects().length`), 'Runtime remains visible');
     assert.equal(await evaluate(checkedRunPreset()), 'custom');
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
     const values = { general: { inputs: ['hand', 'controller'], handRay: true, controllerModels: 'off' } };
