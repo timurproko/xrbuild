@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import { createServer, sdkModuleSource } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { runSettingsRead } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 test('App > Controllers: headset apps only, shipped presets are editable, choosing one saves it, edits save to the app Custom and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
@@ -28,26 +27,56 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
   const server = createServer({ repo, workspace, port });
   server.panel.packagers = { found: [{ dir: repo, packager }, { dir: repo, packager: { ...packager, name: 'headset', label: 'Headset', target: 'webxr' as const, standalone: false, validate: () => [] }, run: HEADSET_DECLARATION }], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
-  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   const manifest = () => fs.readFile(path.join(headset, 'app.json'), 'utf8').then(JSON.parse);
-  const storeFile = path.join(workspace, 'config/controllers/mappings.json');
   try {
+    // This fixture never changes plugins. Start with a settled inventory so a provisional response cannot
+    // schedule an unrelated detail redraw while Duplicate is waiting for its preset read.
+    server.panel.discoveryMaxAgeMs = Infinity;
+    await server.panel.synchronizePluginServices(true);
+    await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
     await withBrowser(async ({ navigate, evaluate, send }) => {
+      const mappings = '/api/controllers/mappings';
+      const rightController = `document.querySelector('[data-controller-settings="headset-proof"][data-controller-hand="right"]')`;
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-        window.__schemaReads=0;window.__controllerLoadingSeen=false;
+        const mappings = ${JSON.stringify(mappings)};
+        window.__schemaReads = 0;
+        window.__mappingWrites = [];
+        window.__runSettingsShown = new Set();
+        document.addEventListener('run-settings-shown', e => window.__runSettingsShown.add(e.detail.id));
+        window.__controllerLoadingSeen = false;
         new MutationObserver(()=>{if(document.querySelector('[data-controller-loading]'))window.__controllerLoadingSeen=true;}).observe(document,{subtree:true,childList:true});
-        const realFetch=window.fetch;
-        window.fetch=async(...args)=>{
-          const url=String(args[0]);
-          if(url.endsWith('/api/controllers/mappings')&&++window.__schemaReads===1)await new Promise(r=>setTimeout(r,350));
-          const response=await realFetch(...args);
-          if(url.endsWith('/api/monitors'))void response.clone().text().then(()=>setTimeout(()=>window.__startupMetadataReady=true,100));
+        const realFetch = window.fetch;
+        window.fetch = async (url, init) => {
+          const method = init?.method ?? 'GET';
+          if (url === mappings && method === 'GET' && ++window.__schemaReads === 1) {
+            await new Promise(resolve => window.__releaseInitialSchemas = resolve);
+          }
+          const save = window.__schemaSave;
+          const readsSavedCatalogue = save?.accepted && method === 'GET' && url === '/api/projects';
+          const response = await realFetch(url, init);
+          if (method === 'POST' && (url === mappings || url === mappings + '/custom')) {
+            window.__mappingWrites.push({ status: response.status, body: await response.clone().json() });
+          }
+          if (save && method === 'PUT' && url === '/api/projects/headset-proof/manifest') {
+            save.status = response.status;
+            save.choice = JSON.parse(init.body).manifest.controllerMapping;
+            await new Promise(resolve => save.release = resolve);
+          }
+          if (readsSavedCatalogue && !save.beforeRefresh && response.ok) {
+            const catalogue = await response.clone().json();
+            if (catalogue.projects.find(p => p.id === 'headset-proof')?.manifest.controllerMapping === save.choice) {
+              save.beforeRefresh = ${rightController};
+            }
+          }
           return response;
         };
       ` });
       const until = async (expression: string) => {
         for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100); }
-        const details = await evaluate(`(async()=>({presets:document.querySelector('[data-controller-presets]')?.innerHTML,alerts:[...document.querySelectorAll('[role="alert"]')].map(e=>e.textContent),store:await fetch('/api/controllers/mappings').then(r=>r.json())}))()`);
+        const details = await evaluate(`({alerts:[...document.querySelectorAll('[role="alert"]')].map(e=>e.textContent),
+          choice:document.querySelector('[name="controllerMapping"]')?.value,
+          saveStatus:window.__schemaSave?.status, refreshNodeConnected:window.__schemaSave?.beforeRefresh?.isConnected,
+          writes:window.__mappingWrites?.map(write=>write.status)})`);
         assert.fail(`${expression}\n${JSON.stringify(details)}`);
       };
       const section = `document.querySelector('#component-settings')`;
@@ -62,24 +91,45 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       const open = async (id: string) => {
         await until(`!!document.querySelector('button.proj[data-id="${id}"]')`);
         await evaluate(`document.querySelector('button.proj[data-id="${id}"]').click()`);
-        await until(`document.querySelector('button.proj[data-id="${id}"]').getAttribute('aria-current')==='true' && !!document.querySelector('.component-settings-card') && ${runSettingsRead(id)}`);
-        // The Run settings read redraws Settings once it lands (and with it the schema menu): let it settle before acting.
-        await sleep(300);
+        await until(`document.querySelector('button.proj[data-id="${id}"]')?.getAttribute('aria-current')==='true' && !!${card} && window.__runSettingsShown.has('${id}') && document.body.dataset.panelLoaded !== undefined`);
       };
       const showControllers = `!!${app}?.querySelector('.xrb-controller-map')?.getClientRects().length`;
+      const schemaChoice = `${section}?.querySelector('[name="controllerMapping"]')?.value`;
+      const loadPage = () => Promise.all([
+        navigate(server.url, `!!document.querySelector('button.proj')`),
+        (async () => {
+          await until(`!window.__fixturePreviousDocument && !!window.__releaseInitialSchemas`);
+          await evaluate(`{ const release = window.__releaseInitialSchemas; window.__releaseInitialSchemas = null; release(); }`);
+        })(),
+      ]);
+      // A store read during the server's atomic rename can deny that rename on Windows. The write's own answer
+      // describes the persisted bindings, and the reload checks what a new page reads back.
+      const mappingWrite = async () => {
+        await until(`window.__mappingWrites.length > 0`);
+        const { status, body } = await evaluate(`window.__mappingWrites.shift()`);
+        assert.equal(status, 200, JSON.stringify(body));
+        return body;
+      };
+      const trackSchemaSave = () => evaluate(`void (window.__schemaSave = {})`);
+      const waitForSchemaRedraw = async (id: string) => {
+        await until(`!!window.__schemaSave.release`);
+        assert.deepEqual(await evaluate(`({status: window.__schemaSave.status, choice: window.__schemaSave.choice})`), { status: 200, choice: id });
+        // The optimistic draw already shows the choice. Wait for the Controllers node to be replaced after the
+        // page gets the saved catalogue; waiting for the choice or the PUT alone would let that draw close Zoom.
+        await evaluate(`{ const save = window.__schemaSave; save.accepted = true; save.release(); }`);
+        await until(`window.__schemaSave.beforeRefresh?.isConnected === false && ${showControllers} && ${schemaChoice} === ${JSON.stringify(id)}`);
+        await evaluate(`delete window.__schemaSave`);
+      };
       const choose = async (slot: string, label: string) => {
         await evaluate(`${section}.querySelector('[data-slot="${slot}"] .dropdown-btn').click()`);
         await until(`!!document.querySelector('.dropdown-list')`);
         await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim().startsWith('${label}')).click()`);
       };
-      await navigate(server.url, `!!document.querySelector('button.proj')`);
+      await loadPage();
       await open('desktop-proof');
-      await sleep(500);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-settings]')`), false, 'a host app has no controller sections');
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-presets]')`), false, 'a host app has no controller presets icon');
       assert.equal(await evaluate(`window.__schemaReads`), 1, 'schemas are loaded with the initial project data, not deferred until opening Controllers');
-      // Startup provider/monitor metadata can replace the card; finish that independent work before mutation races.
-      await until(`window.__startupMetadataReady`);
 
       await open('headset-proof');
       await until(showControllers);
@@ -128,68 +178,81 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       await evaluate(`${presets}.querySelector('[data-preset-id="default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))`);
       assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.xrb-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Rename', 'Duplicate', 'Delete'], 'shipped defaults are editable presets (12a991e0)');
       await evaluate(`${presets}.querySelector('[data-preset-action="duplicate"]').click()`);
-      await until(`fetch('/api/controllers/mappings').then(r=>r.json()).then(s=>s.schemas.some(p=>p.name==='Default copy'))`);
-      // Independent startup metadata may redraw the Settings card; the saved copy must still be selectable.
-      if (await evaluate(`${presets}.querySelector('.xrb-preset-menu').hidden`)) await openPresets();
-      await until(`!!${presets}.querySelector('[data-preset-name="Default copy"]')`);
-      // The menu ignores clicks while its Duplicate is still finishing (button disabled).
-      await until(`!${presets}.querySelector('[data-presets-button]').disabled`);
-      if (await evaluate(`${presets}.querySelector('.xrb-preset-menu').hidden`)) await openPresets();
-      const id = await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').dataset.presetId`);
+      const { id } = await mappingWrite();
+      await until(`!!${presets}.querySelector('[data-preset-name="Default copy"]') && !${presets}.querySelector('[data-presets-button]').disabled`);
+      await trackSchemaSave();
       await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').click()`);
-      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.controllerMapping===${JSON.stringify(id)})`);
+      await waitForSchemaRedraw(id);
       assert.equal((await manifest()).controllerMapping, id);
-      await until(`${showControllers} && ${section}.querySelector('[name="controllerMapping"]').value===${JSON.stringify(id)}`);
       await until(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`);
 
       // Menus list only the choices that fit, with this app's own actions.
       await evaluate(`${section}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Press / drag', 'Grab', 'Step value up', 'Step value down', 'Recenter panel', 'Fire'], 'None first (PR #182 item 14)');
+      await trackSchemaSave();
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Fire').click()`);
-      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8').catch(() => '{"schemas":[]}')); if (s.schemas.find(x=>x.owner==='headset-proof')?.bindings.right['button-a'] === 'fire') break; await sleep(100); }
-      assert.equal(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings.right['button-a'], 'fire');
+      const first = await mappingWrite();
+      assert.equal(first.schemas.find(x => x.owner === 'headset-proof').bindings.right['button-a'], 'fire');
+      await waitForSchemaRedraw(first.id);
       await evaluate(`${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Step value', 'Panel nearer / farther', 'Zoom'], 'None first (PR #182 item 14)');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Zoom').click()`);
-      for (let i = 0; i < 50; i++) { const s = JSON.parse(await fs.readFile(storeFile, 'utf8')); if (s.schemas.find(x=>x.owner==='headset-proof').bindings.right['thumbstick-y'] === 'zoom') break; await sleep(100); }
-      assert.deepEqual(JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings.right, { trigger: 'press', squeeze: 'grab', 'thumbstick-right': 'step-up', 'thumbstick-left': 'step-down', 'button-a': 'fire', 'thumbstick-y': 'zoom' });
+      const second = await mappingWrite();
+      assert.deepEqual(second.schemas.find(x => x.owner === 'headset-proof').bindings.right, { trigger: 'press', squeeze: 'grab', 'thumbstick-right': 'step-up', 'thumbstick-left': 'step-down', 'button-a': 'fire', 'thumbstick-y': 'zoom' });
 
       // A reload shows what was saved.
-      await navigate(server.url, `!!document.querySelector('button.proj')`);
+      await loadPage();
       await open('headset-proof');
       await until(showControllers);
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').textContent.trim()`), 'Fire');
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').textContent.trim()`), 'Zoom');
 
       // An action the app does not declare is kept and marked.
-      const store = JSON.parse(await fs.readFile(storeFile, 'utf8')), custom = store.schemas.find(x=>x.owner==='headset-proof');
-      const answer = await evaluate(`fetch('/api/controllers/mappings/custom',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({owner:'headset-proof',revision:${JSON.stringify((await (await fetch(`${server.url}api/controllers/mappings`)).json()).revision)},bindings:${JSON.stringify({ ...custom.bindings, right: { ...custom.bindings.right, trigger: 'jump' } })}})}).then(r=>r.status)`);
-      assert.equal(answer, 200);
+      const custom = second.schemas.find(x => x.owner === 'headset-proof');
+      const edit = { owner: 'headset-proof', revision: second.revision, bindings: { ...custom.bindings, right: { ...custom.bindings.right, trigger: 'jump' } } };
+      await evaluate(`fetch('${mappings}/custom',{method:'POST',headers:{'content-type':'application/json'},body:${JSON.stringify(JSON.stringify(edit))}}).then(r=>r.status)`);
+      await mappingWrite();
       await until(`${section}?.querySelector('[data-slot="right.trigger"] .dropdown-btn')?.textContent.includes('Not declared by this app')`);
 
-      // Regression: the change event for this page's own save can arrive before that save's answer. The section must not
-      // redraw then, or a menu opened meanwhile vanishes and the next choice is lost. Hold the save's answer and the
-      // schemas read the event starts, open the next menu, let the real event arrive, then release both.
-      await evaluate(`(()=>{window.__seen=0;window.__events=new EventSource('/api/events');window.__events.addEventListener('controller-mappings-changed',()=>window.__seen++);
-        window.__held=[];window.__hold=true;const real=window.fetch;
-        window.fetch=async(url,init)=>{const r=await real(url,init);const u=String(url),m=(init?.method??'GET').toUpperCase();
-          if(window.__hold&&((m==='PUT'&&u.includes('/bindings'))||(m==='GET'&&u.endsWith('/api/controllers/mappings'))))await new Promise(res=>window.__held.push(res));return r;};return true;})()`);
-      await until(`window.__events.readyState===1`);
+      // This page's own change event can arrive before its write reply. Hold the reply and any event-driven read so
+      // the next menu is open when the page consumes both, and check that this refresh does not replace the menu.
+      await evaluate(`{
+        window.__seen = false;
+        window.__events = new EventSource('/api/events');
+        window.__events.addEventListener('controller-mappings-changed', () => window.__seen = true, { once: true });
+        const real = window.fetch;
+        let holdWrite = true;
+        window.__heldReads = [];
+        window.__holdReads = true;
+        window.fetch = async (url, init) => {
+          const response = await real(url, init);
+          if (holdWrite && init?.method === 'POST' && url === '${mappings}/custom') {
+            holdWrite = false;
+            await new Promise(resolve => window.__releaseBinding = resolve);
+          }
+          if (url === '${mappings}' && (init?.method ?? 'GET') === 'GET') {
+            if (window.__holdReads) await new Promise(resolve => window.__heldReads.push(resolve));
+            const json = response.json.bind(response);
+            response.json = async () => { const data = await json(); window.__refreshed = true; return data; };
+          }
+          return response;
+        };
+      }`);
+      await until(`window.__events.readyState === EventSource.OPEN`);
       await choose('left.face-lower', 'Grab');
-      await until(`window.__seen>=1 && window.__held.length>=1`);
+      await until(`window.__seen && !!window.__releaseBinding`);
       await evaluate(`${section}.querySelector('[data-slot="right.squeeze"] .dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list')`);
-      await sleep(300);
-      await evaluate(`window.__hold=false;window.__held.splice(0).forEach(r=>r());true`);
-      await sleep(500);
+      await evaluate(`{ window.__holdReads = false; window.__heldReads.splice(0).forEach(release => release()); window.__releaseBinding(); }`);
+      await mappingWrite();
+      await until(`window.__refreshed`);
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.squeeze"] .dropdown-btn')?.getAttribute('aria-expanded')`), 'true', 'the menu opened during the save stays open');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Step value up').click()`);
-      for (let i = 0; i < 50; i++) { const b = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings; if (b.left['button-x'] === 'grab' && b.right.squeeze === 'step-up') break; await sleep(100); }
-      const both = JSON.parse(await fs.readFile(storeFile, 'utf8')).schemas.find(x=>x.owner==='headset-proof').bindings;
+      const both = (await mappingWrite()).schemas.find(x => x.owner === 'headset-proof').bindings;
       assert.deepEqual([both.left['button-x'], both.right.squeeze], ['grab', 'step-up'], 'both choices are saved');
-      await evaluate(`window.__events.close();true`);
+      await evaluate(`window.__events.close()`);
 
       // Back to a built-in through the header menu, also after leaving and returning to the app.
       await open('desktop-proof');
@@ -198,10 +261,10 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       await until(showControllers);
       await openPresets();
       assert.equal(await evaluate(`${presets}.querySelector('[aria-checked="true"]').hasAttribute('data-preset-custom')`), true, 'edited bindings show as the app Custom (12a991e0)');
+      await trackSchemaSave();
       await evaluate(`${presets}.querySelector('[data-preset-id="trigger-only"]').click()`);
-      await until(`fetch('/api/projects').then(r=>r.json()).then(d=>d.projects.find(p=>p.id==='headset-proof')?.manifest.controllerMapping==='trigger-only')`);
+      await waitForSchemaRedraw('trigger-only');
       assert.equal((await manifest()).controllerMapping, 'trigger-only');
-      await until(`${section}.querySelector('[name="controllerMapping"]').value==='trigger-only'`);
 
       // Exercise the editor's running lock with an editable schema, without starting an app or device.
       await evaluate(`(async()=>{
