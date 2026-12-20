@@ -667,9 +667,10 @@ HTTP, event streams and WebSocket upgrades to a private worker, preserving the p
 replacement scans plugin declarations without constructing services while the old worker serves. The front holds new
 requests and drains admitted requests before the old worker rechecks activity, closes its services and exits. Only then
 does the replacement activate. If preparation fails, the old worker stays available and the page shows a failure
-notice. Confirmed runtime-file work stops at a safe commit boundary before preparation starts. In-place package
-installs and plugin setup without a safe cancellation point must finish before Restart. Other confirmed work and live
-hand sessions stop at the switch; ordinary work started afterward delays transfer until it ends or a later
+notice. Confirmed runtime-file work stops at a safe commit boundary before preparation starts. Restart is accepted
+while an in-place package install or plugin setup runs, but preparation starts by itself only after setup finishes.
+The old panel continues serving, including project settings saves that do not change replacement inputs. Other confirmed
+work and live hand sessions stop at the switch; ordinary work started afterward delays transfer until it ends or a later
 Restart confirms it. When a loaded front file changes, Restart closes the front and performs a full restart to load
 the changed code. In-snapshot restarts retain the wrapper lease and never re-enter workspace copying; first provisioning
 or an explicit source refresh is different from restarting an existing snapshot.
@@ -689,7 +690,7 @@ Private copies/binaries stay ignored and must never be committed or exported as 
 
 Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
 recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
-only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, installers and
+only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
 status bar explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
 its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
