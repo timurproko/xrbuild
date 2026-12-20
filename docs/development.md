@@ -809,6 +809,9 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
+When the hosted control-panel shards have no browser configured, shard 4 runs the Hands mesh viewport checks separately
+with preinstalled Chrome and the Release mesh supervisor rather than skipping those checks.
+
 ### Test and native-check scratch
 
 Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
