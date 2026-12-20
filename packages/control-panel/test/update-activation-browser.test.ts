@@ -140,41 +140,40 @@ test('panel shutdown drains Update status Git after the client disconnects', { t
 
 test('Update restart tolerates a dropped in-flight Apps inventory refresh and reloads', options, async t => {
   const f = await activationFixture(t);
-  const held = new Set<ServerResponse>();
-  let hold = false, restarting = false;
-  interceptReads(f.original, (route, response) => {
-    if (!hold || route !== '/api/projects') return false;
-    held.add(response);
-    return true;
-  });
+  let restarting = false;
   f.original.panel.onRestart = () => { restarting = true; };
-  const releaseHeld = () => {
-    hold = false;
-    for (const response of held) response.destroy();
-    held.clear();
-  };
-  // Even if the browser callback never reaches its finally, release these sockets before server shutdown waits on them.
-  onTeardown(t, releaseHeld);
   let checkpoint = 'the initial Apps page';
   const logInterrupted = () => console.error(`[Update restart fixture] interrupted while waiting for ${checkpoint}`);
   t.signal.addEventListener('abort', logInterrupted, { once: true });
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, on, send }) => {
       await navigate(f.url, appsReady);
       await until(() => f.original.hub.size > 0, 'Apps event stream connected');
       await evaluate(observeRefreshFailures);
       await evaluate('window.__updateOldDocument = true');
       await evaluate(olderFiles);
-      hold = true;
-      checkpoint = 'Update and the inventory refresh';
-      await f.start();
-      await until(() => held.size > 0, 'Update job-end event triggered a real GET /api/projects refresh');
-      checkpoint = 'the status-bar restart announcement';
-      await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
-      checkpoint = 'the original panel to close';
-      const closing = f.original.close();
-      releaseHeld();
-      await closing;
+      const inventory = new URL('/api/projects', f.url).href;
+      let paused: { requestId: string; request: { url: string; method: string } } | undefined;
+      const unsubscribe = on<NonNullable<typeof paused>>('Fetch.requestPaused', event => { paused ??= event; });
+      try {
+        // Chrome may retry an idempotent GET after a socket reset, so fail the request at Chrome's network boundary.
+        await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
+        checkpoint = 'Update and the inventory refresh';
+        await f.start();
+        await until(() => paused, 'Update job-end event triggered a real GET /api/projects refresh');
+        assert.ok(paused);
+        assert.equal(paused.request.method, 'GET');
+        assert.equal(paused.request.url, inventory);
+        checkpoint = 'the status-bar restart announcement';
+        await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
+        checkpoint = 'the original panel to close';
+        await f.original.close();
+        checkpoint = 'Chrome to fail the paused inventory refresh';
+        await send('Fetch.failRequest', { requestId: paused.requestId, errorReason: 'Failed' });
+      } finally {
+        unsubscribe();
+        await send('Fetch.disable');
+      }
       checkpoint = 'the browser to report its dropped refresh';
       await until(() => evaluate(`window.failedRefreshes.includes('TypeError')`), 'the in-flight refresh saw a browser network error');
       assert.equal(await evaluate(errorModal), false, 'no generic modal over the Update restart notice');
@@ -188,7 +187,6 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
     });
   } finally {
     t.signal.removeEventListener('abort', logInterrupted);
-    releaseHeld();
   }
 });
 
