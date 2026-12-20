@@ -211,7 +211,8 @@ jobs:
     name: Public build targets and leak gates
     # Every PR, including drafts and docs-only changes; fixture payloads need no CEF or devices.
     runs-on: windows-latest
-    timeout-minutes: 12
+    # The browser journeys run before the public build; keep time for both without changing their individual deadlines.
+    timeout-minutes: 20
     env:
       XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
     steps:
