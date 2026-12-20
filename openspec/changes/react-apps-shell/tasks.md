@@ -1,6 +1,8 @@
 ## 1. Sidebar
 
-- [ ] Move project list states and interactions to React, preserving their DOM contracts.
+- [x] Move the first-load error and Retry state to React.
+- [x] Draw unregistered project row content with React and preserve manifest creation.
+- [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
 - [ ] Verify list, search, archive, reorder and recovery in Chrome.
 
 ## 2. Header

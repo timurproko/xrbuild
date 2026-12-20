@@ -5,6 +5,7 @@ import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from './react/sidebar-recovery.tsx';
+import { hideUnregisteredRows, showUnregisteredRows } from './react/sidebar-unregistered.tsx';
 import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.js';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from './platform-order.js';
 import { PLATFORM_SLOT_MAPPING, platformCapabilities } from './platform-declarations.js';
@@ -901,6 +902,7 @@ function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
   stopWatchingProjectFooter?.();
   stopWatchingProjectFooter = undefined;
+  hideUnregisteredRows();
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
@@ -955,8 +957,8 @@ function renderProjects() {
     body = secs.map((s) => sidebarSection(s.items.length ? s.items.map(item).join('') : sidebarEmpty('Drag projects here.'), {
       heading: s.name, sectionAttrs: { class: 'sec', 'data-sec': s.index },
       headingAttrs: { class: 'sec-head', 'data-tooltip': 'Double-click to rename' }, labelAttrs: { class: 'sec-name', 'data-tooltip-anchor': '' },
-    })).join('') + (state.unregistered.length ? sidebarSection(state.unregistered.map((id) =>
-      `<div class="unregistered row">${esc(id)}<span class="spacer"></span><button class="small" data-create="${esc(id)}">Create manifest</button></div>`).join(''), { heading: 'Without manifest' }) : '');
+    })).join('') + (state.unregistered.length ? sidebarSection(state.unregistered.map(() =>
+      '<div class="unregistered row" data-react-root></div>').join(''), { heading: 'Without manifest' }) : '');
     add = sidebarAdd('+ New project', { id: 'new-project' });
   }
   // Projects | Archive tabs in the column's heading row; the list scrolls under them.
@@ -975,6 +977,7 @@ function renderProjects() {
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const warnings = state.projectProblems.map(problem => sidebarEmpty(problem, { class: 'errors', role: 'alert' })).join('');
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
+  if (!archive && !searching) showUnregisteredRows(nav, state.unregistered);
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
