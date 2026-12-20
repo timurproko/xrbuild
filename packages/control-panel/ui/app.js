@@ -17,6 +17,7 @@ import { runEntryFor } from './run-model.js';
 import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platform-slot-width.js';
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
+import { mountRunDock } from './react/run-dock.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -46,7 +47,7 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {fieldFocusSelector,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setPageIdentity,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {fieldFocusSelector,refreshDropdown,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setPageIdentity,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 import { publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
@@ -456,6 +457,8 @@ function ask({ title, message = '', address = '', input = null, link = null, ok 
 }
 
 const action = (fn) => (...args) => fn(...args).catch(report);
+const updateRunDock = mountRunDock($('#run-dock'), { onRun: action(pressRunDock), onPause: action(pressPauseDock) });
+updateRunDock({ running: false, hidden: false, disabled: true, title: 'Start', paused: false, pauseEnabled: false });
 
 // ---- formatting ---------------------------------------------------------------------------
 
@@ -6469,7 +6472,6 @@ function syncRunDock(p) {
     renderStatsDock(null);
     return;
   }
-  const btn = dock.querySelector('button');
   const m = p.manifest, running = projectRunning(p);
   const pending = running && (state.run?.phase === 'starting' || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
@@ -6486,21 +6488,16 @@ function syncRunDock(p) {
   const unsupported = headsetChoice(runChoice);
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
-  btn.hidden = !running && !runnable;
-  // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".
-  btn.className = '';  // a bare play / stop icon, as on Hands (setRunButtonLabel styles it)
-  setRunButtonLabel(btn, running ? 'Stop' : 'Start');
   const blocker = running || unsupported ? null : runBlocker(p);
-  btn.title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : blocker ?? 'Start';
-  btn.dataset.tooltip = btn.title;
-  btn.disabled = pending || (!running && (busy || !runnable || !available || unsupported || !!blocker));
-  // Pause holds a native run's frame loop; browser previews have no host channel to pause.
-  setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
+  const title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : blocker ?? 'Start';
+  updateRunDock({ running, hidden: !running && !runnable, title,
+    disabled: pending || (!running && (busy || !runnable || !available || unsupported || !!blocker)),
+    paused: !!state.run?.paused, pauseEnabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
   dock.hidden = false;
   renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null);
 }
-$('#run-dock [data-run-pause]').addEventListener('click', action(async () => {
+async function pressPauseDock() {
   const r = state.run;
   if (!r || r.phase !== 'running') return;
   const show = () => { renderRun(); const p = selected(); if (p) syncRunDock(p); };
@@ -6508,8 +6505,8 @@ $('#run-dock [data-run-pause]').addEventListener('click', action(async () => {
   try { state.run = await api('POST', '/api/run/pause', { paused: !r.paused }); }
   catch (error) { if (state.run?.startedMs === r.startedMs) state.run = { ...state.run, paused: r.paused }; show(); throw error; }
   show();
-}));
-$('#run-dock button:not([data-run-pause])').addEventListener('click', action(async () => {
+}
+async function pressRunDock() {
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
@@ -6523,4 +6520,4 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
     if (current?.id !== p.id || current.manifest?.kind !== 'app') return;
     return startProjectRun(current);
   });
-}));
+}
