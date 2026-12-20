@@ -10,7 +10,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 
 // While Publish or Build is locked until a rebuild, the Settings card below shows exactly the sections it shows unlocked:
 // the Run platform's, the same on Run, Publish and Build, never every section; the open section stays when switching tabs.
-const HEADSET_SECTIONS = ['general'], UNKNOWN_SECTIONS: string[] = [];
+const HEADSET_TABS = ['runtime'], UNKNOWN_TABS: string[] = [];
 
 test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -53,7 +53,6 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
 
-    const headsetSections = HEADSET_SECTIONS;
     const headsetCached = `!!JSON.parse(localStorage.getItem('panel.lastServices'))?.plugins?.platformRuns?.headset`;
     // Leave the cached Headset case last for the Browser-manifest check below.
     for (const [buildChoice, forgetPlugins] of [['Station', false], ['Station', true], ['Headset', true], ['Headset', false]] as const) {
@@ -64,7 +63,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await show('build');
       await choose(buildChoice);
       const build = await sections();
-      if (buildChoice === 'Headset') assert.deepEqual(build, headsetSections, 'unlocked Headset settings come from its Run declaration');
+      if (buildChoice === 'Headset') assert.deepEqual(build, HEADSET_TABS, 'unlocked Headset settings come from its Run declaration');
       const publish = await show('publish');
       // Run and Build share the selected platform slot (PR #182 item 30): Run shows the slot chosen on Build.
       const run = await show('display');
@@ -82,21 +81,20 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       const unknownHeadset = buildChoice === 'Headset' && forgetPlugins;
       assert.deepEqual(publish, run, 'Publish shows the Run platform\'s sections');
       assert.deepEqual(build, run, 'Build shows the Run platform\'s sections');
-      assert.deepEqual(lockedRun, unknownHeadset ? UNKNOWN_SECTIONS : run, 'Run only shows settings for known declarations');
+      assert.deepEqual(lockedRun, unknownHeadset ? UNKNOWN_TABS : run, 'Run only shows settings for known declarations');
       assert.deepEqual(lockedPublish, lockedRun, 'locked Publish shows the sections Run shows');
       assert.deepEqual(lockedBuild, lockedRun, `locked Build sections on ${buildChoice}${forgetPlugins ? ', without a service cache' : ''}`);
     }
 
-    // Headset sections are GENERAL and APP: hand and controller inputs are General's, the controller groups and UI Kit are inside APP.
-    // The person's case: the app runs on Browser (Build has no Browser), Build is saved on Headset, then locked.
+    // Build has no Browser option, so a Browser app must keep its saved Headset Build slot even when locked.
     const browser = await f.get();
     const toBrowser = { ...browser.manifest, target: 'webxr' }; delete (toBrowser as any).platform;
     const put = await f.request('PUT', `/api/projects/${encodeURIComponent(browser.id)}/manifest`, { manifest: toBrowser, mtimeMs: browser.manifestMtimeMs, revision: browser.manifestRevision });
     assert.equal(put.status, 200, JSON.stringify(put.json));
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    assert.deepEqual(await show('build', true), headsetSections, 'locked Build on a Browser app keeps Build and its Headset sections');
-    assert.deepEqual(await show('build', true), headsetSections, 'and pressing Build again changes nothing');
+    assert.deepEqual(await show('build', true), HEADSET_TABS, 'locked Build on a Browser app keeps Build and its Headset tabs');
+    assert.deepEqual(await show('build', true), HEADSET_TABS, 'and pressing Build again changes nothing');
     assert.equal((await f.request('GET', '/api/projects/launcher/portable-run')).json.platform, 'headset', 'the saved Run platform stays Headset');
 
     // The open section stays when switching tabs where the other tab has it too.
@@ -104,10 +102,10 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display');
-    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'General is open');
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'Runtime is open');
     for (const surface of ['publish', 'build', 'display'] as const) {
       await show(surface);
-      assert.equal(await openTab(), 'general', `General stays open on ${surface}`);
+      assert.equal(await openTab(), 'general', `Runtime stays open on ${surface}`);
       assert.ok(await evaluate(`document.querySelector('.app-settings-card [data-settings-library]')?.getClientRects().length`), `App stays visible on ${surface}`);
     }
   });

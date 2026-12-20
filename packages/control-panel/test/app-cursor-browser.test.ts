@@ -4,9 +4,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
-// Cursor is the app's own setting: a MOUSE section after GENERAL while Mouse is a Run input. The first column holds the Cursor
-// dropdown (one Ring entry) and, at the column's end, the cursor the run shows (whole, no tile, centred on the dropdown's
-// row); Ring's Dot switch opens the second column. Ring with Dot is stored as ring-dot.
+// Ring and Ring with Dot use one dropdown option but distinct saved cursor values; returning to Ring restores Dot.
 test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, then Dot for Ring", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
@@ -53,7 +51,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     };
 
     await open('launcher');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings-sections > .component-settings-group')].map(g => g.querySelector('h2').textContent)`), ['General', 'Mouse', 'Hands', 'Render'], 'MOUSE follows GENERAL');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings-sections > .component-settings-group')].map(g => g.querySelector('h2')?.textContent ?? null)`), [null, 'Mouse', 'Hands', 'Render'], 'Mouse follows the unheaded first Runtime section');
     const choices = await evaluate(`(() => { const d = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown'); return { options: d.dataset.options.split('|'), disabled: d.dataset.disabled ?? '', labels: JSON.parse(d.dataset.labels) }; })()`) as any;
     assert.deepEqual(choices.options, ['auto', 'system', 'ring', 'arrow'], 'Auto, System, one Ring entry and Arrow; no Ring with dot');
     assert.equal(choices.disabled, '', 'no option is disabled');

@@ -40,16 +40,14 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
     await choose('webxr', 'headset');
     await open('build');
-    // Headset has GENERAL (its inputs) and the separate App card; no MOUSE or HANDS sections.
-    const headset = ['general'];
-    assert.deepEqual(await sections(), { tabs: headset, stacked: headset }, 'Headset: no MOUSE; GENERAL and APP');
+    assert.deepEqual(await sections(), { tabs: ['runtime'], stacked: ['general'] }, 'Headset has only the Runtime tab for its inputs');
 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
     await open('build');
     // Station shares the Browser slot: Settings read Browser's Run sections (Browser has no Render settings).
-    const station = ['general', 'mouse', 'hands'], host = ['general', 'mouse', 'hands', 'render'];
-    assert.deepEqual(await sections(), { tabs: station, stacked: station }, 'Station keeps MOUSE');
+    const host = ['runtime', 'mouse', 'hands', 'render'];
+    assert.deepEqual(await sections(), { tabs: ['runtime', 'mouse', 'hands'], stacked: ['general', 'mouse', 'hands'] }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
     assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
@@ -60,9 +58,8 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
   });
 });
 
-// Every surface shows the Run platform's sections whatever tab came before: Desktop/Station the full set (GENERAL, MOUSE,
-// HANDS with its gear, RENDER), Headset GENERAL. Publish shows the same Settings card, and Run and Build share
-// the selected platform slot, so Headset on Build is Headset on Run and Publish.
+// Run, Publish and Build share the selected platform slot, so picking Headset on Build also limits Run and Publish
+// to the Runtime tab for Headset inputs.
 test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
@@ -90,11 +87,11 @@ test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { s
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
       assert.ok(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card')?.getClientRects().length`), message);
     };
-    const full = ['general', 'mouse', 'hands', 'render'], station = ['general', 'mouse', 'hands'];
+    const full = ['runtime', 'mouse', 'hands', 'render'], station = ['runtime', 'mouse', 'hands'];
     await tab('display'); await settled(full, 'RUN');
-    const headset = ['general'];
+    const headset = ['runtime'];
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
-    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): GENERAL and APP; no MOUSE or HANDS');
+    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Runtime only; no Mouse or Hands');
     await tab('publish'); await settled(headset, 'BUILD (Headset) -> PUBLISH: Headset sections');
     await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build gets Headset back');
     await settled(headset, 'PUBLISH -> BUILD: Headset again');
