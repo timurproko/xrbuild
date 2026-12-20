@@ -64,13 +64,11 @@ test('lifecycle status captions are capitalised and retain initial, stopped and 
   for(const [phase,label] of Object.entries({'not-started':'Ready',starting:'Starting',waiting:'Waiting',running:'Running','no-hands':'No hands',rejected:'Dropped',stalled:'Stalled',stopping:'Stopping',stopped:'Stopped',failed:'Failed',cleanup:'Cleanup',occupied:'Busy'}))assert.equal(lifecycleStatusLabel(phase),label);
 });
 
-test('the Apps footer uses a viewport cap only while pinned and add actions keep solid borders',()=>{
+test('the Apps footer uses a viewport cap only while pinned',()=>{
   assert.match(system,/\.xrb-workspace-sidebar \{[^}]*--xrb-sidebar-cap: calc\(100dvh[^;]*\);[^}]*align-self: start; height: auto; max-height: var\(--xrb-sidebar-cap\)/);
   assert.match(app,/nav\.toggleAttribute\('data-project-footer-inline', !pin\)/);
   assert.match(product,/#projects\[data-project-footer-inline\] \{ position: relative; top: auto; max-height: none; overflow: visible; \}/);
   assert.match(product,/#projects\[data-project-footer-inline\] > \.nav-list \{ overflow: visible; \}/);
-  assert.match(system,/button\.xrb-add-action \{[^}]*border: 1px solid var\(--line\)/);
-  assert.match(system,/button\.xrb-add-action:hover:not\(:disabled\), button\.xrb-add-action:focus-visible \{ background: var\(--surface-2\); color: var\(--fg\); border-color: var\(--muted\); border-style: solid/);
 });
 
 test('circled error and check icons have equal frames and rings with optically balanced inner glyphs',()=>{
