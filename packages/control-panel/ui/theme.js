@@ -6,7 +6,7 @@
   }, true);
   const root = document.documentElement, key = 'panel.theme';
   // A restart that reloads this page marks it until the page is ready (page-loading.js); the status bar shows
-  // "Reloading automatically…" meanwhile and the page stays visible. A page without delayed loading never takes the
+  // "Reloading..." meanwhile and the page stays visible. A page without delayed loading never takes the
   // handoff, and the mark never stays longer than 20 s.
   try {
     const at = Number(sessionStorage.getItem('panel.restartHandoff'));

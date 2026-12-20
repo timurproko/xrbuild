@@ -77,7 +77,7 @@ const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
 const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
 // The status-bar label that replaced the old Restarting notice and dialog.
 const label = `document.querySelector('[data-status-reloading]')`;
-const labelShown = `${label} && !${label}.hidden && ${label}.textContent.includes('Reloading automatically…')`;
+const labelShown = `${label} && !${label}.hidden && ${label}.textContent.includes('Reloading...')`;
 // Pages keep their document when the new panel serves the same files; these tests cover the reload, so the page
 // has been loaded from "older files".
 const olderFiles = `document.xrbUiRevision = 'older-files'; void 0`;
@@ -263,7 +263,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     const continuation = panel.jobs.list().find(job => job.title === 'Finish workspace plugins after Update');
     assert.ok(continuation); assert.equal((await panel.jobs.wait(panel.jobs.get(continuation.id)!)).state, 'done');
     await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
-    if (mode === 'idle') assert.equal(await evaluate(`sessionStorage.getItem('test-update-restarting')`), 'Reloading automatically…');
+    if (mode === 'idle') assert.equal(await evaluate(`sessionStorage.getItem('test-update-restarting')`), 'Reloading...');
     assert.deepEqual(f.builds, ['core', 'workspace']);
     assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, fetches);
     assert.equal(f.oldRestarts(), mode === 'replaced' ? 0 : 1);

@@ -117,7 +117,7 @@ globalThis.__panelAssetVersion='new';
     const after = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
     assert.equal(after.instanceId, before.instanceId, 'the panel process did not restart');
     assert.equal(await evaluate(`document.querySelector('#example-text').value`), 'unsaved text');
-    assert.equal(await evaluate(`sessionStorage.getItem('test-reload-label')`), 'Reloading automatically…', 'the existing label was shown during the swap');
+    assert.equal(await evaluate(`sessionStorage.getItem('test-reload-label')`), 'Reloading...', 'the existing label was shown during the swap');
     assert.equal(panel.panel.jobs.list().length, 0, 'a page swap starts no job');
   });
 });

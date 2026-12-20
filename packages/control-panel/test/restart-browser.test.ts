@@ -9,7 +9,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
-const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading automatically…'`;
+const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading...'`;
 const labelGone = `(!${label} || ${label}.hidden)`;
 const noDialog = `!document.querySelector('dialog[open]')`;
 // Session closed is the page's own notice that its panel stopped answering; the external-preparation tests stop the panel first,
