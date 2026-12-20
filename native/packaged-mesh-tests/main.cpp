@@ -159,9 +159,16 @@ int wmain(int argc, wchar_t** argv) {
       timingTests(fs::path(argv[2]) / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
     }
 #endif
-    const bool jointFramesOnly = argc == 3 && std::wstring(argv[1]) == L"--joint-frame-tests";
-    require(argc == 2 || jointFramesOnly, "Pass an external scratch directory");
-    const fs::path root = fs::path(argv[jointFramesOnly ? 2 : 1]) / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
+    const bool jointFramesOnly = argc == 2 && std::wstring(argv[1]) == L"--joint-frame-tests";
+    require(argc == 2, "Pass an external scratch directory or use --joint-frame-tests under the test runner");
+    fs::path scratch = argv[1];
+    if (jointFramesOnly) {
+      wchar_t ownedRoot[MAX_PATH];
+      const auto length = GetEnvironmentVariableW(L"XRB_TEST_ROOT", ownedRoot, MAX_PATH);
+      require(length && length < MAX_PATH && GetEnvironmentVariableW(L"XRB_TEST_RUN", nullptr, 0), "Run --joint-frame-tests under the scratch-owning test runner");
+      scratch = ownedRoot;
+    }
+    const fs::path root = scratch / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
     wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
     // Launch the purpose-built processor, not this increasingly large test runner.
     // Cold smoke gets a finite launch allowance; injected-clock policy tests keep 1 s.
@@ -203,7 +210,8 @@ int wmain(int argc, wchar_t** argv) {
       std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump();
       std::cout << "PASS packaged gateway: recorded joint and thumb rest frames, negotiation and legacy fallback, malformed frames refused\n";
     };
-    if (jointFramesOnly) { testJointFrames(); fs::remove_all(root); return 0; }
+    // The test runner reclaims the focused fixture's copied executables after this process exits.
+    if (jointFramesOnly) { testJointFrames(); return 0; }
     {
       PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Packaged mesh must start");
       json hello{{"epoch", "fixture-epoch"}, {"protocolVersion", 2}, {"capabilities", json::array()}}; int code;
