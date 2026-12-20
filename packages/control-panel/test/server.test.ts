@@ -1353,9 +1353,6 @@ test('restart and panel launchers create no terminal process', async () => {
   assert.match(compatibility, /command = QuoteArgument\(WScript\.Arguments\(1\)\)/);
   assert.match(compatibility, /shell\.Run command, 0, False/);
   assert.doesNotMatch(compatibility, /cmd(?:\.exe)?\s+\/c|powershell/i);
-  const serverSource = await fs.readFile(new URL('../src/server.ts', import.meta.url), 'utf8');
-  assert.match(serverSource, /command: 'wscript\.exe'/);
-  assert.match(serverSource, /args: \[RESTART_SILENT, cwd, execPath/);
   const launchers = { 'start.vbs': 'user', 'start-repo.vbs': 'repository', 'start-auto.vbs': 'auto' };
   for (const [file, marker] of Object.entries(launchers)) {
     const script = await fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');

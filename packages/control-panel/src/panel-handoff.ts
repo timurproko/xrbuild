@@ -28,7 +28,7 @@ function request(child: ChildProcess, command: object, accepted: string[], timeo
   });
 }
 
-export function createHandoffSupervisor(options: ServerOptions & { port: number }, frontFiles = ['server.ts', 'panel-handoff.ts', 'panel-front.ts', 'panel-worker.ts'].map(name => fileURLToPath(new URL(name, import.meta.url))), coldRestartAction: () => Promise<void> = async () => {}) {
+export function createHandoffSupervisor(options: ServerOptions & { port: number }, frontFiles = ['panel-front-lifecycle.ts', 'panel-handoff.ts', 'panel-front.ts', 'panel-worker.ts'].map(name => fileURLToPath(new URL(name, import.meta.url))), coldRestartAction: () => Promise<void> = async () => {}) {
   async function frontRevision() {
     const hash = createHash('sha256');
     for (const file of frontFiles) {
