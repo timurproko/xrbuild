@@ -246,7 +246,7 @@ function mountViewPreferences() {
       const owner = snapshot?.presetId;
       // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
       let discarded = false;
-      openColorPopover(meshSwatch, { value: meshColor,
+      openColorPopover(meshSwatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
         onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
         onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });

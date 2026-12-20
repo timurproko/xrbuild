@@ -65,6 +65,17 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     await sleep(3000);
     assert.equal(await evaluate(`!!document.querySelector('.xrb-color-popover')`), false);
     assert.equal(await whole(), wholeBefore);
+    // Paste in the mesh picker starts no clipboard read during the wait, so a slow read cannot save after resume.
+    await evaluate(`document.querySelector('#hands-mesh-color').click()`);
+    await evaluate(`window.pasteReads=0;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:()=>{window.pasteReads++;return new Promise(r=>setTimeout(()=>r('#aa1122'),800))},writeText:()=>Promise.resolve()}})`);
+    await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);
+    await evaluate(`(()=>{const m=document.querySelector('.xrb-color-popover .xrb-color-menu');m.hidden=false;m.querySelector('[data-color-menu="paste"]').click()})()`);
+    await evaluate(`import('/panel-away.js').then(m => m.endAway(document))`);
+    await sleep(1500);
+    assert.equal(await evaluate(`window.pasteReads`), 0);
+    await evaluate(`document.querySelector('.xrb-color-popover .xrb-color-hex').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+    await sleep(500);
+    assert.equal(await whole(), wholeBefore);
     // A colour chosen after the panel is back in the same popover does save.
     await evaluate(`document.querySelector('#hands-mesh-color').click()`);
     await evaluate(`import('/panel-away.js').then(m => m.beginAway(document))`);

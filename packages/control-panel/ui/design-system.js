@@ -270,7 +270,7 @@ export function hsvToHex(h,s,v){const f=n=>{const k=(n+h/60)%6;return Math.round
 let activeColor=null;
 export function closeColorPopover(){activeColor?.close();}
 /** Opens under the swatch from its left edge (`align: 'end'` lines up the right edges instead). The hex field has a Copy/Paste menu. */
-export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{},align='start'}={}){
+export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{},align='start',paused=()=>false}={}){
  // A second click on the same swatch closes its popover instead of reopening it.
  if(activeColor?.anchor===anchor){activeColor.close();return null;}
  closeColorPopover();
@@ -299,6 +299,8 @@ export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=
  hex.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();menu.hidden=false;positionFloating(menu,{x:e.clientX,y:e.clientY});menu.querySelector('button').focus();});
  menu.addEventListener('click',async e=>{const action=e.target.closest('[data-color-menu]')?.dataset.colorMenu;if(!action)return;hideMenu();
   if(action==='copy'){await doc.defaultView.navigator.clipboard?.writeText(current).catch(()=>{});hex.focus();return;}
+  // A picker whose colour is saved to the panel passes `paused`: Paste then starts no clipboard read while the panel is away, so a slow read cannot land after it returns.
+  if(paused())return;
   const text=String(await doc.defaultView.navigator.clipboard?.readText().catch(()=>'')??'').trim();
   if(/^#?[0-9a-f]{6}$/i.test(text)){[h,s,v]=hexToHsv(text.startsWith('#')?text:'#'+text);paint(true);hex.value=current;}hex.focus();});
  menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hideMenu();hex.focus();}});

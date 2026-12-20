@@ -2011,7 +2011,7 @@ async function openHandsAdjust(presetId, presetName) {
   swatch?.addEventListener('click', () => {
     // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
     let discarded = false;
-    openColorPopover(swatch, { value: meshColor,
+    openColorPopover(swatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
       onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded) return; meshColor = color; show(); commitMesh(false); },
       onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
   });
