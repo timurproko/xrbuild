@@ -242,8 +242,10 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
-  The fixture captures navigation readiness, selected controls and current transitions before teardown, without
-  retrying the test or extending its assertions' deadlines.
+  The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
+  records Chrome's first test target and document response, matching loopback HTTP request and finish times, and a
+  bounded Chrome stderr tail. Times are relative to browser launch. Request records omit queries, headers and bodies.
+  The fixture does not retry the test or extend its deadlines.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own
   `.git` and LFS hooks; credentials, installed packages and generated builds stay ignored in that repository.
 - `tools/add-to-start.vbs` - adds the ordinary "XR Build" user-workspace shortcut; `--repo` and `--user` can
