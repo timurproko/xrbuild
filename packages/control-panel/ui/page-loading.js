@@ -10,7 +10,11 @@ export function replacePanelDocument(doc = document) {
   try {
     view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now()));
     // An unfinished view has nothing useful to retain; let the replacement show its loading feedback.
-    if (!doc.body.hasAttribute('data-page-shell-pending')) doc.xrbEnableReloadTransition?.();
+    if (!doc.body.hasAttribute('data-page-shell-pending') && doc.xrbEnableReloadTransition) {
+      doc.xrbEnableReloadTransition();
+      // Chromium checks the outgoing opt-in at navigation commit; publish the rule before starting navigation.
+      void view.getComputedStyle(doc.documentElement).display;
+    }
   } catch { /* Without storage the replacement uses ordinary loading feedback. */ }
   view.location.replace(view.location.href);
 }

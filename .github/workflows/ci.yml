@@ -173,6 +173,15 @@ jobs:
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
+      - name: Hands mesh viewport in Chrome
+        if: matrix.shard == 4 && env.XRB_TEST_BROWSER == ''
+        shell: pwsh
+        working-directory: packages/control-panel
+        run: |
+          $env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for the Hands mesh viewport checks' }
+          if (-not (Test-Path -LiteralPath $env:XRB_TEST_MESH_SUPERVISOR -PathType Leaf)) { throw 'The Release mesh supervisor is required for the Hands mesh viewport checks' }
+          node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/hand-session-mesh-browser.test.ts
 
   embedded:
     name: Embedded public boundaries
