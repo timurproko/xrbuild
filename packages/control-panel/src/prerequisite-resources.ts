@@ -191,11 +191,14 @@ import { digest, plainPath } from './package-content.ts';
 // marker (still 52), but the content hash and the offsets digest both move.
 // The reload spinner's two dimensions are the only changed bytes in design-system.css. Setup has no reload notice;
 // all 1135 marker identities are unchanged, with only later offsets shifting.
+// hands.css fades the open fullscreen side panel with the view's idle controls: an opacity transition, opacity 0 and no pointer
+// input under `#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel`, which the setup view never has. No
+// visible text and no new marker (still 52); the content hash and the offsets digest move.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['d4f633c33eef7f71569672815a68750010d42fd4f9435f535d984857eccc47a4', 1135, '24962242777b7b0093d4c97cad967fcb92fbd30c30a844a1f12ef301f66fbc3d'],
   'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
-  'hands.css': ['f4d440d6a9ec36669a212c439e9ce3fb5e3fefbe8173556c23be7e35781a9e53', 52, 'b80b8569a883ad0b6b68324e13baaaeb8999e906d174c959b5854f66336d1f7e'],
+  'hands.css': ['ebb0e2de650af007abeca762cafc4d31506731050863bf30a6d8ea65611f4783', 52, 'babaea9df8f487a64d53c295276347f34c5576e6a18c6eebd90f0ffcb4af13ba'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
