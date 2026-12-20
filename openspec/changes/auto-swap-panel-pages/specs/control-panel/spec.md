@@ -43,4 +43,3 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 #### Scenario: Ordinary launch
 - **WHEN** the panel starts without developer mode and a panel asset changes on disk
 - **THEN** no watcher exists and the open page is not changed or notified
-
