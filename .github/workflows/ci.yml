@@ -234,6 +234,16 @@ jobs:
           pnpm --filter @xr-build/control-panel test:run-wiring
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/run-wiring
+      - name: Project settings save in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings save browser checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
       - name: Recorder browser regressions
         shell: pwsh
         run: |
