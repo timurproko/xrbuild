@@ -207,6 +207,15 @@ test('a packager that prints one line per archive entry keeps only the latest en
   assert.ok(entries.every(line => /^\[\d+\/22186\]  \d+\.\d%  /.test(line)));
 });
 
+test('a plugin setup byte count is one line per step: another step or any other line keeps its own', () => {
+  const lines: string[] = [];
+  for (const text of ['download: 0.1 MB of 2.0 MB (5%)', 'download: 2.0 MB of 2.0 MB (100%)', 'packages: 0.0 MB of 330.5 MB (0%)', 'packages: 7.4 MB of 330.5 MB (2%)',
+    'warning: pip cache is cold', 'packages: 16.2 MB of 330.5 MB (4%)', 'self-check: 1 of 2 (50%) · numpy', 'self-check: 2 of 2 (100%) · torch', 'download: 0.5 MB of 1.0 MB (50%)'])
+    appendJobLine(lines, text);
+  assert.deepEqual(lines, ['download: 2.0 MB of 2.0 MB (100%)', 'packages: 7.4 MB of 330.5 MB (2%)', 'warning: pip cache is cold', 'packages: 16.2 MB of 330.5 MB (4%)',
+    'self-check: 1 of 2 (50%) · numpy', 'self-check: 2 of 2 (100%) · torch', 'download: 0.5 MB of 1.0 MB (50%)']);
+});
+
 test('a job collapses the per-entry archive lines it keeps while its subtitle still counts every entry', async () => {
   const jobs = new JobRunner();
   let release!: () => void;

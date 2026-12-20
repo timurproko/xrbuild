@@ -129,10 +129,12 @@ with:
 | `unit` | `bytes` (default) or `items`. |
 | `detail` | The current item, for example a module name; single line, up to 80 characters. |
 
-Core logs `download: 1.0 MB of 2.0 MB (50%)`, `self-check: 3 of 7 (42%) · torch` or `unpack…` in the job log. The dialog
-names the current step below its title. Percentages and times stay in the log, never in the title. Malformed events are
-ignored. Report each item of a long step, such as each module a self-check imports, so the person can see it is still
-working.
+Core logs `download: 1.0 MB of 2.0 MB (50%)`, `self-check: 3 of 7 (42%) · torch` or `unpack…` in the job log. A byte
+count can be reported for every chunk: core logs it once per whole percent, and the log shows it as one line of its step
+that updates in place, which the step's next count, such as a closing `packages: 12 of 12 (100%)`, replaces. Item counts
+keep one line per item. The dialog names the current step below its title. Percentages and times stay in the log, never
+in the title. Malformed events are ignored. Report each item of a long step, such as each module a self-check imports,
+so the person can see it is still working.
 
 To count the install in the dialog title, `plan()` may return `steps`: the install's step names in the order it reaches
 them, 1 to 16 distinct names, for example `['download', 'unpack', 'python', 'packages', 'self-check', 'receipt']`

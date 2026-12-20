@@ -10,6 +10,7 @@ import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { restartBlocker } from '../src/launch-blockers.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, resolveMeshRuntime, MeshRuntimeStale, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import { appendJobLine } from '../ui/job-lines.js';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 const handMesh = { version: 2, id: 'surface', label: 'Fixture mesh', program: 'python/python.exe', args: [], runtime: { id: 'fixture-mesh', generation: 'g1' },
@@ -64,6 +65,31 @@ test('every setup reports progress through one shape that core validates and for
     assert.equal(setupProgress(bad), null, JSON.stringify(bad));
   assert.equal(setupProgress({ step: 'x', done: 9, total: 4, unit: 'items' })?.done, 4, 'done never passes total');
   assert.equal(setupProgress({ step: 'x', detail: 'ab'.padEnd(200, 'c') })?.detail?.length, 80, 'detail is single-line and bounded');
+});
+
+// Reported in the Install prerequisites dialog: a download appended a log line for every 0.1 MB and packages one per
+// poll. Each byte count is logged once per whole percent, and the log shows one line per step that updates in place.
+test('an install logs a byte count once per whole percent and its log keeps one line per step', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-progress' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
+  await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));
+  // A 53.3 MB download in 64 KiB chunks, then a 330.5 MB package step polled from its cache and closed by its wheel
+  // count, as core's shared Python reports it, then a self-check that names each module it imports.
+  await fs.writeFile(path.join(plugin, 'setup', 'runtime-setup.mjs'), setupModule.replace(/export async function install[\s\S]*$/, `export async function install({ onProgress }) {
+  for (let done = 0, total = 55889510; done < total;) { done = Math.min(total, done + 65536); onProgress({ step: 'download', done, total }); }
+  onProgress({ step: 'unpack' });
+  for (const mb of [0, 0.7, 7.4, 16.2, 29.3, 39.5, 62.0, 83.3, 105.3, 130.1, 151.9, 214.8, 290.6, 330.5]) onProgress({ step: 'packages', done: Math.round(mb * 1048576), total: 346554368 });
+  onProgress({ step: 'packages', done: 12, total: 12, unit: 'items' });
+  for (const [i, name] of ['numpy', 'torch', 'example_mesh'].entries()) onProgress({ step: 'self-check', done: i + 1, total: 3, unit: 'items', detail: name });
+}`));
+  const logged: string[] = [], shown: string[] = [];
+  await installMeshSetup(core, workspace, 'workspace:fixture-mesh', 'c0ffee', { line: text => { logged.push(text); appendJobLine(shown, text); }, run: async () => {} },
+    undefined, null, false, null, null, ['download', 'unpack', 'packages', 'self-check']);
+  const percents = logged.filter(line => line.startsWith('download: ')).map(line => Number(/\((\d+)%\)$/.exec(line)![1]));
+  assert.deepEqual(percents, Array.from({ length: 101 }, (_, i) => i), 'one download line per whole percent, from 0% to 100%');
+  assert.deepEqual(shown, ['Installing Fixture mesh.', 'Step 1 of 4: download', 'download: 53.3 MB of 53.3 MB (100%)', 'Step 2 of 4: unpack', 'unpack…',
+    'Step 3 of 4: packages', 'packages: 12 of 12 (100%)', 'Step 4 of 4: self-check',
+    'self-check: 1 of 3 (33%) · numpy', 'self-check: 2 of 3 (66%) · torch', 'self-check: 3 of 3 (100%) · example_mesh', 'Fixture mesh installed.']);
 });
 
 test('a setup with install kinds needs the kind its saved settings call for', async () => {
