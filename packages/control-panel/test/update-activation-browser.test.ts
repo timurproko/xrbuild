@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { createServer as createPreparer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { onTeardown } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
@@ -15,7 +16,7 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
 
 async function activationFixture(t: TestContext) {
   let close = async () => {};
-  t.after(() => close());
+  onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
   const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
@@ -107,39 +108,86 @@ const observeRefreshFailures = `(() => {
 })()`;
 const appsReady = `document.querySelector('#dashboard')?.matches(':not([data-loading])') && !!document.xrbStatusBar`;
 
+// The Windows prerequisite gate lost the browser connection while Git still had work in the fixture checkout.
+test('panel shutdown drains Update status Git after the client disconnects', { timeout: 30000 }, async t => {
+  const { original, runner, core, url } = await activationFixture(t);
+  const started = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let statusCode: number | undefined;
+  original.panel.updateDeps.git = async (args, cwd, opts) => {
+    if (args[0] !== 'status' || cwd !== core.checkout) return runner(args, cwd, opts);
+    started.resolve();
+    await release.promise;
+    const result = await runner(args, cwd, opts);
+    statusCode = result.code;
+    return result;
+  };
+  original.server.on('request', (req, res) => {
+    if (req.url === '/api/update') res.once('close', () => disconnected.resolve());
+  });
+  const closeRemoteUpdates = original.panel.remoteUpdates.close.bind(original.panel.remoteUpdates);
+  original.panel.remoteUpdates.close = async () => { await closeRemoteUpdates(); release.resolve(); };
+  const abort = new AbortController();
+  const request = fetch(new URL('/api/update', url), { signal: AbortSignal.any([t.signal, abort.signal]) }).then(() => null, (error: Error) => error);
+  try {
+    assert.equal(await Promise.race([started.promise.then(() => 'status'), request.then(() => 'response')]), 'status');
+    abort.abort();
+    assert.equal((await request)?.name, 'AbortError');
+    await disconnected.promise;
+    await original.close();
+    assert.equal(statusCode, 0, 'the real Git status command finished before shutdown released the checkout');
+  } finally { abort.abort(); release.resolve(); }
+});
+
 test('Update restart tolerates a dropped in-flight Apps inventory refresh and reloads', options, async t => {
   const f = await activationFixture(t);
-  const held = new Set<ServerResponse>();
-  let hold = false, restarting = false;
-  interceptReads(f.original, (route, response) => {
-    if (!hold || route !== '/api/projects') return false;
-    held.add(response);
-    return true;
-  });
+  let restarting = false;
   f.original.panel.onRestart = () => { restarting = true; };
+  let checkpoint = 'the initial Apps page';
+  const logInterrupted = () => console.error(`[Update restart fixture] interrupted while waiting for ${checkpoint}`);
+  t.signal.addEventListener('abort', logInterrupted, { once: true });
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, on, send }) => {
       await navigate(f.url, appsReady);
       await until(() => f.original.hub.size > 0, 'Apps event stream connected');
       await evaluate(observeRefreshFailures);
       await evaluate('window.__updateOldDocument = true');
       await evaluate(olderFiles);
-      hold = true;
-      await f.start();
-      await until(() => held.size > 0, 'Update job-end event triggered a real GET /api/projects refresh');
-      await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
-      const closing = f.original.close();
-      for (const response of held) response.destroy();
-      await closing;
+      const inventory = new URL('/api/projects', f.url).href;
+      let paused: { requestId: string; request: { url: string; method: string } } | undefined;
+      const unsubscribe = on<NonNullable<typeof paused>>('Fetch.requestPaused', event => { paused ??= event; });
+      try {
+        // Chrome may retry an idempotent GET after a socket reset, so fail the request at Chrome's network boundary.
+        await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
+        checkpoint = 'Update and the inventory refresh';
+        await f.start();
+        await until(() => paused, 'Update job-end event triggered a real GET /api/projects refresh');
+        assert.ok(paused);
+        assert.equal(paused.request.method, 'GET');
+        assert.equal(paused.request.url, inventory);
+        checkpoint = 'the status-bar restart announcement';
+        await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
+        checkpoint = 'the original panel to close';
+        await f.original.close();
+        checkpoint = 'Chrome to fail the paused inventory refresh';
+        await send('Fetch.failRequest', { requestId: paused.requestId, errorReason: 'Failed' });
+      } finally {
+        unsubscribe();
+        await send('Fetch.disable');
+      }
+      checkpoint = 'the browser to report its dropped refresh';
       await until(() => evaluate(`window.failedRefreshes.includes('TypeError')`), 'the in-flight refresh saw a browser network error');
       assert.equal(await evaluate(errorModal), false, 'no generic modal over the Update restart notice');
       assert.equal(await evaluate(`!!${reconnecting}`), false, 'the restart already owns connectivity feedback');
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false, 'no dialog while the panel restarts');
+      checkpoint = 'the replacement Apps page';
       await f.replace();
       await until(() => evaluate(`!window.__updateOldDocument && (${appsReady})`), 'Apps reloaded on the replacement');
       assert.equal(await evaluate(errorModal), false);
+      checkpoint = 'Chrome to close';
     });
-  } finally { for (const response of held) response.destroy(); }
+  } finally {
+    t.signal.removeEventListener('abort', logInterrupted);
+  }
 });
 
 test('an unexpected Apps refresh disconnect shows reconnecting feedback until the panel answers', options, async t => {
