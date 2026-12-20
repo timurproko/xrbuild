@@ -298,6 +298,7 @@ interface AppCursor { cursor?: string; cursorScale?: number }
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
+interface WorkspaceInstall { jobId?: number; done: Promise<void>; stopAfter?: () => void }
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
 const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', ...PLUGIN_SETUP_JOBS]);
 const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
@@ -412,7 +413,7 @@ export class Panel {
   private preparingPreview = false;
   private changingPlugins = false;
   private maintainingCache = false;
-  private readonly workspaceInstalls = new Set<{ jobId?: number; done: Promise<void> }>();
+  private readonly workspaceInstalls = new Set<WorkspaceInstall>();
   private pluginConsumers = 0;
   private disposing = false;
   private servicesRevision: string | null = null;
@@ -1039,15 +1040,23 @@ export class Panel {
     const writers = [...this.restartFileWrites];
     const jobs = this.jobs.active();
     const installs = [...this.workspaceInstalls], installJobs = new Set(installs.map(install => install.jobId));
-    // pnpm and plugin callbacks write in place. Wait for the install phase, not for the build that uses it afterward.
+    // Plugin callbacks must finish intact. For a shared pnpm install, only the install phase is exempt from cancellation.
     const setups = jobs.filter(job => job.state === 'running' && PLUGIN_SETUP_JOBS.has(job.kind));
-    const stopping = jobs.filter(job => !installJobs.has(job.id) && !setups.includes(job)
-      && (RUNTIME_FILE_JOBS.has(job.kind) || job.id === this.exclusivePreparationJob));
+    const stoppable = jobs.filter(job => !setups.includes(job) && (RUNTIME_FILE_JOBS.has(job.kind) || job.id === this.exclusivePreparationJob));
+    const stopping = stoppable.filter(job => !installJobs.has(job.id));
+    const deferred = stoppable.filter(job => installJobs.has(job.id));
+    const cancel = (job: Job) => {
+      if ((job.state === 'queued' || job.state === 'running') && !cancelBlockedReason(job)) this.jobs.cancel(job.id);
+    };
     try {
       if (confirmed) {
         for (const [controller] of writers) controller.abort(new HttpError(409, 'Save stopped for the panel restart'));
-        for (const job of stopping.sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) {
-          if ((job.state === 'queued' || job.state === 'running') && !cancelBlockedReason(job)) this.jobs.cancel(job.id);
+        for (const job of stopping.sort((a, b) => Number(b.state === 'queued') - Number(a.state === 'queued'))) cancel(job);
+        for (const job of deferred) {
+          const owned = installs.filter(install => install.jobId === job.id);
+          for (const install of owned) install.stopAfter = () => {
+            if (this.restartPreparing && owned.every(item => !this.workspaceInstalls.has(item))) cancel(job);
+          };
         }
       }
       await Promise.all([
@@ -1056,6 +1065,10 @@ export class Panel {
           const result = await this.jobs.wait(job);
           if (result.state !== 'done') throw new Error(result.error ?? `${result.title} did not finish`);
         })]), RESTART_SETUP_TIMEOUT_MS, 'waiting for package or plugin setup'),
+        ...deferred.map(async job => {
+          await within(Promise.all(installs.filter(install => install.jobId === job.id).map(install => install.done)), RESTART_SETUP_TIMEOUT_MS, 'waiting for package setup');
+          await within(this.jobs.wait(job), this.discoveryTimeoutMs, 'stopping runtime file work after setup');
+        }),
       ]);
       if (!this.disposing && !this.quitPending) this.onRestart();
     } catch (error) { this.failWarmPreparation((error as Error).message); }
@@ -2038,9 +2051,13 @@ export class Panel {
     };
     if (path.relative(this.workspace, root) !== '') return install();
     this.refuseRestartFileWrite();
-    const active = { jobId: ctx.jobId, done: Promise.resolve().then(install) };
+    const active: WorkspaceInstall = { jobId: ctx.jobId, done: Promise.resolve().then(install).finally(() => {
+      this.workspaceInstalls.delete(active);
+      // Cancel at this boundary, before the owning recipe continues past its awaited install.
+      active.stopAfter?.();
+    }) };
     this.workspaceInstalls.add(active);
-    try { await active.done; } finally { this.workspaceInstalls.delete(active); }
+    return active.done;
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
