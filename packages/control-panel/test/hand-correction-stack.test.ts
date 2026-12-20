@@ -90,7 +90,7 @@ test('a saved stack must have at most one layer in each place', () => {
   assert.deepEqual(correctionChoice({ version: 2, layers: [{ key: constraints, enabled: true, settings: null }, { key: smoothing, enabled: true, settings: null }] }).layers.map(l => l.key.id), ['constraints', 'experimental-refiner'], 'the saved order is read as it is');
 });
 
-// Intent (XR2-135): dragging a skeleton card saves the new order, which is the order the layers run in.
+// Intent: dragging a skeleton card saves the new order, which is the order the layers run in.
 test('a reorder request saves the layers in the order named and keeps each layer as it was', async t => {
   const s = await serve(t, v1({ correction: { version: 1, selected: null, settings: {} } }));
   const read = async () => (await s.request('GET', undefined, '?presetId=p-old')).data;

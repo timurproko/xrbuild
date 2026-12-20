@@ -116,7 +116,7 @@ test('the Hands dialog Layers tab adds and removes both skeleton layers and a ha
   } finally { await page.close(); }
 });
 
-// Intent (XR2-135): skeleton cards are dragged (or moved with the grip's arrow keys) into the order they run in, every card collapses
+// Intent: skeleton cards are dragged (or moved with the grip's arrow keys) into the order they run in, every card collapses
 // and stays collapsed, and the cards sit under a heading for each layer type, each status chip before its Install button.
 test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton order and remembers collapsed cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const page = await dialogPage();

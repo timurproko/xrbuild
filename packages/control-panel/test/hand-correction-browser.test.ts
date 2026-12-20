@@ -179,7 +179,7 @@ test('Smoothing and Constraints are added side by side and the Display row follo
   });
 });
 
-// Intent (XR2-135): dragging a skeleton card on the Hands page saves the run order in the preset; the Display row and Joint axes follow the new
+// Intent: dragging a skeleton card on the Hands page saves the run order in the preset; the Display row and Joint axes follow the new
 // last layer, and the order and a collapsed card are kept after a reload.
 test('a skeleton card dragged on the Hands page saves the run order, and the order and a collapsed card survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-order-browser' }), core = path.resolve(import.meta.dirname, '../../..');
