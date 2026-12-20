@@ -169,7 +169,7 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
-- **THEN** the Update dialog closes, the Reloading automatically… label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
+- **THEN** the Update dialog closes, the `Reloading...` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
 
 #### Scenario: Panel activation while busy
 
@@ -876,7 +876,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
-- **THEN** the page shows only the Reloading automatically… label, then resumes or reloads, without a Something went wrong dialog
+- **THEN** the page shows only the `Reloading...` label, then resumes or reloads, without a Something went wrong dialog
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
@@ -1736,7 +1736,7 @@ While Publish and Build are locked until a rebuild, Rebuild SHALL remain needed 
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
 - **WHEN** the person presses Rebuild
-- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the Reloading automatically… label when they cannot be swapped
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Reloading...` label when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
 The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
@@ -3351,7 +3351,7 @@ The panel SHALL offer Debug > Close button per app, off by default and saved so 
 
 ### Requirement: Restart is one continuous transition
 
-A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, Reloading automatically…, and SHALL show no Loading card or partly loaded page in between.
+A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Reloading...`, and SHALL show no Loading card or partly loaded page in between.
 
 #### Scenario: Restarting gives way to the ready page
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
@@ -3726,7 +3726,7 @@ The control panel SHALL suppress generic errors for lost network responses and e
 
 - **GIVEN** Update announced that the panel is restarting to apply changes
 - **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
-- **THEN** the Reloading automatically… label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+- **THEN** the `Reloading...` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
 
 #### Scenario: An API request loses its connection outside a restart
 
@@ -4223,11 +4223,12 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (status-bar Restart, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading Reloading automatically… SHALL stand where Restart sits, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (status-bar Restart, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading...` SHALL stand where Restart sits, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
 - **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready
+- **AND** the label uses the console labels’ text size, with a square spinner sized to one em
 
 ### Requirement: Controls wait while the panel is away
 
