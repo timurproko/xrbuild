@@ -10,6 +10,16 @@ export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'mi
   </>);
 }
 
+export function mountSectionMenu(menu: HTMLElement, onChoose: (action: 'new' | 'up' | 'down' | 'rename' | 'delete') => void) {
+  return drawInto(menu, <>
+    <button type="button" role="menuitem" data-act="new" onClick={() => onChoose('new')}>New section…</button>
+    <button type="button" role="menuitem" data-act="up" onClick={() => onChoose('up')}>Move up</button>
+    <button type="button" role="menuitem" data-act="down" onClick={() => onChoose('down')}>Move down</button>
+    <button type="button" role="menuitem" data-act="rename" onClick={() => onChoose('rename')}>Rename</button>
+    <button type="button" role="menuitem" className="danger-item" data-act="delete" onClick={() => onChoose('delete')}>Delete section</button>
+  </>);
+}
+
 export function mountReleaseMenu(menu: HTMLElement, onChoose: (action: 'open-release' | 'delete-release') => void) {
   return drawInto(menu, <>
     <a role="menuitem" data-act="open-release" href="#" target="_blank" rel="noopener" onClick={() => onChoose('open-release')}>Open…</a>

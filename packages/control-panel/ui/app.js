@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu, mountReleaseMenu, mountVersionMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1334,8 +1334,7 @@ mountVersionMenu($('#version-menu'), (kind) => {
 $('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuInput()?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
-$('#sec-menu').addEventListener('click', action(async (e) => {
-  const act = e.target.closest('button')?.dataset.act;
+mountSectionMenu($('#sec-menu'), action(async (act) => {
   const index = Number($('#sec-menu').dataset.sec);
   closeMenu();
   if (act === 'new') {
