@@ -21,8 +21,9 @@ test('requested reload continuity keeps Apps visible until replacement data arri
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), uiDir = path.join(root, 'ui');
   const index = path.join(uiDir, 'index.html');
   await fs.cp(path.join(PANEL_DIR, 'ui'), uiDir, { recursive: true });
-  await fs.mkdir(path.join(repo, 'packages'), { recursive: true });
-  await copyAppRuntime(REPO, root, path.join(repo, APP_RUNTIME_SOURCE));
+  const runtime = path.join(repo, APP_RUNTIME_SOURCE);
+  await fs.mkdir(path.dirname(runtime), { recursive: true });
+  await copyAppRuntime(REPO, root, runtime);
   await fs.cp(path.join(REPO, 'embedded/projects/core/ui-kit'), path.join(repo, 'embedded/projects/core/ui-kit'), { recursive: true });
   const port = await freePort(), url = `http://127.0.0.1:${port}/`;
   const panel = createHandoffSupervisor({ port, repo, workspace, projects: workspace, uiDir });
