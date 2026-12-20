@@ -123,21 +123,93 @@ for(const paused of [true,false])test(`held lost ${paused?'Pause':'Resume'} reco
     if(paused)await session.setPaused(false);f.advance(50);await delay(30);assert.equal((await recorder()).capture.take.elapsedMs,before+50);
   }finally{lose=false;release?.();session.dispose();await f.close();broker.close();}
 });
-for(const admittedOffset of [4,5,6])test(`real HTTP Pause excludes admitted offset ${admittedOffset} at the exclusive frontier 5`,async t=>{
-  const broker=new RawHandPublicationBroker(()=>performance.now(),()=>({close(){}}));let producer!:RawProducer;const create=broker.createProducer.bind(broker);broker.createProducer=info=>(producer=create(info));
-  const f=await fixture(t,1000000,broker);let lose=false,held=false,release!:()=>void;
-  const {session}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
-  try{
-    await session.start(selection);f.advance(100);producer.clock(100,100,100,100);producer.accept(rawPacket(producer,1,100));
-    const recorder=await f.recorder(broker),target=f.service.captureState()!;await recorder('capture-start',{commandId:'frontier-neighbour',headerId:target.headerId,targetEpoch:target.targetEpoch});
-    const id=(await recorder()).capture.take.id;producer.accept(rawPacket(producer,2,100+admittedOffset));await delay(5);f.advance(5);
-    lose=true;const control=session.setPaused(true);await until(()=>held);assert.equal(f.service.captureState()!.pauseKnown,false);
-    if(admittedOffset>=5){assert.ok(['saving','saved'].includes((await recorder()).capture.phase),'the boundary must seal before confirmation, not because of manual Stop');await recorder('capture-stop',{takeId:id});const state=(await recorder()).capture;assert.equal(state.phase,'saved');assert.equal(state.latestSavedPartialReason,'pause-unverified');}
-    else assert.equal((await recorder()).capture.phase,'recording');
-    f.advance(1500);lose=false;release();await control;await session.setPaused(false);f.advance(10);producer.accept(rawPacket(producer,3,1615));await delay(5);f.advance(10);await recorder('capture-stop',{takeId:id});
-    const saved=await recorder();assert.equal(saved.entries.length,1);assert.equal(saved.entries[0].duration,admittedOffset<5?.025:.005);assert.equal(saved.capture.saveSerial,1);assert.equal(saved.capture.latestSavedPartialReason,admittedOffset<5?'user-prefix':'pause-unverified');
-  }finally{lose=false;release?.();session.dispose();await f.close();broker.close();}
-});
+// The recorder's raw clock does not satisfy the viewport's separate socket handshake.
+class ClockedViewportSocket {
+  readyState = 1;
+  onopen?: () => void;
+  onmessage?: (event: { data: ArrayBuffer }) => void;
+  constructor() { queueMicrotask(() => this.onopen?.()); }
+  close() { this.readyState = 3; }
+  send(data: Uint8Array | ArrayBuffer) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength !== 9) return;
+    const ping = new DataView(data);
+    if (ping.getUint8(0) !== 111) return;
+    const sentAt = ping.getFloat64(1, true);
+    const reply = new DataView(new ArrayBuffer(40));
+    reply.setUint8(0, 22);
+    reply.setUint8(1, 2);
+    for (const offset of [8, 16, 24, 32]) reply.setFloat64(offset, sentAt, true);
+    this.onmessage?.({ data: reply.buffer });
+  }
+}
+
+// OpenSpec hand-recorder: both uncertain edges and frontier equality.
+for (const admittedOffset of [4, 5, 6]) {
+  const beforeFrontier = admittedOffset < 5;
+  test(`real HTTP Pause ${beforeFrontier ? 'preserves' : 'excludes'} admitted offset ${admittedOffset} at the exclusive frontier 5`, async t => {
+    const broker = new RawHandPublicationBroker(() => performance.now(), () => ({ close() {} }));
+    let producer!: RawProducer;
+    const create = broker.createProducer.bind(broker);
+    broker.createProducer = info => producer = create(info);
+    const f = await fixture(t, 1000000, broker);
+    const statusHeld = Promise.withResolvers<void>(), releaseStatus = Promise.withResolvers<void>();
+    let holdReads = false, lostPauseReply = false;
+    const { session } = f.client(async (url, next) => {
+      const response = await next();
+      if (holdReads && url.endsWith('/pause')) {
+        lostPauseReply = true;
+        throw new Error('Lost control reply');
+      }
+      if (holdReads && (url.endsWith('/status') || url.endsWith('/heartbeat'))) {
+        if (lostPauseReply && url.endsWith('/status')) statusHeld.resolve();
+        await releaseStatus.promise;
+      }
+      return response;
+    }, { Socket: ClockedViewportSocket });
+    try {
+      await session.start(selection);
+      f.advance(100);
+      producer.clock(100, 100, 100, 100);
+      producer.accept(rawPacket(producer, 1, 100));
+      const recorder = await f.recorder(broker), target = f.service.captureState()!;
+      const { take } = await recorder('capture-start', { commandId: 'frontier-neighbour', headerId: target.headerId, targetEpoch: target.targetEpoch });
+      producer.accept(rawPacket(producer, 2, 100 + admittedOffset));
+      f.advance(5);
+      holdReads = true;
+      const control = session.setPaused(true);
+      const reconciling = await Promise.race([statusHeld.promise.then(() => true), control.then(() => false)]);
+      assert.ok(reconciling, 'Pause must wait for reconciliation');
+      assert.equal(f.service.captureState()!.pauseKnown, false);
+      const { phase } = (await recorder()).capture;
+      if (beforeFrontier) assert.equal(phase, 'recording');
+      else assert.ok(['saving', 'saved'].includes(phase), 'the boundary must seal before confirmation or manual Stop');
+
+      f.advance(1500);
+      holdReads = false;
+      releaseStatus.resolve();
+      await control;
+      assert.equal(session.paused, true, f.activity.at(-1));
+      await session.setPaused(false);
+      assert.equal(session.active, true, f.activity.at(-1));
+      assert.equal(session.paused, false);
+      f.advance(10);
+      producer.accept(rawPacket(producer, 3, 1615));
+      f.advance(10);
+      await recorder('capture-stop', { takeId: take.id });
+      const saved = await recorder();
+      assert.equal(saved.capture.phase, 'saved');
+      assert.equal(saved.entries.length, 1);
+      assert.equal(saved.entries[0].duration, beforeFrontier ? .025 : .005);
+      assert.equal(saved.capture.saveSerial, 1);
+      assert.equal(saved.capture.latestSavedPartialReason, beforeFrontier ? 'user-prefix' : 'pause-unverified');
+    } finally {
+      releaseStatus.resolve();
+      session.dispose();
+      await f.close();
+      broker.close();
+    }
+  });
+}
 test('a stale applied-consumer ACK cannot confirm a newer control or a replacement session',async t=>{
   const f=await fixture(t);
   try{
