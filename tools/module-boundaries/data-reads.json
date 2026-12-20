@@ -339,6 +339,12 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
+    "file": "packages/runtime/test/hand-correction-stack.test.ts",
+    "target": "../../sdk/test/data/rig-2026-10-08.hands",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
     "file": "packages/sdk/test/hand-appearance.test.ts",
     "target": "../../../native/host/src/hand_profile.h",
     "kind": "url",

@@ -29,14 +29,14 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   onTeardown(t, async () => { panel.runner.s.phase = 'idle'; await app.close(); });
   const origin = `http://127.0.0.1:${port}`;
   const request = async (method = 'GET', suffix = '', body?: object) => { const r = await fetch(origin + '/api/hands/correction' + suffix, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() as any }; };
-  let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Smoothing');
+  let snapshot = (await request()).data; assert.deepEqual(snapshot.choice, { version: 2, layers: [] }); assert.equal(snapshot.plugins[0].label, 'Smoothing');
   await assert.rejects(fs.stat(path.join(f.workspace, 'config/hands/profile.json')), /ENOENT/);
   const appLive = new LiveHands(handProfile(), snapshot.revision), sessionLive = new LiveHands(handProfile(), snapshot.revision);
   panel.liveHands = appLive; panel.activeHandPresetId = 'default'; panel.runner.s.phase = 'running'; panel.nativeHandPolicy = null;
   panel.sessionHandPresetId = 'default'; Object.defineProperty(panel.handSessions, 'live', { get: () => sessionLive });
   const result = await request('PUT', '', { selected, values: {}, revision: snapshot.revision, registryRevision: snapshot.registryRevision }); assert.equal(result.status, 200);
   for (const live of [appLive, sessionLive]) {
-    assert.equal(live.envelope.correction.key, 'core/experimental-refiner'); assert.equal(live.envelope.correction.filteringPolicy, 'owns-smoothing');
+    assert.equal(live.envelope.correction.key, 'core/experimental-refiner'); assert.equal(live.envelope.correction.layers[0].filteringPolicy, 'owns-smoothing');
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision }), false, 'old SDK acknowledgement cannot claim correction applied');
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision,
       correction: { version: 1, key: live.envelope.correction.key, generation: live.envelope.sequence, state: 'active', reason: '' } }), true);
@@ -46,15 +46,15 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   const fresh = (await request()).data;
   const edited = await request('PUT', '', { selected, values: { predictionMs: 20, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });
   assert.equal(edited.status, 200);
-  assert.equal(appLive.envelope.correction.settings.predictionMs, 20); assert.equal(appLive.envelope.correction.settings.outlierRejection, false);
+  assert.equal(appLive.envelope.correction.layers[0].settings.predictionMs, 20); assert.equal(appLive.envelope.correction.layers[0].settings.outlierRejection, false);
   assert.equal((await request('PUT', '', { selected: null, revision: snapshot.revision, registryRevision: snapshot.registryRevision })).status, 409);
   const store = await readHandPresetsState(f.core, f.workspace), copied = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Copy', revision: store.revision });
-  const copy = await readHandPreset(f.core, f.workspace, copied.selected); assert.deepEqual(copy.correction?.selected, selected);
+  const copy = await readHandPreset(f.core, f.workspace, copied.selected); assert.deepEqual(copy.correction?.layers.map(l => l.key), [selected]);
   const oldApp = appLive.envelope, oldSession = sessionLive.envelope;
   snapshot = (await request('GET', `?presetId=${copy.id}`)).data;
   assert.equal((await request('PUT', '', { presetId: copy.id, selected: null, revision: snapshot.revision, registryRevision: snapshot.registryRevision })).status, 200);
   assert.equal(appLive.envelope, oldApp); assert.equal(sessionLive.envelope, oldSession);
-  assert.deepEqual(correctionChoice((await readHandsState(f.core, f.workspace)).raw.correction).selected, selected);
+  assert.deepEqual(correctionChoice((await readHandsState(f.core, f.workspace)).raw.correction).layers.map(l => l.key), [selected]);
   assert.throws(() => correctionChoice({ version: 1, selected, settings: { '../bad': {} } }));
 });
 test('checked plugin bundles are immutable working artifacts, retire with run and do not evaluate discovery code', async t => {
@@ -63,13 +63,13 @@ test('checked plugin bundles are immutable working artifacts, retire with run an
   await fs.writeFile(path.join(plugin, 'dist/main.js'), `import { policy } from './helper.js'; export default { filteringPolicy: policy, create(){ throw Error('not evaluated'); } };`);
   await fs.writeFile(path.join(plugin, 'dist/helper.js'), `export const policy = 'pre-filter';`);
   const artifacts = new HandCorrectionArtifacts(), choice = { version: 1, selected: { owner: 'workspace:example', id: 'clean' }, settings: {} };
-  const d = (await artifacts.prepare(f.core, f.workspace, choice, 'run-one', 'core/test', 'http://127.0.0.1:5180'))!; assert.equal(d.problem, undefined);
+  const d = (await artifacts.prepare(f.core, f.workspace, choice, 'run-one', 'core/test', 'http://127.0.0.1:5180'))!.layers[0]; assert.equal(d.problem, undefined);
   const [token, file] = new URL(d.url!).pathname.split('/').slice(-2), bytes = artifacts.read(token, file.slice(0, -3), ['run-one'])!;
   assert.equal(createHash('sha256').update(bytes).digest('hex'), d.hash); assert.ok(!bytes.toString().includes(f.root));
   bytes.fill(0); assert.notEqual(artifacts.read(token, d.hash!, ['run-one'])![0], 0, 'callers cannot mutate retained artifact bytes');
   assert.equal(artifacts.read(token, d.hash!, []), null);
   await fs.writeFile(path.join(plugin, 'dist/helper.js'), `import '/outside.js'; export const policy='pre-filter';`);
-  assert.match((await artifacts.prepare(f.core, f.workspace, choice, 'run-two', 'core/test', 'http://127.0.0.1:5180'))!.problem!, /unavailable/);
+  assert.match((await artifacts.prepare(f.core, f.workspace, choice, 'run-two', 'core/test', 'http://127.0.0.1:5180'))!.layers[0].problem!, /unavailable/);
   assert.equal(await artifacts.prepare(f.core, f.workspace, { ...choice, enabled: false }, 'off', 'core/test', 'http://127.0.0.1:5180'), null);
 });
 test('late module loads and old configuration acknowledgements cannot activate a replacement', async () => {
@@ -78,9 +78,9 @@ test('late module loads and old configuration acknowledgements cannot activate a
   try {
     const loader = new HandCorrectionLoader('http://127.0.0.1:5180');
     const descriptor = { version: 1 as const, key: 'core/slow-test', provider: 'core/test', filteringPolicy: 'pre-filter' as const, settingsVersion: 1, settings: {} };
-    const work = loader.load(descriptor); await loader.load(null); resolve(module); await work; assert.equal(loader.module, null);
+    const work = loader.load(descriptor); await loader.load(null); resolve(module); await work; assert.equal(loader.layers.length, 0);
     await loader.load({ ...descriptor, key: 'workspace:example/clean', url: 'https://other.invalid/source.js', hash: 'a'.repeat(64) }); assert.match(loader.problem, /Unsafe/);
-    const live = new LiveHands(handProfile(), 'a'.repeat(64)); live.envelope.correction = descriptor;
+    const live = new LiveHands(handProfile(), 'a'.repeat(64)); live.envelope.correction = { version: 2, key: descriptor.key, provider: descriptor.provider, layers: [descriptor] };
     const applied: number[] = [], acks: unknown[] = []; let prepared!: () => void;
     const receiver = new HandProfileReceiver(live.envelope.runId, (_p, _g, _drawing, e) => applied.push(e.sequence), e => acks.push(e), () => new Promise<void>(r => { prepared = r; }));
     receiver.receive(live.envelope); receiver.flush(); assert.deepEqual(applied, []);

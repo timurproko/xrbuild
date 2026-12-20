@@ -4,9 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { build } from 'esbuild';
 import { checkCorrectionModuleClosure } from './hand-correction-plugins.ts';
 import { resolvePluginCatalog } from './extension-catalog.ts';
-import { correctionChoice, correctionKey, liveCorrectionRegistry } from './hand-correction-state.ts';
+import { correctionChoice, correctionKey, liveCorrectionRegistry, runningCorrectionLayers, type CorrectionLayer } from './hand-correction-state.ts';
 import { handCorrectionSettings } from './hand-correction-contract.ts';
-import type { HandCorrectionDescriptor } from '@app/runtime/core';
+import { correctionStackKey, type HandCorrectionDescriptor, type HandCorrectionStack } from '@app/runtime/core';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 /** Owned immutable working artifacts, never a package/export inventory or raw source route. */
 export class HandCorrectionArtifacts {
@@ -16,14 +16,20 @@ export class HandCorrectionArtifacts {
     for (const [id, entry] of this.entries) if (!runs.includes(entry.run)) this.entries.delete(id);
     const e = this.entries.get(token); return e?.hash === digest ? Buffer.from(e.bytes) : null;
   }
-  async prepare(core: string, workspace: string, rawChoice: unknown, run: string, provider: string, origin: string): Promise<HandCorrectionDescriptor | null> {
-    const choice = correctionChoice(rawChoice); if (!choice.selected || choice.enabled === false) return null;
-    const registry = await liveCorrectionRegistry(core, workspace), key = correctionKey(choice.selected), plugin = registry.plugins.find(p => correctionKey(p) === key);
+  /** The stack a run applies: the enabled layers in run order, or null when none is. */
+  async prepare(core: string, workspace: string, rawChoice: unknown, run: string, provider: string, origin: string): Promise<HandCorrectionStack | null> {
+    const layers = runningCorrectionLayers(correctionChoice(rawChoice)); if (!layers.length) return null;
+    const registry = await liveCorrectionRegistry(core, workspace), prepared: HandCorrectionDescriptor[] = [];
+    for (const layer of layers) prepared.push(await this.prepareLayer(core, workspace, registry, layer, run, provider, origin));
+    return { version: 2, key: correctionStackKey(prepared), provider, activation: randomUUID(), layers: prepared };
+  }
+  private async prepareLayer(core: string, workspace: string, registry: Awaited<ReturnType<typeof liveCorrectionRegistry>>, layer: CorrectionLayer, run: string, provider: string, origin: string): Promise<HandCorrectionDescriptor> {
+    const key = correctionKey(layer.key), plugin = registry.plugins.find(p => correctionKey(p) === key);
     const descriptor: HandCorrectionDescriptor = { version: 1, key, provider, activation: randomUUID(), settingsVersion: plugin?.declaration.settingsVersion ?? 1,
       settings: {}, filteringPolicy: plugin?.declaration.filteringPolicy ?? 'owns-smoothing' };
     try {
       if (!plugin?.available) throw new Error('Selected correction is missing or unavailable');
-      const stored = choice.settings[key];
+      const stored = layer.settings;
       if (stored && stored.version !== plugin.declaration.settingsVersion) throw new Error('Correction settings schema changed');
       descriptor.settings = handCorrectionSettings(plugin.declaration, stored?.values ?? {});
       if (plugin.owner === 'core') return descriptor;

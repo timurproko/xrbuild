@@ -182,11 +182,18 @@ import { digest, plainPath } from './package-content.ts';
 // The quiet restart changed only the shared cascade: design-system.css drops the Restarting dialog rule and adds the status-bar
 // Reloading label and paused-control styles (1132 -> 1134). The setup view has no status bar, no restart and no panel,
 // so nothing it shows or does changed; setup.mjs is unchanged.
+// style.css adds `flex: none` to the workflow tab strip so a height transition on the card never shrinks it; no marker is added (87),
+// only the offsets of the later ones shift. The setup view has no workflow tabs.
+// design-system.css aligns add-action hover with ordinary sidebar rows and preserves the keyboard-focus fill.
+// The only added marker is a repeat of the internal .xrb-add-action selector (1134 -> 1135).
+// The reviewed stylesheet delta adds no visible text, imports or URLs; other resources and admission checks are unchanged.
+// hands.css also adds #hands-constraints-root to the :is() list of the Layers tab's empty-section rule: no visible text and no new
+// marker (still 52), but the content hash and the offsets digest both move.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
-  'design-system.css': ['5a49e2fe9fe52a763a0a6ab116da5b3f916b9a719d0068270c41bab73940ea2f', 1134, '8366f15b04b445d93580847fba952b7a541bde17f7673cf01f468791f04fcaf5'],
-  'style.css': ['da7b6a5423769214744446bc117f3ccfd826cb88811ff50d534ffab0637598e3', 87, '046f130d638ef67b41ea26c65fbbbfe68577351d961fd34b0b56d4c3d83379e4'],
-  'hands.css': ['0cc25cad510a542d77172a19e7c310f493f2878981326d3e69dc8c6abb3ece27', 52, 'f936f888d2e5202cf031e04f40bd66495d173aa746baa360a9451da4633a3954'],
+  'design-system.css': ['938fa93beca5841c80b2d81bfc6edf386a6004a805ce3ae85224bfde4577f315', 1135, 'd24bc89ec4628c5815bc2993fbecbf3b06910704616df74ebd44b52cd511b507'],
+  'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
+  'hands.css': ['f4d440d6a9ec36669a212c439e9ce3fb5e3fefbe8173556c23be7e35781a9e53', 52, 'b80b8569a883ad0b6b68324e13baaaeb8999e906d174c959b5854f66336d1f7e'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

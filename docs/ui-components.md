@@ -128,6 +128,17 @@ How React and the existing scripts share a page:
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
 3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`) with its states.
 
+### The workflow card
+
+The app's Run, Publish and Build tabs are one component, `WorkflowCard` (`ui/react/workflow-card.tsx`), drawn into a `div.workflow-host`
+that is the first child of `#detail`. `buildWorkflowModel` in `ui/app.js` turns the panel's state into a `WorkflowModel`
+(`ui/react/workflow-types.ts`): data and a few callbacks, never markup. `renderDetail(force, { animate })` publishes it; a forced
+redraw remounts the forms' controls, any other keeps them, so a focused field and a value being typed stay. Callbacks and form
+listeners read the selected app from `workflowCtx`, which `renderDetail` fills, so they are wired once per element. To add a field or
+action, add it to the model type, build it in the model builder that owns its tab (`packageModel`, `publicationModel`,
+`identityModels`) and draw it in the component. The Builds list has its own store (`showBuilds`), so a package arriving redraws only
+that list. The gallery case `react-workflow` (`ui/design-system/react-workflow.tsx`) shows each state.
+
 ### Add a Settings section
 
 1. Add its data to `SettingsModel` (`ui/react/types.ts`) and build it in `buildSettingsModel` in `ui/app.js` from the panel's state.

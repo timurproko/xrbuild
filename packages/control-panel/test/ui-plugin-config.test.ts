@@ -195,13 +195,13 @@ test('unconfigured publishers are named "(not configured)" instead of their plac
 });
 
 test('the Publish card explains a missing configuration and links to that plugin in Settings', () => {
-  const fields = fn('function publicationFields');
+  const fields = fn('function publicationModel');
   assert.match(fields, /selectedItem\?\.configured === false/);
   assert.match(fields, /Publisher not configured/);
   assert.match(fields, /configureHref: selectedItem\.settingsModule \? `\/settings\/\?module=\$\{encodeURIComponent\(selectedItem\.settingsModule\)\}` : null/);
-  assert.match(fields, /publicationResultHtml\(\{ tone: 'warn', title: 'Publisher not configured'/, 'not configured is the warning variant');
-  assert.match(fields, /publicationResultHtml\(\{ tone: 'error', title: statusTitle/, 'a failure keeps the error variant');
-  assert.match(fields, /const result = configure \|\| failure;/);
+  assert.match(fields, /\{ tone: 'warn', title: 'Publisher not configured'/, 'not configured is the warning variant');
+  assert.match(fields, /\{ tone: 'error', title: statusTitle/, 'a failure keeps the error variant');
+  assert.match(fields, /result: configure \?\? failure/);
   assert.match(fields, /const canPublish = !!selectedPublisher && info\.available/, 'the server marks an unconfigured selection unavailable, which disables Publish');
   assert.match(fn('function renderGlobalSettings'), /plugins\.find\(\(plugin\) => plugin\.key === requestedModule\)\?\.id/, 'Settings accepts the linked plugin key');
 });
@@ -255,7 +255,7 @@ test('the result block has a warning and an error variant, both in the normal te
 });
 
 test('the Publisher dropdown marks a destination that cannot publish yet with the warning mark', () => {
-  const fields = fn('function publicationFields');
+  const fields = fn('function publicationModel');
   assert.match(fields, /const unconfigured = info\.publishers\.find\(\(item\) => item\.name === name\)\?\.configured === false;\n\s+return \[name, unconfigured \? 'warn' : destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null\];/);
   // The same mapping, evaluated: signed out → warn, live → ok, ready without this app → no mark.
   const marks = (publishers: Array<{ name: string; configured: boolean }>, states: Record<string, string>) => Object.fromEntries(publishers.map(({ name, configured }) =>

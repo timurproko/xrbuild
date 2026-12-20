@@ -22,8 +22,8 @@ test('a preset saved before the rename still selects core/experimental-refiner, 
   const response = await fetch(`${origin}/api/hands/correction?presetId=p-saved`, { headers: { origin } });
   assert.equal(response.status, 200);
   const snapshot = await response.json() as any;
-  assert.deepEqual(snapshot.choice.selected, { owner: 'core', id: 'experimental-refiner' });
-  assert.deepEqual(snapshot.choice.settings['core/experimental-refiner'], { version: 2, values: { predictionMs: 20, outlierRejection: false } });
+  assert.equal(snapshot.choice.version, 2); assert.deepEqual(snapshot.choice.layers.map((l: any) => l.key), [{ owner: 'core', id: 'experimental-refiner' }]);
+  assert.deepEqual(snapshot.choice.layers[0].settings, { version: 2, values: { predictionMs: 20, outlierRejection: false } });
   const plugin = snapshot.plugins.find((p: any) => p.owner === 'core' && p.id === 'experimental-refiner');
   assert.equal(plugin.label, 'Smoothing'); assert.equal(plugin.declaration.label, 'Smoothing'); assert.equal(plugin.declaration.settingsVersion, 2);
   const layer = snapshot.plugins.find((p: any) => p.owner === 'core' && p.id === 'constraints');

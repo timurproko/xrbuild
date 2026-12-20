@@ -25,7 +25,7 @@ export interface SessionDependencies {
   prepare(request: SessionSelectionRequest): ReturnType<typeof prepareHandSession>;
   acquire(): () => void;
   retireCorrection?(runId: string): void;
-  correction?(prepared: Awaited<ReturnType<typeof prepareHandSession>>, runId: string): Promise<import('@app/runtime/core').HandCorrectionDescriptor | null>;
+  correction?(prepared: Awaited<ReturnType<typeof prepareHandSession>>, runId: string): Promise<import('@app/runtime/core').HandCorrectionStack | null>;
   /** Optional, synchronous gateway allocation; processor startup must use the shared reuse fence. */
   mesh?(prepared: Awaited<ReturnType<typeof prepareHandSession>>): HandMeshRun;
   meshRetirement?: HandMeshRetirement;

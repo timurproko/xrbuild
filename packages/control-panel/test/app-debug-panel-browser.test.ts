@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { HttpError } from '../src/http.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
@@ -578,32 +579,50 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
     for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
-      await navigate(server.url+route,`!!document.querySelector('${selector}') && document.querySelector('${selector}').getBoundingClientRect().height>0 && document.querySelector('${selector}').textContent.trim().length>0 && !document.body.classList.contains('workspace-pending')${route===''?' && !document.querySelector(\'#dashboard\').hasAttribute(\'data-loading\')':''}${route==='hands/'?' && !!document.querySelector(\'[data-field="sizeFactor"]\')?.value':''}`);
-      await sleep(250);
+      const panel = `document.querySelector('${selector}')`;
+      const ready = route === '' ? `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
+        : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value` : 'true';
+      await navigate(server.url + route, `!!${panel} && ${panel}.getBoundingClientRect().height > 0 && !!${panel}.textContent.trim() && (${ready})`);
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
       assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
       assert.ok(box.top+box.height<=1400,`${route} stays within the viewport`);
       const barTop=await evaluate(`document.querySelector('.xrb-status-bar')?.getBoundingClientRect().top ?? innerHeight`);
       assert.ok(box.top+box.height<=barTop,`${route||'Apps'} sidebar stays clear of the status bar: ${JSON.stringify({box,barTop})}`);
       if(route==='hands/'){
-        await evaluate(`document.querySelector('[data-tab="post"]').click()`);await sleep(250);
-        const meshHeight=await evaluate(`document.querySelector('.hands-panel').getBoundingClientRect().height`);
-        assert.ok(meshHeight<box.height&&meshHeight<240,`empty Mesh shrinks instead of keeping Setup height: ${JSON.stringify({setup:box.height,mesh:meshHeight})}`);
+        const layersTab = `document.querySelector('[data-tab="post"]')`;
+        // The shared tab handler starts the card height transition on the frame after the click.
+        await evaluate(`(async () => { ${layersTab}.click(); await new Promise(requestAnimationFrame); })()`);
+        const layersReady = `${layersTab}.getAttribute('aria-selected') === 'true' && !document.querySelector('#hands-post-panel').hidden
+          && !${panel}.hasAttribute('data-xrb-height-animating')`;
+        for (let i = 0; i < 100 && !await evaluate(layersReady); i++) await sleep(30);
+        assert.equal(await evaluate(layersReady), true, 'the Layers tab and its height transition have settled');
+        const layersHeight = await evaluate(`${panel}.getBoundingClientRect().height`);
+        assert.ok(layersHeight < box.height && layersHeight < 240,
+          `empty Layers shrinks instead of keeping Setup height: ${JSON.stringify({setup:box.height,layers:layersHeight})}`);
       }
       if(route===''){
-        const addSelector=await evaluate(`'#'+Array.from(document.querySelectorAll('#projects .xrb-add-action')).find(e=>e.getBoundingClientRect().height>0).id`);
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('${addSelector}')).borderTopStyle`),'solid');
-        const point=await evaluate(`(()=>{const r=document.querySelector('${addSelector}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
-        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-        assert.equal(await evaluate(`document.querySelector('${addSelector}').matches(':hover')`),true,await evaluate(`(()=>{const b=document.querySelector('${addSelector}'),r=b.getBoundingClientRect(),e=document.elementFromPoint(${point.x},${point.y});return JSON.stringify({selector:'${addSelector}',rect:[r.left,r.top,r.width,r.height],hit:e?.outerHTML,body:document.body.className})})()`));
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('${addSelector}')).borderTopStyle`),'solid');
-        await sleep(180);
-        const addHover=await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${addSelector}'));return [s.backgroundColor,s.borderTopColor,s.color]})()`);
-        const referencePoint=await evaluate(`(()=>{const reference=document.createElement('button');reference.id='sidebar-hover-reference';reference.className='proj';reference.textContent='Reference item';reference.style.cssText='position:absolute;top:48px;left:8px;width:140px;height:40px;z-index:10';document.querySelector('#projects').append(reference);const r=reference.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
-        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...referencePoint});
-        await sleep(180);
-        assert.deepEqual(addHover,await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('#sidebar-hover-reference'));return [s.backgroundColor,s.borderTopColor,s.color]})()`),'New project hover matches regular sidebar items');
-        await evaluate(`document.querySelector('#sidebar-hover-reference').remove()`);
+        const hover = async (selector: string) => {
+          const button = `document.querySelector(${JSON.stringify(selector)})`;
+          assert.ok(await evaluate(`!!${button}`), `${selector} is rendered`);
+          const point = await evaluate(`(() => {
+            const r = ${button}.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          })()`);
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+          assert.equal(await evaluate(`${button}.matches(':hover')`), true, `${selector} receives the pointer`);
+          return evaluate(`(async () => {
+            const el = ${button}, style = getComputedStyle(el);
+            // Flush the new hover style before waiting for its transitions.
+            void style.backgroundColor;
+            await Promise.all(el.getAnimations().map(animation => animation.finished));
+            return [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
+          })()`);
+        };
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`), 'solid');
+        const addHover = await hover('#new-project');
+        assert.equal(addHover[3], 'solid');
+        assert.deepEqual(addHover, await hover('#projects [data-id="other"]:not([aria-current="true"])'),
+          'New project hover matches regular sidebar items');
       }
       if(route.startsWith('design')){
         await evaluate(`import('/navigation.js').then(({renderRemoteUpdate})=>renderRemoteUpdate(document.querySelector('#panel-menu'),{available:true,core:{available:true,before:'abc',after:'def'}},()=>{}))`);
@@ -618,21 +637,38 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
 
 test('missing Hands provider is a deduplicated toast instead of a blocking launch dialog', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
+  const runtime = 'packages/runtime/src';
+  await fs.cp(path.join(REPO, runtime), path.join(server.panel.repo, runtime), { recursive: true });
+  let attempts = 0;
+  // Refuse at panel admission so Chrome uses real HTTP responses without starting a host or touching a device.
+  t.mock.method(server.panel.runSettings, 'capture', async () => {
+    if (++attempts <= 2) throw new HttpError(409, 'Hand requires a provider choice in Hands');
+    throw new HttpError(500, 'Unexpected startup failure');
+  });
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');const realFetch=fetch;window.__runRequests=0;window.fetch=(url,options={})=>{if(options.method==='POST'&&String(url).endsWith('/run')){__runRequests++;return Promise.resolve(new Response(JSON.stringify({error:'Hand requires a provider choice in Hands'}),{status:409,headers:{'content-type':'application/json'}}))}return realFetch(url,options)}` });
-    await navigate(server.url + '?project=sample', `!!document.querySelector('#run-dock button') && !document.querySelector('#run-dock').hidden && !document.querySelector('#run-dock button').disabled`);
-    for (let i=0;i<2;i++) {
-      await evaluate(`document.querySelector('#run-dock button').click()`);
-      for (let attempt=0;attempt<100;attempt++) { if(await evaluate(`__runRequests===${i+1} && !!document.querySelector('[data-toast-id="hands-provider-required"]') && !document.querySelector('#run-dock button').disabled`)) break; await sleep(30); }
-      assert.equal(await evaluate(`document.querySelectorAll('[data-toast-id="hands-provider-required"]').length`), 1);
-      assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-provider-required"]').textContent`), /Hand requires a provider choice in Hands/);
-      assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
-      assert.equal(await evaluate(`document.querySelector('#run-dock button').getAttribute('aria-label')`), 'Start');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'sample')` });
+    const start = `document.querySelector('#run-dock button')`;
+    const toast = '[data-toast-id="hands-provider-required"]';
+    const error = 'dialog[data-xrb-error-dialog]:modal';
+    const until = async (condition: string, message: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
+      assert.fail(message);
+    };
+    await navigate(server.url, `document.body?.hasAttribute('data-panel-loaded') && ${start}?.disabled === false`);
+    for (let i = 0; i < 2; i++) {
+      await evaluate(`window.previousProviderToast = document.querySelector('${toast}'); ${start}.click()`);
+      await until(`${start}.disabled === false && [...document.querySelectorAll('${toast}')].some(toast => toast !== window.previousProviderToast)`,
+        `launch ${i + 1} shows a fresh provider notice and restores Start`);
+      assert.equal(await evaluate(`document.querySelectorAll('${toast}').length`), 1, 'repeated refusal leaves one toast');
+      assert.equal(await evaluate(`document.querySelector('${toast}').getAttribute('role')`), 'alert');
+      assert.match(await evaluate(`document.querySelector('${toast}').textContent`), /Hand requires a provider choice in Hands/);
+      assert.equal(await evaluate(`document.querySelector('${toast} .xrb-toast-actions button').textContent`), 'Open Hands');
+      assert.equal(await evaluate(`!!document.querySelector('dialog:modal')`), false);
+      assert.equal(await evaluate(`${start}.getAttribute('aria-label')`), 'Start');
     }
-    await evaluate(`{const previous=fetch;window.fetch=(url,options={})=>options.method==='POST'&&String(url).endsWith('/run')?Promise.resolve(new Response(JSON.stringify({error:'Unexpected startup failure'}),{status:500,headers:{'content-type':'application/json'}})):previous(url,options);document.querySelector('#run-dock button').click()}`);
-    for(let attempt=0;attempt<100;attempt++){if(await evaluate(`document.querySelector('#ask').open`))break;await sleep(30)}
-    assert.equal(await evaluate(`document.querySelector('#ask').open`), true, 'unexpected failures retain the detailed modal');
-    assert.match(await evaluate(`document.querySelector('#ask').textContent`), /Unexpected startup failure/);
+    await evaluate(`${start}.click()`);
+    await until(`!!document.querySelector('${error}')`, 'unexpected failures retain the detailed modal');
+    assert.match(await evaluate(`document.querySelector('${error} [data-error-details]').textContent`), /Unexpected startup failure/);
     assert.equal(server.panel.jobs.list().length, 0, 'no managed run is admitted');
     assert.equal(server.panel.runner.state().phase, 'idle');
   });

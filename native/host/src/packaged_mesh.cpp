@@ -820,6 +820,7 @@ struct PackagedMesh::Impl {
 PackagedMesh::PackagedMesh() : p(std::make_unique<Impl>()) {}
 #ifdef PACKAGED_MESH_TESTING
 PackagedMesh::PackagedMesh(TestHooks hooks) : PackagedMesh() { p->hooks = std::move(hooks); }
+void* PackagedMesh::jobForTest() const { return p->job; }
 #endif
 nlohmann::json PackagedMesh::measurements() const {
   std::lock_guard lock(p->mutex);

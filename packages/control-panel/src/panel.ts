@@ -423,6 +423,7 @@ export class Panel {
   discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesChanged: (restartRequired?: boolean) => Promise<void> = async () => {};
   restartPending = false;
+  private quitPending = false;
   restartWorkPending: () => boolean = () => false;
   private captureOwner: { label: string } | null = null;
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
@@ -675,8 +676,9 @@ export class Panel {
   private correctionDelivery(id: string) {
     const live = this.sessionHandPresetId === id && this.handSessions.live ? this.handSessions.live : isRunHandsId(id) ? this.requireRunHands(id).live : this.activeHandPresetId === id && this.runner.busy ? this.liveHands : null;
     if (!live) return null;
-    const e = live.envelope, selected = e.correction?.key, slash = selected?.lastIndexOf('/') ?? -1;
-    return { runId: e.runId, savedRevision: e.revision, owner: selected?.slice(0, slash) ?? null, id: selected?.slice(slash + 1) ?? null,
+    const e = live.envelope;
+    // The layers the run was told to apply, in run order, each by its key; every layer's card reads its own entry.
+    return { runId: e.runId, savedRevision: e.revision, layers: e.correction?.layers.map(l => l.key) ?? [],
       outcome: live.correctionState?.status ?? null, requestedGeneration: e.sequence + 1, appliedGeneration: live.deliveryState === 'applied' ? e.sequence + 1 : 0,
       phase: live.deliveryState === 'failed' ? 'Failed' : live.deliveryState === 'pending' ? 'Preparing' : 'Ready', reason: live.deliveryState === 'failed' ? live.delivery : '' };
   }
@@ -1226,6 +1228,7 @@ export class Panel {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
+    if (kind === 'publication' && this.quitPending) throw new HttpError(409, 'The panel is quitting');
     if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
     if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
@@ -1306,6 +1309,7 @@ export class Panel {
     const usage: Record<string, number> = {};
     const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects).catch(() => ({ projects: [] }));
     for (const { project } of catalog.projects) {
+      if (project.manifest?.kind !== 'app' || project.manifest.target !== 'webxr') continue;
       const settings = project.readOnly ? await readProjectRunSettings(this.repo, this.workspace, project).catch(() => null) : null;
       const effective = settings ? withRunSettings(project, settings) : project;
       const m = effective.manifest;
@@ -4309,6 +4313,8 @@ ${target.identity.slug}`;
         if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
         const busy = this.maintenanceActivity();
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
+        // A publication preparing in another request must not start during the delay before onQuit.
+        this.quitPending = true;
         sendJson(res, 200, { quitting: true });
         log('[panel] quit requested');
         setTimeout(() => this.onQuit(), 50);
