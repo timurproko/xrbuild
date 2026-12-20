@@ -1528,11 +1528,16 @@ A platform chosen on an app SHALL stay selected from the click until its save co
 - **THEN** the selector shows the platform the server still holds, also after a later reload
 
 ### Requirement: Status bar top line
-The status bar SHALL show a one-pixel top line in the card outline colour across its full width, in every theme, and the page's bottom fade SHALL end above that line rather than cover it.
+
+The status bar SHALL show a one-pixel top line in the card outline colour across its full width, in every theme. The page's bottom fade SHALL meet that line with no page content showing between them at any display scale, and the line SHALL stay visible.
 
 #### Scenario: Page content behind the bar
 - **WHEN** a page with the bottom fade shows the status bar
 - **THEN** the bar's top line is visible between the fade and the bar
+
+#### Scenario: Fractional display scale
+- **WHEN** bright content scrolls under the status bar on a display scaled to 187.5%
+- **THEN** no row of that content shows between the fade and the bar's top line, at the bar's corners or elsewhere
 
 ### Requirement: App Hands preset has no unavailability sentence
 An app's Hands preset field SHALL show only its label, the preset choice and the status pill. It SHALL NOT show a sentence under the field explaining why Hand input does not run on the selected platform; the pill's hover text carries the reason.
@@ -4341,3 +4346,16 @@ The design gallery SHALL show the workflow card in its Run, Build, Publish, lock
 
 - **WHEN** a person opens one of the card's gallery states
 - **THEN** the real components draw it with sample data
+
+### Requirement: Page edges on wide windows
+
+On a window wider than the maximum content width, a page SHALL keep its content at that width, centred, and its scrollbar SHALL sit at the window's right edge whether the console drawer is open or closed. With the drawer open, a workspace sidebar SHALL start level with the top of the content column, and its resize handle SHALL stay between the sidebar and the content.
+
+#### Scenario: Wide window with the drawer open
+- **WHEN** the Apps page is shown with the drawer open in a window wider than the maximum content width
+- **THEN** the content keeps that width, centred, and the page scrollbar sits at the window's right edge
+
+#### Scenario: Sidebar top with the drawer open
+- **WHEN** the Apps page is at its top with the drawer open, in a wide or a narrower window
+- **THEN** the project sidebar's top is level with the top of the first content card
+- **AND** the sidebar resize handle spans the gap between the sidebar and the content
