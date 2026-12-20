@@ -14,6 +14,7 @@ import { json } from '../samples/hand-tracking/src/live/recording/format.ts';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 function screenshots() { const root = process.env.XRB_TEST_ROOT; if (!root) throw new Error('Tests require XRB_TEST_ROOT'); return root; }
+const calibrationReady = "document.querySelector('#calibration-root')?.hidden === false";
 const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
 async function fixture(t: any, disabled: boolean, run: (base: string, root: string) => Promise<void>) {
   const root = await temporaryDirectory(t, { prefix: 'calibration-owner' });
@@ -29,8 +30,8 @@ test('offline saved results, scalar/setup imports and export work with no bridge
     const original=JSON.stringify({version:1,owner:'input-hands',values:{'handtracking.capture-preferences.v1':'{"keep":true}','handtracking.fusion-calibrations.v1':JSON.stringify({version:1,values:[scalar]})}});await fs.writeFile(preferences,original);
     const imported=path.join(root,'legacy-setup.json'),invalid=path.join(root,'invalid.json'),download=path.join(root,'downloads');await fs.mkdir(download);
     await fs.writeFile(imported,await json({format:'xrbuild-two-view-setup',version:1,privateEvaluationOnly:true,exposureSyncVerified:false,spatial:result,timing:null,options:{}}).text());await fs.writeFile(invalid,'{"format":"forged"}');
-    await withBrowser(t, async browser=>{
-      await browser.navigate(base+'/calibration/',"document.querySelector('#calibration-root')?.hidden === false");assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"),true);
+    await withBrowser(t, base + '/calibration/', calibrationReady, async browser=>{
+      assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"),true);
       await browser.evaluate("document.getElementById('cal-load').click()");
       for(let i=0;i<40;i++){if(await browser.evaluate("document.getElementById('cal-quality').textContent.includes('Spatial checks passed')"))break;await new Promise(r=>setTimeout(r,20));}
       assert.match(await browser.evaluate("document.getElementById('cal-result').textContent"),/fixture-camera-a.*640x480@30/);
@@ -50,8 +51,7 @@ test('offline saved results, scalar/setup imports and export work with no bridge
 
 test('marker UI shows progress and quality without inference, cancellation releases both ports', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   const sources = inputFixture().sources;
-  await fixture(t, false, async base => withBrowser(t, async browser => {
-    await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
+  await fixture(t, false, async base => withBrowser(t, base + '/calibration/', calibrationReady, async browser => {
     await browser.evaluate(`(async()=>{
       const {mountCalibration,calibrationRequest}=await import('/calibration/tools/calibration-browser.mjs');const {encodePacket,framePacket}=await import('/calibration/tools/src/live/rgbd/protocol.ts');
       ${freshRoot}const sources=${JSON.stringify(sources)},base=${JSON.stringify(plane().meta)};window.__now=1000;window.__ports={};window.__calls=[];
@@ -80,8 +80,7 @@ test('marker UI shows progress and quality without inference, cancellation relea
 
 test('manual UI completes fit and held-out probes using injected native ports only', { skip: !process.env.XRB_TEST_BROWSER }, async t => {
   const input = inputFixture({ rotationRowMajor: [1,0,0,0,1,0,0,0,1], translationMeters: { x:0,y:0,z:0 } });
-  await fixture(t, false, async (base, root) => withBrowser(t, async browser => {
-    await browser.navigate(base + '/calibration/', "document.querySelector('#calibration-root')?.hidden === false");
+  await fixture(t, false, async (base, root) => withBrowser(t, base + '/calibration/', calibrationReady, async browser => {
     await browser.evaluate(`(async () => {
       const {mountCalibration,calibrationRequest} = await import('/calibration/tools/calibration-browser.mjs');
       const {framePacket,encodePacket} = await import('/calibration/tools/src/live/rgbd/protocol.ts');
