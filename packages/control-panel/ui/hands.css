@@ -156,7 +156,8 @@
 .hands-layer-group > .hands-layer-group-title { margin: 6px 0 -2px; }
 /* Empty state, as the console shows it: plain muted text, no box. */
 .hands-layers .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
-.hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; container-type: inline-size; }
+.hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.hands-mesh-layer { container-type: inline-size; }
 /* Reserve space above the header only when the grip can reorder the card. */
 .hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; padding-block-start: 34px; }
 .hands-mesh-layer-header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }

@@ -32,16 +32,17 @@ function starter(saved: string, options: any = {}) {
     api: async (...request: unknown[]) => { requests.push(request); } };
   const start = new Function('io', `const {${Object.keys(io)}}=io; ${between('async function startProjectRun(', '/** Whether a project is built for a WebXR headset')}
     return startProjectRun;`)(io);
-  return { requests, receipt, start: (project: any = {}, ...rest: unknown[]) => start({ id: 'app-id', canDev: true, entryExists: true, manifest: {}, ...project }, ...rest) };
+  return { requests, receipt, start: (project: object = {}) => start({ id: 'app-id', canDev: true, entryExists: true, manifest: {}, ...project }) };
 }
 
-test('a start sends the receipt of the saved settings and how it is started, never the values', async () => {
+// XR2-211 removes diagnostic capture from ordinary Start; the explicit capture API has its own tests.
+test('a start sends the receipt and launch mode without settings values or diagnostic capture', async () => {
   const desktop = starter('desktop', { dev: true, flat: true });
   await desktop.start();
   assert.deepEqual(desktop.requests, ['settled', ['dev', true], ['POST', '/projects/app-id/run', { receipt: desktop.receipt, mode: 'dev' }]]);
   const pinned = starter('desktop', { pin: { surface: 'build', choice: 'host:station' } });
-  await pinned.start({ canDev: false }, true);
-  assert.deepEqual(pinned.requests.at(-1), ['POST', '/projects/app-id/run', { receipt: pinned.receipt, mode: 'built', handTimeline: true, versionFrom: 'host:station' }]);
+  await pinned.start({ canDev: false });
+  assert.deepEqual(pinned.requests.at(-1), ['POST', '/projects/app-id/run', { receipt: pinned.receipt, mode: 'built', versionFrom: 'host:station' }]);
   const browser = starter('browser');
   await browser.start({ entryExists: false });
   assert.deepEqual(browser.requests.slice(1), [['dev', false], ['POST', '/projects/app-id/preview', { receipt: browser.receipt, mode: 'dev', token: 'token' }], ['token-key', 'token']]);

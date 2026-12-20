@@ -2766,12 +2766,15 @@ function publicationModel(p) {
   const actionName = published && versioned ? 'update' : 'publish';
   const busyOperation = pending ? (operation ?? 'publish') : null;
   const savingDestination = state.savingPublication.has(p.id);
-  const canPublish = !!selectedPublisher && (info.available || defaultPublisher?.configured === true) && (p.manifest.scripts?.build || p.entryExists);
+  const hasBuild = p.manifest.scripts?.build || p.entryExists;
+  const canPublish = !!selectedPublisher && info.available && hasBuild;
+  // The server availability describes the saved choice. An unsaved default can be checked against the listed destination.
+  const canPublishDefault = defaultPublisher?.configured === true && hasBuild;
   const retainedVersions = catalog?.releases.map((release) => release.version) ?? [];
   const nextVersion = versioned ? nextPublicationVersion(pub.versions?.[selectedPublisher], retainedVersions) : '';
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
   const locked = pending || checking || savingDestination;
-  const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
+  const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? (canPublish || canPublishDefault) && versionValid : !!selectedPublisher && info.available);
   // The button keeps its name while the publisher is checked: disabled, with the spinner after it saying Checking…
   const preparing = state.preparingPublication.has(p.id);
   const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
@@ -3168,12 +3171,14 @@ const releaseRunSurfacePins = () => platformFlow.releasePins();
 const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
   await platformFlow.switchSurface(p, surface);
-  // Opening Publish explicitly may save the default; restoring the tab on startup must not write settings.
-  const current = workflowCtx?.p;
-  if (surface === 'publish' && current?.id === p.id && projectSurface(current) === 'publish'
-    && !platformFlow.saving(p.id) && !current.manifest.publication?.publisher) {
+  // The switch can redraw or replace the project. Only save the default for the current model of the app just opened.
+  const current = workflowCtx.p;
+  if (current?.id !== p.id) return;
+  p = current;
+  if (surface === 'publish' && projectSurface(p) === 'publish'
+    && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher) {
     const publisher = $('#build-settings [name="publication.publisher"]');
-    if (publisher?.value) await saveSettings(current, new FormData(publisher.form), 'publication.publisher');
+    if (publisher?.value) await saveSettings(p, new FormData(publisher.form), 'publication.publisher');
   }
 }
 /** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */
