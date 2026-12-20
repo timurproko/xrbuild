@@ -9,3 +9,10 @@ export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'mi
     {(['patch', 'minor', 'major'] as const).map(kind => <button key={kind} type="button" role="menuitem" data-version-bump={kind} onClick={() => onBump(kind)}><span>{kind[0].toUpperCase() + kind.slice(1)}</span><span className="version-next" aria-hidden="true" /></button>)}
   </>);
 }
+
+export function mountReleaseMenu(menu: HTMLElement, onChoose: (action: 'open-release' | 'delete-release') => void) {
+  return drawInto(menu, <>
+    <a role="menuitem" data-act="open-release" href="#" target="_blank" rel="noopener" onClick={() => onChoose('open-release')}>Open…</a>
+    <button type="button" role="menuitem" className="danger-item" data-act="delete-release" onClick={() => onChoose('delete-release')}>Delete</button>
+  </>);
+}

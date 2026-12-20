@@ -18,7 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
-import { mountDisplayMenu, mountVersionMenu } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountReleaseMenu, mountVersionMenu } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -2621,8 +2621,8 @@ function openReleaseMenu(p, releaseId, at, focusBack = null, fromKeyboard = fals
   if (fromKeyboard) menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
   return true;
 }
-$('#release-menu').addEventListener('click', action(async (event) => {
-  const act = event.target.closest('[data-act]:not(:disabled)')?.dataset.act, target = releaseMenuTarget;
+mountReleaseMenu($('#release-menu'), action(async (act) => {
+  const target = releaseMenuTarget;
   // Open… follows its own link to a new tab; the menu only closes.
   closeMenu();
   if (act === 'delete-release' && target) await deleteRelease(target.p, target.releaseId);
