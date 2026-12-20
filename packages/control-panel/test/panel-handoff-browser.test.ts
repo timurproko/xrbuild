@@ -23,7 +23,7 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
   await withBrowser(async ({ send, navigate, evaluate }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       const Original = window.EventSource; window.__streamOpens = 0;
-      window.EventSource = class extends Original { constructor(...args) { super(...args); if (new URL(args[0], location.href).pathname === '/api/events') this.addEventListener('open', () => window.__streamOpens++); } }; 
+      window.EventSource = class extends Original { constructor(...args) { super(...args); if (new URL(args[0], location.href).pathname === '/api/events') this.addEventListener('open', () => window.__streamOpens++); } };
     })();` });
     await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar`);
     await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+8000; const check=()=>window.__streamOpens ? resolve() : Date.now()>end ? reject(Error('event stream did not open')) : setTimeout(check, 20); check(); })`);
