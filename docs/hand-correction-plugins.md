@@ -7,6 +7,17 @@ Hands starts from its launch snapshot and keeps correction edits as run-only ove
 writing presets. Opening the page or discovering/installing a declaration never enables correction or starts capture. Apps and Hands share
 the same ingress and sampling policies. Existing raw recordings and portable build behavior remain unchanged.
 
+## Layer stack
+
+A preset's correction is an ordered list of skeleton layers (correction format version 2), each with an enabled flag and its own
+settings; a version 1 preset reads as one layer. There is one layer per place: the Smoothing place (any non-post-filter module)
+and the Constraints place (`core/constraints`). Layers run in a fixed order, Smoothing then Constraints, whatever order they are
+listed in, and share one 2 ms allowance per capture push and per display sample. The live descriptor is a stack of the enabled
+layers; its key joins the layers' keys and is what a run acknowledges. The Hand an app reads carries no rotations; the Hands
+viewer draws Constraints' joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that
+declare `joint-frames-v1` get them from the chain's final output. Build and Publish leave every
+layer out and the Build report names each one.
+
 ## Approved execution and temporal ownership
 
 The live pipeline runs a trusted synchronous TypeScript-authored module at shared hand ingress,

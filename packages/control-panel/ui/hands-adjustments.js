@@ -353,7 +353,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     presetDefaults: () => Object.fromEntries(presetKeys().map(key => [key, defaultValue(key)])),
     matchesPreset: values => Object.entries(values).every(([key, value]) => !presetKeys().includes(key) || equal(value, currentValue(key))),
     applyPreset: values => {
-      if (!state) return;
+      if (!state || document.xrbPanelRestarting) return;
       for (const section of ['geometry', 'appearance']) applySection(section, key => values[key], false);
       if (!conflict) { failure = null; return flush(); }
     },

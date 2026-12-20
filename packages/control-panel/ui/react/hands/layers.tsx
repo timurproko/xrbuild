@@ -1,4 +1,4 @@
-// The Layers tab's frame: the shared Add layer picker, the empty notes and the two sections' roots. hands-layers.js
+// The Layers tab's frame: the shared Add layer picker, the empty notes and the three sections' roots (Smoothing, Constraints, hand mesh). hands-layers.js
 // mounts the sections into the roots; the Hands page and the Hands dialog on the Apps page both draw this.
 import type { ReactNode } from 'react';
 import { drawInto } from '../draw.tsx';
@@ -13,6 +13,7 @@ export function LayersFrame(): ReactNode {
       </div>
       <div id="hands-layers-empty" className="empty-note hands-layers-empty" hidden>No layers yet.</div>
       <div id="hands-correction-root" hidden />
+      <div id="hands-constraints-root" hidden />
       <div id="hands-postprocessing-root" hidden />
     </>
   );

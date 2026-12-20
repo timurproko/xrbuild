@@ -80,6 +80,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }
   async function perform(operation, { context: opened, ...args } = {}) {
     if (busy || disposed) return;
+    // Reset stages every value before any read, so it stops here while the panel is away, not after the wait.
+    if (operation === 'reset' && slot.ownerDocument.xrbPanelRestarting) return;
     // Captured before any wait: the list this action was taken on (the rows drawn, or the Save dialog's list).
     const captured = bound ? (opened ?? shown ?? state) : null;
     busy = true; button.disabled = true;

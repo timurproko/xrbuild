@@ -9,7 +9,7 @@ import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
 export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
-import { handsRuntimeRequests } from './hands-runtime-target.js';
+import { handsRuntimeRequests, movedPreset } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
 import { publishDisplay, mountDisplayToggles } from './react/hands/display.tsx';
 import { recorderActions } from './react/hands/recorder.tsx';
@@ -29,20 +29,24 @@ function message(text = '') {
     { label: 'Retry', onClick: () => $('hands-source-retry').click() },
     ...(sourceConflict ? [{ label: 'Use saved', onClick: () => $('hands-source-discard').click() }] : [])] });
 }
+const moved = movedPreset();
 const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
+  if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
   // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
-  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+  const sent = moved.request(endpoint, body), started = moved.epoch();
+  const res = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(sent.body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
   // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
   const edited = body?.presetId ?? snapshot?.presetId;
-  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) queueMicrotask(() => void followCustom());
-  return data;
+  if (method !== 'GET' && !sent.redirected && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) { const token = moved.epoch(); if (moved.note(edited, 'default', started)) queueMicrotask(() => void followCustom(token)); }
+  return moved.answer(data, sent.redirected);
 }
-async function followCustom() {
-  await enqueue(async () => {});
-  if (disposed) return;
-  await reloadPreset().catch(() => {});
+async function followCustom(token) {
+  // The reload reads run inside the write queue, so an action taken meanwhile waits for the editors to adopt Custom; the move stays
+  // known until a preset is chosen, so an action that began on the saved preset still goes to Custom.
+  await enqueue(async () => { if (!disposed && moved.epoch() === token) await reloadPreset().catch(() => {}); });
+  if (disposed || moved.epoch() !== token) return;
   presetsMenu?.refresh();
 }
 function renderSource() {
@@ -107,9 +111,9 @@ async function load(discard = false) {
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
     if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
-      if (snapshot.runtime || data.runtime) { await reloadPreset(data); return; }
+      if (snapshot.runtime || data.runtime) { moved.clear(); await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && $('hands-correction-root').dataset.dirty !== 'true' && $('hands-correction-root').dataset.saving !== 'true' && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') { moved.adopt(data.presetId); await reloadPreset(data); }
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
@@ -161,6 +165,7 @@ let refreshMeshStyle = () => {};
 function refreshDrawing(data) {
   const drawing = data.runtime ? data.drawing : null;
   $('hands-display-options').value = drawing ? JSON.stringify(['skeleton', 'mesh'].filter(k => drawing[k])) : stored('xrb.hands.display') || '["skeleton","mesh"]';
+  drawnByApp = appDrawing();
   // The mesh colour belongs to the preset (its appearance), so a running app shows the same skin as this page.
   const appearance = { ...data.appearanceDefaults, ...data.profile?.appearance };
   const linear = appearance.meshColorLinear ?? [.807, .473, .305];
@@ -227,6 +232,7 @@ function mountViewPreferences() {
     let meshColor = '#e8b796', meshLight = 1;
     const meshField = key => $('hands-adjustments-root').querySelector(`[data-field="appearance.${key}"]`);
     const commitMesh = (commit) => {
+      if (document.xrbPanelRestarting) return;
       const colorField = meshField('meshColorLinear'), lightField = meshField('meshBrightness');
       if (!colorField || !lightField) return;
       colorField.value = meshColor; lightField.value = String(meshLight);
@@ -235,27 +241,30 @@ function mountViewPreferences() {
     // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
     const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
     refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
-    const setMeshLight = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
+    const setMeshLight = (value, commit) => { if (document.xrbPanelRestarting) { applyMesh(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
     meshRange.addEventListener('input', () => setMeshLight(meshRange.value, false));
     meshRange.addEventListener('change', () => setMeshLight(meshRange.value, true));
     meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
     meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
     meshSwatch.addEventListener('click', () => {
       const owner = snapshot?.presetId;
-      openColorPopover(meshSwatch, { value: meshColor,
-        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
-        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(true); } });
+      // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
+      let discarded = false;
+      openColorPopover(meshSwatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
+        onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
+        onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
-  // Smoothing's colour is a viewer preference (this browser only): it tells the corrected skeleton apart
+  // The corrected skeleton's colour is a viewer preference (this browser only): it tells that skeleton apart
   // from the provider's own, which keeps the preset's colours. Apps draw only the corrected skeleton, in preset colours.
-  const correctiveSwatch = $('hands-correction-color');
-  if (correctiveSwatch) {
+  // Each skeleton layer's card has the same swatch, so the colour can be changed from whichever card is there.
+  const correctiveSwatches = [...document.querySelectorAll('[data-corrective-swatch]')];
+  if (correctiveSwatches.length) {
     let correctiveColor = stored('xrb.hands.correctiveColor') || '#facc15';
-    const applyCorrective = () => { correctiveSwatch.style.backgroundColor = correctiveColor; view?.setCorrectiveColor?.(correctiveColor); };
-    correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: correctiveColor,
+    const applyCorrective = () => { for (const swatch of correctiveSwatches) swatch.style.backgroundColor = correctiveColor; view?.setCorrectiveColor?.(correctiveColor); };
+    for (const correctiveSwatch of correctiveSwatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: correctiveColor,
       onInput: color => { correctiveColor = color; applyCorrective(); },
       onClose: color => { correctiveColor = color; try { localStorage.setItem('xrb.hands.correctiveColor', color); } catch { /* Storage may be blocked. */ } applyCorrective(); } }));
     applyCorrective();
@@ -293,10 +302,14 @@ const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setVi
   } });
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
+// Only the skeleton and mesh choices are the app's drawing; raw and Joint axes are viewer-only, so a toggle that leaves these two alone writes nothing.
+const appDrawing = () => { const value = displayValue(); return JSON.stringify([value.includes('skeleton'), value.includes('mesh')]); };
+let drawnByApp = null;
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
-const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw') }); };
-$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
-let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
+drawnByApp = appDrawing();
+const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw'), axes: displayAxes && value.includes('axes') }); };
+$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const drawing = appDrawing(); if (drawing === drawnByApp) return; drawnByApp = drawing; const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
+let displayLayer, displayAxes = false, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
 const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
@@ -317,7 +330,7 @@ const renderDisplayChoices = () => {
   // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
   // its corrected skeleton under the filter's name.
   const choice = (key, label, ready, badge, fullName = label) => ({ key, label, ready, fullName, badge });
-  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), choice('skeleton', displayCorrection.label ?? 'Corrected skeleton', true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
+  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), choice('skeleton', displayCorrection.label, true, null), ...(displayAxes ? [choice('axes', 'Joint axes', true, null, 'Joint axes: each joint\'s frame, in this preview only')] : [])] : [choice('skeleton', skeletonName(), true, tracking)];
   const groups = [{ heading: 'Skeleton', choices: skeletons },
     ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
   publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
@@ -337,8 +350,11 @@ const correctionRequest = async (method, body, suffix = '') => {
 };
 // The Layers tab (filters and hand meshes behind one Add layer picker) is the shared module the Apps dialog mounts too.
 // Its tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
-const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
-  onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
+/** A skeleton layer's card has an edit or a save in flight. */
+const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
+const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
+  // The corrected skeleton's row is named by the last enabled skeleton layer; Joint axes is offered while Constraints runs.
+  onLayer: (layer, layers) => { const axes = !!layers?.constraints; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
@@ -354,16 +370,21 @@ const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel
     try { return await operation(); } finally { endWrite(); }
   }),
 } });
+// Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
+let reloadGeneration = 0;
 async function reloadPreset(data = null) {
+  const mine = ++reloadGeneration;
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
   const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
-  correction.refresh(correctionData, { discard: true });
+  if (mine !== reloadGeneration || disposed) return;
+  correction.refresh(correctionData, { discard: true }); constraints.refresh(correctionData, { discard: true });
   snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
   renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
   closeColorPopover(); refreshDrawing(next);
   await applyViewProfile(next);
 }
+const endSwitch = () => { document.xrbHandsSwitching = false; };
 // One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
@@ -371,11 +392,13 @@ async function reloadPreset(data = null) {
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
     { id: 'correction', get: () => correction?.presetReady ? correction : null },
+    { id: 'constraints', get: () => constraints?.presetReady ? constraints : null },
   ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
-    onSelected: () => reloadPreset(), beforeChange: async () => {
+    onSwitch: () => { document.xrbHandsSwitching = true; return endSwitch; },
+    onSelected: () => { moved.clear(); return enqueue(async () => { try { if (!disposed) await reloadPreset(); } finally { endSwitch(); } }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
-    if ($('hands-correction-root').dataset.dirty === 'true' || $('hands-correction-root').dataset.saving === 'true' || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+    if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';
@@ -441,6 +464,6 @@ addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { even
     const url = new URL(location.href); url.searchParams.delete('preset'); history.replaceState(null, '', url);
   }
 }
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await pollLoad();
 void pageLoading.finish();
