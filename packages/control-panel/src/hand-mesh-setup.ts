@@ -240,9 +240,11 @@ export async function installMeshSetup(core: string, workspace: string, owner: s
   const onProgress = (raw: unknown) => {
     const event = setupProgress(raw); if (!event) return;
     counted(event.step);
-    // Byte counters fire per chunk: log a new line only when the visible text changes.
-    const line = formatSetupProgress(event.unit === 'bytes' ? { ...event, detail: undefined } : event);
-    if (line !== last) { ctx.line(line); last = line; }
+    // Byte counters fire per chunk: a byte count is logged once per whole percent, and the job log keeps it as one line
+    // of its step that updates in place (appendJobLine). Any other event is logged when its text changes.
+    const bytes = event.unit === 'bytes', line = formatSetupProgress(bytes ? { ...event, detail: undefined } : event);
+    const key = bytes && event.total !== undefined ? `${event.step} ${event.total} ${event.percent}%` : line;
+    if (key !== last) { ctx.line(line); last = key; }
   };
   if (python && !plugin.meta.python) throw new Error('Plugin setup asks for Python but declares no python environment');
   const declaration = plugin.meta.python!;

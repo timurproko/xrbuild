@@ -31,6 +31,11 @@ const LABELS = {
 };
 const STAGE_TEXT = { resolve: 'Resolving the package inputs…', stage: 'Staging files…', verify: 'Verifying the package…', target: 'Building the package…' };
 
+/** A plugin setup's byte count as core formats it (`download: 18.1 MB of 53.3 MB (34%)`); group 1 is its step. */
+const SETUP_BYTES = /^([a-z][a-z0-9-]{0,31}): \d+\.\d MB of \d+\.\d MB \(\d{1,3}%\)$/;
+/** Any count of a plugin setup step: a byte count, or an item count with its optional item (`self-check: 3 of 7 (42%) · torch`). */
+const SETUP_COUNT = /^([a-z][a-z0-9-]{0,31}): (?:\d+\.\d MB of \d+\.\d MB|\d+ of \d+) \(\d{1,3}%\)(?: · .*)?$/;
+
 export const keptJobLine = (text) => KEPT.test(String(text));
 
 /** A packager's archive entry and its whole percent, or null. */
@@ -45,9 +50,14 @@ function archiveEntry(text) {
  * Appends one output line of a job in the given pipeline stage and trims the lines. In the target stage a packager that
  * prints one `[n/N]` line per archive entry keeps only the latest entry of each whole percent: a new entry replaces the
  * one just before it when both are in the same percent, unless no entry was kept for `quietMs`, and blank lines right
- * after an entry are dropped. Every other line is kept as it came. The server and the page append with the same rule.
+ * after an entry are dropped. A plugin setup's byte count is one line of its step that updates in place: a count of the
+ * same step replaces the byte count just before it, so a download reads as one line and the step's closing item count
+ * (`packages: 12 of 12 (100%)`) takes its place. Item counts after an item count stay one line per item. Every other
+ * line is kept as it came. The server and the page append with the same rule.
  */
 export function appendJobLine(lines, text, stage = null, max = MAX_JOB_LINES, now = Date.now(), quietMs = JOB_LINE_QUIET_MS) {
+  const counting = lines.length ? SETUP_BYTES.exec(String(lines[lines.length - 1]))?.[1] : undefined;
+  if (counting && SETUP_COUNT.exec(String(text))?.[1] === counting) { lines[lines.length - 1] = text; return lines; }
   const target = (pipelineStage(text) ?? stage) === 'target';
   const last = target && lines.length ? archiveEntry(lines[lines.length - 1]) : null;
   if (last && !String(text).trim()) return lines;
