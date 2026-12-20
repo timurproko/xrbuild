@@ -28,7 +28,7 @@ test('sidebar combines origins and keeps saved empty sections available for rena
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   const library = async () => (await (await fetch(`${panel.url}api/projects`)).json()) as any;
-  await withBrowser(async ({ evaluate, navigate }) => {
+  await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     const groups = () => evaluate(`[...document.querySelectorAll('#projects .sec')].map(s=>({name:s.querySelector('.sec-name').textContent,index:Number(s.dataset.sec),items:[...s.querySelectorAll('.proj')].map(p=>p.dataset.id)}))`);
     await navigate(panel.url, `document.querySelectorAll('#projects .proj').length===5`);
@@ -49,19 +49,20 @@ test('sidebar combines origins and keeps saved empty sections available for rena
       for (let i = 0; i < 100 && (await library()).layout.sections[index]?.name !== name; i++) await sleep(50);
       assert.equal((await library()).layout.sections[index]?.name, name);
     };
-    // Moving up crosses just one section, including when that section is empty.
-    await menu(2, 'up');
-    await saved(1, 'tools');
-    assert.deepEqual((await library()).layout.sections.map((s: any) => s.name), ['demos', 'tools', 'empty']);
+    const heading = (index: number) => `document.querySelector('#projects .sec[data-sec="${index}"] .sec-head')`;
+    // Check hover before the reorder: the post-save reload can replace an optimistically rendered heading.
+    const point = await evaluate(`(() => {
+      const { x, y, width, height } = ${heading(0)}.querySelector('.sec-name').getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    await until(`document.getElementById(${heading(0)}.getAttribute('aria-describedby'))?.matches('[role="tooltip"]:popover-open') &&
+      document.getElementById(${heading(0)}.getAttribute('aria-describedby')).textContent === 'Double-click to rename'`);
     const edit = async (index: number, name: string, action: 'apply' | 'cancel' | 'Enter' | 'Escape') => {
-      const heading = `document.querySelector('.sec[data-sec="${index}"] .sec-head')`;
-      if (action === 'cancel') {
-        await evaluate(`${heading}.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}))`);
-        await until(`document.querySelector('[role="tooltip"]')?.textContent==='Double-click to rename'`);
-      }
-      await evaluate(`${heading}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+      await evaluate(`${heading(index)}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
       const input = `document.querySelector('#projects [data-name-input]')`;
-      assert.equal(await evaluate(`${heading}.matches('[data-tooltip],[aria-describedby]')`), false, 'editing dismisses the rename hint');
+      assert.equal(await evaluate(`!!${input} && !${heading(index)}.matches('[data-tooltip],[aria-describedby]') &&
+        !document.querySelector('[role="tooltip"]:popover-open')`), true, 'the inline editor opens without the rename hint');
       await evaluate(`${input}.value='${name}'`);
       if (action === 'apply' || action === 'cancel') await evaluate(`document.querySelector('#projects [data-name-${action}]').click()`);
       else await evaluate(`${input}.dispatchEvent(new KeyboardEvent('keydown',{key:'${action}',bubbles:true}))`);
@@ -69,8 +70,13 @@ test('sidebar combines origins and keeps saved empty sections available for rena
     };
     for (const action of ['cancel', 'Escape'] as const) {
       await edit(0, 'discard', action);
-      assert.equal((await groups())[0].name, 'demos');
+      assert.equal((await groups())[0].name, 'Demos');
     }
+    // Moving up crosses just one section, including when that section is empty.
+    await menu(2, 'up');
+    await saved(1, 'tools');
+    assert.deepEqual((await library()).layout.sections.map((s: any) => s.name), ['demos', 'tools', 'empty']);
+    await navigate(panel.url, `(${heading(1)})?.textContent === 'tools'`);
     await edit(0, 'samples', 'Enter');
     await saved(0, 'samples');
     await create('vacant');
