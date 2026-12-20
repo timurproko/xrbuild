@@ -56,7 +56,10 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
     await shot('retry-first-build-failed');
     await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
     await until('Number(sessionStorage.builds)===2');
-    await until("Number(sessionStorage.views)===2 && document.getElementById('calibration-root')?.hidden === false && !document.querySelector('[data-page-pending]') && document.getElementById('cal-connect')?.disabled === false && !document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])') && document.getElementById('calibration-loading')?.hidden === true");
+    await until(`Number(sessionStorage.views)===2
+      && !!document.querySelector('#calibration-root:not([hidden]):not([data-page-pending]) #cal-connect:not(:disabled)')?.getClientRects().length
+      && !document.querySelector('.xrb-toast[data-toast-id="calibration-availability"]:not([data-leaving])')
+      && document.getElementById('calibration-loading')?.hidden === true`);
     assert.equal(await browser.evaluate('Number(sessionStorage.builds)'), 2);
     assert.equal(await browser.evaluate('sessionStorage.recovered'), 'yes');
     assert.equal(await browser.evaluate('location.pathname'), '/calibration/');
