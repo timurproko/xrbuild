@@ -491,8 +491,8 @@ test('approved Design caption, gaps, log font and external help match their exis
   await withBrowser(async({navigate,evaluate,send})=>{
     const states=['first-start','file-chosen','installing','done','failed'];
     const waitForPreview=async(kind:string,state:string,theme:string)=>{
-      // A loaded prior frame can still report ready while the next scenario is navigating.
-      await until(evaluate,`(()=>{const d=document.querySelector('#preview')?.contentDocument,q=new URLSearchParams(d?.location?.search);return q.get('case')==='${kind}'&&q.get('state')==='${state}'&&d.documentElement.dataset.theme==='${theme}'&&(${frameReady});})()`);
+      // A prior frame can still report ready, and Chrome can expose the next URL before creating its root element.
+      await until(evaluate,`(()=>{const d=document.querySelector('#preview')?.contentDocument,q=new URLSearchParams(d?.location?.search);return q.get('case')==='${kind}'&&q.get('state')==='${state}'&&d?.documentElement?.dataset.theme==='${theme}'&&(${frameReady});})()`);
       await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
     };
     const chooseCase=async(kind:string,defaultState:string,theme:string)=>{
