@@ -913,10 +913,10 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-status-more { padding: 0 4px; }
 .xrb-status-more svg { display: block; }
 .xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: .45; cursor: default; }
-/* Reloading automatically: where Restart sits while the panel restarts. Not a control, so no hover or pointer. */
+/* Reload notice: where Restart sits while the panel restarts. Not a control, so no hover or pointer. */
 .xrb-status-reloading { cursor: default; color: var(--muted); }
 .xrb-status-reloading:hover { background: transparent; color: var(--muted); }
-.xrb-status-reloading-spinner { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
+.xrb-status-reloading-spinner { width: 1em; height: 1em; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
 /* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
 html[data-panel-away] [data-away-disabled] { opacity: .45; cursor: default; }
 .xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }

@@ -1,3 +1,4 @@
+import { RELOADING_LABEL } from './panel-away.js';
 import { applyView, takeView } from './view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
 /** A Restart tells the page it reloads to show the Reloading label from its first paint: set just before the reload, read once by that page. */
@@ -11,7 +12,7 @@ function takeRestartHandoff(view) {
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
-  // After a restart reload: the status bar shows "Reloading automatically…" (the mark below) until the page is ready, so
+  // After a restart reload: the status bar shows the reload label (the mark below) until the page is ready, so
   // there is no Loading card in between and no dialog. The page's saved view is applied once it has drawn.
   let handoff = !!(restartHandoff ?? takeRestartHandoff(view));
   if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = '';
@@ -21,7 +22,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   if (handoff && doc.body && !doc.xrbStatusBar) {
     const bar = doc.createElement('footer');
     bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
-    bar.innerHTML = '<span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>Reloading automatically…</span></span>';
+    bar.innerHTML = `<span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
   }
   const dropHandoff = () => {
