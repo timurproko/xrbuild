@@ -62,9 +62,9 @@ export function HandsPage() {
             <button id="hands-view-reset" type="button" aria-label="Reset view" data-no-tooltip>Reset</button>
             <span className="spacer" />
             <div className="hands-view-stats" />
-            <button id="hands-fullscreen" type="button" className="xrb-icon-button" data-app-icon="fullscreen" aria-label="Enter fullscreen" data-no-tooltip />
             {/* Shown only in fullscreen, where the side panel starts hidden; hands-shell.js shows it and keeps its state. */}
             <button id="hands-sidebar-toggle" type="button" className="xrb-icon-button" aria-label="Show sidebar" aria-controls="hands-panel" aria-expanded="false" data-no-tooltip hidden dangerouslySetInnerHTML={{ __html: iconSvg('sidebar') }} />
+            <button id="hands-fullscreen" type="button" className="xrb-icon-button" data-app-icon="fullscreen" aria-label="Enter fullscreen" data-no-tooltip />
           </div>
           <div className="hands-view-run" aria-label="Hand session" />
           <DisplayWidget />
