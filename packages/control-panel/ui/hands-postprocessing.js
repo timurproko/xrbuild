@@ -14,8 +14,8 @@ async function request(method, body, suffix = '') {
   if (!res.ok) { const error = new Error(data.error ?? 'Post-processing request failed'); error.status = res.status; throw error; }
   return data;
 }
-/** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId } = {}) {
+/** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. `title` names the card from the plugin label. */
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
   const disposeForm = drawPostprocessingForm(root, correction, swatchId);
@@ -105,7 +105,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     layers.dataset.labels = JSON.stringify(Object.fromEntries(snapshot.plugins.map(p => [key(p), p.label])));
     layerValue.value = selected ?? '';
     layer.hidden = !selected;
-    find('[data-mesh-layer-title]', layer).textContent = p?.label ?? (selected ? `${selected} (missing)` : '');
+    find('[data-mesh-layer-title]', layer).textContent = p ? title(p.label) : (selected ? `${selected} (missing)` : '');
     // Like Build prerequisites: a small Install while setup is missing, Ready once the plugin can run.
     // Install shows while the runtime is missing, or while the current settings need another declared runtime (GPU).
     // While a prerequisite is missing only Install acts; the setting that asks for it stays editable, so it can be switched back.

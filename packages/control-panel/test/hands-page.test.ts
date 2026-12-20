@@ -83,7 +83,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.equal((page.match(/mountHandLayers\(\$\('hands-post-panel'\)/g) ?? []).length, 1);
   const layersModule = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands-layers.js'), 'utf8');
   assert.match(layersModule, /import \{ mountHandsPostprocessing \} from '\.\/hands-postprocessing\.js'/);
-  assert.equal((layersModule.match(/mountHandsPostprocessing\(meshRoot, meshOptions\)/g) ?? []).length, 1);
+  assert.equal((layersModule.match(/mountHandsPostprocessing\(meshRoot, \{ \.\.\.meshOptions, /g) ?? []).length, 1);
   assert.match(page, /postprocessing\.dispose\(\)/);
   assert.doesNotMatch(page, /mountRecordingTools|mountHandsTools|import\(status\.module\)/);
   assert.match(page, /export const handsPage = \{ get view\(\)/);
@@ -206,7 +206,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   const frame = await renderHands('layers.tsx', 'LayersFrame');
   assert.match(frame, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
   assert.match(frame, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
-  assert.match(layers, /empty\.hidden = picker\.hidden \|\| cards;/, 'the empty state hides once a layer is added');
+  assert.match(layers, /empty\.hidden = picker\.hidden \|\| shownCards;/, 'the empty state hides once a layer is added');
   const viewSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8'), cardSource = await readFile(new URL('../ui/hands-postprocessing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');
   assert.match(viewSource, /rawVisual\.applyAppearance\(\{ \.\.\.appearance, showPinchGrabIndicator: false \}\)/, 'the provider skeleton keeps every preset setting');
@@ -215,7 +215,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.match(await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true }), /id="hands-correction-color" data-corrective-swatch="" class="xrb-swatch"/, 'the Smoothing card exposes its colour');
   assert.match(js, /view\?\.setCorrectiveColor\?\.\(correctiveColor\)/, 'the chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');
-  assert.match(layers, /title: 'Skeleton', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'skeleton layers come first, then hand meshes');
+  assert.match(layers, /section\(smoothingRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(constraintsRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(meshRoot, 'mesh', \{ group: 'Hand mesh'/, 'skeleton layers come first, then hand meshes');
   assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
   assert.match(css, /\.hands-layers :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');
   assert.match(system, /\|\|owner\.dataset\.placeholder\|\|/, 'dropdowns show a placeholder while nothing is chosen');

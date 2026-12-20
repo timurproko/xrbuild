@@ -120,7 +120,7 @@ for (const late of [false, true]) test(`the real Apps Hands dialog adds Smoothin
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
   const stored = await library(workspace);
-  assert.deepEqual(stored.presets.find((p: any) => p.owner === 'sample').correction.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], "both layers on the app's own values, Smoothing first");
+  assert.deepEqual(stored.presets.find((p: any) => p.owner === 'sample').correction.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], "both layers on the app's own values, in the order picked");
   assert.deepEqual(stored.presets.find((p: any) => p.id === added.selected).correction.layers, [], 'the workspace preset the app started from is untouched');
 });
 
@@ -204,6 +204,6 @@ for (const late of [false, true]) test(`two quick layer picks${late ? ', the sec
     await waitFor('both stored', async () => ((await base(workspace)).correction?.layers ?? []).length === 2);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
-  assert.deepEqual((await base(workspace)).correction.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers, Smoothing first, on the workspace Custom values');
+  assert.deepEqual((await base(workspace)).correction.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers, in the order picked, on the workspace Custom values');
   assert.deepEqual((await library(workspace)).presets[0].correction.layers, [], 'the saved preset is untouched');
 });

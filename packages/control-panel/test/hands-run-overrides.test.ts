@@ -107,7 +107,7 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   const constraintsKey = { owner: 'core', id: 'constraints' };
   await assert.rejects(() => request('PUT', { presetId: idle.presetId, layer: constraintsKey, selected: constraintsKey, values: {}, revision: idle.revision, registryRevision: correction.registryRevision }, '/api/hands/correction'), /controlling the running app/);
   correction = { ...correction, ...await request('PUT', { presetId: oldId, layer: constraintsKey, selected: constraintsKey, enabled: true, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
-  assert.deepEqual(sent.at(-1).correction.layers.map((l: any) => l.key), ['core/experimental-refiner', 'core/constraints'], 'the run applies both layers, Smoothing first');
+  assert.deepEqual(sent.at(-1).correction.layers.map((l: any) => l.key), ['core/experimental-refiner', 'core/constraints'], 'the run applies both layers in the order added');
   assert.deepEqual(correction.choice.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints']);
   correction = { ...correction, ...await request('PUT', { presetId: oldId, layer: constraintsKey, selected: null, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
   assert.deepEqual(sent.at(-1).correction.layers.map((l: any) => l.key), ['core/experimental-refiner'], 'removing the layer leaves the run with Smoothing only');

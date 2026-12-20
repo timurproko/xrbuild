@@ -11,12 +11,15 @@ the same ingress and sampling policies. Existing raw recordings and portable bui
 
 A preset's correction is an ordered list of skeleton layers (correction format version 2), each with an enabled flag and its own
 settings; a version 1 preset reads as one layer. There is one layer per place: the Smoothing place (any non-post-filter module)
-and the Constraints place (`core/constraints`). Layers run in a fixed order, Smoothing then Constraints, whatever order they are
-listed in, and share one 2 ms allowance per capture push and per display sample. The live descriptor is a stack of the enabled
-layers; its key joins the layers' keys and is what a run acknowledges. The Hand an app reads carries no rotations; the Hands
-viewer draws Constraints' joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that
-declare `joint-frames-v1` get them from the chain's final output. Build and Publish leave every
-layer out and the Build report names each one.
+and the Constraints place (`core/constraints`). The list's order is the run order: a new layer joins at the end, an edited or
+replaced layer keeps its index, and the Layers tab saves a new order when a skeleton card is dragged (`order` on the correction
+PUT, naming every layer's `owner/id`). With Constraints first, Constraints solves each capture and Smoothing works on the solved
+joints and gives the final ones. Layers share one 2 ms allowance per capture push and per display sample, so the later layer is
+the one bypassed when it runs out. The live descriptor is a stack of the enabled layers in order; its key joins the layers' keys
+and is what a run acknowledges. The Hand an app reads carries no rotations. While Constraints is the last layer, the Hands viewer
+draws its joint rotations in the preview only, as the Joint axes display option, and hand mesh plugins that declare
+`joint-frames-v1` get them, with any `thumbRestFrame`, from the chain's final output; with Smoothing last there are none.
+Build and Publish leave every layer out and the Build report names each one.
 
 ## Approved execution and temporal ownership
 
