@@ -33,8 +33,8 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 - **THEN** the existing status-bar Restart becomes needed rather than silently dropping the change
 
 #### Scenario: Pending files survive status refreshes
-- **WHEN** server freshness polling or an Apps state push reports no server restart needed after an unswapped browser asset changes
-- **THEN** the current document's browser-asset Restart flag remains set
+- **WHEN** server freshness polling or an Apps state push reports no server restart needed after a stylesheet cannot be swapped
+- **THEN** the current document's stylesheet Restart flag remains set
 
 #### Scenario: Explicit Restart loads fresh assets
 - **WHEN** a server-code change requires Restart while browser page assets are also pending

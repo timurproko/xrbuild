@@ -95,9 +95,8 @@ export function assetsChanged(paths, doc = document) {
 }
 
 /**
- * Makes no request and opens no connection of its own: it listens on the stream the page's console already uses (its
- * own, or the one the page handed it), announced with `xrb-events`. Only a development panel sends `assets-changed`, so
- * in an ordinary launch, and on a page without the panel's console (a separate-origin gallery), nothing else happens.
+ * Listens on the stream the page's console already uses, announced with `xrb-events`; it opens no new connection.
+ * Only a development panel sends `assets-changed`. The replacement page is warmed before the swap.
  */
 function start() {
   idleState(document);

@@ -107,7 +107,7 @@ test('a saved script swaps the idle page without restarting the server and keeps
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('#example-text') && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     const before = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
-    await evaluate(`window.__samePage=true;document.querySelector('#example-text').focus();document.querySelector('#example-text').select()`);
+    await evaluate(`window.__samePage=true;const bar=document.xrbStatusBar, sync=bar.syncBlocked;bar.syncBlocked=(...args)=>{sync(...args);const label=document.querySelector('[data-status-reloading]');if(label && !label.hidden)sessionStorage.setItem('test-reload-label',label.textContent)};document.querySelector('#example-text').focus();document.querySelector('#example-text').select()`);
     await send('Input.insertText', { text: 'unsaved text' });
     await fs.appendFile(path.join(ui, 'design-system/gallery.js'), `
 globalThis.__panelAssetVersion='new';
@@ -117,6 +117,7 @@ globalThis.__panelAssetVersion='new';
     const after = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
     assert.equal(after.instanceId, before.instanceId, 'the panel process did not restart');
     assert.equal(await evaluate(`document.querySelector('#example-text').value`), 'unsaved text');
+    assert.equal(await evaluate(`sessionStorage.getItem('test-reload-label')`), 'Reloading automatically…', 'the existing label was shown during the swap');
     assert.equal(panel.panel.jobs.list().length, 0, 'a page swap starts no job');
   });
 });
