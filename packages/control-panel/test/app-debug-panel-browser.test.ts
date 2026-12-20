@@ -590,8 +590,10 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
       assert.ok(box.top+box.height<=barTop,`${route||'Apps'} sidebar stays clear of the status bar: ${JSON.stringify({box,barTop})}`);
       if(route==='hands/'){
         const layersTab = `document.querySelector('[data-tab="post"]')`;
-        await evaluate(`${layersTab}.click()`);
-        const layersReady = `${layersTab}.getAttribute('aria-selected') === 'true' && !${panel}.hasAttribute('data-xrb-height-animating')`;
+        // The shared tab handler starts the card height transition on the frame after the click.
+        await evaluate(`(async () => { ${layersTab}.click(); await new Promise(requestAnimationFrame); })()`);
+        const layersReady = `${layersTab}.getAttribute('aria-selected') === 'true' && !document.querySelector('#hands-post-panel').hidden
+          && !${panel}.hasAttribute('data-xrb-height-animating')`;
         for (let i = 0; i < 100 && !await evaluate(layersReady); i++) await sleep(30);
         assert.equal(await evaluate(layersReady), true, 'the Layers tab and its height transition have settled');
         const layersHeight = await evaluate(`${panel}.getBoundingClientRect().height`);
