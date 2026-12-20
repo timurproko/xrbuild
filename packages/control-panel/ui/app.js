@@ -850,7 +850,7 @@ function wireInventoryDrag(nav) {
   });
 }
 
-let projectFooterObserver;
+let stopWatchingProjectFooter;
 function watchProjectFooter(nav, list, footer) {
   const button = footer.firstElementChild;
   const gauge = document.createElement('span');
@@ -878,13 +878,23 @@ function watchProjectFooter(nav, list, footer) {
     }
   };
   fit();
-  projectFooterObserver = new ResizeObserver(fit);
-  for (const element of [nav, gauge, button, ...rows, ...headings]) projectFooterObserver.observe(element);
+  let frame = null;
+  const observer = new ResizeObserver(() => {
+    // Moving the footer resizes observed elements, so fit outside ResizeObserver delivery.
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => { frame = null; fit(); });
+  });
+  for (const element of [nav, gauge, button, ...rows, ...headings]) observer.observe(element);
+  return () => {
+    observer.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+  };
 }
 
 function renderProjects() {
   if (state.renaming) return;  // live updates must not throw away a name being typed
-  projectFooterObserver?.disconnect();
+  stopWatchingProjectFooter?.();
+  stopWatchingProjectFooter = undefined;
   const nav = $('#projects');
   nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
@@ -961,7 +971,7 @@ function renderProjects() {
   nav.innerHTML = head + sidebarList(warnings + body) + (add ? `<div class="xrb-sidebar-list-footer">${add}</div>` : '');
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
-  if (add) watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
+  if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
   list.scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
   nav.querySelector('#search-open')?.addEventListener('click', openSearch);
@@ -1866,35 +1876,46 @@ async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const moved = movedPreset();
   const send = async (method, body, endpoint) => {
+    if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
     // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
+    const sent = moved.request(endpoint, body), started = moved.epoch();
+    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
     // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
-    if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
-    return data;
+    if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId, token = moved.epoch(); if (moved.note(body?.presetId ?? presetId, custom, started)) queueMicrotask(() => void followCustom(custom, token)); }
+    return moved.answer(data, sent.redirected);
   };
   const request = handsRuntimeRequests(send);
   // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
-  async function usePreset(id, name, { save = true } = {}) {
+  // Choosing a preset runs in the write queue, after any save already started, so its reads and refresh are the last thing the editors
+  // adopt. From the choice until then the layer editors take no new edit: one made now would capture the old preset.
+  let switching = 0;
+  function usePreset(id, name, options) {
+    switching += 1; document.xrbHandsSwitching = true;
+    const run = async () => { try { await applyPreset(id, name, options); } finally { if (--switching === 0) document.xrbHandsSwitching = false; } };
+    return queue = queue.then(run, run);
+  }
+  async function applyPreset(id, name, { save = true } = {}) {
     // The dialog shows the chosen values at once; the app's choice saves alongside.
     const saving = save ? saveAppHandPreset(projectId, id) : null;
-    presetId = id;
+    presetId = id; if (save) moved.clear();
     dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
     const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
-    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true });
+    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true }); mesh?.constraints?.refresh?.(filters, { discard: true });
     presetsMenu?.refresh();
     await saving;
   }
-  async function followCustom(custom) {
+  async function followCustom(custom, token) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { await queue.catch(() => {}); await usePreset(custom, 'Custom', { save: false }); } catch (error) { report(error); } finally { following = false; }
+    try { const follow = async () => { if (moved.epoch() === token) await applyPreset(custom, 'Custom', { save: false }); }; await (queue = queue.then(follow, follow)); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
@@ -1977,19 +1998,20 @@ async function openHandsAdjust(presetId, presetName) {
         return listed();
       },
       // Reset edits the values like any other edit, so it lands in Custom too.
-      reset: async () => { await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
+      reset: async () => { if (document.xrbPanelRestarting) return; await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
-  // Smoothing's colour is the Hands view's own preference, kept per browser as on the Hands page.
-  { const correctiveSwatch = panel.querySelector('#hands-correction-color');
-    if (correctiveSwatch) {
+  // The corrected skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page; each skeleton layer's card has the swatch.
+  { const swatches = [...panel.querySelectorAll('[data-corrective-swatch]')];
+    if (swatches.length) {
       let color = '#facc15';
       try { color = localStorage.getItem('xrb.hands.correctiveColor') || color; } catch { /* storage unavailable */ }
-      correctiveSwatch.style.backgroundColor = color;
-      correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
-        onInput: next => { correctiveSwatch.style.backgroundColor = color = next; },
-        onClose: next => { correctiveSwatch.style.backgroundColor = color = next; try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
+      const paint = () => { for (const swatch of swatches) swatch.style.backgroundColor = color; };
+      paint();
+      for (const correctiveSwatch of swatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
+        onInput: next => { color = next; paint(); },
+        onClose: next => { color = next; paint(); try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
     } }
   // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
@@ -1997,16 +2019,22 @@ async function openHandsAdjust(presetId, presetName) {
   const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
   const field = key => root.querySelector(`[data-field="appearance.${key}"]`);
   const commitMesh = commit => {
+    if (document.xrbPanelRestarting) return;
     const colorField = field('meshColorLinear'), lightField = field('meshBrightness'); if (!colorField || !lightField) return;
     colorField.value = meshColor; lightField.value = String(meshLight);
     for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }
   };
   const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
-  const light = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
+  const light = (value, commit) => { if (document.xrbPanelRestarting) { show(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
   range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
   number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
-  swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
-    onInput: color => { meshColor = color; show(); commitMesh(false); }, onClose: color => { meshColor = color; show(); commitMesh(true); } }));
+  swatch?.addEventListener('click', () => {
+    // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
+    let discarded = false;
+    openColorPopover(swatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
+      onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded) return; meshColor = color; show(); commitMesh(false); },
+      onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
+  });
   installNumberSteppers(panel); show();
   // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
@@ -3736,7 +3764,10 @@ function generalModel(rp, { renderShown = true } = {}) {
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel);
-  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f => runSwitchModel(f, core));
+  // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
+  const projectionWaiting = core && !rp.runShown && !view.facts.running;
+  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
+    runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
   // Fullscreen and Camera Projection each take a grid cell; plugin switches keep their own line.
   return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
 }

@@ -676,8 +676,9 @@ export class Panel {
   private correctionDelivery(id: string) {
     const live = this.sessionHandPresetId === id && this.handSessions.live ? this.handSessions.live : isRunHandsId(id) ? this.requireRunHands(id).live : this.activeHandPresetId === id && this.runner.busy ? this.liveHands : null;
     if (!live) return null;
-    const e = live.envelope, selected = e.correction?.key, slash = selected?.lastIndexOf('/') ?? -1;
-    return { runId: e.runId, savedRevision: e.revision, owner: selected?.slice(0, slash) ?? null, id: selected?.slice(slash + 1) ?? null,
+    const e = live.envelope;
+    // The layers the run was told to apply, in run order, each by its key; every layer's card reads its own entry.
+    return { runId: e.runId, savedRevision: e.revision, layers: e.correction?.layers.map(l => l.key) ?? [],
       outcome: live.correctionState?.status ?? null, requestedGeneration: e.sequence + 1, appliedGeneration: live.deliveryState === 'applied' ? e.sequence + 1 : 0,
       phase: live.deliveryState === 'failed' ? 'Failed' : live.deliveryState === 'pending' ? 'Preparing' : 'Ready', reason: live.deliveryState === 'failed' ? live.delivery : '' };
   }

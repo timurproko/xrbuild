@@ -270,7 +270,7 @@ export function hsvToHex(h,s,v){const f=n=>{const k=(n+h/60)%6;return Math.round
 let activeColor=null;
 export function closeColorPopover(){activeColor?.close();}
 /** Opens under the swatch from its left edge (`align: 'end'` lines up the right edges instead). The hex field has a Copy/Paste menu. */
-export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{},align='start'}={}){
+export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{},align='start',paused=()=>false}={}){
  // A second click on the same swatch closes its popover instead of reopening it.
  if(activeColor?.anchor===anchor){activeColor.close();return null;}
  closeColorPopover();
@@ -299,6 +299,8 @@ export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=
  hex.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();menu.hidden=false;positionFloating(menu,{x:e.clientX,y:e.clientY});menu.querySelector('button').focus();});
  menu.addEventListener('click',async e=>{const action=e.target.closest('[data-color-menu]')?.dataset.colorMenu;if(!action)return;hideMenu();
   if(action==='copy'){await doc.defaultView.navigator.clipboard?.writeText(current).catch(()=>{});hex.focus();return;}
+  // A picker whose colour is saved to the panel passes `paused`: Paste then starts no clipboard read while the panel is away, so a slow read cannot land after it returns.
+  if(paused())return;
   const text=String(await doc.defaultView.navigator.clipboard?.readText().catch(()=>'')??'').trim();
   if(/^#?[0-9a-f]{6}$/i.test(text)){[h,s,v]=hexToHsv(text.startsWith('#')?text:'#'+text);paint(true);hex.value=current;}hex.focus();});
  menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hideMenu();hex.focus();}});
@@ -365,7 +367,7 @@ export function enhanceSelects(root=document){const disposers=[...root.querySele
 export function installDropdowns(root=document){
  const click=e=>{if(!e.target.isConnected)return;/* an option the list just redrew (multi-select toggle) is still inside it */const button=e.target.closest?.('.dropdown-btn');if(button){e.preventDefault();const owner=button.closest('.dropdown');open?.owner===owner?closeDropdown():openDropdown(owner);}else if(!e.target.closest?.('.dropdown-list'))closeDropdown();};
  const pointer=e=>{const scrollbar=e.target.closest?.('.xrb-scrollbar');const scrollingList=scrollbar&&open?.list.id===scrollbar.getAttribute('aria-controls');if(open?.a.multiple&&!open.owner.contains(e.target)&&!e.target.closest?.('.dropdown-list')&&!scrollingList)closeDropdown();};
- const key=e=>{const button=e.target.closest?.('.dropdown-btn');if(button&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}if(!open)return;const enabled=[...open.list.querySelectorAll('[role="option"]:not(:disabled)')];if(e.key==='ArrowDown'){e.preventDefault();open.index=(open.index+1)%enabled.length;focusOption(open);}else if(e.key==='ArrowUp'){e.preventDefault();open.index=(open.index-1+enabled.length)%enabled.length;focusOption(open);}else if(e.key==='Home'){e.preventDefault();open.index=0;focusOption(open);}else if(e.key==='End'){e.preventDefault();open.index=enabled.length-1;focusOption(open);}else if(['Enter',' '].includes(e.key)){e.preventDefault();choose(open,document.activeElement);}else if(['Escape','Tab'].includes(e.key)){if(e.key==='Escape')e.preventDefault();const owner=open.owner,identity=open.identity;closeDropdown(e.key!=='Escape');if(e.key==='Escape')liveDropdownOwner(owner,identity)?.querySelector('.dropdown-btn').focus();}};
+ const key=e=>{const button=e.target.closest?.('.dropdown-btn');if(button&&!button.hasAttribute('data-away-disabled')&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}if(!open)return;const enabled=[...open.list.querySelectorAll('[role="option"]:not(:disabled)')];if(e.key==='ArrowDown'){e.preventDefault();open.index=(open.index+1)%enabled.length;focusOption(open);}else if(e.key==='ArrowUp'){e.preventDefault();open.index=(open.index-1+enabled.length)%enabled.length;focusOption(open);}else if(e.key==='Home'){e.preventDefault();open.index=0;focusOption(open);}else if(e.key==='End'){e.preventDefault();open.index=enabled.length-1;focusOption(open);}else if(['Enter',' '].includes(e.key)){e.preventDefault();choose(open,document.activeElement);}else if(['Escape','Tab'].includes(e.key)){if(e.key==='Escape')e.preventDefault();const owner=open.owner,identity=open.identity;closeDropdown(e.key!=='Escape');if(e.key==='Escape')liveDropdownOwner(owner,identity)?.querySelector('.dropdown-btn').focus();}};
  const scroll=e=>{if(open&&!open.list.contains(e.target))closeDropdown();},resize=()=>closeDropdown();root.addEventListener('click',click);root.addEventListener('pointerdown',pointer,true);root.addEventListener('keydown',key);addEventListener('scroll',scroll,true);addEventListener('resize',resize);return()=>{closeDropdown();root.removeEventListener('click',click);root.removeEventListener('pointerdown',pointer,true);root.removeEventListener('keydown',key);removeEventListener('scroll',scroll,true);removeEventListener('resize',resize);};
 }
 

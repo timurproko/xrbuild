@@ -594,7 +594,7 @@ export class Runtime {
       if (envelope?.correction !== undefined) {
         const signature = JSON.stringify(envelope.correction);
         if (signature !== this.correctionConfiguration) {
-          this.handIngress.configureCorrection(this.correctionLoader?.module ?? null, envelope.correction?.settings, undefined, envelope.correction?.settingsVersion);
+          this.handIngress.configureCorrectionLayers(this.correctionLoader?.layers ?? []);
           this.handIngress.providerIdentity = envelope.correction?.provider ?? null;
           this.correctionConfiguration = signature;
         }

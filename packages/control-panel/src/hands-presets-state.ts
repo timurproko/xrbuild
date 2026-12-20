@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '@app/runtime/core';
-import { correctionChoice } from './hand-correction-state.ts';
+import { correctionChoice, type CorrectionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
 import type { Manifest } from './projects.ts';
@@ -14,7 +14,9 @@ import type { HandProviderKey } from './hand-providers.ts';
  * `owner`: an app's own Custom values (the project id), hidden from every preset list: an edit or a deletion in that
  * app's Hands dialog lands there, so no other app's values and not the workspace's Custom values or choice move.
  */
-export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: MeshChoice; owner?: string }
+// A library write must not change a preset's stored correction: it is checked here and kept as read, and readers normalise it.
+const validatedCorrection = (value: unknown): CorrectionChoice => (correctionChoice(value), value as CorrectionChoice);
+export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: CorrectionChoice; owner?: string }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId, APP_CUSTOM_HANDS } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
@@ -40,7 +42,7 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
     const name = nameOf(value.name);
     if (value.owner === undefined) { if (names.has(name)) throw new Error('Duplicate preset name'); ids.add(value.id); names.add(name); }
     else { owned.add(value.id); owners.add(value.owner); }
-    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing), correction: correctionChoice(value.correction) };
+    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing), correction: validatedCorrection(value.correction) };
   });
   // The workspace selects, orders and lists only its own presets; an app's Custom values stay out of them.
   if (!ids.has(raw.selected)) throw new Error('Selected preset is missing');
@@ -108,7 +110,7 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
 }
 /** One app operation's Hands choice, all from the same library read: `base` is the editable profile, used only while no preset is named. */
 export interface OperationHands {
-  presetId: string; presetName: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction: MeshChoice;
+  presetId: string; presetName: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction: CorrectionChoice;
   libraryRevision: string; baseRevision?: string;
 }
 /**
@@ -141,7 +143,7 @@ export async function writeHandPresetState(core: string, workspace: string, id: 
     const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing, correction: preset.correction };
     const next = { ...raw, ...update({ exists: preset.provider !== null, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
     if (next.provider !== null && !validHandProviderKey(next.provider)) throw new HttpError(400, 'Invalid hand provider');
-    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing); preset.correction = correctionChoice(next.correction);
+    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing); preset.correction = validatedCorrection(next.correction);
   });
   const preset = store.presets.find(p => p.id === id)!;
   return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing, correction: preset.correction } };
