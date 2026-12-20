@@ -12,7 +12,7 @@ import { iconSvg, openFloating } from './design-system.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
 import { toast } from './toast.js';
-import { RELOADING_LABEL } from './panel-away.js';
+import { RELOADING_LABEL, watchingRestart } from './panel-away.js';
 import { rememberUiRevision, swapPage } from './panel-swap.js';
 
 /** In bar order, with the colour each takes when needed. */
@@ -233,7 +233,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     try { await (await import('./navigation.js')).followPanelPreparation(source, state); } catch {} finally { following = false; }
   };
   /** The page's own work (a restart or a followed preparation) owns the dialog while it runs. */
-  const busy = () => following || !!doc.xrbPanelRestarting;
+  const busy = () => following || watchingRestart(doc) || !!doc.xrbPanelRestarting;
   /** The panel stopped: show Session closed (again, when it already is). */
   const closeSession = () => {
     if (!source) return;
@@ -293,6 +293,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const onLost = () => { if (leaving) return; const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void checkLost(); };
   const watchStream = event => {
     event.detail?.addEventListener?.('error', onLost);
+    event.detail?.addEventListener?.('restart-transfer', message => {
+      try { doc.dispatchEvent(new doc.defaultView.CustomEvent('xrb-restart-transfer', { detail: JSON.parse(message.data) })); } catch {}
+    });
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
     });

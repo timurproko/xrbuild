@@ -45,7 +45,17 @@ function unmark(doc) {
 
 /** The state of one document, kept off `document` so tests can build one around any DOM. */
 const states = new WeakMap();
-const stateOf = doc => { let s = states.get(doc); if (!s) states.set(doc, s = { away: false, observer: null, block: null }); return s; };
+const stateOf = doc => { let s = states.get(doc); if (!s) states.set(doc, s = { away: false, observer: null, block: null, watching: false }); return s; };
+
+export const watchingRestart = doc => stateOf(doc).watching;
+/** Manual Restart, Rebuild and Update can all observe the same switch; only one owns the document's swap. */
+export function watchRestart(doc) {
+  const state = stateOf(doc);
+  if (state.watching) return null;
+  state.watching = true;
+  let owned = true;
+  return () => { if (owned) { owned = false; state.watching = false; } };
+}
 
 /** Starts waiting: label up, sending controls paused. Idempotent. */
 export function beginAway(doc = document, detail = '') {

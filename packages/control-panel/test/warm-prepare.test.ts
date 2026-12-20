@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { readPluginPrefs, savePluginPrefs, updatePluginPrefs, PLUGIN_PREFS } from '../src/plugin-manager.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('approved warm handoff discovers plugin code without creating its service until activation', async t => {
@@ -50,24 +51,108 @@ test('approved warm handoff keeps the old panel answering while replacement prep
   const panel = await fetch(`${origin}/api/panel`);
   assert.equal(panel.status, 200);
   assert.equal((await fetch(`${origin}/api/ping`).then(response => response.json())).instanceId, server.panel.instanceId);
+  const post = (route: string, body: unknown, method = 'POST') => fetch(`${origin}${route}`, { method, headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const app = path.join(server.panel.workspace, 'projects', 'unsorted', 'demo'), plugin = path.join(server.panel.workspace, 'plugins', 'station');
+  await fs.mkdir(app, { recursive: true });
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(app, 'app.json'), '{"name":"Demo","kind":"app","target":"webxr","entry":"."}');
+  await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><title>Demo app</title>');
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), '{"title":"Station","type":"platform"}');
   for (const route of ['/api/update', '/api/host/rebuild']) {
-    const response = await fetch(`${origin}${route}`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+    const response = await post(route, {});
     assert.equal(response.status, 409, route);
+    assert.match((await response.json()).error, /wait for the panel restart/i);
   }
-  let finish!: () => void;
-  const work = new Promise<null>(resolve => { finish = () => resolve(null); });
-  server.panel.jobs.start('web-build', null, 'Application build', async () => work);
+  const refused = await post('/api/plugins/station', { enabled: false }, 'PUT');
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /wait for the panel restart/i);
+  assert.deepEqual((await readPluginPrefs(server.panel.workspace)).disabled, []);
+  const { promise: work, resolve: finish } = Promise.withResolvers<void>();
+  onTeardown(t, () => finish());
+  const prepare = server.panel.prepareProject.bind(server.panel);
+  server.panel.prepareProject = async project => { await work; return prepare(project); };
+  const build = await post('/api/projects/demo/build-web', {});
+  assert.equal(build.status, 202);
+  const job = server.panel.jobs.get((await build.json()).id)!;
   assert.equal(server.panel.tryWarmTransfer(), false);
   assert.equal((await fetch(`${origin}/api/panel`)).status, 200);
-  const ended = once(server.panel.jobs, 'end');
   finish();
-  await ended;
+  assert.equal((await server.panel.jobs.wait(job)).state, 'done');
   server.panel.discoveryMaxAgeMs = 0;
   const discovery = server.panel.readPluginServices();
   assert.equal(server.panel.tryWarmTransfer(), false);
   await discovery;
   assert.equal(server.panel.tryWarmTransfer(), true);
   assert.equal(server.panel.restartPending, true);
+});
+
+test('confirmed restart cancels a plugin preference write before commit and waits for cleanup', { timeout: 15000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'warm-stop-file-work' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, workspace = path.join(root, 'workspace');
+  const server = createServer({ repo: path.join(root, 'core'), workspace, port });
+  const { promise: locked, resolve: markLocked } = Promise.withResolvers<void>();
+  const { promise: stage, resolve: release } = Promise.withResolvers<void>();
+  const { promise: requested, resolve: prepare } = Promise.withResolvers<void>();
+  onTeardown(t, async () => { release(); await server.close(); });
+  await savePluginPrefs(workspace, { disabled: ['station'], settings: {}, panelSettings: {} });
+  const writer = server.panel.withRestartFileWrite(check => updatePluginPrefs(workspace, async prefs => {
+    prefs.disabled = [];
+    markLocked();
+    await stage;
+  }, server.panel.repo, undefined, check));
+  const stopped = assert.rejects(writer, /Save stopped for the panel restart/);
+  await locked;
+  const { promise: jobEntered, resolve: markJobEntered } = Promise.withResolvers<void>();
+  const { promise: jobAborted, resolve: markJobAborted } = Promise.withResolvers<void>();
+  const { promise: jobCleanup, resolve: releaseJob } = Promise.withResolvers<void>();
+  onTeardown(t, () => { markJobAborted(); releaseJob(); });
+  const job = server.panel.jobs.start('tool-setup', null, 'Set up bundled services', async ctx => {
+    ctx.signal!.addEventListener('abort', () => markJobAborted(), { once: true });
+    markJobEntered();
+    await jobAborted;
+    await jobCleanup;
+  });
+  await jobEntered;
+  server.panel.warmRestartEnabled = true;
+  let started = false;
+  server.panel.onRestart = () => { started = true; prepare(); };
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  const response = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
+  assert.equal(response.status, 200);
+  assert.equal(started, false, 'the preparer cannot start before the writer has unwound');
+  assert.equal((await fetch(`${origin}/api/ping`)).status, 200);
+  await jobAborted;
+  release();
+  await stopped;
+  assert.equal(started, false, 'the preparer also waits for the cancelled job’s cleanup');
+  releaseJob();
+  await requested;
+  assert.equal(job.state, 'cancelled');
+  assert.deepEqual((await readPluginPrefs(workspace)).disabled, ['station']);
+  assert.deepEqual((await fs.readdir(workspace)).filter(name => name.startsWith(PLUGIN_PREFS)), [PLUGIN_PREFS]);
+});
+
+test('confirmed warm restart does not interrupt an in-place workspace install', { timeout: 15000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'warm-in-place-install' });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, workspace = path.join(root, 'workspace');
+  const server = createServer({ repo: path.join(root, 'core'), workspace, port });
+  server.panel.warmRestartEnabled = true;
+  const { promise: installing, resolve: entered } = Promise.withResolvers<void>();
+  const { promise: installed, resolve: finish } = Promise.withResolvers<void>();
+  onTeardown(t, async () => { finish(); await server.close(); });
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, 'package.json'), '{"name":"station-workspace","private":true}');
+  const install = server.panel.ensureInstalled({ line() {}, run: async () => { entered(); await installed; } });
+  await installing;
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  const restart = () => fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
+  const response = await restart();
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /wait for package or plugin setup/i);
+  assert.equal(server.panel.restartPreparing, false);
+  finish();
+  await install;
+  assert.equal((await restart()).status, 200);
 });
 
 test('review choice permits confirmed work while retaining later-work admission', async t => {

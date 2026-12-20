@@ -112,7 +112,7 @@ export class DebugTools {
       return { available: false, code: failure.code ?? 'plugin-load-failed', reason: failure.message };
     }
   }
-  async handle(req: IncomingMessage, res: ServerResponse) {
+  async handle(req: IncomingMessage, res: ServerResponse, withWrite: <T>(work: (check?: () => void) => Promise<T>) => Promise<T> = work => work()) {
     const pathname=new URL(req.url ?? '/', 'http://localhost').pathname;
     if(pathname==='/debug/tools/dom-controls.mjs'){
       await this.get();
@@ -127,7 +127,7 @@ export class DebugTools {
       if (req.method === 'PUT') {
         const body = await readJson<{ shortcut: string; revision: string }>(req);
         if (!body || !validShortcut(body.shortcut)) throw new HttpError(400, 'Invalid Debug shortcut');
-        const next = await writeUserPluginConfig(this.workspace, owner.id, owner.meta.config ?? [], { shortcut: body.shortcut }, body.revision);
+        const next = await withWrite(check => writeUserPluginConfig(this.workspace, owner.id, owner.meta.config ?? [], { shortcut: body.shortcut }, body.revision, check));
         sendJson(res, 200, { shortcut: next.values.shortcut, revision: next.revision }); return true;
       }
       throw new HttpError(405, 'method not allowed');

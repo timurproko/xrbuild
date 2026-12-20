@@ -496,7 +496,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      if (await debugTools.handle(req, res)) {
+      if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
         // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
         if (method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets') && res.statusCode >= 200 && res.statusCode < 300) panel.runSettings.debugLibraryChanged();
         return;
@@ -674,7 +674,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
       ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
@@ -1016,9 +1016,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           assertEditableProject(core, projects, p);
           assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
-          const write = () => withEmbeddedProjectLock(core, projects, p, async () => {
+          const write = (check?: () => void) => withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
-            return saveManifest(p.dir, body.manifest!, writeRevision);
+            return saveManifest(p.dir, body.manifest!, writeRevision, check);
           });
           const r = await (appSettingsChanged ? panel.withAppSettingsWrite(p, write) : write());
           if (r.errors.length) return sendJson(res, 400, { error: 'invalid settings', fields: r.errors });
