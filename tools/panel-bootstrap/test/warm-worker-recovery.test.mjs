@@ -33,7 +33,7 @@ for (const mode of ['coordinator', 'shortcut']) test(`warm handoff ${mode} force
     const owner = await portHolder(port);
     await stopPortHolder(port, owner);
   } else {
-    const { recoverStaleShortcutPanel } = await import('../../../packages/control-panel/src/server.ts');
+    const { recoverStaleShortcutPanel } = await import('@xr-build/control-panel/testing');
     const recovered = await recoverStaleShortcutPanel(port, { marker: 'repository', serverPath: path.join(f.root, 'front.mjs'), find: async () => front.pid, probe: async () => ({ state: await get(port).then(() => 'panel', () => 'free') }) });
     assert.equal(recovered, true);
   }

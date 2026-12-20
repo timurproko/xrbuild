@@ -110,7 +110,11 @@ export class PluginConfigInvalid extends Error {
  * An explicit user save. Requires the revision the editor loaded, validates only declared fields, keeps unknown
  * fields and replaces the user's own file atomically. Configuration never holds credentials.
  */
-export async function writeUserPluginConfig(workspace: string, id: string, fields: PluginSetting[], changes: unknown, expectedRevision: unknown, beforeCommit?: () => void): Promise<UserPluginConfigState> {
+export async function writeUserPluginConfig(workspace: string, id: string, fields: PluginSetting[], changes: unknown, expectedRevision: unknown): Promise<UserPluginConfigState> {
+  return writeUserPluginConfigAtCommit(workspace, id, fields, changes, expectedRevision);
+}
+
+export async function writeUserPluginConfigAtCommit(workspace: string, id: string, fields: PluginSetting[], changes: unknown, expectedRevision: unknown, beforeCommit?: () => void): Promise<UserPluginConfigState> {
   if (typeof expectedRevision !== 'string' || !/^(absent|[a-f0-9]{64})$/.test(expectedRevision)) throw new PluginConfigConflict('The current configuration revision is required');
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new PluginConfigInvalid('', 'configuration must be an object');
   for (const [key, value] of Object.entries(changes)) {

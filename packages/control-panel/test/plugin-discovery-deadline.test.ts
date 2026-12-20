@@ -102,7 +102,8 @@ test('closing the panel disconnects a read waiting on plugin discovery', { timeo
     const disconnected = assert.rejects(request, { name: 'TypeError' });
     void disconnected.catch(() => {});
     await Promise.race([entered.promise, request]);
-    await app.close();
+    const closed = app.close();
     await disconnected;
+    await closed;
   } finally { finish.resolve(); }
 });

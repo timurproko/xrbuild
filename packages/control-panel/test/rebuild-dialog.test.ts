@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {restartPanelWhenIdle} from '../ui/navigation.js';
 import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
@@ -114,7 +115,7 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.equal(autoRestartsAfter({kind:'rebuild',state:'done',result:{restartRequired:true}}),false);
   assert.equal(autoRestartsAfter(null),false);
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [component,navigation]=await Promise.all(['rebuild-dialog.js','navigation.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  const component = await fs.readFile(path.join(ui, 'rebuild-dialog.js'), 'utf8');
   // Update closes its dialog and never polls or POSTs for restart. Rebuild still uses idle-only admission.
   assert.match(component,/if \(autoRestartsAfter\(job\)\) \{[^}]*progress\.close\(\{ restart: false \}\);/);
   assert.match(component,/else if \(job\.kind === 'host-rebuild'[^\n]*\{[\s\S]*restartPanelWhenIdle\(safe/);
@@ -123,11 +124,30 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.match(component,/if \(outcome\?\.refused\) \{\s*if \(wasOpen && !progress\.hasOtherProgress\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens only a dialog it owned before attempting restart');
   assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
   assert.doesNotMatch(component,/outcome === 'busy'\) progress\.show\(job\)/);
-  assert.match(navigation,/export async function restartPanelWhenIdle/);
-  assert.match(navigation,/confirm: false, ifIdle: true, expectedInstanceId: instanceId/);
-  assert.match(navigation,/if \(current\.instanceId !== instanceId\) return follow/);
-  assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
-  assert.match(navigation,/if\(!force&&response\.status===409\)\{endAway\(document\);return 'busy';\}/);
+});
+
+test('Rebuild waits for the same panel and never confirms stopping active work', async t => {
+  const origin = 'http://127.0.0.1:5181';
+  const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: {}, configurable: true });
+  t.after(() => priorDocument ? Object.defineProperty(globalThis, 'document', priorDocument) : Reflect.deleteProperty(globalThis, 'document'));
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
+    assert.equal(url.origin, origin);
+    if (url.pathname === '/api/ping') return Response.json({ app: 'xrb-control-panel', instanceId: 'original' });
+    assert.equal(url.pathname, '/api/restart');
+    assert.equal(init?.method, 'POST');
+    requests.push(JSON.parse(String(init?.body)));
+    return requests.length === 1
+      ? Response.json({ error: 'Build in progress', details: { retryWhenIdle: true } }, { status: 409 })
+      : Response.json({ error: 'Restart is unavailable' }, { status: 409 });
+  });
+  const waits: string[] = [];
+  const result = await restartPanelWhenIdle(origin, { pause: async () => {}, onWaiting: message => waits.push(message) });
+  assert.deepEqual(waits, ['Build in progress']);
+  const idleRestart = { confirm: false, ifIdle: true, expectedInstanceId: 'original' };
+  assert.deepEqual(requests, [idleRestart, idleRestart]);
+  assert.deepEqual(result, { refused: 'Restart is unavailable' });
 });
 
 test('Update tooltip is quiet about ahead-only history and actionable for divergence', () => {

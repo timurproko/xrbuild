@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { DebugOverlayConfig } from '@app/runtime/core';
 import { composeDebugLayouts } from './debug-layouts.ts';
 import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
-import { readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
+import { readUserPluginConfigState, writeUserPluginConfigAtCommit } from './plugin-config.ts';
 import { validShortcut } from '../ui/shortcut.js';
 import { PANEL_DIR } from './env.ts';
 import { pathToFileURL } from 'node:url';
@@ -127,7 +127,7 @@ export class DebugTools {
       if (req.method === 'PUT') {
         const body = await readJson<{ shortcut: string; revision: string }>(req);
         if (!body || !validShortcut(body.shortcut)) throw new HttpError(400, 'Invalid Debug shortcut');
-        const next = await withWrite(check => writeUserPluginConfig(this.workspace, owner.id, owner.meta.config ?? [], { shortcut: body.shortcut }, body.revision, check));
+        const next = await withWrite(check => writeUserPluginConfigAtCommit(this.workspace, owner.id, owner.meta.config ?? [], { shortcut: body.shortcut }, body.revision, check));
         sendJson(res, 200, { shortcut: next.values.shortcut, revision: next.revision }); return true;
       }
       throw new HttpError(405, 'method not allowed');
