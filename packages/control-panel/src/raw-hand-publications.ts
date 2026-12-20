@@ -12,7 +12,13 @@ export interface RawPublication extends RawIdentity { version: 1; kind: 'publica
 export interface RawGap extends RawIdentity { version: 1; kind: 'gap'; sequence: number; throughSequence: number; captureTimeMs: number | null; publishTimeMs: number | null; reason: string; joint: number }
 export interface RawTerminal extends RawIdentity { version: 1; kind: 'terminal'; reason: string; lastAcceptedSequence: number; firstMissingSequence: number | null; drainComplete: boolean }
 export type RawPublicationEvent = RawPublication | RawGap | RawTerminal;
-export interface RawObservationHandle { readonly startAfterSequence: number; read(): Promise<RawPublicationEvent | null>; close(): void }
+export interface RawObservationHandle {
+  readonly startAfterSequence: number;
+  read(): Promise<RawPublicationEvent | null>;
+  /** Seal this handle at an ordered native publication frontier, or return null if unverified. */
+  frontier?(): Promise<number | null>;
+  close(): void;
+}
 export interface RawHandPublicationsV1 { readonly version: 1; readonly limits: typeof RAW_HAND_PUBLICATION_LIMITS; readonly format: typeof RAW_HAND_PUBLICATION_FORMAT; sources(): { revision: number; sources: RawSourceDescriptor[] }; subscribeSources(listener: (state: { revision: number; sources: RawSourceDescriptor[] }) => void): () => void; observe(request: Pick<RawIdentity, 'sourceId' | 'sourceEpoch' | 'observationEpoch'>, options?: { signal?: AbortSignal }): RawObservationHandle }
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const uint = (n: unknown, max = 0xffffffff): n is number => Number.isSafeInteger(n) && Number(n) >= 0 && Number(n) <= max;
@@ -53,9 +59,13 @@ interface Parsed { wire: number; source?: number; meta: Record<string, any>; nat
 function parse(bytes: Buffer, epoch: string): Parsed {
   assert(bytes.length >= 84 && bytes.length <= 128 * 1024 && bytes[0] === 24 && bytes[1] === 1 && bytes.readUInt16LE(2) === 0 && finite(bytes.readDoubleLE(8)) && bytes.readDoubleLE(8) >= 0 && bytes.subarray(16, 80).toString() === epoch);
   const wire = bytes.readUInt32LE(4), length = bytes.readUInt32LE(80); assert(wire > 0 && length <= 16384 && 84 + length <= bytes.length);
-  const m = JSON.parse(bytes.subarray(84, 84 + length).toString()); assert(m && m.version === 1 && ['publication', 'gap', 'terminal'].includes(m.kind));
+  const m = JSON.parse(bytes.subarray(84, 84 + length).toString()); assert(m && m.version === 1 && ['publication', 'gap', 'terminal', 'frontier'].includes(m.kind));
   const native = Uint8Array.from(bytes.subarray(84 + length));
-  if (m.kind === 'terminal') { assert(native.length === 0 && text(m.reason) && typeof m.drainComplete === 'boolean' && Array.isArray(m.lastSequences) && m.lastSequences.length <= 32 && m.lastSequences.every((s: unknown) => uint(s))); }
+  if (m.kind === 'terminal' || m.kind === 'frontier') {
+    assert(native.length === 0 && Array.isArray(m.lastSequences) && m.lastSequences.length <= 32 && m.lastSequences.every((s: unknown) => uint(s)));
+    if (m.kind === 'terminal') assert(text(m.reason) && typeof m.drainComplete === 'boolean');
+    else assert(uint(m.request) && m.request > 0);
+  }
   else {
     assert(uint(m.source, 31) && uint(m.sequence) && m.sequence > 0);
     if (m.kind === 'gap') assert(native.length === 0 && text(m.reason) && uint(m.throughSequence) && m.throughSequence >= m.sequence && Number.isInteger(m.joint) && m.joint >= -1 && m.joint <= 20 && (m.captureTimeMs === null || finite(m.captureTimeMs) && m.captureTimeMs >= 0) && (m.publishTimeMs === null || finite(m.publishTimeMs) && m.publishTimeMs >= 0));
@@ -63,13 +73,22 @@ function parse(bytes: Buffer, epoch: string): Parsed {
   }
   return { wire, source: m.source, meta: m, native };
 }
-interface SourceState { descriptor: RawSourceDescriptor; sequence: number; capture: number; published: number; intact: boolean; running: boolean; supported: boolean; retired: boolean; offset: number | null; uncertainty: number | null; records: { index: number; event: RawPublicationEvent; bytes: number }[]; next: number; terminal: RawTerminal | null; group: { records: { source: SourceState; index: number; bytes: number }[]; bytes: number }; handles: Set<Handle> }
+interface SourceState { descriptor: RawSourceDescriptor; sequence: number; capture: number; published: number; intact: boolean; running: boolean; supported: boolean; retired: boolean; offset: number | null; uncertainty: number | null; records: { index: number; event: RawPublicationEvent; bytes: number }[]; next: number; terminal: RawTerminal | null; group: { records: { source: SourceState; index: number; bytes: number }[]; bytes: number }; handles: Set<Handle>; frontier?: () => Promise<number | null> }
 class Handle implements RawObservationHandle {
   readonly startAfterSequence: number;
   private cursor: number; private pending: ((event: RawPublicationEvent | null) => void) | null = null; private terminal: RawTerminal | null = null; private closed = false;
   private cleanups: (() => void)[] = [];
+  private sealedThrough: number | null = null;
+  readonly frontier?: () => Promise<number | null>;
   constructor(privateSource: SourceState, release: () => void, signals: (AbortSignal | undefined)[]) {
     this.source = privateSource; this.release = release; this.cursor = privateSource.next; this.startAfterSequence = privateSource.sequence; this.lastSequence = this.startAfterSequence;
+    const request = privateSource.frontier;
+    if (request) this.frontier = async () => {
+      if (this.closed || this.sealedThrough !== null) return null;
+      const through = await request();
+      if (this.closed || through === null) return null;
+      this.sealedThrough = through; this.notify(); return through;
+    };
     for (const signal of signals) if (signal) { const abort = () => this.end('owner-retired'); signal.addEventListener('abort', abort, { once: true }); this.cleanups.push(() => signal.removeEventListener('abort', abort)); if (signal.aborted) abort(); }
   }
   private source: SourceState; private release: () => void;
@@ -78,6 +97,7 @@ class Handle implements RawObservationHandle {
   private take(): RawPublicationEvent | null | undefined {
     if (this.terminal) { const value = this.terminal; this.terminal = null; this.finish(); return structuredClone(value); }
     if (this.closed) return null;
+    if (this.sealedThrough !== null && this.lastSequence >= this.sealedThrough) { this.finish(); return null; }
     const oldest = this.source.records[0]?.index ?? this.source.next;
     if (this.cursor < oldest) { this.end('subscriber-overflow'); return this.take(); }
     const record = this.source.records.find(r => r.index === this.cursor);
@@ -158,6 +178,8 @@ export class RawProducer {
   readonly bootstrap: RawObserverBootstrap;
   private sources: SourceState[]; private connection: ReturnType<typeof connectRawObserver> | null = null; private closed = false; private attached = false; private wire = 0; private clockOffset: number | null = null;
   private broker: RawHandPublicationBroker;
+  private frontierSerial = 0;
+  private pendingFrontier: { id: number; finish: (sequences: number[] | null) => void } | null = null;
   private info: { targetId: string; sessionId: string; kind: 'app' | 'hands'; origin: string; sources: RawSource[] };
   constructor(broker: RawHandPublicationBroker, info: { targetId: string; sessionId: string; kind: 'app' | 'hands'; origin: string; sources: RawSource[] }) {
     this.broker = broker; this.info = info;
@@ -172,13 +194,30 @@ export class RawProducer {
   running() { if (this.closed) return; for (const s of this.sources) s.running = true; this.broker.expire(); }
   attach(receipt: unknown) {
     if (this.closed || this.attached) return;
-    const r = receipt as { version: number; url: string; sources: string[] };
+    const r = receipt as { version: number; url: string; sources: string[]; frontiers?: number };
     try {
       assert(r && r.version === 1 && Array.isArray(r.sources) && r.sources.length === this.info.sources.length && r.sources.every((v, i) => v === this.info.sources[i].runtimeName));
       this.attached = true;
       this.connection = this.broker.connect(r.url, this.bootstrap, { packet: bytes => this.accept(bytes), lost: () => this.close('transport-lost'), clock: (p0, h1, h2, p3) => this.clock(p0, h1, h2, p3) }, this.broker.now);
-      for (const s of this.sources) s.supported = true; this.broker.expire();
+      for (const [i, s] of this.sources.entries()) {
+        s.supported = true;
+        if (r.frontiers === 1 && this.connection.requestFrontier) s.frontier = () => this.requestFrontier(i);
+      }
+      this.broker.expire();
     } catch { this.close('runtime-unsupported'); }
+  }
+  private requestFrontier(index: number): Promise<number | null> {
+    if (this.closed || this.pendingFrontier || this.frontierSerial >= 0xffffffff) return Promise.resolve(null);
+    const id = ++this.frontierSerial;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(null), 750); timer.unref();
+      // A late receipt can settle the wire slot but must never certify a later request.
+      this.pendingFrontier = { id, finish: sequences => { clearTimeout(timer); resolve(sequences?.[index] ?? null); } };
+      if (!this.connection?.requestFrontier?.(id)) this.finishFrontier(null);
+    });
+  }
+  private finishFrontier(sequences: number[] | null) {
+    const pending = this.pendingFrontier; this.pendingFrontier = null; pending?.finish(sequences);
   }
   clock(p0: number, h1: number, h2: number, p3: number) {
     assert([p0, h1, h2, p3].every(finite) && p0 >= 0 && h1 >= 0 && h2 >= h1 && p3 >= p0);
@@ -193,8 +232,11 @@ export class RawProducer {
   accept(bytes: Buffer) {
     if (this.closed) throw new Error('source-retired');
     const { wire, source, meta: m, native } = parse(bytes, this.bootstrap.epoch); assert(wire === this.wire + 1); this.wire = wire;
-    if (m.kind === 'terminal') {
+    if (m.kind === 'frontier' || m.kind === 'terminal') {
       assert(m.lastSequences.length === this.sources.length && m.lastSequences.every((n: number, i: number) => n === this.sources[i].sequence));
+      if (m.kind === 'frontier') {
+        assert(this.pendingFrontier?.id === m.request); this.finishFrontier(m.lastSequences); return;
+      }
       for (let i = 0; i < this.sources.length; i++) this.retire(this.sources[i], m.reason, m.drainComplete, m.missingSource === i && uint(m.firstMissingSequence) ? m.firstMissingSequence : null);
       this.finish(); return;
     }
@@ -211,5 +253,5 @@ export class RawProducer {
   }
   private retire(s: SourceState, reason: string, complete: boolean, missing: number | null = null) { if (s.retired) return; s.retired = true; s.running = false; s.descriptor.reason = reason; this.broker.append(s, terminal(s, reason, complete, missing)); }
   close(reason = 'source-retired') { if (this.closed) return; for (const s of this.sources) this.retire(s, reason, false); this.finish(); }
-  private finish() { if (this.closed) return; this.closed = true; this.connection?.close(); this.broker.remove(this, this.sources); }
+  private finish() { if (this.closed) return; this.closed = true; this.finishFrontier(null); this.connection?.close(); this.broker.remove(this, this.sources); }
 }

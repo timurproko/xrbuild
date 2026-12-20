@@ -13,11 +13,11 @@ async function until(f: () => boolean) { const end = Date.now() + 4000; while (!
 async function fixture(bootstrap?: RawObserverBootstrap) {
   const boot = bootstrap ?? { version: 1, token: randomBytes(32).toString('hex'), epoch: randomBytes(32).toString('hex'), origin };
   const child = spawn(exe!, ['--serve'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  let lines = '', url = '', done = 0; child.stderr.resume(); child.stdin.on('error', () => {});
-  child.stdout.setEncoding('utf8').on('data', text => { lines += text; for (;;) { const at = lines.indexOf('\n'); if (at < 0) break; const line = lines.slice(0, at); lines = lines.slice(at + 1); if (line === 'done\r' || line === 'done') done++; else if (line.startsWith('{')) url = JSON.parse(line).url; } });
+  let lines = '', done = 0, receipt: { url: string; version: number; sources: string[]; frontiers?: number } | undefined; child.stderr.resume(); child.stdin.on('error', () => {});
+  child.stdout.setEncoding('utf8').on('data', text => { lines += text; for (;;) { const at = lines.indexOf('\n'); if (at < 0) break; const line = lines.slice(0, at); lines = lines.slice(at + 1); if (line === 'done\r' || line === 'done') done++; else if (line.startsWith('{')) receipt = JSON.parse(line); } });
   child.stdin.write(JSON.stringify(boot) + '\n');
-  try { await until(() => !!url); } catch (e) { child.kill(); throw e; }
-  return { boot, child, url, async publish(count: number, producer = 0, hands = 1) { const previous = done; child.stdin.write(JSON.stringify({ publish: count, producer, hands }) + '\n'); await until(() => done > previous); }, async close() { if (child.exitCode !== null || child.signalCode !== null) return; const end = once(child, 'close'); child.stdin.end('{"stop":true}\n'); const timer = setTimeout(() => child.kill(), 5000); try { await end; } finally { clearTimeout(timer); } } };
+  try { await until(() => !!receipt); } catch (e) { child.kill(); throw e; }
+  return { boot, child, receipt: receipt!, url: receipt!.url, async publish(count: number, producer = 0, hands = 1) { const previous = done; child.stdin.write(JSON.stringify({ publish: count, producer, hands }) + '\n'); await until(() => done > previous); }, async close() { if (child.exitCode !== null || child.signalCode !== null) return; const end = once(child, 'close'); child.stdin.end('{"stop":true}\n'); const timer = setTimeout(() => child.kill(), 5000); try { await end; } finally { clearTimeout(timer); } } };
 }
 function masked(data: Uint8Array) {
   const offset = data.length < 126 ? 2 : 4, out = Buffer.alloc(offset + 4 + data.length), mask = randomBytes(4);
@@ -50,14 +50,22 @@ test('real native observer feeds the production broker with checked clocks, both
   const producer = broker.createProducer({ targetId: 'fixture', sessionId: 'fixture-session', kind: 'app', origin, sources });
   const f = await fixture(producer.bootstrap);
   try {
-    producer.attach({ version: 1, url: f.url, sources: sources.map(s => s.runtimeName) }); producer.running(); await f.publish(1);
+    producer.attach(f.receipt); producer.running(); await f.publish(1);
     await until(() => broker.sources().sources[0]?.eligible === true);
     const h = broker.observe(broker.sources().sources[0]); await f.publish(1); const event = await h.read();
     assert.equal(event?.kind, 'publication'); if (event?.kind !== 'publication') throw new Error(); assert.equal(event.sequence, 2); assert.equal(event.nativeHands.length, 456);
     await f.publish(1, 1, 0); await until(() => broker.sources().sources[1]?.eligible === true);
     const empty = broker.observe(broker.sources().sources[1]); await f.publish(1, 1, 0); const zero = await empty.read(); assert.equal(zero?.kind, 'publication'); if (zero?.kind === 'publication') assert.equal(zero.frame.hands.length, 0);
-    const retired = h.read(); await f.close(); const end = await retired; assert.equal(end?.kind, 'terminal'); if (end?.kind === 'terminal') assert.equal(end.drainComplete, true);
-    assert.equal(await h.read(), null); empty.close();
+    // A real native receipt drains the marked handle without stopping a second observer or the provider.
+    const continuing = broker.observe(broker.sources().sources[0]);
+    await f.publish(1); assert.equal(await h.frontier?.(), 3);
+    const marked = await h.read(); assert.equal(marked?.kind, 'publication'); if (marked?.kind === 'publication') assert.equal(marked.sequence, 3);
+    await f.publish(1); assert.equal(await h.read(), null);
+    for (const sequence of [3, 4]) {
+      const live = await continuing.read(); assert.equal(live?.kind, 'publication'); if (live?.kind === 'publication') assert.equal(live.sequence, sequence);
+    }
+    const retired = continuing.read(); await f.close(); const end = await retired; assert.equal(end?.kind, 'terminal'); if (end?.kind === 'terminal') assert.equal(end.drainComplete, true);
+    assert.equal(await continuing.read(), null); empty.close();
   } finally { broker.close(); await f.close(); }
 });
 test('native raw observer authenticates exact Origin, token, epoch and protocol without URL credentials', { skip: !exe }, async () => {

@@ -68,6 +68,20 @@ int main(int argc, char**) {
       c.holdAdmissionForTest([&] { std::thread t([&] { c.publish(0, f, 101); }); t.join(); }); check(c.ended(), "contention never waits"); }
     { rawhands::Collector c(1); c.retire(rawhands::End::sourceRetired); rawhands::Record r; XrbHandFrame f{sizeof(f), 0, 100, 60, 0, nullptr};
       c.publish(0, f, 101); check(!c.pop(r) && c.terminal()["drainComplete"] == true, "retirement refuses late callback"); }
+    {
+      rawhands::Collector c(2); rawhands::Record r; rawhands::Frontier receipt;
+      XrbHandFrame f{sizeof(f), 0, 100, 60, 0, nullptr};
+      c.publish(0, f, 101); c.publish(1, f, 102);
+      check(c.next(r, receipt, 7) == rawhands::Next::observation && r.source == 0, "frontier waits behind accepted records");
+      c.publish(0, f, 103);
+      check(c.next(r, receipt, 7) == rawhands::Next::observation && r.source == 1, "both captured source tails drain");
+      check(c.next(r, receipt, 7) == rawhands::Next::frontier && receipt.request == 7 && receipt.sequences[0] == 1 && receipt.sequences[1] == 1, "frontier excludes later publications");
+      check(c.pop(r) && r.source == 0 && r.sequence == 2, "frontier leaves acquisition live");
+      c.publish(0, f, 104);
+      check(c.next(r, receipt, 8) == rawhands::Next::observation, "another frontier waits for its own records");
+      c.retire(rawhands::End::transportLost);
+      check(c.next(r, receipt, 8) == rawhands::Next::empty && c.terminal()["drainComplete"] == false, "lost observation never certifies a frontier");
+    }
     // Report synthetic callback cost only, not hardware latency.
     for (uint32_t hands : {2u, 255u}) {
       rawhands::Collector c(1); rawhands::Record r; std::vector<double> times;

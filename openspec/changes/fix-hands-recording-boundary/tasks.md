@@ -1,8 +1,8 @@
 ## 1. Complete Hands saves at a verified native boundary
 
-- [ ] Add and validate an optional, ordered native raw-publication frontier.
-- [ ] Verify manual Save and Max drain observations through the matching boundary before finalizing a standalone Hands take.
-- [ ] Verify timeout, loss and unsupported runtimes retain honest prefix integrity without stopping live acquisition.
+- [x] Add and validate an optional, ordered native raw-publication frontier.
+- [x] Verify manual Save and Max drain observations through the matching boundary before finalizing a standalone Hands take.
+- [x] Verify timeout, loss and unsupported runtimes retain honest prefix integrity without stopping live acquisition.
 
 ## 2. Play the recorder's own raw hand tracks
 

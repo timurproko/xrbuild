@@ -392,6 +392,11 @@ loss explicitly retires observation without waiting for consumer capacity or aff
 No automatic reconnect revives a retired epoch. A source must be discovered and bound anew; missing intervals
 cannot be repaired. The handle/listener limits apply even when a plugin never reads its results.
 
+An observer with native frontier support exposes `handle.frontier()`. It seals only that handle at a
+source sequence after the native transport has delivered all preceding publications and gaps in order.
+The caller still drains the handle to that sequence. A missing, timed-out or retired request returns `null`;
+this is not evidence that the observer drained. Other handles and live acquisition remain active.
+
 Disable, failed/timed-out pending activation, late factory return, owner change and shutdown abort owned reads
 and remove listeners through the existing five-second lifecycle. Passive observation does not claim capture
 activity or keep idle restart busy forever; existing extension `busy()` still protects actual owned work.

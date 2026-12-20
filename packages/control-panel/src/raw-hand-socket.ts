@@ -5,18 +5,23 @@ export function withoutRawObserverEnvironment(env: NodeJS.ProcessEnv): NodeJS.Pr
   return Object.fromEntries(Object.entries(env).filter(([key]) => !['APP_RAW_HAND_OBSERVER', 'APP_DELIVERED_INPUT'].includes(key.toUpperCase())));
 }
 export interface RawObserverBootstrap { version: 1; token: string; epoch: string; origin: string }
+interface RawObserverConnection { close(): void; requestFrontier?(request: number): boolean }
 const masked = (data: Uint8Array) => {
   const offset = data.length < 126 ? 2 : 4, out = Buffer.alloc(offset + 4 + data.length), mask = randomBytes(4);
   out[0] = 0x82; out[1] = 0x80 | (offset === 2 ? data.length : 126);
   if (offset === 4) out.writeUInt16BE(data.length, 2);
   mask.copy(out, offset); for (let i = 0; i < data.length; i++) out[offset + 4 + i] = data[i] ^ mask[i % 4]; return out;
 };
-export function connectRawObserver(url: string, boot: RawObserverBootstrap, callbacks: { packet(bytes: Buffer): void; lost(): void; clock(p0: number, h1: number, h2: number, p3: number): void }, now = () => performance.now()) {
+export function connectRawObserver(url: string, boot: RawObserverBootstrap, callbacks: { packet(bytes: Buffer): void; lost(): void; clock(p0: number, h1: number, h2: number, p3: number): void }, now = () => performance.now()): RawObserverConnection {
   const endpoint = new URL(url);
   if (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' || endpoint.pathname !== '/hands' || !endpoint.port || endpoint.search || endpoint.hash || endpoint.username || endpoint.password) throw new Error('Invalid raw observer endpoint');
   const socket = net.connect(Number(endpoint.port), '127.0.0.1'), key = randomBytes(16).toString('base64');
   let input: Buffer = Buffer.alloc(0), upgraded = false, closed = false, ping: number | null = null;
-  const send = (bytes: Uint8Array) => { if (!closed && !socket.write(masked(bytes))) fail(); };
+  const send = (bytes: Uint8Array) => {
+    if (closed) return false;
+    if (socket.write(masked(bytes))) return true;
+    fail(); return false;
+  };
   const clock = () => { if (!upgraded || closed || ping !== null) return; ping = now(); const bytes = Buffer.alloc(9); bytes[0] = 111; bytes.writeDoubleLE(ping, 1); send(bytes); };
   const timer = setInterval(clock, 250); timer.unref();
   const deadline = setTimeout(() => { if (!upgraded) fail(); }, 2500); deadline.unref();
@@ -55,5 +60,9 @@ export function connectRawObserver(url: string, boot: RawObserverBootstrap, call
       }
     } catch { fail(); }
   });
-  return { close };
+  return { close, requestFrontier(request) {
+    if (!upgraded) return false;
+    const bytes = Buffer.alloc(5); bytes[0] = 112; bytes.writeUInt32LE(request, 1);
+    return send(bytes);
+  } };
 }
