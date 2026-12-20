@@ -11,6 +11,13 @@ body.xrb-console-open > :is(.xrb-workspace-layout, #hands-app > .xrb-workspace-l
   flex: 1 1 0; min-height: 0; width: 100%; overflow: auto;
   --xrb-workspace-sticky-top: var(--xrb-workspace-block-start);
 }
+/* A width-capped workspace still scrolls across the whole window, so its scrollbar sits at the window edge: past the cap,
+   wider side padding centres the content instead of a narrower box. */
+body.xrb-console-open > .xrb-workspace-grid { max-width: none; padding-inline: var(--xrb-content-inline); }
+body.xrb-console-open > .xrb-workspace-grid > .xrb-sidebar-splitter { left: calc(var(--xrb-content-inline) + var(--xrb-sidebar-col)); }
+/* A sticky offset counts from inside the scroller's padding, which already holds the top gap: at 0 the sidebar rests
+   level with the content. */
 body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
+  top: 0;
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }

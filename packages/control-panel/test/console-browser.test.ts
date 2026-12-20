@@ -343,7 +343,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
   });
 });
 
-test('the console and status bar line up with the page content gutters on Apps', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('with the console open on Apps, the console and status bar line up with the content gutters, the sidebar with the content top and the page scrollbar with the window edge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityTab','jobs')` });
@@ -362,6 +362,21 @@ test('the console and status bar line up with the page content gutters on Apps',
       near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');
       near(x.line.right, x.card, 'console lists end at the content card right edge');
       near(x.consoleEnd, x.card, 'the last console item ends at the content card right edge');
+      // Asked for wide monitors: the content keeps its capped width while the page scrollbar sits at the window edge, as on
+      // narrower windows, and the sidebar starts level with the content.
+      const edges = await evaluate(`(async()=>{const track=()=>document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"]:not([hidden])');
+        for(let i=0;i<100&&!track();i++)await new Promise(r=>setTimeout(r,50));
+        const box=e=>e.getBoundingClientRect(),side=box(document.querySelector('#projects')),bar=track()&&box(track());
+        const first=box([...document.querySelectorAll('#dashboard :is(.card, .xrb-card)')].find(e=>!e.closest('#projects')&&box(e).height>0));
+        const splitter=box(document.querySelector('#dashboard > .xrb-sidebar-splitter'));
+        return {inset:parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-scrollbar-inset')),trackEnd:bar?innerWidth-bar.right:null,
+          sidebarTop:side.top,contentTop:first.top,sidebarEnd:side.right,contentStart:first.left,splitter:{left:splitter.left,right:splitter.right}}})()`);
+      const level = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 1, `${width}px: ${what} ${JSON.stringify(edges)}`);
+      level(edges.sidebarTop, edges.contentTop, 'the sidebar card starts level with the first content card');
+      assert.notEqual(edges.trackEnd, null, `${width}px: the workspace scrolls and shows its scrollbar`);
+      level(edges.trackEnd, edges.inset, 'the page scrollbar sits at the window right edge');
+      level(edges.splitter.left, edges.sidebarEnd, 'the sidebar resize handle starts at the sidebar right edge');
+      level(edges.splitter.right, edges.contentStart, 'and fills the gap up to the content');
       assert.equal(await evaluate(`(()=>{const look=e=>{const s=getComputedStyle(e,'::after'),c=getComputedStyle(e.closest('button'));return [e.className,s.width,s.height,s.borderRightWidth,s.borderBottomWidth,s.transform,s.borderRightColor,c.width,c.height].join()};return look(document.querySelector('.xrb-console-close .card-chevron'))===look(document.querySelector('.component-settings-card:not([data-collapsed]) .card-chevron'))})()`), true, 'the Hide chevron is the Settings card chevron');
     }
   });
