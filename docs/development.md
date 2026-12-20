@@ -237,6 +237,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
+  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
+  A shard fails before running tests if Chrome is missing instead of silently skipping browser cases.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own
   `.git` and LFS hooks; credentials, installed packages and generated builds stay ignored in that repository.
 - `tools/add-to-start.vbs` - adds the ordinary "XR Build" user-workspace shortcut; `--repo` and `--user` can
