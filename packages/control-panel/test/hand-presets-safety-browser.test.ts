@@ -42,53 +42,59 @@ test('a mesh toggle refuses a deleted-preset read instead of saving its Default 
 });
 
 for (const timing of ['before-read', 'after-read']) test(`deleting a preset ${timing} cannot redirect a mesh toggle into Default`, browserOnly, async t => {
-  const f = await fixture(t), originalDefault = await fs.readFile(path.join(f.workspace, 'config/hands/profile.json'));
+  const f = await fixture(t);
+  const mesh = await f.request('/postprocessing?presetId=' + f.id);
+  await f.request('/postprocessing', 'PUT', { presetId: f.id, selected: mesh.choice.selected, enabled: true, values: { detail: .65 }, revision: mesh.revision, registryRevision: mesh.registryRevision });
   await withBrowser(async ({ navigate, evaluate }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await navigate(f.base + '/hands/', `!!document.querySelector('[data-mesh-field="detail"]') && !!document.querySelector('[data-field="sizeFactor"]')?.value`);
-    await evaluate(`document.querySelector('[data-tab="post"]').click();const field=document.querySelector('[data-mesh-field="detail"]');field.value='.7';field.dispatchEvent(new Event('input',{bubbles:true}));window.meshWrites=[];window.meshReadReady=false;window.meshReadGate=new Promise(resolve=>window.releaseMeshRead=resolve);window.savedFetch=fetch;window.fetch=async(url,options={})=>{if(url==='/api/hands/postprocessing'&&options.method==='PUT')meshWrites.push(JSON.parse(options.body));const response=await savedFetch(url,options);if(${JSON.stringify(timing)}==='after-read' && String(url).includes('/api/hands/postprocessing?presetId=${f.id}') && !window.meshReadReady){window.meshReadReady=true;await meshReadGate;}return response;};`);
+    await evaluate(`document.querySelector('[data-tab="post"]').click();const field=document.querySelector('[data-mesh-field="detail"]');field.value='.7';field.dispatchEvent(new Event('input',{bubbles:true}));window.meshWrites=[];window.meshReadReady=false;window.meshReadGate=new Promise(resolve=>window.releaseMeshRead=resolve);window.savedFetch=fetch;window.fetch=async(url,options={})=>{if(url==='/api/hands/postprocessing'&&options.method==='PUT')meshWrites.push(JSON.parse(options.body));const response=await savedFetch(url,options);if(${JSON.stringify(timing)}==='after-read' && String(url).includes('/api/hands/postprocessing?presetId=${f.id}') && !window.meshReadReady){window.meshReadReady=true;await meshReadGate;}if(url==='/api/hands'&&options.method==='GET'&&(await response.clone().json()).presetId==='default')window.polledDefault=true;return response;};`);
     if (timing === 'after-read') {
       await evaluate(`const toggle=document.querySelector('[data-mesh-layer-enabled]');toggle.checked=false;toggle.dispatchEvent(new Event('change',{bubbles:true}));`);
       await wait('window.meshReadReady');
     }
     const list = await f.request('/presets'); await f.request('/presets/' + f.id, 'DELETE', { revision: list.revision });
+    // Deleting the selected preset copies its saved values to Custom. The stale toggle and the unsaved detail must not follow it.
+    const savedAfterDelete = await fs.readFile(path.join(f.workspace, 'config/hands/profile.json'));
     if (timing === 'before-read') {
-      await sleep(1100); // Exercise the production polling path while a draft keeps the deleted preset open.
+      await wait('window.polledDefault');
       await evaluate(`const toggle=document.querySelector('[data-mesh-layer-enabled]');toggle.checked=false;toggle.dispatchEvent(new Event('change',{bubbles:true}));`);
     } else await evaluate('window.releaseMeshRead()');
     await wait(`document.querySelector('[data-mesh-message]').textContent.includes('deleted')`);
     const writes = await evaluate('window.meshWrites');
     assert.deepEqual(writes.map((body: { presetId: string }) => body.presetId), timing === 'before-read' ? [] : [f.id]);
-    assert.deepEqual(await fs.readFile(path.join(f.workspace, 'config/hands/profile.json')), originalDefault);
-    const current = await f.request('/postprocessing?presetId=default'); assert.equal(current.choice.enabled, true); assert.equal(current.choice.settings['workspace:example/surface'].values.detail, .8);
+    assert.deepEqual(await fs.readFile(path.join(f.workspace, 'config/hands/profile.json')), savedAfterDelete);
+    const current = await f.request('/postprocessing?presetId=default'); assert.equal(current.choice.enabled, true); assert.equal(current.choice.settings['workspace:example/surface'].values.detail, .65);
     assert.equal(await evaluate(`document.querySelector('[data-mesh-layer-enabled]').checked`), true);
   });
 });
 
-test('one reset drains adjustment and mesh defaults through the shared writer with fresh revisions', browserOnly, async t => {
-  const f = await fixture(t), originalDefault = await fs.readFile(path.join(f.workspace, 'config/hands/profile.json'));
+test('one reset restores adjustment and mesh defaults in Custom without changing the saved preset', browserOnly, async t => {
+  const f = await fixture(t);
   const state = await f.request('?presetId=' + f.id);
   await f.request('/apply', 'POST', { presetId: f.id, profile: { ...state.profile, sizeFactor: 1.2, offsetMm: { x: 20, y: 0, z: 0 }, appearance: { ...state.profile.appearance, opacity: .7 } }, revision: state.revision, registryRevision: state.registryRevision });
   await withBrowser(async ({ navigate, evaluate }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1.2' && !!document.querySelector('[data-mesh-field="detail"]')`);
-    await evaluate(`window.resetWrites=[];window.activeWrites=0;window.maximumWrites=0;window.resetGate=new Promise(resolve=>window.releaseReset=resolve);window.savedFetch=fetch;window.fetch=async(url,options={})=>{const write=options.method==='POST'&&url==='/api/hands/apply'||options.method==='PUT'&&url==='/api/hands/postprocessing';if(!write)return savedFetch(url,options);resetWrites.push({url,body:JSON.parse(options.body)});maximumWrites=Math.max(maximumWrites,++activeWrites);try{if(url==='/api/hands/apply')await resetGate;return await savedFetch(url,options);}finally{activeWrites--;}};document.querySelector('[data-presets-button]').click();`);
+    await evaluate(`window.resetWrites=[];window.activeWrites=0;window.maximumWrites=0;window.resetGate=new Promise(resolve=>window.releaseReset=resolve);window.savedFetch=fetch;window.fetch=async(url,options={})=>{const write=options.method==='POST'&&url==='/api/hands/apply'||options.method==='PUT'&&url==='/api/hands/postprocessing';if(!write)return savedFetch(url,options);resetWrites.push({url,body:JSON.parse(options.body)});maximumWrites=Math.max(maximumWrites,++activeWrites);try{if(url==='/api/hands/apply')await resetGate;const response=await savedFetch(url,options);if(url==='/api/hands/apply')window.adjustmentRevision=(await response.clone().json()).revision;return response;}finally{activeWrites--;}};document.querySelector('[data-presets-button]').click();`);
     await wait(`!document.querySelector('.hands-presets-menu').hidden`);
     await evaluate(`document.querySelector('[data-preset-reset]').click()`);
     await wait('window.resetWrites.length===1');
-    await sleep(100);
     assert.deepEqual(await evaluate('window.resetWrites.map(write=>write.url)'), ['/api/hands/apply']);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), true, 'reset waits for the editor drains');
     await evaluate('window.releaseReset()');
     await wait(`!document.querySelector('[data-presets-button]').disabled && document.getElementById('hands-adjustments-root').dataset.dirty==='false' && document.getElementById('hands-postprocessing-root').dataset.dirty==='false'`);
     assert.equal(await evaluate('window.maximumWrites'), 1);
     const writes = await evaluate('window.resetWrites'); assert.deepEqual(writes.map((write: { url: string }) => write.url), ['/api/hands/apply', '/api/hands/postprocessing']);
-    assert.ok(writes.every((write: { body: { presetId: string } }) => write.body.presetId === f.id)); assert.notEqual(writes[0].body.revision, writes[1].body.revision, 'mesh loads the revision after adjustments commit');
-    const adjusted = await f.request('?presetId=' + f.id), mesh = await f.request('/postprocessing?presetId=' + f.id);
+    assert.deepEqual(writes.map((write: { body: { presetId: string } }) => write.body.presetId), [f.id, 'default']);
+    assert.equal(writes[1].body.revision, await evaluate('window.adjustmentRevision'), 'mesh uses the Custom revision saved by the adjustment reset');
+    const adjusted = await f.request('?presetId=default'), mesh = await f.request('/postprocessing?presetId=default');
     assert.equal(adjusted.profile.sizeFactor, 1); assert.equal(adjusted.profile.offsetMm.x, 0); assert.equal(adjusted.profile.appearance.opacity, adjusted.appearanceDefaults.opacity);
     assert.deepEqual(mesh.choice.selected, { owner: 'workspace:example', id: 'surface' }); assert.equal(mesh.choice.enabled, true); assert.equal(mesh.choice.settings['workspace:example/surface'].values.detail, .6);
-    assert.equal((await f.request('/presets')).selected, f.id);
+    assert.equal((await f.request('/presets')).selected, 'default');
+    assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '1');
     assert.equal(await evaluate(`document.querySelector('[data-mesh-message]').textContent`), '');
-    assert.deepEqual(await fs.readFile(path.join(f.workspace, 'config/hands/profile.json')), originalDefault);
+    assert.deepEqual((await f.request('?presetId=' + f.id)).profile, { ...state.profile, sizeFactor: 1.2, offsetMm: { x: 20, y: 0, z: 0 }, appearance: { ...state.profile.appearance, opacity: .7 } });
+    assert.equal((await f.request('/postprocessing?presetId=' + f.id)).choice.settings['workspace:example/surface'].values.detail, .8);
   });
 });

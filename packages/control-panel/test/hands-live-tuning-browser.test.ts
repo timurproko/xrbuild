@@ -67,6 +67,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     await settleLayout();
     const runningLayout = await tabLayout();
     assert.equal(runningLayout.button.width, 28);
+    assert.deepEqual(runningLayout.tabs.map((tab: { id: string }) => tab.id), ['setup', 'geometry', 'appearance', 'post']);
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/presets.json')), /ENOENT/, 'opening runtime Hands does not import or mutate presets');
     const toggle = async (index: number, expected: boolean) => {
       await evaluate(`document.querySelectorAll('#hands-display-choices input')[${index}].click()`);
@@ -90,12 +91,12 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     // Leave an unfinished runtime adjustment and an open color popover across Stop: neither may save into idle state.
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.y"]');e.value='77';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#hands-mesh-color').click();})()`);
     panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh();
-    await until(evaluate, `!document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0'`);
+    await until(evaluate, `!document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0' && document.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom')`);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true, 'preview remains working');
     assert.equal(await evaluate(`document.querySelector('#hands-provider').disabled`), false);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), false);
-    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), 'Presets');
-    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Presets');
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), 'Presets: custom values');
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Custom values');
     assert.equal(await evaluate(`document.querySelector('[data-running-preset-name]')`), null);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').innerHTML`), iconMarkup);
     await settleLayout();

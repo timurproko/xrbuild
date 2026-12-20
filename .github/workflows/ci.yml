@@ -234,6 +234,16 @@ jobs:
           pnpm --filter @xr-build/control-panel test:run-wiring
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/run-wiring
+      - name: Hands preset and live-tuning browser regressions
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser)) { throw 'Chrome is required for Hands browser checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-presets-safety-browser.test.ts packages/control-panel/test/hand-adjustments-menu-browser.test.ts packages/control-panel/test/hands-live-tuning-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/hands-browser
       - name: Recorder browser regressions
         shell: pwsh
         run: |

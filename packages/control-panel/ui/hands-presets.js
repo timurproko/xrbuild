@@ -36,7 +36,7 @@ export async function importBrowserPresets(api = request, storage = globalThis.l
 export const BASE_PRESET = 'default';
 export const listedPresets = data => ({ ...data, presets: data.presets.filter(p => p.id !== BASE_PRESET) });
 /** Workspace persistence adapter; the shared menu owns presentation, never editor write queues. */
-export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, canImport = async () => true } = {}) {
+export function mountHandsPresets(tabs, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, canImport = async () => true, reset } = {}) {
   const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action hands-presets'; tabs.append(slot);
   const fail = error => toast({ title: 'Hand presets', message: error.message, tone: 'err', id: 'hands-presets' });
   let importing=null,imported=false,runContext=null;
@@ -57,10 +57,7 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
       if (operation === 'save' && args.id) return listedPresets(await api('PUT', `/${args.id}/values`, { from: state.selected, revision }));
       return listedPresets(await api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision }));
     },
-    reset: async () => {
-      // Stage all sections before yielding; their shared writer drains revisions in order.
-      await Promise.all(providers.map(provider => { const editor = provider.get(); return editor?.applyPreset(editor.presetDefaults()); }));
-    },
+    reset,
   });
   const sync = () => { slot.hidden = !PRESET_TABS.has(tabs.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab); if (slot.hidden) menu.close(); };
   const observer = new MutationObserver(sync); observer.observe(tabs, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] }); sync();

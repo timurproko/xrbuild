@@ -291,7 +291,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       // The shared color popover replaces the browser picker; previews edit, closing commits.
       event.preventDefault(); const field = root.querySelector(`[data-field="${swatch.dataset.color}"]`);
       const owner = state?.presetId;
-      openColorPopover(swatch, { value: field.value,
+      openColorPopover(swatch, { value: field.value, align: 'end',
         onInput: hex => { if (disposed || state?.presetId !== owner) return; field.value = hex; field.dispatchEvent(new Event('input', { bubbles: true })); },
         onClose: () => { if (!disposed && state?.presetId === owner) field.dispatchEvent(new Event('change', { bubbles: true })); } });
     }

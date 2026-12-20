@@ -18,6 +18,7 @@ mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
 mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
 let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
 let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false, presetsMenu = null;
+let resettingPreset = false;
 const enqueue = handsWriteQueue();
 const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
@@ -36,7 +37,7 @@ async function sendRequest(method, body, endpoint = '/api/hands') {
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
   // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
   const edited = body?.presetId ?? snapshot?.presetId;
-  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) queueMicrotask(() => void followCustom());
+  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime && !resettingPreset) queueMicrotask(() => void followCustom());
   return data;
 }
 async function followCustom() {
@@ -364,14 +365,23 @@ async function reloadPreset(data = null) {
   closeColorPopover(); refreshDrawing(next);
   await applyViewProfile(next);
 }
+async function resetPreset() {
+  if (!adjustments?.presetReady || snapshot?.runtime) return;
+  const origin = snapshot.presetId;
+  resettingPreset = true; beginWrite();
+  try {
+    await adjustments.applyPreset(adjustments.presetDefaults());
+    if (disposed || adjustments.dirty) return;
+    // The first save can copy a named preset into Custom. Bind the layers to that saved result before staging
+    // their resets; a second save aimed at the named preset would copy its old adjustments over the reset.
+    if (snapshot.presetId !== origin) await reloadPreset(snapshot);
+    await Promise.all([postprocessing, correction].map(editor => editor.presetReady ? editor.applyPreset(editor.presetDefaults()) : undefined));
+  } finally { endWrite(); resettingPreset = false; }
+}
 // One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
-  if (tabBar) presetsMenu = mountHandsPresets(tabBar, [
-    { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
-    { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
-    { id: 'correction', get: () => correction?.presetReady ? correction : null },
-  ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
+  if (tabBar) presetsMenu = mountHandsPresets(tabBar, { reset: resetPreset, canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
     onSelected: () => reloadPreset(), beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
