@@ -8,7 +8,7 @@ import constraints from '../src/hand-constraints.ts';
 import pose from '../src/hand-correction-pose.ts';
 import { correctionDescriptor, correctionStackKey } from '../src/hand-correction-loader.ts';
 
-// Intent: Smoothing and Constraints run together in a fixed order and share one 2 ms allowance (XR2-50 layer-stack).
+// Intent: Smoothing and Constraints run together in the order the stack lists them and share one 2 ms allowance (XR2-50 layer-stack).
 const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).filter(f => f.hands.length).slice(400, 480);
 const rig = (clock: () => number = () => 0) => {
   const input = new HandInput(), ingress = new HandFrameIngress(input, 'native');
@@ -17,18 +17,94 @@ const rig = (clock: () => number = () => 0) => {
 const run = (r: ReturnType<typeof rig>, each: (shown: ReturnType<HandInput['sample']>) => void = () => {}) => frames.forEach(f => {
   const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); each(r.ingress.sample(t + 8));
 });
+// Constraints with its instance calls counted: process solves one capture, sample solves the joints a frame shows.
+const counted = () => {
+  const calls = { process: 0, sample: 0 };
+  const module: typeof constraints = { ...constraints, create: (...args: Parameters<typeof constraints.create>) => {
+    const instance = constraints.create(...args);
+    return { ...instance, process: (input: Parameters<typeof instance.process>[0]) => { calls.process++; return instance.process(input); },
+      sample: (request: Parameters<typeof instance.sample>[0]) => { calls.sample++; return instance.sample(request); } };
+  } };
+  return { calls, module };
+};
 
-test('the order given does not change the run order, and both layers run', () => {
+test('the order listed is the run order: Constraints before Smoothing shows other joints than Smoothing before Constraints', () => {
   const a = rig(), b = rig();
   a.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], () => 0);
   b.ingress.configureCorrectionLayers([{ module: constraints }, { module: pose }], () => 0);
   const shownA: number[][][] = [], shownB: number[][][] = [];
   run(a, shown => shown.forEach(h => shownA.push(h.keypoints.map(p => [...p]))));
   run(b, shown => shown.forEach(h => shownB.push(h.keypoints.map(p => [...p]))));
-  assert.deepEqual(shownA, shownB);
   assert.ok(shownA.length > 40);
-  assert.equal(a.ingress.correctionStage!.state.state, 'active');
-  assert.equal(a.ingress.constraintsStage!.state.state, 'active');
+  assert.equal(shownA.length, shownB.length);
+  const differing = shownA.filter((hand, i) => JSON.stringify(hand) !== JSON.stringify(shownB[i])).length;
+  assert.ok(differing > shownA.length / 2, `${differing} of ${shownA.length} shown hands differ between the two orders`);
+  for (const r of [a, b]) { assert.equal(r.ingress.correctionStage!.state.state, 'active'); assert.equal(r.ingress.constraintsStage!.state.state, 'active'); }
+});
+
+test('Constraints listed first solves each capture that Smoothing then works on, and Smoothing gives the final joints', () => {
+  const r = rig(), spy = counted();
+  r.ingress.configureCorrectionLayers([{ module: spy.module }, { module: pose }], () => 0);
+  let checked = 0;
+  frames.forEach(f => {
+    const t = f.captureTimeMs + 5; r.ingress.push('native', f, t);
+    const input = r.ingress.correctionStage!.captureInput;
+    if (input) for (const hand of input.hands) {
+      const solved = r.ingress.constraintsStage!.constrainedCapture(hand.id);
+      assert.ok(solved, `Constraints solved hand ${hand.id} of this capture`);
+      assert.deepEqual(hand.keypoints.map(p => [...p]), solved.keypoints, 'Smoothing gets the joints Constraints made of the capture');
+      checked++;
+    }
+    const shown = r.ingress.sample(t + 8);
+    // Smoothing is the last layer: nothing, hand meshes included, reads joint frames from Constraints for the final joints.
+    for (const hand of shown) { assert.equal(r.ingress.jointFrames(hand.id), undefined); assert.equal(r.ingress.jointFrameSample(hand.id), undefined); }
+    const compared = r.ingress.comparison(t + 1);
+    if (compared) {
+      assert.equal(compared.hands[0].jointRotations, null);
+      assert.deepEqual(compared.hands[0].providerKeypoints.map(p => [...p]), f.hands.find(h => h.id === compared.hands[0].id)!.keypoints.map(p => [...p]), 'the uncorrected row is the provider frame, not the constrained one');
+    }
+  });
+  assert.ok(checked > 40, `${checked} captures checked`);
+  assert.ok(spy.calls.process > 40);
+  assert.equal(spy.calls.sample, 0, 'Constraints never solves the joints shown after Smoothing');
+  assert.equal(r.ingress.correctionStage!.state.state, 'active');
+});
+
+test('moving Constraints from last to first keeps both running stages, restarts tracked hands once and stops solving the shown joints', () => {
+  const r = rig(), spy = counted();
+  r.ingress.configureCorrectionLayers([{ module: pose }, { module: spy.module }], () => 0);
+  run(r);
+  const smoothing = r.ingress.correctionStage, solver = r.ingress.constraintsStage, generation = r.ingress.generation, solvedShown = spy.calls.sample;
+  assert.ok(solvedShown > 40, 'Constraints last solves the shown joints');
+  const tracked = frames.at(-1)!.hands.map(h => h.id);
+  assert.ok(tracked.some(id => r.ingress.jointFrames(id)), 'Constraints last gives joint frames');
+  r.ingress.configureCorrectionLayers([{ module: spy.module }, { module: pose }], () => 0);
+  assert.equal(r.ingress.correctionStage, smoothing); assert.equal(r.ingress.constraintsStage, solver);
+  assert.equal(r.ingress.generation, generation + 1, 'one restart of tracked hands');
+  r.ingress.configureCorrectionLayers([{ module: spy.module }, { module: pose }], () => 0);
+  assert.equal(r.ingress.generation, generation + 1, 'the same order again restarts nothing');
+  run(r);
+  assert.equal(spy.calls.sample, solvedShown);
+  assert.ok(tracked.every(id => r.ingress.jointFrames(id) === undefined && r.ingress.jointFrameSample(id) === undefined), 'Smoothing last gives no joint frames');
+  assert.equal(r.ingress.correctionStage!.state.state, 'active'); assert.equal(r.ingress.constraintsStage!.state.state, 'active');
+});
+
+test('with Constraints first, Smoothing is the later layer and the one bypassed when the shared allowance runs out', () => {
+  // Every timed call spans one clock step of 0.4 ms; Constraints also burns 1.5 ms inside its call, which leaves Smoothing 0.1 ms.
+  const single = frames.filter(f => f.hands.length === 1).slice(0, 8);
+  let clock = 0; const tick = () => (clock += 0.4);
+  const slowConstraints: typeof constraints = { ...constraints, create: (...args: Parameters<typeof constraints.create>) => {
+    const instance = constraints.create(...args);
+    return { ...instance, process: (input: Parameters<typeof instance.process>[0]) => { clock += 1.5; return instance.process(input); } };
+  } };
+  const r = rig();
+  r.ingress.configureCorrectionLayers([{ module: slowConstraints }, { module: pose }], tick);
+  const states: string[] = [];
+  single.slice(0, 4).forEach(f => {
+    r.ingress.push('native', f, f.captureTimeMs + 5); states.push(r.ingress.correctionStage!.state.state);
+    assert.equal(r.ingress.constraintsStage!.state.state, 'active', 'Constraints, the first layer, is not charged for the overrun');
+  });
+  assert.deepEqual(states, ['bypassed', 'bypassed', 'failed', 'failed']);
 });
 
 test('taking a layer out of the list stops only that layer', () => {
