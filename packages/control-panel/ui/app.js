@@ -714,10 +714,20 @@ const loadRemoteUpdates = async () => {
   if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
   renderUpdate();
 };
+let monitorsRequest = null;
 /** The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now. */
-const loadMonitors = async () => {
-  try { state.monitors = ((await api('GET', '/api/monitors')).monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` })); }
-  finally { state.monitorsLoaded = true; state.monitorsAt = Date.now(); }
+const loadMonitors = () => {
+  if (monitorsRequest) return monitorsRequest;
+  monitorsRequest = api('GET', '/api/monitors').then(({ monitors }) => {
+    state.monitors = (monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` }));
+  }).finally(() => {
+    monitorsRequest = null;
+    state.monitorsLoaded = true;
+    state.monitorsAt = Date.now();
+    redrawSettingsCard();
+  });
+  if (state.monitorsLoaded) redrawSettingsCard();
+  return monitorsRequest;
 };
 // A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
 const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors().then(() => renderDetail()).catch(() => {}); };
@@ -3770,7 +3780,9 @@ function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel);
+  const displayWaiting = monitorsRequest || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
+  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
+    runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
   const projectionWaiting = core && !rp.runShown && !view.facts.running;
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>

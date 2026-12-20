@@ -244,14 +244,14 @@ jobs:
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/reload-view-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/panel-reload
-      - name: Project settings save and Runtime tabs in Chrome
+      - name: Project settings in Chrome
         shell: pwsh
         timeout-minutes: 3
         run: |
           $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings browser checks' }
           $env:XRB_TEST_BROWSER = $browser
-          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts packages/control-panel/test/display-refresh-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
       - name: Publisher default selection in Chrome
