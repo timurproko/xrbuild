@@ -180,6 +180,8 @@ jobs:
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
+        env:
+          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
       - name: Hands mesh viewport in Chrome
         if: matrix.shard == 4 && env.XRB_TEST_BROWSER == ''
         shell: pwsh
@@ -189,6 +191,57 @@ jobs:
           if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for the Hands mesh viewport checks' }
           if (-not (Test-Path -LiteralPath $env:XRB_TEST_MESH_SUPERVISOR -PathType Leaf)) { throw 'The Release mesh supervisor is required for the Hands mesh viewport checks' }
           node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/hand-session-mesh-browser.test.ts
+      - name: Upload browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: control-panel-${{ matrix.shard }}-browser-failures
+          path: ${{ runner.temp }}/control-panel-browser-failures
+          if-no-files-found: warn
+          retention-days: 7
+
+  browser-concurrency-comparison:
+    name: Browser failure comparison (concurrency ${{ matrix.concurrency }})
+    # Compare the same nine cases in isolation without changing the coverage or result of the four required shards.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 317
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        concurrency: [2, 1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: corepack install
+      - name: Run the nine previously failing Chrome cases
+        shell: pwsh
+        working-directory: packages/control-panel
+        env:
+          XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/browser-comparison-failures
+          TEST_CONCURRENCY: ${{ matrix.concurrency }}
+        run: |
+          if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for the browser comparison' }
+          git rev-parse HEAD
+          (Get-Item -LiteralPath $env:XRB_TEST_BROWSER).VersionInfo.ProductVersion
+          $cases = 'Desktop Run fields and saved preset|cursorScale: click applies the deferred refresh|cursorScale: idle refusal while editing|the package dialog keeps its pipeline|a picked screen is sent by its handle|Settings Debug layouts: an ordered multi-select|Build > Headset is refused|System is the unset cursor and Apps indicators|shared sidebar defaults'
+          node ../../tools/test-runner/run.mjs -- "--test-concurrency=$env:TEST_CONCURRENCY" "--test-name-pattern=$cases" test/desktop-run-presets-browser.test.ts test/number-slider-browser.test.ts test/package-progress-browser.test.ts test/run-unavailable-display-browser.test.ts test/app-debug-panel-browser.test.ts test/headset-publication-browser.test.ts test/workflow-reentry-browser.test.ts test/sidebar-tabs-browser.test.ts
+      - name: Upload browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-comparison-concurrency-${{ matrix.concurrency }}
+          path: ${{ runner.temp }}/browser-comparison-failures
+          if-no-files-found: warn
+          retention-days: 7
 
   embedded:
     name: Embedded public boundaries
@@ -221,6 +274,7 @@ jobs:
     timeout-minutes: 12
     env:
       XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
+      XRB_TEST_BROWSER_FAILURE_DIR: ${{ github.workspace }}/.artifacts/public-build-reports/browser-failures
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0

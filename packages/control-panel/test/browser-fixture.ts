@@ -4,6 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { collectBrowserFailure, type BrowserNavigationState } from './browser-failure-diagnostics.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 interface BrowserSession {
@@ -19,6 +20,9 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const diagnosticsRoot = process.env.XRB_TEST_BROWSER_FAILURE_DIR;
+  let navigation: BrowserNavigationState | undefined;
+  let debugRequest: Parameters<typeof collectBrowserFailure>[1];
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
@@ -58,12 +62,18 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       }
       pending.clear();
     });
-    const send = (method: string, params: object = {}) => new Promise<any>((resolve, reject) => {
-      const timeoutMs = started ? 10000 : startup.remaining(method);
+    const request = (method: string, params: object, timeoutMs: number) => new Promise<any>((resolve, reject) => {
       const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
-      pending.set(key, { resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } });
-      socket!.send(JSON.stringify({ id: key, method, params }));
+      const entry = { resolve: (value: any) => { clearTimeout(timeout); resolve(value); }, reject: (error: unknown) => { clearTimeout(timeout); reject(error); } };
+      pending.set(key, entry);
+      try { socket!.send(JSON.stringify({ id: key, method, params })); }
+      catch (error) { pending.delete(key); entry.reject(error); }
     });
+    debugRequest = request;
+    const send = (method: string, params: object = {}) => {
+      try { return request(method, params, started ? 10000 : startup.remaining(method)); }
+      catch (error) { return Promise.reject(error); }
+    };
     const on = <T>(method: string, listener: (params: T) => void) => {
       const connection = socket!;
       const receive = (event: MessageEvent) => {
@@ -79,9 +89,18 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       return result.result.value;
     };
     const navigate = async (url: string, ready: string, { loading = false } = {}) => {
+      if (diagnosticsRoot) navigation = { path: URL.parse(url)?.pathname ?? '', allowsPending: loading, phase: 'mark previous document' };
       await evaluate('window.__fixturePreviousDocument = true');
+      if (navigation) navigation.phase = 'Page.navigate';
       await send('Page.navigate', { url });
-      for (let i = 0; i < 100; i++) { if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready})`)) return; await sleep(100); }
+      if (navigation) navigation.phase = 'wait for readiness';
+      for (let i = 0; i < 100; i++) {
+        if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready})`)) {
+          if (navigation) navigation.phase = 'ready';
+          return;
+        }
+        await sleep(100);
+      }
       assert.fail(`Page not ready: ${url}`);
     };
     await send('Page.enable');
@@ -91,6 +110,12 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     await run({ send, on, evaluate, navigate });
     closing = true;
     await send('Browser.close');
+  } catch (error) {
+    if (diagnosticsRoot) {
+      try { await collectBrowserFailure(diagnosticsRoot, socket?.readyState === WebSocket.OPEN ? debugRequest : undefined, navigation); }
+      catch (diagnosticsError) { console.error('[browser-fixture] Could not write failure diagnostics:', diagnosticsError); }
+    }
+    throw error;
   } finally {
     socket?.close(); processHandle.kill();
     let timer: ReturnType<typeof setTimeout> | undefined;
