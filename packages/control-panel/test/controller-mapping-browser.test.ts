@@ -111,11 +111,11 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
         return body;
       };
       const trackSchemaSave = () => evaluate(`void (window.__schemaSave = {})`);
-      const waitForSchemaRedraw = async (id: string) => {
+      const waitForSchemaRedraw = async (id: string, beforeRedraw?: () => Promise<void>) => {
         await until(`!!window.__schemaSave.release`);
         assert.deepEqual(await evaluate(`({status: window.__schemaSave.status, choice: window.__schemaSave.choice})`), { status: 200, choice: id });
-        // The optimistic draw already shows the choice. Wait for the Controllers node to be replaced after the
-        // page gets the saved catalogue; waiting for the choice or the PUT alone would let that draw close Zoom.
+        await beforeRedraw?.();
+        // The optimistic render already shows this choice; the replaced node confirms the saved catalogue was applied.
         await evaluate(`{ const save = window.__schemaSave; save.accepted = true; save.release(); }`);
         await until(`window.__schemaSave.beforeRefresh?.isConnected === false && ${showControllers} && ${schemaChoice} === ${JSON.stringify(id)}`);
         await evaluate(`delete window.__schemaSave`);
@@ -194,11 +194,27 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Fire').click()`);
       const first = await mappingWrite();
       assert.equal(first.schemas.find(x => x.owner === 'headset-proof').bindings.right['button-a'], 'fire');
-      await waitForSchemaRedraw(first.id);
-      await evaluate(`${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
-      await until(`!!document.querySelector('.dropdown-list')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Step value', 'Panel nearer / farther', 'Zoom'], 'None first (PR #182 item 14)');
-      await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Zoom').click()`);
+      const stickMenu = `${section}.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn')`;
+      const press = async (key: string) => {
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key });
+      };
+      // Controller mappings spec: the first Custom selection redraw must not dismiss the next binding menu.
+      await waitForSchemaRedraw(first.id, async () => {
+        await evaluate(`(async () => {
+          ${stickMenu}.scrollIntoView({ block: 'center' });
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          ${stickMenu}.click();
+          window.__stickList = document.querySelector('.dropdown-list');
+        })()`);
+        assert.deepEqual(await evaluate(`[...window.__stickList.querySelectorAll('[role=option]')].map(o=>o.textContent.trim())`), ['None', 'Step value', 'Panel nearer / farther', 'Zoom'], 'None first (PR #182 item 14)');
+        await press('End');
+      });
+      // Give the shared menu's animation-frame anchoring a chance to follow the new field or close.
+      await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))`);
+      assert.equal(await evaluate(`!!window.__stickList?.isConnected && ${stickMenu}.getAttribute('aria-expanded') === 'true'`), true, 'the same stick menu stays open through the saved catalogue redraw');
+      assert.equal(await evaluate(`document.activeElement?.textContent.trim()`), 'Zoom', 'keyboard focus stays on the highlighted action');
+      await press('Enter');
       const second = await mappingWrite();
       assert.deepEqual(second.schemas.find(x => x.owner === 'headset-proof').bindings.right, { trigger: 'press', squeeze: 'grab', 'thumbstick-right': 'step-up', 'thumbstick-left': 'step-down', 'button-a': 'fire', 'thumbstick-y': 'zoom' });
 

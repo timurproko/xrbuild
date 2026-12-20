@@ -2,14 +2,14 @@
 // choices that fit that slot. The slots and the slot logic are the runtime's CONTROLLER_SLOTS, slotValue and setSlotValue,
 // served from the runtime (/sdk/controller-schemas.js), so nothing here repeats the list of inputs or actions.
 import { controllerAnchors, controllerArtSvg, SLOT_GROUP } from '/controller-art.js';
-import { closeDropdown, openDropdown, refreshDropdown, renderField } from '/design-system.js';
+import { closeDropdown, drawDropdown, openDropdown, renderField } from '/design-system.js';
 import { CONTROLLER_SLOTS, setSlotValue, slotValue } from '/sdk/controller-schemas.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const HANDS = ['left', 'right'];
 export { setSlotValue, slotValue };
 
-function calloutMenu(slot, value, actions, readOnly) {
+function calloutMenu(slot, value, actions, readOnly, appId) {
   if (slot.kind === 'reserved') return `<div class="dropdown xrb-controller-menu" data-options="reserved" data-raw="1" data-labels="${esc(JSON.stringify({ reserved: 'Reserved by the system' }))}"><input type="hidden" value="reserved"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Right system button" disabled></button></div>`;
   const own = actions.filter((a) => a.kind === slot.kind);
   const core = slot.choices.filter((c) => c.id !== 'none');
@@ -25,13 +25,15 @@ function calloutMenu(slot, value, actions, readOnly) {
   }
   values.unshift('none');
   const name = `${slot.hand}.${slot.id}`, aria = `${slot.hand === 'left' ? 'Left' : 'Right'} ${slot.label.replace(/^(.)/, (c) => c.toLowerCase()).replace(/^([a-z]) button$/, (_m, l) => `${l.toUpperCase()} button`)}`;
+  // Reattach the dropdown after a form redraw without giving the binding a name that submits with the manifest.
+  const identity = appId == null ? '' : ` id="${esc(`controller-binding:${encodeURIComponent(appId)}:${name}`)}"`;
   return `<div class="dropdown xrb-controller-menu" data-options="${esc(values.join('|'))}" data-raw="1" data-labels="${esc(JSON.stringify(labels))}"${own.length || groups[value] ? ` data-groups="${esc(JSON.stringify(groups))}"` : ''}${Object.keys(marks).length ? ` data-marks="${esc(JSON.stringify(marks))}" data-details="${esc(JSON.stringify(details))}"` : ''}>
-    <input type="hidden" data-slot-input="${esc(name)}" value="${esc(value)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(aria)}"${readOnly ? ' disabled' : ''}></button></div>`;
+    <input type="hidden"${identity} data-slot-input="${esc(name)}" value="${esc(value)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(aria)}"${readOnly ? ' disabled' : ''}></button></div>`;
 }
 
-function callout(slot, bindings, actions, readOnly) {
+function callout(slot, bindings, actions, readOnly, appId) {
   const group = SLOT_GROUP[slot.id];
-  const body = calloutMenu(slot, slot.kind === 'reserved' ? 'reserved' : slotValue(bindings, slot), actions, readOnly);
+  const body = calloutMenu(slot, slot.kind === 'reserved' ? 'reserved' : slotValue(bindings, slot), actions, readOnly, appId);
   return `<div class="xrb-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
     ${renderField(`<span class="xrb-controller-label"><span class="xrb-controller-dot" aria-hidden="true"></span>${esc(slot.label)}</span>`, body, { tag: 'div' })}</div>`;
 }
@@ -47,10 +49,10 @@ function orderedSlots(hand, slots) {
  * The markup of the map: `slots` from the API, `bindings` of the schema, the app's own `actions`; `readOnly` shows the
  * values with disabled menus (a built-in schema).
  */
-export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false }) {
+export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false, appId = null }) {
   const half = (hand) => `<section class="xrb-controller-half${fieldGrid ? ' settings-grid' : ''}" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
     ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
-    <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly)).join('')}</div>
+    <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly, appId)).join('')}</div>
     <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;
   return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}">${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
 }
@@ -130,7 +132,7 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => draw()) : null;
   observer?.observe(map);
   draw();
-  for (const owner of map.querySelectorAll('.dropdown')) refreshDropdown?.(owner);
+  for (const owner of map.querySelectorAll('.dropdown')) drawDropdown(owner);
   return () => {
     observer?.disconnect(); menus.disconnect();
     view.removeEventListener('pointerdown', pointer, true);

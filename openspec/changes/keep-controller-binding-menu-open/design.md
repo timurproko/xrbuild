@@ -6,11 +6,11 @@ The first binding write creates or updates the app's Custom schema, then saves t
 
 - Keep the menu anchored to the same hand and input as the controller form redraws, with usable options and keyboard focus.
 - Keep both binding edits and the selected Custom schema after reload.
-- Do not change preset management, serialization, controller applicability, or the dropdown system's behavior for other fields.
+- Do not change preset management, serialization, controller applicability or how an ordinary scroll dismisses a menu.
 
 ## Decisions
 
-Give each assignable controller dropdown's backing field a stable identity derived from the app and slot. Use the existing form scope to reject a different app or platform; use an id rather than a form field name so the value does not enter manifest form submissions. Keep the existing shared dropdown and controller editor wiring.
+Give each assignable controller dropdown's backing field a stable identity derived from the app and slot. Use the existing form scope to reject a different app or platform; use an id rather than a form field name so the value does not enter manifest form submissions. Draw the new fields without resetting the floating list; let its existing position update find the replacement. If the form replacement scrolls the page before that update, keep the menu only if its replacement anchor is already present. Restore focused options without scrolling the surrounding page.
 
 Extend the real Chrome journey to hold only the schema-choice response, open the second binding menu, release the response and observe the saved-catalogue redraw before making the second choice. Check the real write response and reload. The regression must fail against the old panel code.
 

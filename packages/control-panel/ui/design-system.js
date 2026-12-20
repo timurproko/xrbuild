@@ -260,7 +260,7 @@ function selectedValues(a){return a.multiple?new Set(JSON.parse(a.value()||'[]')
 /** Optional `data-groups` maps option values to group titles: a new group starts with a line (after the first) and its title.
  * Optional `data-checked` (`|`-separated) ticks options besides the value, for a picker whose button keeps one label. */
 function renderList(state){const selected=selectedValues(state.a);for(const value of (state.owner.dataset.checked||'').split('|'))if(value)selected.add(value);const groups=state.owner.dataset.groups?JSON.parse(state.owner.dataset.groups):null;let group;const items=[];state.a.options().forEach((o,i)=>{const title=groups?.[o.value]??null;if(groups&&title!==group){if(group!==undefined)items.push(Object.assign(document.createElement('hr'),{role:'separator'}));group=title;if(title){const heading=document.createElement('div');heading.className='xrb-option-group';heading.role='presentation';heading.textContent=title;items.push(heading);}}const b=document.createElement('button');b.type='button';b.role='option';b.dataset.i=String(i);if(title)b.setAttribute('aria-label',`${title}: ${o.label}`);const main=document.createElement('span');main.className='xrb-option-main';main.append(...optionContent(o,state.a.hasMarks));b.append(main);b.disabled=o.disabled;b.setAttribute('aria-selected',String(selected.has(o.value)));items.push(b);});state.list.replaceChildren(...items);positionDropdown(state);}
-function focusOption(state){const buttons=[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];if(!buttons.length)return;state.index=Math.max(0,Math.min(state.index,buttons.length-1));buttons[state.index].focus();}
+function focusOption(state,preventScroll=false){const buttons=[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];if(!buttons.length)return;state.index=Math.max(0,Math.min(state.index,buttons.length-1));buttons[state.index].focus({preventScroll});}
 /** Floating layers inside a fullscreen element must live in it; the browser shows nothing else while fullscreen. */
 /** Where a list or popover for `owner` attaches: a modal dialog and a fullscreen element sit in the browser's top layer, above anything attached to the body. */
 export function floatingHost(owner){const modal=owner.closest?.('dialog:modal');if(modal)return modal;const full=owner.ownerDocument.fullscreenElement;return full&&full.contains(owner)?full:owner.ownerDocument.body;}
@@ -348,7 +348,7 @@ function positionDropdown(state){
 function followDropdown(state){
  const frame=()=>{
   if(open!==state||!positionDropdown(state))return;
-  if(state.rebound){state.rebound=false;renderList(state);focusOption(state);}
+  if(state.rebound){state.rebound=false;renderList(state);focusOption(state,true);}
   state.frame=state.view.requestAnimationFrame(frame);
  };
  state.frame=state.view.requestAnimationFrame(frame);
@@ -368,7 +368,12 @@ export function installDropdowns(root=document){
  const click=e=>{if(!e.target.isConnected)return;/* an option the list just redrew (multi-select toggle) is still inside it */const button=e.target.closest?.('.dropdown-btn');if(button){e.preventDefault();const owner=button.closest('.dropdown');open?.owner===owner?closeDropdown():openDropdown(owner);}else if(!e.target.closest?.('.dropdown-list'))closeDropdown();};
  const pointer=e=>{const scrollbar=e.target.closest?.('.xrb-scrollbar');const scrollingList=scrollbar&&open?.list.id===scrollbar.getAttribute('aria-controls');if(open?.a.multiple&&!open.owner.contains(e.target)&&!e.target.closest?.('.dropdown-list')&&!scrollingList)closeDropdown();};
  const key=e=>{const button=e.target.closest?.('.dropdown-btn');if(button&&!button.hasAttribute('data-away-disabled')&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}if(!open)return;const enabled=[...open.list.querySelectorAll('[role="option"]:not(:disabled)')];if(e.key==='ArrowDown'){e.preventDefault();open.index=(open.index+1)%enabled.length;focusOption(open);}else if(e.key==='ArrowUp'){e.preventDefault();open.index=(open.index-1+enabled.length)%enabled.length;focusOption(open);}else if(e.key==='Home'){e.preventDefault();open.index=0;focusOption(open);}else if(e.key==='End'){e.preventDefault();open.index=enabled.length-1;focusOption(open);}else if(['Enter',' '].includes(e.key)){e.preventDefault();choose(open,document.activeElement);}else if(['Escape','Tab'].includes(e.key)){if(e.key==='Escape')e.preventDefault();const owner=open.owner,identity=open.identity;closeDropdown(e.key!=='Escape');if(e.key==='Escape')liveDropdownOwner(owner,identity)?.querySelector('.dropdown-btn').focus();}};
- const scroll=e=>{if(open&&!open.list.contains(e.target))closeDropdown();},resize=()=>closeDropdown();root.addEventListener('click',click);root.addEventListener('pointerdown',pointer,true);root.addEventListener('keydown',key);addEventListener('scroll',scroll,true);addEventListener('resize',resize);return()=>{closeDropdown();root.removeEventListener('click',click);root.removeEventListener('pointerdown',pointer,true);root.removeEventListener('keydown',key);removeEventListener('scroll',scroll,true);removeEventListener('resize',resize);};
+ const scroll=e=>{
+  if(!open||open.list.contains(e.target))return;
+  // Replacing a form can scroll the page before the position update finds its replacement anchor.
+  if(!open.owner.isConnected&&liveDropdownOwner(open.owner,open.identity))return;
+  closeDropdown();
+ },resize=()=>closeDropdown();root.addEventListener('click',click);root.addEventListener('pointerdown',pointer,true);root.addEventListener('keydown',key);addEventListener('scroll',scroll,true);addEventListener('resize',resize);return()=>{closeDropdown();root.removeEventListener('click',click);root.removeEventListener('pointerdown',pointer,true);root.removeEventListener('keydown',key);removeEventListener('scroll',scroll,true);removeEventListener('resize',resize);};
 }
 
 /** Shared capitalised lifecycle captions, like the header's Restart, Rebuild and Update; source names are formatted separately. */
