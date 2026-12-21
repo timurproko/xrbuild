@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
+import { replaceFile } from './projects.ts';
 import { HttpError } from './http.ts';
 import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '@app/runtime/core';
 import { type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
@@ -63,11 +64,18 @@ export async function writeHandsState(core: string, workspace: string, revision:
     if (Buffer.byteLength(content) > MAX_BYTES) throw new HttpError(409, 'Hands profile is oversized');
     assertWritablePath(core, workspace, temp);
     await fs.writeFile(temp, content, { flag: 'wx', mode: 0o600 });
-    if ((await readHandsState(core, workspace)).revision !== revision) throw new HttpError(409, 'Hands profile changed before saving');
-    assertWritablePath(core, workspace, file);
-    await fs.rename(temp, file);
+    await replaceFile(temp, file, async (from, to) => {
+      // A Windows reader can delay replacement; an edit made during that wait must still win.
+      if ((await readHandsState(core, workspace)).revision !== revision) throw new HttpError(409, 'Hands profile changed before saving');
+      assertWritablePath(core, workspace, from);
+      assertWritablePath(core, workspace, to);
+      await fs.rename(from, to);
+    });
     return await readHandsState(core, workspace);
-  } finally { await fs.rm(temp, { force: true }); await lease.close(); await fs.unlink(lock); }
+  } finally {
+    try { await fs.rm(temp, { force: true }); }
+    finally { await lease.close(); await fs.unlink(lock); }
+  }
 }
 export function selectedHandProvider(state: HandsState, registry: HandRegistry, context: HandContext): { key: HandProviderKey | null; initial: boolean } {
   if (state.exists) return { key: state.provider, initial: false };

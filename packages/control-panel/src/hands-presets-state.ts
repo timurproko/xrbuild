@@ -7,7 +7,7 @@ import { handProfile, type HandProfile } from '@app/runtime/core';
 import { correctionChoice, type CorrectionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
-import type { Manifest } from './projects.ts';
+import { replaceFile, type Manifest } from './projects.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
 /**
@@ -82,10 +82,17 @@ export async function writeHandPresetsState(core: string, workspace: string, rev
     const content = JSON.stringify({ ...raw, ...validated }, null, 2);
     if (Buffer.byteLength(content) > MAX_BYTES) throw new HttpError(400, 'Hands preset store is oversized');
     assertWritablePath(core, workspace, temp); await fs.writeFile(temp, content, { flag: 'wx', mode: 0o600 });
-    if ((await readHandPresetsState(core, workspace)).revision !== revision) throw new HttpError(409, 'Hands presets changed before saving');
-    assertWritablePath(core, workspace, file); await fs.rename(temp, file);
+    await replaceFile(temp, file, async (from, to) => {
+      if ((await readHandPresetsState(core, workspace)).revision !== revision) throw new HttpError(409, 'Hands presets changed before saving');
+      assertWritablePath(core, workspace, from);
+      assertWritablePath(core, workspace, to);
+      await fs.rename(from, to);
+    });
     return await readHandPresetsState(core, workspace);
-  } finally { await fs.rm(temp, { force: true }); await lease.close(); await fs.unlink(lock); }
+  } finally {
+    try { await fs.rm(temp, { force: true }); }
+    finally { await lease.close(); await fs.unlink(lock); }
+  }
 }
 export async function readHandPreset(core: string, workspace: string, id: unknown = 'default'): Promise<HandPreset & { missing: boolean; state: HandsState; problem?: string }> {
   if (id !== undefined && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');

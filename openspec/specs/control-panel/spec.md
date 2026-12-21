@@ -4384,7 +4384,7 @@ On a window wider than the maximum content width, a page SHALL keep its content 
 
 ### Requirement: First tabs identify their cards
 
-When Runtime or Application is folded, its first tab SHALL be named Runtime or App, respectively. The expanded Application card SHALL also be titled App. When either card is expanded, its first section SHALL have no General subheading.
+The General tabs of Runtime and Application SHALL be named Runtime and App, respectively. When either card is expanded, its title SHALL match its first visible ordered section, which SHALL have no duplicate heading. Later sections SHALL keep their headings.
 
 #### Scenario: Folded Runtime
 - **WHEN** the Runtime card is folded
@@ -4395,8 +4395,16 @@ When Runtime or Application is folded, its first tab SHALL be named Runtime or A
 - **THEN** its General section tab is named App
 
 #### Scenario: Expanded first sections
-- **WHEN** either card is expanded
+- **WHEN** either card is expanded in its default order
 - **THEN** its first section has no General subheading, and the Application card heading reads App
+
+#### Scenario: Application sections reordered
+- **WHEN** a person moves an Application section ahead of App and expands the card
+- **THEN** the card heading names the first visible section, and the remaining sections follow in tab order with their own headings
+
+#### Scenario: Application changes view
+- **WHEN** the person switches Application between its section tabs and expanded heading
+- **THEN** the first tab label and the expanded heading keep the same text origin
 
 ### Requirement: Warm panel handoff
 
@@ -4508,11 +4516,15 @@ When an app has no saved publisher, Publish SHALL show the first available publi
 
 ### Requirement: Display distinguishes loading from unavailability
 
-The Display dropdown SHALL show a disabled Refreshing state while the currently selected app's saved choice or display inventory is loading. It SHALL preserve a genuinely unavailable saved choice once loading finishes.
+The Display dropdown SHALL show a disabled Refreshing state while the selected app's saved choice, screen inventory or plugin-provider inventory is loading. It SHALL preserve a genuinely unavailable saved choice once loading finishes.
 
 #### Scenario: Display inventory refresh
 - **WHEN** the person refreshes the display inventory for an app with a saved display
 - **THEN** Display is disabled and reads Refreshing until the inventory arrives, then shows the saved choice
+
+#### Scenario: Provider discovery is delayed
+- **WHEN** a connected saved display's provider inventory has not yet arrived
+- **THEN** Display remains disabled and reads Refreshing until the inventory settles, then shows the connected display
 
 ### Requirement: Status bar uses the page inset
 
@@ -4537,6 +4549,14 @@ When Build offers Embedded, its toggle SHALL align to the right edge of the Plat
 #### Scenario: An app offers Embedded on Build
 - **WHEN** a person opens Build and there is room on the Platform row
 - **THEN** the platform choices stay on the left and Embedded sits on the right, at the same edge as Dev server on Run.
+
+### Requirement: Settings tab cursor reflects interaction
+
+Runtime and Application section tabs SHALL show a pointing cursor outside a drag and a grabbing cursor while the tab is being dragged.
+
+#### Scenario: Hover and drag a settings tab
+- **WHEN** the person hovers a settings section tab and then drags it
+- **THEN** the cursor is a pointing finger on hover and grabbing during the drag
 
 ### Requirement: Live Adaptive FPS for a desktop run
 
