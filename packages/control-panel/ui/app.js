@@ -3246,7 +3246,7 @@ function projectRunView(p, m = p?.manifest) {
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 let pendingGovernor = null;
-/** Only the running app can confirm a live value; a pending edit lasts for one run epoch. */
+/** Launch backend: what the running app reports takes precedence over saved choices only for that run. */
 const runningValues = () => ({
   flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev',
   frameGovernor: pendingGovernor && pendingGovernor.runEpoch === state.run?.capture?.epoch ? pendingGovernor.enabled : state.run?.status?.frameGovernor,

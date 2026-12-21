@@ -107,15 +107,16 @@ test('Adaptive FPS follows host confirmation, survives a reload and returns to t
     await withBrowser(async ({ navigate, evaluate }) => {
       const field = `document.querySelector('#act-frameGovernor')`;
       const open = async () => {
-        await navigate(`${server.url}?project=launcher`, `!!${field} && ${runSettingsRead('launcher')}`);
-        await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+        // The bundled app may be selected initially. The local project loads its own settings only after selection.
+        await navigate(server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+        await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
       };
       const expectSwitch = async (enabled: boolean, running = true) => {
         const value = await evaluate(`new Promise(resolve => {
           const end = performance.now() + 5000;
           function sample() {
             const el = ${field};
-            if (el && !el.disabled && el.checked === ${enabled} && el.hasAttribute('data-governor-run') === ${running}) resolve(el.checked);
+            if (el && ${runSettingsRead('launcher')} && !el.disabled && el.checked === ${enabled} && el.hasAttribute('data-governor-run') === ${running}) resolve(el.checked);
             else if (performance.now() > end) resolve(null);
             else requestAnimationFrame(sample);
           }
@@ -125,6 +126,7 @@ test('Adaptive FPS follows host confirmation, survives a reload and returns to t
       };
       await open();
       await expectSwitch(true);
+      await evaluate(`document.querySelector('#settings-tab-render').click()`);
       for (const enabled of [false, true, false]) {
         const changed = once(runner, 'status', { signal });
         await evaluate(`${field}.click()`);
