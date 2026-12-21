@@ -1,11 +1,16 @@
 import { drawInto } from './draw.tsx';
+import { panelStore } from './panel-store.ts';
+import { useStore } from './store.ts';
 import { SidebarTabs, type SidebarTabsModel } from './sidebar-tabs.tsx';
 import { SidebarProjectList, type Body, type ProjectActions } from './sidebar-project-list.tsx';
 
-type Model = { tabs: SidebarTabsModel; body: Body; problems: string[]; add: 'empty-projects' | 'new-project' | null; actions: ProjectActions; onNewProject: () => void };
+export type SidebarModel = { tabs: SidebarTabsModel; body: Body; problems: string[]; add: 'empty-projects' | 'new-project' | null; actions: ProjectActions; onNewProject: () => void };
 let disposeShell: (() => void) | null = null;
 
-function SidebarShell({ tabs, body, problems, add, actions, onNewProject }: Model) {
+function SidebarShell() {
+  const { model } = useStore(panelStore.sidebar);
+  if (!model) return null;
+  const { tabs, body, problems, add, actions, onNewProject } = model;
   const searching = !tabs.empty && tabs.search !== null;
   return <>
     <div className={`nav-tabs xrb-tabs xrb-tabs-compact${searching ? ' xrb-search-bar' : ''}`} role={!tabs.empty && !searching ? 'tablist' : undefined} data-xrb-tabs-id={!tabs.empty ? 'project-inventory' : undefined} data-xrb-tabs-search={searching ? '' : undefined} data-react-enhance={!tabs.empty ? '' : undefined}>
@@ -21,9 +26,10 @@ export function hideSidebarShell() {
   disposeShell = null;
 }
 
-export function showSidebarShell(nav: HTMLElement, model: Model) {
+export function showSidebarShell(nav: HTMLElement, model: SidebarModel) {
   nav.setAttribute('data-react-root', '');
-  const dispose = drawInto(nav, <SidebarShell {...model} />);
+  panelStore.sidebar.publish(model);
+  const dispose = drawInto(nav, <SidebarShell />);
   const footer = nav.querySelector<HTMLElement>('.xrb-sidebar-list-footer');
   const button = footer?.firstElementChild;
   disposeShell = () => {

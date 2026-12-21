@@ -2,14 +2,16 @@ import { createPanelState } from '../panel-state.js';
 import type { Snapshot, Store } from './store.ts';
 import type { SettingsModel } from './types.ts';
 import type { BuildsModel, WorkflowModel } from './workflow-types.ts';
+import type { SidebarModel } from './sidebar-shell.tsx';
 
-type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel };
+type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
 
 const snapshots: Snapshots = {
   settings: { model: null, epoch: 0 },
   workflow: { model: null, epoch: 0 },
   builds: { model: null, epoch: 0 },
+  sidebar: { model: null, epoch: 0 },
 };
 const listeners = new Set<() => void>();
 
@@ -35,4 +37,5 @@ export const panelStore = {
   settings: slice('settings'),
   workflow: slice('workflow'),
   builds: slice('builds'),
+  sidebar: slice('sidebar'),
 };
