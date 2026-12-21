@@ -2361,7 +2361,7 @@ function publicationJobTarget(job, manifestPublication) {
  * their job dialog). The next attempt on the app closes it, so an old failure never stays on the form.
  */
 const PUBLICATION_FAILURE_TITLES = { activate: 'Not activated', 'delete-release': 'Not deleted', unpublish: 'Not unpublished' };
-const reportedPublicationFailures = new Set();
+const reportedPublicationFailures = state.reportedPublicationFailures;
 function reportPublicationFailure(job) {
   const title = PUBLICATION_FAILURE_TITLES[job?.operation];
   if (!title || reportedPublicationFailures.has(job.id)) return;
@@ -2768,7 +2768,7 @@ async function refreshPackageSetup(p) {
 /** The last answered setup state per project/packager: a re-check keeps its Setup/Build label, only disabled. */
 const packageSetupSettled = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem('panel.packageSetupSettled') ?? '{}')).filter(([k]) => !k.includes(String.fromCharCode(10))); } catch { return []; } })());
 /** The last full setup answer per project/packager, so the checklist can open before a re-check returns. */
-const packageSetupSettledStatus = new Map();
+const packageSetupSettledStatus = state.packageSetupSettledStatus;
 function packageSetupStatus(p) {
   if (!p.packaging?.setupSupported) return { state: 'ready' };
   if (platformFlow.saving(p.id)) return { state: 'checking' };
@@ -2782,7 +2782,7 @@ function packageSetupStatus(p) {
  */
 const actionPillTimers = new WeakMap();
 /** Pills still showing, by button id, so a redraw that replaces the button keeps its pill until it was due to fade. */
-const actionPills = new Map();
+const actionPills = state.actionPills;
 let actionPillObserver = null;
 function restoreActionPills() {
   const now = performance.now();
@@ -2975,7 +2975,7 @@ const runProject = (p) => !p?.served || projectSurface(p) === 'display' ? p : pr
 const savedManifest = (p, next) => !p.served ? next
   : overlayManifest(enqueueEdits(emptySaveState(p.manifest), p.manifest, next), settingsWriter.overlay(p.id, p.served.manifest));
 /** The Run platform a Build press replaced, to put back if its manifest is then refused. */
-const replacedRunPlatforms = new Map();
+const replacedRunPlatforms = state.replacedRunPlatforms;
 /** Saves the app's Run platform. Another page's newer choice is never overwritten: it shows instead. */
 async function saveRunPlatform(projectId, surface, choice) {
   const platform = runPlatformOn(choice, surface === 'display' ? 'run' : surface, platformSlotMapping()), saved = (await runSettings.ensure(projectId)).platform;
@@ -3151,7 +3151,7 @@ const runningValues = () => ({
  * renders in between, from a status or run event that still carries the old value, never flick the control back.
  */
 const PENDING_RUN_MS = 5000;
-const pendingRunValues = new Map();
+const pendingRunValues = state.pendingRunValues;
 function pendingRunValue(name) {
   const held = pendingRunValues.get(name);
   if (!held) return undefined;
@@ -4868,7 +4868,7 @@ const renderJobsSoon = (linesOnly = false) => {
  * same way in reverse, and stays out of sight until the list no longer holds it; a package that goes some other way
  * (deleted in Explorer) slides out from where it was.
  */
-const shownPackages = new Map(), leavingPackages = new Map(), renderedPackages = new Map();
+const shownPackages = state.shownPackages, leavingPackages = state.leavingPackages, renderedPackages = state.renderedPackages;
 let packageDepartureTimer = 0;
 const PACKAGE_IN_MS = 400, PACKAGE_OUT_MS = 320;
 function refreshBuilds() {
