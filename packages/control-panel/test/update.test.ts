@@ -43,6 +43,7 @@ test('regression: workspace success cannot conceal an unfetched stale core check
   assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, 4, 'both clones fetched on every invocation');
 });
 
+// OpenSpec (control-panel): core and workspace failures leave the other repository free to update.
 for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'diverged', 'removed-upstream', 'fetch-failure']) {
   test(`partial failure: ${role} ${state} is preserved while the other repository updates`, async t => {
     const f = await setup(t), unsafe = f[role], other = role === 'core' ? f.workspace : f.core;
@@ -56,9 +57,13 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     if (state === 'untracked') await fs.writeFile(path.join(unsafe.checkout, 'new.txt'), 'local\n');
     if (state === 'detached') git(unsafe.checkout, 'checkout', '-q', '--detach');
     if (state === 'removed-upstream') {
-      git(unsafe.checkout, 'branch', '-m', 'develop');
-      git(unsafe.checkout, 'config', 'branch.develop.merge', 'refs/heads/develop');
-      git(unsafe.checkout, 'update-ref', 'refs/remotes/origin/develop', unsafe.head());
+      git(unsafe.checkout, 'push', '-q', 'origin', 'HEAD:feature/room-defaults');
+      git(unsafe.checkout, 'switch', '-q', '--track', 'origin/feature/room-defaults');
+      git(unsafe.checkout, 'push', '-q', 'origin', '--delete', 'feature/room-defaults');
+      if (role === 'workspace') {
+        await fs.writeFile(path.join(unsafe.checkout, 'shared.txt'), 'Unpublished room defaults\n');
+        git(unsafe.checkout, 'commit', '-qam', 'Keep local room defaults');
+      }
     }
     const before = await snapshot(unsafe.checkout);
     const runner: GitRunner = (args, cwd, opts) => state === 'fetch-failure' && cwd === unsafe.checkout && args[0] === 'fetch'
@@ -70,7 +75,8 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     assert.match(bad.error!, /retry.*Update/); assert.equal(good.state, 'updated'); assert.equal(good.to, nextOther);
     assert.equal(f.rebuilds.length, role === 'workspace' ? 1 : 0, 'only core-owned builds can continue through workspace refusal');
     assert.equal(good.pending, role === 'core', 'completed core follow-up clears its own marker');
-    if (state === 'removed-upstream') assert.match(bad.error!, /removed.*switch safely to main tracking origin\/main/);
+    if (state === 'removed-upstream' && role === 'core') assert.match(bad.error!, /removed.*switch safely to main tracking origin\/main/);
+    if (state === 'removed-upstream' && role === 'workspace') assert.match(bad.error!, /commits not on origin\/main and was left in place/);
     if (state === 'diverged') assert.match(result.summary, /diverged; reconcile .* manually/);
     if (state === 'fetch-failure') assert.match(result.summary, /Could not fetch .* check your connection and remote access/);
     if (state === 'dirty') assert.match(result.summary, /overwrite local work in .*shared\.txt.*preserve or reconcile/);

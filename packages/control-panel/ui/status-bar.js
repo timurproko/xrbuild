@@ -224,7 +224,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   for (const entry of items.values()) paint(entry);
   syncVisible();
   paintMore();
-  let timer = 0, source = null, activation = null;
+  let timer = 0, source = null, activation = null, updateRead = 0;
+  const showUpdate = status => {
+    if (status.devSnapshot) doc.xrbUpdateUnavailable = true;
+    set('update', { needed: !!status.available, reason: updateReason(status) });
+  };
   const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
   const readSession = (route, timeoutMs) => Promise.all([
     read(route, AbortSignal.timeout(timeoutMs)), read('/api/preparing', AbortSignal.timeout(timeoutMs)),
@@ -303,11 +307,18 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
     });
+    event.detail?.addEventListener?.('remote-update', message => {
+      try {
+        const status = JSON.parse(message.data);
+        ++updateRead;
+        showUpdate(status);
+      } catch {}
+    });
   };
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
-    const wasSettling = settling;
+    const wasSettling = settling, readingUpdate = ++updateRead;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
     // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
@@ -317,8 +328,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     }
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
-    if (update?.devSnapshot) doc.xrbUpdateUnavailable = true;
-    if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
+    // A reply captured before a live availability event must not bring back its old offer.
+    if (update && (update.devSnapshot || readingUpdate === updateRead)) showUpdate(update);
     if (wasSettling) { settling = false; syncVisible(); }
   };
   let drawer = null, stopExtensions = null;

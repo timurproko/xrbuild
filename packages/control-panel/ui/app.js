@@ -34,7 +34,7 @@ import { emptySaveState, enqueueEdits, overlayManifest } from './settings-save-s
 import { handBuildReason } from './hand-package-support.js';
 import { handPresetReadiness, handPresetBadge } from './hand-preset-status.js';
 import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from './platform-choice.js';
-import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
+import {requestedNavigation,menuKeyboard,renderNavigationMenu,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from './panel-availability.js';
 import {setRunControlTarget} from './run-control-target.js';
@@ -709,11 +709,6 @@ function setView(view) {
 }
 const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; refreshBuilds(); };
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
-const loadRemoteUpdates = async () => {
-  state.remoteUpdates = await api('GET', '/api/update/available');
-  if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
-  renderUpdate();
-};
 let monitorsRequest = null;
 /** The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now. */
 const loadMonitors = () => {
@@ -768,19 +763,11 @@ const loadPlugins = async () => {
     redrawSettingsCard();
   }
 };
-// Update status of the core and the workspace. It never fetches: "behind" is as of the last fetch, which only Update itself runs.
-const loadUpdate = async () => {
-  // While an update runs its own Git commands, the panel leaves the clones alone; the job's end refreshes the status.
-  if ([...state.jobs.values()].some((job) => job.kind === 'update' && (job.state === 'running' || job.state === 'queued'))) return;
-  state.update = await api('GET', '/api/update').catch(() => null);
-  renderUpdate();
-};
 const loadHost = async () => {
   const wasPending = !!state.host?.componentsNeedRebuild;
   state.host = await api('GET', '/api/host');
   // After a rebuild, package tools are checked again (answers from while it was pending are stale).
   if (wasPending && !state.host.componentsNeedRebuild) state.packageSetup.clear();
-  void loadUpdate();
   // The host's providers change only with a rebuild: refreshed here, after one.
   await loadPlugins();
   activity.logsChanged();
@@ -4826,11 +4813,6 @@ function renderHost() {
   statusBar.set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) || staleNeighbours });
 }
 
-/** Local eligibility stays separate from the cached passive remote indication. */
-function renderUpdate() {
-  renderRemoteUpdate($('#panel-menu'), state.remoteUpdates);
-}
-
 /** Panel server code changed after this process started: the chip and the Restart dot say a restart loads it. */
 function renderPanelFreshness() {
   statusBar.set('restart', { needed: !!state.panel?.outdated, reason: restartReason(state.panel) });
@@ -6031,7 +6013,7 @@ window.addEventListener('xrb-theme-change', () => {
 let navigationTools=[];
 function renderPanelNavigation(){
   renderNavigationMenu($('#panel-menu'),{origin:location.origin,tools:navigationTools,current:state.page,indicators:true});
-  if(state.host)renderHost();if(state.panel)renderPanelFreshness();renderUpdate();
+  if(state.host)renderHost();if(state.panel)renderPanelFreshness();
 }
 renderPanelNavigation();
 
@@ -6358,8 +6340,6 @@ function connect() {
     loadHost().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  // The panel's background check still pushes in an isolated development snapshot; its own answer (devSnapshot) wins.
-  on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
   // The app's Run settings, or a library every app's settings refer to, changed here or in another page.
   on('run-settings-changed', ({ projectId }) => {
@@ -6388,7 +6368,7 @@ function connect() {
  */
 document.xrbPanelResume = async () => {
   connect();
-  await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {}), loadRemoteUpdates().catch(() => {})]);
+  await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {})]);
   await Promise.all([loadProjects(), loadRun()]);
   await Promise.all([loadPackages(), loadHost(), loadPanelFreshness(), loadPlugins(), loadMonitors()]);
   if (state.page === 'plugins' || state.page === 'settings') await loadManagedPlugins();
@@ -6411,7 +6391,6 @@ const pageReady = showPage(initialPage).catch(report);
 void loadNavigation().catch(report);
 const debugDataReady = loadDebug().catch(() => {});
 addEventListener('focus', () => { void loadDebug().catch(() => {}); });
-void loadRemoteUpdates().catch(() => {});
 const projectDataReady = identityReady.then(() => Promise.all([loadProjects(), loadRun()]));
 void projectDataReady.then(async () => {
   // Keep the HTTP/1 connection pool available for interactions rather than launching
@@ -6456,7 +6435,7 @@ if(navigationRequest.maintenance){
   else if(navigationRequest.maintenance==='update')void updateBoth().catch(report);
   else void restartPanel().catch(report);
 }
-setInterval(() => { renderProjects(); loadHost().catch(() => {}); loadPanelFreshness().catch(() => {}); loadRemoteUpdates().catch(() => {}); }, 30000);
+setInterval(() => { renderProjects(); loadHost().catch(() => {}); loadPanelFreshness().catch(() => {}); }, 30000);
 addEventListener('focus', () => loadPanelFreshness().catch(() => {}));
 
 $('#studio-pick').addEventListener('click', () => $('#studio-file').click());
