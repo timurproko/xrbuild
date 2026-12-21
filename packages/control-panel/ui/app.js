@@ -3689,9 +3689,8 @@ function syncNumberSlider(number, value = number.value) {
   if (!slider) return;
   slider.value = value;
   if (slider.hasAttribute('data-cursor-scale-range')) return showCursorPreviewScale(slider.valueAsNumber);
-  const unit = slider.dataset.appSettingRange, text = `${slider.value}${unit}`;
-  slider.parentElement.querySelector('[data-app-setting-value]').textContent = text;
-  if (unit) slider.setAttribute('aria-valuetext', text);
+  const unit = slider.dataset.appSettingRange;
+  if (unit) slider.setAttribute('aria-valuetext', `${slider.value}${unit}`);
 }
 // Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
 function restoreAppSettingsFields(previous, saved) {
