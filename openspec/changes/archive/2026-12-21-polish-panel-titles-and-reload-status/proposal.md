@@ -7,12 +7,13 @@ When Hands is moved above Runtime, expanding the settings card puts Runtime abov
 - Use the first visible section's tab label as the expanded card title and label each later section, including Runtime.
 - Remove the inline Restart badge, keep Reloading... during the swap, and put the existing manual Restart under More when needed.
 - Disable the Hands dialog's Presets icon during its first list request, then enable it once presets are ready unless the app is running.
+- Put Off before Auto in the Render Anti-aliasing menu so the two common choices lead the list.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: Label expanded settings in visual order and separate reload progress from manual maintenance.
+- `control-panel`: Label expanded settings in visual order, separate reload progress from manual maintenance, and order the Anti-aliasing menu.
 - `hands-module`: Keep the app's Hands presets menu closed during its first list request.
 
 ## Impact

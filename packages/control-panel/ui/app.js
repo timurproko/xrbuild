@@ -3559,8 +3559,10 @@ function mouseModel(p) {
     dot: style === 'ring' ? { on: dotOn } : null,
   };
 }
-/** Rendering choices; the runtime's ANTIALIAS_MODES and RENDER_SCALE (rendering-settings.ts) are the source, pinned by a test. */
+/** The full set follows the runtime; the list puts Off and Auto ahead of the mode-specific choices. */
 const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
+const antialiasOrder = mode => mode === 'off' ? 0 : mode === 'auto' ? 1 : 2;
+const ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antialiasOrder(a) - antialiasOrder(b));
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
@@ -3596,7 +3598,7 @@ function renderModel(p) {
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
     matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.', 'Custom');
   const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
-  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
+  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
   const specialScale = renderScale != null && !RENDER_SCALE_CHOICES.includes(renderScale);
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,

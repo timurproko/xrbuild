@@ -14,3 +14,8 @@
 
 - [x] 3.1 Disable the Hands dialog's Presets icon until its first list is available, preserving the run lock and access to Retry if loading fails.
 - [x] 3.2 Cover the disabled icon and the subsequent menu opening in hosted Chrome.
+
+## 4. Render menu order
+
+- [x] 4.1 Show Off first and Auto second in the Anti-aliasing menu, keeping the other options in order and preserving the selected value.
+- [x] 4.2 Cover the displayed Anti-aliasing and Ambient Occlusion options in hosted Chrome.

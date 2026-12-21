@@ -198,3 +198,47 @@ Restart and Quit SHALL refuse while a publication job is queued or running, incl
 - **WHEN** the panel offers Restart in More during an active publication
 - **THEN** the control remains visible but unavailable with a publication-specific reason
 - **AND** when the last active publication ends, normal Restart and Quit behavior resumes
+
+### Requirement: Apps choose their rendering in Settings
+
+The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, High, or Custom state) and Ambient Occlusion (Off, Half, Full) in Render for non-headset apps. It SHALL preserve unset legacy defaults and explicit choices until changed, and carry the selected settings to runs, packages and publications. The Anti-aliasing menu SHALL list Off first and Auto second, followed by MSAA 2x, MSAA 4x, MSAA 8x, FXAA and SMAA in that order. Run-scoped changes SHALL be temporary.
+
+#### Scenario: A choice reaches the next run
+
+- **GIVEN** the user chose FXAA and 150% for an app
+- **WHEN** the app runs in a browser or on the desktop, or is packaged
+- **THEN** the run or package uses FXAA at render scale 1.5
+
+#### Scenario: Defaults are not stored
+
+- **GIVEN** the app has no explicit quality preset or ambient occlusion override and its own Anti-aliasing is Auto and its Render scale is 100%
+- **WHEN** the user returns Anti-aliasing and Render scale to those inherited values
+- **THEN** the manifest keeps no user rendering override
+- **AND** a later change to the app's settings appears without a panel edit
+
+#### Scenario: Quality and ambient occlusion round trip
+
+- **WHEN** the user saves High and explicitly selects Off in an idle app's Render settings
+- **THEN** reloading the panel shows Custom and Off, and the next run, package or publication carries High's profile and the Off override without treating Off as unset
+
+#### Scenario: An explicit scale can override the preset
+
+- **WHEN** the user chooses 100% in a preset with a different scale
+- **THEN** the manifest persists the explicit scale and the setting stays at 100% after reload
+
+#### Scenario: Live edits do not persist
+
+- **GIVEN** an authorized run has saved rendering choices
+- **WHEN** the user changes Quality or Ambient Occlusion during the run, then stops it
+- **THEN** the running view receives the temporary change, the manifest and published or packaged output remain unchanged, and the next run uses the saved choices
+
+#### Scenario: Invalid fields are rejected
+
+- **WHEN** an idle save or live update submits an unknown quality or ambient occlusion value
+- **THEN** the panel reports the invalid field and keeps the existing choices
+
+#### Scenario: Off and Auto lead the Anti-aliasing list
+
+- **WHEN** a person opens Anti-aliasing in Render
+- **THEN** Off and Auto are the first two options without changing the current selection
+- **AND** Ambient Occlusion still offers Off, Half and Full
