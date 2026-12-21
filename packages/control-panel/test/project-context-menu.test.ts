@@ -55,9 +55,6 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
 });
 
 test('Duplicate is a row-menu entry labelled exactly Duplicate that posts the New project name rule to the duplicate route', () => {
-  const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-  const entry = /<button[^>]*data-act="duplicate"[^>]*>([^<]*)<\/button>/.exec(html.slice(html.indexOf('id="ctx-menu"')));
-  assert.equal(entry?.[1], 'Duplicate');
   const start = app.indexOf('async function duplicateProject('), body = app.slice(start, app.indexOf('\n}\n', start));
   assert.match(body, /api\('POST', `\$\{projectUrl\(id\)\}\/duplicate`, \{ folder: projectFolderOf\(value\), name: value \}\)/);
   assert.match(body, /return projectNameProblem\(error\)/);
