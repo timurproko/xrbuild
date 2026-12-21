@@ -196,7 +196,7 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 
 ### Requirement: Apps choose how large their 3D scene is drawn
 
-The runtime SHALL expose an Upscale choice (Off, 75%, 67% or 50% of each eye's output, default Off) and an Upscaler type (Linear, default Linear) as `runtime.rendering.upscale` and `runtime.rendering.upscaler`, resolved like the other rendering fields from launch parameters `app-upscale` and `app-upscaler`, then the baked page settings, then `RuntimeOptions.rendering`. The per-eye 3D scene size SHALL be the per-eye output times Render scale times Upscale, exposed as `runtime.sceneSize` and by the `upscaledSceneSize` helper; Upscale does not change the output or Render scale. An app that applies Upscale itself SHALL declare `rendering: { upscale: 'app' }`. The runtime SHALL report to a managed panel whether this run applies Upscale (`runtime`, `app` or `unused`) and which Upscaler types that route runs; a run that reports nothing is unused. The runtime SHALL log one console line per change of effective scene size, naming the type, and the Debug Renderer topic SHALL report the scene width and height.
+The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
 
 #### Scenario: Apps read the scene size
 
@@ -204,11 +204,27 @@ The runtime SHALL expose an Upscale choice (Off, 75%, 67% or 50% of each eye's o
 - **WHEN** it reads `runtime.sceneSize`
 - **THEN** it gets 1920x1080
 
+#### Scenario: Upscale resolves like the other rendering fields
+
+- **WHEN** Upscale is set by the launch parameters `app-upscale` and `app-upscaler`, the baked page settings or `RuntimeOptions.rendering`
+- **THEN** the first valid source in that order wins, and `runtime.sceneSize` and the `upscaledSceneSize` helper give the scene size
+
+#### Scenario: An app applies Upscale itself
+
+- **GIVEN** an app that declares `rendering: { upscale: 'app' }`
+- **WHEN** it runs under a managed panel
+- **THEN** its baseline report says the app applies Upscale and which Upscaler types it runs
+
 #### Scenario: Nobody applies Upscale
 
 - **GIVEN** a run with Upscale 50% whose app declares nothing
 - **WHEN** the run reports its baseline
 - **THEN** the report says Upscale is unused and the scene size equals the eye size
+
+#### Scenario: The Debug renderer topic shows the scene size
+
+- **WHEN** a client watches the Debug Renderer topic
+- **THEN** it receives the scene width and height beside the eye size
 
 #### Scenario: A change of scene size is logged
 

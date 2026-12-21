@@ -3477,7 +3477,22 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 
 ### Requirement: Apps choose Upscale in Render
 
-The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, the only type now, default Linear) after Render scale for non-Headset apps. Upscaler SHALL follow Upscale and be disabled while Upscale is Off, and an Upscaler type that the running app does not report as runnable SHALL be disabled. Both SHALL be saved as `rendering.upscale` and `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated with the other rendering fields, carried to runs as `app-upscale` and `app-upscaler`, stamped into built pages as `__APP_RENDERING__`, served live by `/api/app-rendering`, and stored in a Run preset's render group. They SHALL NOT be part of the Low, Medium and High presets. During a run they SHALL change that run only and offer Clear override. While an app runs and its baseline report says Upscale is unused, or reports nothing, the panel SHALL show "Not used by this app".
+The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, default Linear) after Render scale for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Upscaler SHALL be disabled while Upscale is Off.
+
+#### Scenario: Both fields follow the other Render routes
+
+- **WHEN** Upscale or Upscaler is chosen
+- **THEN** it is saved as `rendering.upscale` or `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated, carried as `app-upscale` and `app-upscaler`, stamped as `__APP_RENDERING__`, served by `/api/app-rendering` and stored in a Run preset's render group
+
+#### Scenario: Run changes are temporary
+
+- **WHEN** the user changes either field during a run
+- **THEN** only that run changes, Clear override is offered, and nothing is saved
+
+#### Scenario: Upscaler types the app cannot run
+
+- **GIVEN** a running app whose baseline report lists the Upscaler types it runs
+- **THEN** a type outside that list is disabled
 
 #### Scenario: Upscale round trip
 
