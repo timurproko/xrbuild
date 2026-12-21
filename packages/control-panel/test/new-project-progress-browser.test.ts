@@ -30,10 +30,15 @@ test('New project shows progress on its confirmation while the request is pendin
       const close = document.querySelector('#ask-close');
       return [error.className, error.hidden, close.className, close.getAttribute('aria-label'), close.dataset.appIcon, close.hidden];
     })()`), ['xrb-help field-error', true, 'xrb-dialog-close xrb-dialog-close-corner', 'Close', 'close', true]);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('#ask-input').getAttribute('aria-invalid') === 'true'`);
+    assert.deepEqual(await evaluate(`[document.querySelector('#ask-input-error').textContent, document.querySelector('#ask-input-error').hidden, document.activeElement.id]`), ['Enter a project name.', false, 'ask-input'], 'an empty project name shows and focuses its validation error');
     let pausedRequest = '';
     const stopListening = on<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => { pausedRequest = requestId; });
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects/new', requestStage: 'Request' }] });
-    await evaluate(`(() => { const input = document.querySelector('#ask-input'); input.value = 'Sample project'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#ask-ok').click(); })()`);
+    await evaluate(`(() => { const input = document.querySelector('#ask-input'); input.value = 'Sample project'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    assert.deepEqual(await evaluate(`[document.querySelector('#ask-input').hasAttribute('aria-invalid'), document.querySelector('#ask-input-error').hidden, document.querySelector('#ask-input-hint').hidden]`), [false, true, false], 'editing clears the validation error and restores the hint');
+    await evaluate(`document.querySelector('#ask-ok').click()`);
     for (let i = 0; i < 100 && !pausedRequest; i++) await sleep(50);
     assert.ok(pausedRequest, 'the real creation request is pending');
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled]`), ['Creating…', 'true', true]);
