@@ -20,7 +20,8 @@ test('Run and Build show the same platform slot, survive reload, fall back witho
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`); };
     const selectedPlatform = `document.querySelector('#settings .platform-options [aria-pressed="true"]')?.textContent.trim()`;
     const saved = async () => { const m = (await f.get()).manifest; return `${m.target ?? 'host'}:${m.platform ?? ''}`; };
-    const settled = `!document.querySelector('#settings [aria-busy="true"]')`;
+    /** The app's Run platform as the panel keeps it, for this page and any other. */
+    const slot = async () => (await client.view('launcher')).platform;
     const open = async () => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
@@ -35,29 +36,32 @@ test('Run and Build show the same platform slot, survive reload, fall back witho
       assert.equal(await evaluate(selectedPlatform), shown, `${name} shows the synced platform from the first frame`);
       return shown as string;
     };
-    const choose = async (label: string) => {
+    /**
+     * Press a platform: it shows at once, and the press is done once the panel holds `saves`, the shared slot and the app's
+     * build target. The page saves in the background, the slot and then for Build the manifest, and on a loaded CI runner
+     * one of those requests alone has taken over a second, so no fixed wait covers it; the platform buttons show no busy state.
+     */
+    const choose = async (label: string, saves: string, message: string) => {
       const button = `[...document.querySelectorAll('#settings .platform-options [data-choice]')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
       await until(`!!${button}`, `${label} is offered`);
       await evaluate(`${button}.click()`);
       assert.equal(await evaluate(selectedPlatform), label, `${label} is selected at once`);
-      await sleep(600); await until(settled);
+      let holds = '';
+      for (let i = 0; i < 100 && (holds = `${await slot()} ${await saved()}`) !== saves; i++) await sleep(50);
+      assert.equal(holds, saves, message);
     };
-    /** The app's Run platform as the panel keeps it, for this page and any other. */
-    const slot = async () => (await client.view('launcher')).platform;
 
     await open();
     await surface('display');
-    await choose('Headset');
+    await choose('Headset', 'headset host:', 'a press on Run saves the slot and changes what the app runs on, not what it is built for');
     assert.equal(await surface('build'), 'Headset', 'Run=Headset -> Build shows Headset');
-    assert.equal(await slot(), 'headset');
-    assert.equal(await saved(), 'host:', 'a press on Run changes what the app runs on, not what it is built for');
-    await choose('Station');
+    await choose('Station', 'browser host:station', 'a press on Build saves the slot and is the app\'s build target too');
     assert.equal(await surface('display'), 'Browser', 'Build=Station -> Run shows Browser');
-    assert.equal(await saved(), 'host:station', 'a press on Build is the app\'s build target too, and opening Run keeps it');
+    assert.equal(await saved(), 'host:station', 'opening Run keeps the build target');
     assert.equal(await surface('build'), 'Station', 'and back on Build, Station');
-    await choose('Desktop');
+    await choose('Desktop', 'desktop host:', 'a press on Build saves Desktop as the slot and the build target');
     assert.equal(await surface('display'), 'Desktop', 'Build=Desktop -> Run shows Desktop');
-    await choose('Browser');
+    await choose('Browser', 'browser host:', 'a press on Run saves the Browser slot and keeps the build target');
     assert.equal(await surface('build'), 'Station', 'Run=Browser -> Build shows Station');
     assert.equal(await saved(), 'host:', 'shown, not saved: only a press saves a platform');
 
@@ -78,7 +82,7 @@ test('Run and Build show the same platform slot, survive reload, fall back witho
     // Switching surface while a slow platform save runs keeps the chosen slot once both saves settle.
     await open();
     await surface('display');
-    await choose('Desktop');
+    await choose('Desktop', 'desktop host:', 'a press on Run saves the Desktop slot');
     await evaluate(`window.__slow = 1500`);
     await evaluate(`[...document.querySelectorAll('#settings .platform-options [data-choice]')].find(b => b.textContent.trim() === 'Browser').click(); document.querySelector('[data-surface="build"]').click()`);
     assert.equal(await evaluate(selectedPlatform), 'Station', 'Build shows Station while Browser is still saving');
