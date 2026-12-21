@@ -276,7 +276,18 @@ jobs:
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
-      - name: Keep the reordered settings and reload captures
+      - name: Presets icons in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the presets icon checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preset-icons-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/preset-icons
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+      - name: Keep the settings, reload, and Hands presets captures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

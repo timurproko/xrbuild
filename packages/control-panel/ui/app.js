@@ -1988,7 +1988,8 @@ async function openHandsAdjust(presetId, presetName) {
     const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
     const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
     const slot = dialog.querySelector('.hands-adjust-presets');
-    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onError: report, load: listed,
+    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', confirmDelete: true, onError: report, load: listed, waitForInitialLoad: true,
+      disabledReason: () => projectRunning(selected()) ? 'Locked while the app runs' : null,
       mutate: async (operation, args, state) => {
         const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
         if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
@@ -2008,7 +2009,6 @@ async function openHandsAdjust(presetId, presetName) {
       // Reset edits the values like any other edit, so it lands in Custom too.
       reset: async () => { if (document.xrbPanelRestarting) return; await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
     });
-    if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
   // Each skeleton layer's colour is the Hands view's own preference, kept per browser as on the Hands page; the swatch sits in its card's header.
   for (const [slot, rootId] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
