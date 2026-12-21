@@ -32,6 +32,10 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
   onTeardown(t, () => server.close());
+  // A page opens its event stream only after its first reads. Opened as a publication ends, its first read starts the
+  // status refresh and gets the old status; the refresh is announced before the stream connects and the page keeps the
+  // old status. Reads wait for the refresh instead.
+  server.panel.awaitPublicationStatus = true;
   let status: any = { state: 'unpublished', selectedUrl: '' };
   const publishedPages: string[] = [];
   let failNext = false;
