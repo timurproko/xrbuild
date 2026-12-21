@@ -9,6 +9,7 @@ import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, update
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
 import { compactUpdateResult } from './update-result.ts';
+import type { RemoteTip } from './remote-updates.ts';
 
 export interface GitResult { code: number; output: string }
 /** Runs `git <args>` in a folder; streamed lines go to onLine. Injectable so tests can stub `git lfs`. */
@@ -185,9 +186,12 @@ export type UpdateStep = 'check' | 'fetch' | 'lfs' | 'pull' | 'setup' | 'rebuild
 export const STEP_TITLES: Record<UpdateStep, string> = { check: 'Check', fetch: 'Fetch', lfs: 'LFS', pull: 'Pull', setup: 'Dependencies', rebuild: 'Rebuild' };
 
 /** A refusal or failure at one step; the message says what happened and what to do. */
+type RecoveryBlock = 'uncommitted-work' | 'local-commits';
+
 export class UpdateError extends Error {
   fetched = false;
   defaultBranch: string | null = null;
+  recoveryBlock?: RecoveryBlock;
   readonly step: UpdateStep;
   /** Full repository-relative paths, separate from the compact failure message. */
   readonly blockingFiles?: string[];
@@ -216,6 +220,8 @@ export interface RepoOutcome {
   marker: string | null;
   retained?: string[];
   blockingFiles?: string[];
+  recoveryBlock?: RecoveryBlock;
+  verifiedTip?: RemoteTip;
 }
 
 export interface UpdateResult {
@@ -303,6 +309,7 @@ export interface FastForwardResult {
   before: string;
   defaultBranch: string;
   fetched: true;
+  verifiedTip: RemoteTip;
   /** Where the repository was before this update, or before the unfinished update it resumes. */
   from: string;
   to: string;
@@ -328,10 +335,10 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const quiet = (args: string[]) => readOnly(git)(args, dir);
   const out = (line: string) => ctx.line(redactRemote(line));
   const loud = (args: string[], env?: NodeJS.ProcessEnv, onLine: (line: string) => void = out) => { ctx.line(`> git ${args.join(' ')}`); return git(args, dir, { onLine, env }); };
-  const checked = async (args: string[], at: UpdateStep = 'check') => {
-    const result = await quiet(args);
+  const checked = async (args: string[], at: UpdateStep = 'check', raw = false) => {
+    const result = await readOnly(git)(args, dir, { raw });
     if (result.code !== 0) throw fail(at, `Git could not inspect ${args[0]}; check git status and retry Update.`);
-    return result.output.trim();
+    return raw ? result.output : result.output.trim();
   };
   const head = async () => {
     const sha = await checked(['rev-parse', '--verify', 'HEAD^{commit}']);
@@ -346,7 +353,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (!await samePath(top.output.trim(), dir)) throw fail('check', 'This is not an independent clone; select its checkout root before retrying Update.');
   const attemptBefore = await head();
   let retained = await resumeProtectedCheckout(dir, git, out);
-  const before = await head();
+  const sourceStart = await head();
+  let before = sourceStart;
   const marker = await markerPath(dir, readOnly(git), options.marker);
   if (!marker) throw fail('check', 'Cannot locate the update marker; check Git permissions and retry Update.');
   const pending = await readMarker(marker);
@@ -371,24 +379,116 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const target = await checked(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], 'fetch');
   if (!/^[0-9a-f]{40,64}$/.test(target)) throw fail('fetch', 'Cannot read the fetched commit; inspect the checkout and retry Update.');
   fresh = true;
+  const checkedMs = Date.now();
 
-  const branch = firstLine((await quiet(['symbolic-ref', '-q', '--short', 'HEAD'])).output);
+  const defaultRef = `refs/heads/${defaultBranch}`;
+  const readBranch = async () => {
+    const ref = await quiet(['symbolic-ref', '-q', 'HEAD']);
+    return ref.code === 0 && ref.output.trim().startsWith('refs/heads/') ? ref.output.trim().slice('refs/heads/'.length) : '';
+  };
+  let branch = await readBranch();
   const recovery = `preserve local work, switch safely to ${defaultBranch} tracking origin/${defaultBranch}, then retry Update.`;
   if (!branch) throw fail('check', `Detached HEAD; ${recovery}`);
-  const remote = firstLine((await quiet(['config', '--get', `branch.${branch}.remote`])).output);
-  const merge = firstLine((await quiet(['config', '--get', `branch.${branch}.merge`])).output);
-  if (branch !== defaultBranch || remote !== 'origin' || merge !== `refs/heads/${defaultBranch}`)
-    throw fail('check', `Branch ${branch} has a missing, removed or non-default upstream; ${recovery}`);
+  const hasDefaultTracking = async (name: string) => {
+    const remote = await quiet(['config', '--get', `branch.${name}.remote`]);
+    const merge = await quiet(['config', '--get-all', `branch.${name}.merge`]);
+    if (![remote.code, merge.code].every(code => code === 0 || code === 1))
+      throw fail('check', 'Cannot inspect branch tracking; check Git configuration and retry Update.');
+    return remote.code === 0 && merge.code === 0 && remote.output.trim() === 'origin' && merge.output.trim() === defaultRef;
+  };
   const ensureUnchanged = async () => {
-    const currentBranch = await quiet(['symbolic-ref', '-q', '--short', 'HEAD']);
-    if (currentBranch.code !== 0 || currentBranch.output.trim() !== branch || await head() !== before)
+    if (await readBranch() !== branch || await head() !== before)
       throw fail('check', 'HEAD changed during Update; finish other Git work and retry Update.');
-    for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+    for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START']) {
       const file = await checked(['rev-parse', '--git-path', state]);
-      if (await fs.stat(path.resolve(dir, file)).then(() => true, () => false))
-        throw fail('check', 'A merge, rebase or cherry-pick is in progress; finish or abort it yourself before retrying Update.');
+      const exists = await fs.lstat(path.resolve(dir, file)).then(() => true, error => {
+        if (error.code === 'ENOENT') return false;
+        throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
+      });
+      if (exists) throw fail('check', 'Another Git operation is in progress; finish or abort it yourself before retrying Update.');
     }
   };
+  const downloaded = new Set<string>();
+  const prepareLfs = async (commit: string) => {
+    if (downloaded.has(commit)) return;
+    // Optional LFS still must not silently check out pointers from a commit that tracks LFS files.
+    const attributes = await quiet(['grep', '-l', 'filter=lfs', commit, '--', '.gitattributes', '**/.gitattributes']);
+    if (attributes.code !== 0 && attributes.code !== 1) throw fail('lfs', 'Cannot inspect LFS attributes; check the fetched tree and retry Update.');
+    if (options.lfs === 'required' || attributes.output.trim()) {
+      if ((await quiet(['lfs', 'version'])).code !== 0) throw fail('lfs', 'Git LFS is required; install it and retry Update.');
+      step('lfs');
+      // Git LFS shows no progress when its output is not a terminal unless forced.
+      const lfs = await loud(['lfs', 'fetch', 'origin', commit], { GIT_LFS_FORCE_PROGRESS: '1' }, lfsProgressFilter(out));
+      if (lfs.code !== 0) throw fail('lfs', 'Could not download LFS files; check LFS remote access and retry Update.');
+    }
+    downloaded.add(commit);
+  };
+  let marked = !!pending;
+  const markSourceChange = async () => {
+    // A branch switch can change sources before the fast-forward begins.
+    if (!marked) await fs.writeFile(marker, `${JSON.stringify({ from: sourceStart })}\n`);
+    marked = true;
+  };
+  const discardUnusedMarker = async () => {
+    if (marked && !pending && await head() === sourceStart) await fs.rm(marker, { force: true });
+  };
+
+  await ensureUnchanged();
+  if (branch !== defaultBranch || !await hasDefaultTracking(branch)) {
+    if (options.role !== 'workspace') throw fail('check', `Branch ${branch} has a missing, removed or non-default upstream; ${recovery}`);
+    const keep = (kind: RecoveryBlock, message: string) => Object.assign(fail('check', message), { recoveryBlock: kind });
+    const ensureClean = async () => {
+      if (await checked(['status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none']))
+        throw keep('uncommitted-work', `Branch ${branch} has uncommitted changes and was left in place; ${recovery}`);
+      // Git status cannot prove that paths marked assume-unchanged or skip-worktree are clean.
+      if ((await checked(['ls-files', '-v', '-z'], 'check', true)).split('\0').some(entry => /^[a-zS] /.test(entry)))
+        throw fail('check', `Git is hiding some tracked paths from status; ${recovery}`);
+    };
+    const requireContained = async (commit: string, name: string) => {
+      const ancestry = await quiet(['merge-base', '--is-ancestor', commit, target]);
+      if (ancestry.code === 1) throw keep('local-commits', `Branch ${name} contains commits not on origin/${defaultBranch} and was left in place; ${recovery}`);
+      if (ancestry.code !== 0) throw fail('check', `Cannot prove that branch ${name} is included in origin/${defaultBranch}; ${recovery}`);
+    };
+    const readDefault = async () => (await checked(['for-each-ref', '--format=%(objectname) %(refname)', defaultRef]))
+      .split('\n').find(line => line.endsWith(` ${defaultRef}`))?.split(' ')[0];
+    await ensureClean();
+    await requireContained(before, branch);
+    const localDefault = await readDefault();
+    const switchTarget = localDefault ?? before;
+    if (switchTarget !== before) {
+      await requireContained(switchTarget, defaultBranch);
+      const changed = await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, switchTarget], 'check', true);
+      if (changed.split('\0').some(keptWorkspacePath))
+        throw fail('check', `Switching to ${defaultBranch} would change protected workspace files; ${recovery}`);
+    }
+    // Check and download both trees before a switch changes what the panel is serving.
+    if (target !== switchTarget) await prepareLfs(target);
+    if (switchTarget !== before) await prepareLfs(switchTarget);
+    await ensureUnchanged();
+    await ensureClean();
+    if (await readDefault() !== localDefault) throw fail('check', `Branch ${defaultBranch} changed during Update; ${recovery}`);
+    if (branch !== defaultBranch) {
+      const fromBranch = branch;
+      if (switchTarget !== before) await markSourceChange();
+      const args = ['switch', '--no-guess', '--no-overwrite-ignore', '--no-recurse-submodules'];
+      const switched = await loud(localDefault ? [...args, '--', defaultBranch] : [...args, '--no-track', '-c', defaultBranch, before]);
+      if (switched.code !== 0) {
+        await discardUnusedMarker();
+        throw fail('check', `Could not switch from ${fromBranch} to ${defaultBranch} without disturbing local work; ${recovery}`);
+      }
+      branch = defaultBranch; before = switchTarget;
+      ctx.line(`${prefix}switched from ${fromBranch} to ${defaultBranch} without moving the original branch.`);
+    }
+    await ensureUnchanged();
+    if (!await hasDefaultTracking(branch)) {
+      // The exact default was fetched even when the configured fetch refspec does not map it.
+      for (const [key, value] of [['remote', 'origin'], ['merge', defaultRef]] as const) {
+        if ((await loud(['config', '--local', '--replace-all', `branch.${branch}.${key}`, value])).code !== 0)
+          throw fail('check', `Could not configure ${defaultBranch} to track origin/${defaultBranch}; ${recovery}`);
+      }
+      ctx.line(`${prefix}${defaultBranch} now tracks origin/${defaultBranch}.`);
+    }
+  }
   await ensureUnchanged();
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${target}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
@@ -397,22 +497,10 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
 
   if (behind > 0) {
-    // Optional LFS still must not silently check out pointers when the fetched core tracks LFS files.
-    const attributes = await quiet(['grep', '-l', 'filter=lfs', target, '--', '.gitattributes', '**/.gitattributes']);
-    if (attributes.code !== 0 && attributes.code !== 1) throw fail('lfs', 'Cannot inspect LFS attributes; check the fetched tree and retry Update.');
-    const lfsNeeded = options.lfs === 'required' || !!attributes.output.trim();
-    if (lfsNeeded && (await quiet(['lfs', 'version'])).code !== 0) throw fail('lfs', 'Git LFS is required; install it and retry Update.');
-    if (lfsNeeded) {
-      step('lfs');
-      // Git LFS shows no progress when its output is not a terminal unless forced.
-      const lfs = await loud(['lfs', 'fetch', 'origin', target], { GIT_LFS_FORCE_PROGRESS: '1' }, lfsProgressFilter(out));
-      if (lfs.code !== 0) throw fail('lfs', 'Could not download LFS files; check LFS remote access and retry Update.');
-    }
-
+    await prepareLfs(target);
     await ensureUnchanged();
     step('pull');
-    // Write before checkout so a crash after advancing HEAD still leaves retryable build work.
-    if (!pending) await fs.writeFile(marker, `${JSON.stringify({ from: before })}\n`);
+    await markSourceChange();
     try {
       const kept = await checkoutFetchedCommit(dir, { git, before, target, branch,
         workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal, ensureUnchanged, line: out });
@@ -422,11 +510,9 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         ctx.line(`${prefix}Update cancelled. Retry Update to resume any interrupted checkout from its recovery journal; local work was not reset.`);
         throw new JobCancelled();
       }
-      if (!pending && await head() === before) {
-        // A checkout journal is independent of the retryable build marker and must remain recoverable.
-        const journal = await markerPath(dir, readOnly(git), 'xrb-update-checkout');
-        if (!journal || !await fs.stat(journal).then(() => true, () => false)) await fs.rm(marker, { force: true });
-      }
+      // A checkout journal is independent of the retryable build marker and must remain recoverable.
+      const journal = await markerPath(dir, readOnly(git), 'xrb-update-checkout');
+      if (!journal || !await fs.stat(journal).then(() => true, () => false)) await discardUnusedMarker();
       if (error instanceof CheckoutRefusal) { if (!error.outputLogged) out(error.output); throw fail('pull', error.message, error.files); }
       throw fail('pull', (error as Error).message);
     }
@@ -440,10 +526,11 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
       && (options.role === 'workspace' || file.toLowerCase() !== 'pnpm-lock.yaml'))])];
   }
   if (retained.length) out(`${prefix}Kept local user data: ${retained.map(file => JSON.stringify(file)).join(', ')}; upstream defaults were not applied. Inspect with git show ${target}:<path> (or git show ${target} -- <path> for deletions); adopt reviewed values through Settings or reconcile the workspace lock through explicit package preparation; copy wanted upstream project content into a separate project.`);
-  const from = pending?.from || before;
+  const from = pending?.from || sourceStart;
   const count = await checked(['rev-list', '--count', `${from}..${to}`]);
   if (!/^\d+$/.test(count)) throw fail('check', 'Cannot read the update range; inspect Git history before retrying Update.');
-  return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, pending: !!pending, marker, retained };
+  const verifiedTip = { available: false, branch: defaultBranch, tip: target, checkedMs };
+  return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, verifiedTip, pending: !!pending, marker, retained };
 }
 
 export interface UpdateStatus { core: RepoStatus; workspace: RepoStatus }
@@ -594,7 +681,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       const moved = await fastForward(target.dir, ctx, { git, role: target.role, lfs: target.role === 'core' ? 'optional' : 'required',
         marker: target.role === 'core' ? CORE_MARKER : WORKSPACE_MARKER, workspaceData: target.roles.includes('workspace') });
       Object.assign(outcome, { state: moved.commits || moved.pending ? 'updated' : 'up-to-date', from: moved.before, to: moved.to,
-        updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch,
+        updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch, verifiedTip: moved.verifiedTip,
         pending: moved.pending || moved.before !== moved.to, marker: moved.marker, retained: moved.retained });
     } catch (e) {
       throwIfJobCancelled(ctx);
@@ -604,6 +691,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       if (e instanceof UpdateError) {
         outcome.fetched = e.fetched; outcome.defaultBranch = e.defaultBranch;
         if (e.blockingFiles) outcome.blockingFiles = e.blockingFiles;
+        if (e.recoveryBlock) outcome.recoveryBlock = e.recoveryBlock;
       }
       ctx.line(outcome.error);
     }

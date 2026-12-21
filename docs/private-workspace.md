@@ -91,13 +91,17 @@ Update uses `origin` explicitly, discovers its advertised default branch (not a 
 Remote changes after that fetch are picked up on the next Update. Cached menu hints are not proof of remote
 currentness: only a successful fresh fetch can produce the job's already-up-to-date result.
 
-The checked-out branch must be the advertised default and track its matching origin branch. A stale local branch
-tracking a deleted upstream is an attention result, not success. Preserve local/unpublished work, safely select the
-reported default branch and configure its matching tracking branch, then retry. Update never switches branches,
-stashes changes, resets, forces refs or reconciles divergence on your behalf. Non-overlapping tracked, staged,
-untracked and deleted source files survive a safe fast-forward; actual source collisions name the first few paths.
-A matching default branch that already contains every fetched commit succeeds regardless of local work. An ahead-only
-branch is ordinary; any note about unpublished commits appears only in the detailed job log.
+Update can recover an independent workspace on a branch with missing, removed or unsuitable upstream tracking. It
+selects the advertised default branch and sets up its matching origin tracking only after checking that the workspace
+has no uncommitted changes and both the current and local default histories are included in the freshly fetched default.
+It leaves the original branch in place. If recovery would change protected data, overwrite an ignored file or disturb
+another Git operation, it refuses; the attention dialog explains what to resolve. The running core still requires a
+correctly tracked default branch. Update never stashes, resets, forces refs or reconciles divergence.
+
+This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
+staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching
+branch that already contains every fetched commit succeeds regardless of local work. Any note about ahead-only commits
+appears only in the detailed job log.
 
 ### Personal files are not source conflicts
 

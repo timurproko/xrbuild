@@ -97,8 +97,21 @@ export class RemoteUpdates {
   checkWhenStarted(force=false):Promise<void> {
     return this.timer ? this.check(force) : Promise.resolve();
   }
+  /** The explicit job has drained passive discovery and proved these tips are already local. */
+  recordApplied(tips: Partial<Pick<RemoteUpdateStatus, 'core' | 'workspace'>>): void {
+    if (this.closed || (!tips.core && !tips.workspace)) return;
+    this.publish(tips.core ?? this.status.core, tips.workspace ?? this.status.workspace);
+  }
+  private publish(core: RemoteTip | null, workspace: RemoteTip | null): void {
+    this.status = { core, workspace, available: !!(core?.available || workspace?.available) };
+    this.changed(this.status);
+  }
   check(force=false):Promise<void> {
-    if(this.closed||this.busy())return Promise.resolve();
+    if (this.closed) return Promise.resolve();
+    if (this.busy()) {
+      if (force) this.due = 0;
+      return Promise.resolve();
+    }
     if(this.work)return this.work;
     if(!force&&Date.now()<this.due)return Promise.resolve();
     this.due=Date.now()+REMOTE_UPDATE_INTERVAL_MS;
@@ -110,9 +123,7 @@ export class RemoteUpdates {
         const workspace=same?core:await discoverRemoteTip(this.workspace,controller.signal,this.git);
         if(controller.signal.aborted)return;
         // An offline failure retains only prior knowledge with its original check time.
-        const next={core:core??this.status.core,workspace:workspace??this.status.workspace,available:false};
-        next.available=!!(next.core?.available||next.workspace?.available);
-        this.status=next;this.changed(next);
+        this.publish(core ?? this.status.core, workspace ?? this.status.workspace);
       } catch { /* Offline, authentication and cancellation are intentionally silent. */ }
       finally {this.controller=null;this.work=null;}
     })();

@@ -282,13 +282,15 @@ and 3D, shows the input provider's camera view and renders app icons.
 **Update** freshly fetches and fast-forwards both the running core checkout and the selected workspace to each
 `origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
 in place. Workspace settings and user projects always stay local, including when upstream changes those paths;
-skipped defaults are reported for explicit adoption. Genuine source collisions, unsafe history or an old removed
-upstream leave that checkout untouched while the other is still attempted; any failure makes the job fail with both
-results. Its compact result has one short line per repository; full revisions and steps stay in View job.
+skipped defaults are reported for explicit adoption. A workspace with unsuitable upstream tracking can return to
+origin's default branch when it has no uncommitted changes or commits outside that branch. When it cannot recover
+safely, the dialog explains why. The other checkout is still attempted, and any failure shows both results.
+The compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.
 A workspace with only unpublished commits has nothing to pull and does not block Update. The panel prepares changed
-public core dependencies, then rebuilds outdated native output. When a successful Update needs new code loaded, the
-panel restarts automatically when idle. **Restart now** explicitly stops a running app; **Later** leaves it running
+public core dependencies, then rebuilds outdated native output. A completed check removes the offer for commits already
+included locally, even before the next background check runs. When a successful Update needs new code loaded, the panel
+restarts automatically when idle. **Restart now** explicitly stops a running app; **Later** leaves it running
 and the panel restarts when it stops, even if you leave the page. A real failure still shows what to fix. See
 [Update and recovery](docs/private-workspace.md#update-and-recovery),
 including the initial manual core update needed when upgrading from the old workspace-only action.
