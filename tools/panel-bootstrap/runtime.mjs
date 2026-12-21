@@ -154,19 +154,32 @@ export function createLog(file, env = process.env) {
     } catch { /* UI retains its own error; diagnostics must not crash the panel. */ }
   }, tail() { try { return fs.readFileSync(file, 'utf8').split('\n').slice(-120).join('\n').slice(-32768); } catch { return ''; } }};
 }
+function readWindowsOwnership(script, refusal, query = execFile) {
+  // Raw subprocess errors can include the command and private paths. Fixed phase markers distinguish a cold shell from a stalled query.
+  const entered = 'XRBuild ownership script entered', completed = 'XRBuild ownership query completed';
+  const command = `[Console]::Error.WriteLine('${entered}'); ${script}; [Console]::Error.WriteLine('${completed}');`;
+  return new Promise((resolve, reject) => query('powershell.exe', ['-NoProfile','-NonInteractive','-Command',command], {windowsHide:true, timeout:10000}, (error, stdout, stderr = '') => {
+    if (!error) return resolve(stdout);
+    const phases = stderr.split(/\r?\n/);
+    const phase = phases.includes(completed) ? 'after query completion' : phases.includes(entered) ? 'during the query' : 'before script entry was reported';
+    const result = error.killed && error.signal === 'SIGTERM' ? 'deadline expired'
+      : Number.isInteger(error.code) ? `exit code ${error.code}`
+      : ['ENOENT', 'EACCES', 'EPERM', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(error.code) ? error.code : 'subprocess failed';
+    reject(new Error(refusal, {cause: new Error(`Windows ownership probe: ${result} ${phase}`)}));
+  }));
+}
+
 // Use the OS listener, never a pid supplied by an HTTP peer. Creation time guards pid reuse.
 export async function portHolder(port, query = execFile) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
   if (process.platform !== 'win32') return null;
   // An ASCII reply avoids loading PowerShell's serialization module and preserves Unicode process names.
   const script = `$ErrorActionPreference='Stop'; ${windowsListenerQuery(port)}if ($ids.Count -eq 1) { try { $p=[Diagnostics.Process]::GetProcessById($ids[0]); if (!$p.HasExited) { $name=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($p.ProcessName + '.exe')); [Console]::WriteLine(('{0}|{1}|{2}' -f $p.Id,$name,$p.StartTime.ToUniversalTime().ToString('o'))) } } catch [ArgumentException] {} }`;
-  return new Promise((resolve, reject) => query('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, (error, stdout) => {
-    if (error) return reject(Error('Cannot identify the program holding the panel port. No process was stopped.'));
-    const match = /^([1-9]\d*)\|([A-Za-z0-9+/]+={0,2})\|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z)$/.exec(stdout.trim());
-    if (!match) return resolve(null);
-    const [, id, encodedName, started] = match, pid = Number(id), name = Buffer.from(encodedName, 'base64').toString('utf8');
-    resolve(Number.isSafeInteger(pid) && Number.isFinite(Date.parse(started)) && Buffer.from(name).toString('base64') === encodedName ? {pid, name, started} : null);
-  }));
+  const stdout = await readWindowsOwnership(script, 'Cannot identify the program holding the panel port. No process was stopped.', query);
+  const match = /^([1-9]\d*)\|([A-Za-z0-9+/]+={0,2})\|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z)$/.exec(stdout.trim());
+  if (!match) return null;
+  const [, id, encodedName, started] = match, pid = Number(id), name = Buffer.from(encodedName, 'base64').toString('utf8');
+  return Number.isSafeInteger(pid) && Number.isFinite(Date.parse(started)) && Buffer.from(name).toString('base64') === encodedName ? {pid, name, started} : null;
 }
 export async function probePanel(target, root, timeout = 1500, holder = portHolder) {
   const identity = await new Promise(resolve => {
@@ -248,7 +261,8 @@ export async function coreInUse(root) {
   if (process.platform === 'win32') {
     const quote = v => `'${v.replace(/'/g,"''")}'`;
     const script = `$ErrorActionPreference='Stop'; $found=Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.Contains(${quote(server)}) -or $_.CommandLine.Contains(${quote(worker)}) -or $_.CommandLine.Contains(${quote(child)})) }; if ($found) { 'busy' } else { 'free' }`;
-    return new Promise((resolve,reject)=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:10000},(error,stdout)=>error?reject(Error('Cannot verify whether this core is in use; automatic repair is blocked.')):resolve(stdout.trim() === 'busy')));
+    const stdout = await readWindowsOwnership(script, 'Cannot verify whether this core is in use; automatic repair is blocked.');
+    return stdout.trim() === 'busy';
   }
   try {
     for (const pid of fs.readdirSync('/proc').filter(p=>/^\d+$/.test(p))) {

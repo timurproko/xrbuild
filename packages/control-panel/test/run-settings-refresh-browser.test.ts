@@ -7,6 +7,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
 test('Build uses the fresh receipt on the first press after a passive read fails', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -21,6 +22,8 @@ test('Build uses the fresh receipt on the first press after a passive read fails
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
+  const id = 'receipt-refresh', client = runSettingsClient(server.url);
+  const previous = (await client.view(id)).receipt.revision;
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string, label: string) => {
       for (let i = 0; i < 120; i++) { if (await evaluate(condition)) return; await sleep(40); }
@@ -30,35 +33,33 @@ test('Build uses the fresh receipt on the first press after a passive read fails
     await evaluate(`[...document.querySelectorAll('nav button')].find(b=>b.textContent.trim()==='Receipt refresh').click();
       document.querySelector('[data-surface="build"]').click()`);
     const build = `document.querySelector('#act-package')`;
-    await until(`${build}?.disabled===false`, 'Build is ready');
-    const fresh = 'fresh-after-rejection';
-    const response = await fetch(new URL('/api/projects/receipt-refresh/portable-run', server.url));
-    assert.equal(response.status, 200);
-    const currentView = await response.json();
+    await until(`${build}?.disabled===false && ${runSettingsRead(id)}`, 'Build has the selected app’s saved Run settings');
     await evaluate(`{
-      const realFetch=window.fetch;
-      window.receiptReads=0; window.buildReceipts=[];
-      document.xrbConsole.events.addEventListener('run-settings-changed',()=>{window.refreshAnnounced=true;});
-      window.fetch=async (url,init)=>{
-        const route=new URL(url,location.href).pathname;
-        if(route.endsWith('/portable-run')&&init?.method==='GET') {
-          if(++receiptReads===1)return new Promise((_,reject)=>{window.failPassiveRead=()=>reject(new Error('older passive read failed'));});
-          return Response.json(${JSON.stringify({ ...currentView, receipt: { ...currentView.receipt, revision: fresh } })});
+      const realFetch = window.fetch.bind(window);
+      window.receiptReads = 0; window.buildReceipts = [];
+      document.xrbConsole.events.addEventListener('run-settings-changed', event => {
+        if (JSON.parse(event.data).projectId === ${JSON.stringify(id)}) window.refreshAnnounced = true;
+      });
+      window.fetch = async (url, init) => {
+        const route = new URL(url, location.href).pathname;
+        if (route === '/api/projects/receipt-refresh/portable-run' && init?.method === 'GET' && ++receiptReads === 1) {
+          return new Promise((_, reject) => { window.failPassiveRead = () => reject(new Error('older passive read failed')); });
         }
-        if(route.endsWith('/package')&&init?.method==='POST'){
+        if (route === '/api/projects/receipt-refresh/package' && init?.method === 'POST') {
           buildReceipts.push(JSON.parse(init.body).receipt.revision);
-          return Response.json({error:'Build captured by fixture'},{status:400});
+          return Response.json({ error: 'Build captured by fixture' }, { status: 400 });
         }
-        return realFetch(url,init);
+        return realFetch(url, init);
       };
     }`);
     server.hub.send('hands-changed', {});
-    await until(`!!window.failPassiveRead`, 'a passive Run settings GET is held');
-    server.hub.send('run-settings-changed', {});
-    await until(`window.refreshAnnounced===true`, 'the receipt refresh is announced while the read is held');
+    await until(`!!window.failPassiveRead`, 'a passive GET for this app is held');
+    const { receipt } = await client.choose(id, { general: { perspective: false } });
+    assert.notEqual(receipt.revision, previous, 'a saved Run change invalidates the first receipt');
+    await until(`window.refreshAnnounced===true`, 'the server announces the edit while the passive read is held');
     await evaluate(`window.failPassiveRead(); ${build}.click()`);
     await until(`window.buildReceipts.length===1`, 'one press sends a Build request');
-    assert.deepEqual(await evaluate('window.buildReceipts'), [fresh]);
+    assert.deepEqual(await evaluate('window.buildReceipts'), [receipt.revision], 'Build uses the receipt for the actual saved edit');
     assert.ok(await evaluate('window.receiptReads>=2'), 'a fresh GET replaced the failed one');
   });
 });

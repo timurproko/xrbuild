@@ -62,7 +62,8 @@ test('failed native delivery offers Retry for unchanged persisted values and suc
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await evaluate(editX);
-      await waitFor(evaluate, `/Couldn't apply/.test(document.querySelector('[data-status]').textContent)`);
+      // A prior live-delivery refusal can already be visible while the new edit is still saving.
+      await waitFor(evaluate, `!!document.querySelector('#hands-adjustments-root[data-dirty="false"][data-saving="false"]') && /Couldn't apply/.test(document.querySelector('[data-status]').textContent)`);
       if (process.env.XRB_PROOF_DIR) {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
         await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });

@@ -159,7 +159,7 @@ test('the App card folds to its own section tabs and keeps its tab, fold and ord
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await sleep(200);
     const moved = ['own-sound', 'general', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'App', folded: true, tabs: ['Sound', 'App', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
+    assert.deepEqual(await view(), { title: 'Sound', folded: true, tabs: ['Sound', 'App', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
     assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Application sections'))`), moved);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render'], 'Runtime keeps its order');
   });

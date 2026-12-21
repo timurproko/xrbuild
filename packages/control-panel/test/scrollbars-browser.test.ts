@@ -15,7 +15,7 @@ test('shared scrollbars overlay document, nested, dropdown and modal content wit
   t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1000,height:800,deviceScaleFactor:1,mobile:false});
-    await navigate(`http://127.0.0.1:${port}/`,`document.documentElement.classList.contains('xrb-overlay-scrollbars')&&!!document.querySelector('.xrb-scrollbar-y[aria-controls=nested]')`);
+    await navigate(`http://127.0.0.1:${port}/`,`document.documentElement?.classList.contains('xrb-overlay-scrollbars')&&!!document.querySelector('.xrb-scrollbar-y[aria-controls=nested]')`);
     await send('Page.bringToFront');
     await evaluate(`document.querySelector('main').style.visibility='hidden'`);
     await wait(evaluate,`!document.querySelector('.xrb-scrollbar[aria-controls=nested]')`);

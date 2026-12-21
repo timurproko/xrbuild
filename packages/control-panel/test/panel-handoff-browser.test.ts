@@ -68,9 +68,29 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
   panel.panel.warmRestartEnabled = true;
   const { promise: preparing, resolve: prepare } = Promise.withResolvers<void>();
   panel.panel.onRestart = prepare;
+  const { promise: displayProbeMs, resolve: displayProbeFinished } = Promise.withResolvers<number>();
+  const listMonitors = panel.panel.monitors;
+  panel.panel.monitors = async () => {
+    const started = performance.now();
+    try { return await listMonitors(); }
+    finally { displayProbeFinished(performance.now() - started); }
+  };
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && document.body.hasAttribute('data-panel-loaded')`);
+  await withBrowser(async ({ send, navigate, evaluate }) => {
+    // Hold delivery of the real inventory so this journey cannot pass by finishing the startup reads first.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      document.addEventListener('xrb-events', event => { window.handoffEvents = event.detail; });
+      const fetch = window.fetch.bind(window);
+      window.fetch = (...args) => {
+        const response = fetch(...args);
+        const url = args[0] instanceof Request ? args[0].url : args[0];
+        if (window.releaseDisplayInventory || new URL(url, location.href).pathname !== '/api/monitors') return response;
+        const inventory = new Promise(resolve => { window.releaseDisplayInventory = resolve; });
+        return Promise.all([response, inventory]).then(([result]) => result);
+      };
+    })()` });
+    await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && window.handoffEvents?.readyState === EventSource.OPEN && !!window.releaseDisplayInventory`);
+    assert.equal(await evaluate(`document.body.hasAttribute('data-panel-loaded')`), false, 'display inventory is still pending when Restart is ready');
     await evaluate(`window.__warmRestart = import('/navigation.js').then(m => m.restartPanelInPlace()); 'started';`);
     await preparing;
     const before = await evaluate(`(async () => {
@@ -99,6 +119,8 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
       }; check();
     })`);
     assert.equal(label, RELOADING_LABEL);
+    await evaluate('window.releaseDisplayInventory()');
+    t.diagnostic(`Warm restart accepted new work and transferred before display inventory settled. The native display probe took ${Math.round(await displayProbeMs)} ms.`);
   });
 });
 

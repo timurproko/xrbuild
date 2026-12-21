@@ -182,13 +182,25 @@ test('checked correction drives the same app/Hands pose and the existing raw che
     assert.equal(result.appCorrection.state, 'active', JSON.stringify(result.appCorrection));
     assert.equal(result.visible, true);
     assert.equal(result.hidden, true);
-    assert.deepEqual(result.hands[0].keypoints, result.appHands[0].keypoints);
+    const handsPose: number[][] = result.hands[0].keypoints, appPose: number[][] = result.appHands[0].keypoints;
+    // The independently sampled poses can round differently below display precision. Use the same metre tolerance as the measured correction.
+    const coordinateToleranceM = 1e-12;
+    assert.equal(handsPose.length, appPose.length, 'the poses have the same number of joints');
+    for (const [joint, point] of handsPose.entries()) {
+      assert.equal(point.length, 3, `Hands joint ${joint} is xyz`);
+      assert.equal(appPose[joint].length, 3, `app joint ${joint} is xyz`);
+      for (const [axis, coordinate] of point.entries()) {
+        const expected = appPose[joint][axis];
+        assert.ok(Number.isFinite(coordinate) && Number.isFinite(expected) && Math.abs(coordinate - expected) < coordinateToleranceM,
+          `joint ${joint} axis ${axis}: Hands ${coordinate} m vs app ${expected} m (tolerance ${coordinateToleranceM} m)`);
+      }
+    }
     assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
     const fingertip = result.pair.hands[0];
     const deltaM = fingertip.correctedAdjustedKeypoints[8][0] - fingertip.rawAdjustedKeypoints[8][0];
     const shownDeltaM = result.hands[0].keypoints[8][0] - fingertip.rawAdjustedKeypoints[8][0];
-    assert.ok(Math.abs(deltaM - .012) < 1e-12, `Compared fingertip displacement: ${deltaM} m`);
-    assert.ok(Math.abs(shownDeltaM - .012) < 1e-12, `Displayed fingertip displacement: ${shownDeltaM} m`);
+    assert.ok(Math.abs(deltaM - .012) < coordinateToleranceM, `Compared fingertip displacement: ${deltaM} m`);
+    assert.ok(Math.abs(shownDeltaM - .012) < coordinateToleranceM, `Displayed fingertip displacement: ${shownDeltaM} m`);
     t.diagnostic(`Hands and app correction active; poses match; raw drawing visible then hidden; displayed fingertip displacement: ${shownDeltaM} m.`);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
     assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);

@@ -16,10 +16,8 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
     assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading h2').textContent`), 'Runtime', 'the card is named Runtime');
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#settings-sections > .component-settings-group')).map(g=>g.querySelector('h2')?.textContent ?? null)`), [null, 'Mouse', 'Hands', 'Render'], 'Runtime starts with an unheaded section; Application is separate');
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
-    // Each section's own dropdowns: the Run values in General, no Run preset dropdown anywhere; UI Kit's Theme inside App.
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),
       { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme'] });
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-settings-key="app"] .settings-subgroup h3')).map(h=>h.textContent.trim())`), ['UI Kit'], 'UI Kit is a group inside App, not its own section');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .xrb-help:not(.settings-empty)')`), false);
     await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);

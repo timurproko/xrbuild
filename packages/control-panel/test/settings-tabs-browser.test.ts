@@ -85,13 +85,13 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     assert.equal((await underline('.component-settings-card .settings-section-tabs') as any).shown, true);
     // No empty band: the Runtime tab's first field starts right under the header row.
     assert.ok(await evaluate(`document.querySelector('[data-settings-section="general"] .settings-grid').getBoundingClientRect().top - document.querySelector('.component-settings-card .settings-owner-heading').getBoundingClientRect().bottom`) as number <= 20, 'the first field follows the header row without an empty band');
-    // Application is a labelled sibling, not a tab panel, and remains visible on the Runtime tab.
-    assert.equal(await evaluate(`(() => {
+    // The Settings spec names the Application card for its first visible section, without repeating that heading.
+    assert.deepEqual(await evaluate(`(() => {
       const settings = document.querySelector('.component-settings-card'), app = settings.nextElementSibling;
-      return app.matches('.card.app-settings-card:not([role="tabpanel"])') && app.getBoundingClientRect().top > settings.getBoundingClientRect().bottom
-        && app.querySelector('h2').id === app.getAttribute('aria-labelledby') && !!app.querySelector('[data-settings-library="bundled:ui-kit"] .dropdown-btn').getClientRects().length;
-    })()`), true);
-    assert.equal(await evaluate(`document.querySelector('[data-settings-library="bundled:ui-kit"] h3').textContent.trim()`), 'UI Kit');
+      const heading = document.getElementById(app.getAttribute('aria-labelledby')), kit = app.querySelector('[data-settings-library="bundled:ui-kit"]');
+      return { independent: app.matches('.card.app-settings-card:not([role="tabpanel"])') && app.getBoundingClientRect().top > settings.getBoundingClientRect().bottom,
+        title: heading?.textContent.trim(), themeVisible: kit.querySelector('.dropdown-btn').checkVisibility(), duplicateHeading: !!kit.querySelector('h3') };
+    })()`), { independent: true, title: 'UI Kit', themeVisible: true, duplicateHeading: false });
     // Home, End and wrapping stay within the platform tabs.
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
     for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Runtime'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'Runtime'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {

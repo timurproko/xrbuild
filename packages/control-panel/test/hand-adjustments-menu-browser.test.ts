@@ -58,11 +58,29 @@ test('workspace presets import once, reload all editors, retain their check and 
       // Deleting the preset in use keeps its values: they become Custom.
       await open(); await wait(`!document.querySelector('[data-preset-name="Renamed copy"]') && document.querySelector('.hands-presets-menu [data-preset-custom]')?.getAttribute('aria-checked')==='true'`);
       assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '1.2');
-      await evaluate(`window.heldPresetReads=[];window.realPresetFetch=window.fetch;window.fetch=async (...args)=>{const response=await window.realPresetFetch(...args);if(String(args[0]).includes('/api/hands/correction?presetId=${id}'))await new Promise(resolve=>window.heldPresetReads.push(resolve));return response;};document.querySelector('[data-preset-id="${id}"]').click()`);
+      await evaluate(`(()=>{
+        const fetchPreset = window.fetch;
+        let holding = true;
+        window.heldPresetReads = [];
+        window.releasePresetReads = () => {
+          holding = false;
+          window.fetch = fetchPreset;
+          window.heldPresetReads.splice(0).forEach(release => release());
+        };
+        window.fetch = async (...args) => {
+          const response = await fetchPreset(...args);
+          // A request already awaiting fetch must not join the hold after its last release.
+          if (holding && String(args[0]) === '/api/hands/correction?presetId=${id}') {
+            await new Promise(resolve => window.heldPresetReads.push(resolve));
+          }
+          return response;
+        };
+        document.querySelector('[data-preset-id="${id}"]').click();
+      })()`);
       await wait(`window.heldPresetReads.length>=2`);
       await evaluate(`(async()=>{window.heldPresetReads.splice(0,window.heldPresetReads.length-1).forEach(release=>release());await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);})()`);
       assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), true, 'a preset choice remains busy until the newest editor reload finishes');
-      await evaluate(`window.heldPresetReads.splice(0).forEach(release=>release());window.fetch=window.realPresetFetch`);
+      await evaluate(`window.releasePresetReads()`);
       await wait(`document.querySelector('[data-field="sizeFactor"]')?.value==='1.2' && document.querySelector('[data-field="offsetMm.x"]')?.value==='15'`);
       await open(); await evaluate(`document.querySelector('[data-preset-reset]').click()`);
       await wait(`!document.querySelector('[data-presets-button]').disabled && document.querySelector('[data-field="sizeFactor"]')?.value==='1' && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);

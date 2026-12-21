@@ -17,13 +17,23 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
   assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', headset: undefined }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
-    // Hold every write of the app's Run settings until released, or fail it, so presses land while saves are in flight.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const realFetch=fetch;window.__held=[];window.__fail=false;window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/portable-run')){if(window.__fail)return new Response(JSON.stringify({error:'disk full'}),{status:500,headers:{'content-type':'application/json'}});await new Promise(r=>window.__held.push(r));}return realFetch(...args);};` });
-    const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    // Hold each write before it reaches the panel, so the five presses land before any save can finish.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const realFetch = window.fetch.bind(window);
+      window.__held = []; window.__writeStatuses = []; window.__fail = false;
+      window.fetch = async (...args) => {
+        if (args[1]?.method !== 'PUT' || new URL(args[0], location.href).pathname !== '/api/projects/launcher/portable-run') return realFetch(...args);
+        if (window.__fail) return new Response(JSON.stringify({ error: 'disk full' }), { status: 500, headers: { 'content-type': 'application/json' } });
+        await new Promise(resolve => window.__held.push(resolve));
+        const response = await realFetch(...args);
+        window.__writeStatuses.push(response.status);
+        return response;
+      };
+    })()` });
+    const until = async (expression: string, message = expression) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    await until(`!!document.querySelector('#component-settings #act-headset-handRay') && ${runSettingsRead('launcher')}`);
-    await sleep(100);
+    await until(`!!document.querySelector('#component-settings #act-headset-handRay:enabled') && ${runSettingsRead('launcher')}`);
     const state = () => evaluate(`(()=>{const s=document.querySelector('#act-headset-handRay');return {checked:s.checked,disabled:s.disabled,busy:!!s.closest('[aria-busy="true"]'),chips:document.querySelectorAll('.run-chips, .status-chips [data-run-chip]').length};})()`);
     for (let press = 1; press <= 5; press++) {
       // Each press synchronously, against whatever switch is on screen now.
@@ -32,14 +42,18 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
       assert.deepEqual(await state(), { checked: on, disabled: false, busy: false, chips: 0 }, `press ${press} shows at once, without a chip, while the save is held`);
     }
     assert.equal(await handRay(), undefined, 'nothing is saved yet: the writes are held');
-    await until(`window.__held.length>0`);
-    for (let i = 0; i < 20 && await handRay() !== true || await evaluate(`window.__held.length>0`); i++) { await evaluate(`window.__held.splice(0).forEach(r=>r())`); await sleep(100); }
+    // The next write reaches fetch only after the previous response supplies its new revision.
+    for (let write = 1; write <= 5; write++) {
+      await until(`window.__held.length === 1`, `write ${write} reaches the gate in order`);
+      await evaluate(`window.__held.shift()()`);
+      await until(`window.__writeStatuses.length === ${write}`, `the panel replies to write ${write}`);
+      assert.equal(await evaluate(`window.__writeStatuses[${write - 1}]`), 200, `the panel saves write ${write}`);
+    }
     assert.equal(await handRay(), true, 'five presses end on, as the last press left it');
     assert.equal((await state()).checked, true);
 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#act-headset-handRay')`);
-    await until(runSettingsRead('launcher')); await sleep(100);
-    assert.equal(await evaluate(`document.querySelector('#act-headset-handRay').checked`), true, 'the final state survives a reload');
+    await until(`${runSettingsRead('launcher')} && document.querySelector('#act-headset-handRay:enabled')?.checked === true`, 'the final state survives a reload');
 
     await evaluate(`window.__fail=true;document.querySelector('#act-headset-handRay').click()`);
     assert.equal((await state()).checked, false, 'the press shows at once');

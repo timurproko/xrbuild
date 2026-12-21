@@ -57,11 +57,12 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       ` });
       const until = async (expression: string, tries = 150) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${expression}: ${await evaluate(`document.querySelector('#detail')?.innerText`)}`); };
       const open = async () => {
-        await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+        // Build choices come from plugin discovery, not from the presence of the tab button.
+        await navigate(server.url, `!!document.querySelector('body[data-panel-loaded] [data-surface="build"]:enabled')`);
         if (!await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected') === 'true' && !!document.querySelector('#act-package')`)) {
           await evaluate(`document.querySelector('[data-surface="build"]').click()`);
         }
-        await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
+        await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-choice="webxr:headset"]')`);
         if (!await evaluate(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`)) await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
         await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('#act-package')`);
       };
