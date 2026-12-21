@@ -226,6 +226,8 @@ export function setFieldError(input,message=''){if(!(input instanceof HTMLInputE
 /** Find the same focus target in a rebuilt form, including controls added by the field enhancements. */
 export function fieldFocusSelector(active) {
   if (active.id) return `#${CSS.escape(active.id)}`;
+  // A card's fold chevron has no id or name: its collapse name, one per card, finds it again.
+  if (active.dataset.collapse) return `[data-collapse="${CSS.escape(active.dataset.collapse)}"]`;
   const step = active.dataset.numberStep;
   const field = step ? active.closest('.xrb-number-control')?.querySelector('input[type="number"]')
     : active.type === 'range' && !active.name ? active.closest('.xrb-field-label')?.querySelector('input[type="number"]')
