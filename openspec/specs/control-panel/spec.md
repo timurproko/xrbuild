@@ -3480,6 +3480,45 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 - **THEN** Off and Auto are the first two options without changing the current selection
 - **AND** Ambient Occlusion still offers Off, Half and Full
 
+### Requirement: Apps choose Upscale in Render
+
+The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, default Linear) after Render scale for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Upscaler SHALL be disabled while Upscale is Off.
+
+#### Scenario: Both fields follow the other Render routes
+
+- **WHEN** Upscale or Upscaler is chosen
+- **THEN** it is saved as `rendering.upscale` or `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated, carried as `app-upscale` and `app-upscaler`, stamped as `__APP_RENDERING__`, served by `/api/app-rendering` and stored in a Run preset's render group
+
+#### Scenario: Run changes are temporary
+
+- **WHEN** the user changes either field during a run
+- **THEN** only that run changes, Clear override is offered, and nothing is saved
+
+#### Scenario: Upscaler types the app cannot run
+
+- **GIVEN** a running app whose baseline report lists the Upscaler types it runs
+- **THEN** a type outside that list is disabled
+
+#### Scenario: Upscale round trip
+
+- **WHEN** the user saves Upscale 50% for an idle app and runs it
+- **THEN** the run's launch carries `app-upscale=50`
+
+#### Scenario: Upscaler waits for Upscale
+
+- **WHEN** Upscale is Off
+- **THEN** Upscaler shows Linear disabled
+
+#### Scenario: A run that does not use Upscale says so
+
+- **GIVEN** a running app whose baseline report says Upscale is unused or reports nothing
+- **THEN** Render shows "Not used by this app"
+
+#### Scenario: Invalid values are refused
+
+- **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
+- **THEN** the panel refuses it and keeps the existing choices
+
 ### Requirement: Rebuild refreshes a workspace app's core copies
 
 Rebuild of a workspace app SHALL first bring every copy of the core runtime and component libraries that differs from

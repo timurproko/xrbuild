@@ -112,3 +112,10 @@ test('the Adaptive FPS switch is a desktop value that reaches the host config', 
   const unset = projectPortableValues('desktop', { plugins: { desktop: { fullscreen: true } } }, { general: {} });
   assert.equal('frameGovernor' in unset.manifest.plugins.desktop, false, 'an unset switch leaves the app\'s own value');
 });
+// Intent: a Run preset's render group stores Upscale and Upscaler like the other Render fields.
+test('Run presets accept Upscale and Upscaler and refuse values the runtime would refuse', () => {
+  for (const upscale of ['off', '75', '67', '50']) assert.deepEqual(parsePortableRunValues('browser', { render: { upscale, upscaler: 'linear' } }), { render: { upscale, upscaler: 'linear' } });
+  assert.deepEqual(parsePortableRunValues('desktop', { render: { upscale: 'off' } }), { render: { upscale: 'off' } }, 'an explicit Off survives');
+  for (const bad of [{ upscale: '60' }, { upscale: 50 }, { upscale: 'app' }, { upscale: null }, { upscaler: 'temporal' }, { upscaler: null }]) refused('browser', { render: bad });
+  refused('headset', { render: { upscale: '50' } });
+});

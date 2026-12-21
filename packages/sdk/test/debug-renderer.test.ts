@@ -58,7 +58,7 @@ for (const autoReset of [true, false]) {
     assert.equal(d.length, 1);
     assert.equal(d[0].topic, RENDERER_TOPIC);
     assert.equal(d[0].t, 99);
-    assert.deepEqual(d[0].values, { calls: 200, triangles: 10000, geometries: 12, textures: 5, programs: 3, eyeWidth: 1920, eyeHeight: 1080 });
+    assert.deepEqual(d[0].values, { calls: 200, triangles: 10000, geometries: 12, textures: 5, programs: 3, eyeWidth: 1920, eyeHeight: 1080, sceneWidth: 1920, sceneHeight: 1080 });
     assert.ok(validDebugData(d[0]));
     stereo = false;
     for (let now = 280; now <= 520; now += 20) frame(now);
@@ -70,6 +70,19 @@ for (const autoReset of [true, false]) {
     assert.equal(r.info.autoReset, autoReset);
   });
 }
+
+// Intent: the Debug renderer topic gains the per-eye scene size after Upscale.
+test('core.renderer: reports the scene size beside the eye size once Upscale draws the scene smaller', () => {
+  const { ch, sent } = fakeChannel();
+  const r = stubRenderer(true);
+  const topic = new RendererTopic(ch, { hostNow: () => 0, info: () => r.info, eyeSize: () => ({ width: 3840, height: 2160 }), sceneSize: () => ({ width: 1920, height: 1080 }) });
+  ch.setWatched([RENDERER_TOPIC]);
+  for (let now = 0; now <= 260; now += 20) { topic.beforePass(); r.render(1, 1); topic.pass(); topic.frame(now); }
+  const values = data(sent)[0].values;
+  assert.equal(values.eyeWidth, 3840);
+  assert.equal(values.sceneWidth, 1920);
+  assert.equal(values.sceneHeight, 1080);
+});
 
 test('core.renderer: an app that resets its own counters keeps them; the topic still reports per frame', () => {
   const { ch, sent } = fakeChannel();
