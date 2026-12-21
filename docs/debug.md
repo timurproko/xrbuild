@@ -202,3 +202,8 @@ without inference restores 60 fps. The presenter still runs every vsync. See **D
 The desktop **Runtime → Render → Adaptive FPS** launch choice is saved as `plugins.desktop.frameGovernor`.
 `--frame-governor=off` or `"frameGovernor": false` in the config file also disables pacing. Off requests no timing
 for the governor; opt-in hand timeline capture is unaffected.
+
+While a desktop app runs, use the same switch to compare **On → Off → On** in one scene. Off restores the normal
+60 fps limit, not a guaranteed frame rate. On starts fresh timing windows. The panel waits for the host to report the
+applied setting and limit; a host without live control keeps the switch locked. Stop discards the override, including
+when the original launch choice was Off. The switch does not restart providers or change Render quality.

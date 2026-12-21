@@ -40,6 +40,9 @@ export interface HostStatusLine {
   session?: boolean;
   /** the page is side by side and shown in 3D */
   stereo?: boolean;
+  /** A managed host reports this pair only when it can accept a live override. */
+  frameGovernor?: boolean;
+  pageFpsCap?: number;
   pageFps: number | null;
   frameMs: number | null;
   latencyMs: number | null;
@@ -431,6 +434,7 @@ export function findHosts(): Promise<ForeignHost[]> {
 export class HostRunner extends EventEmitter {
   private host: ChildProcess | null = null;
   private hostClosed: Promise<void> | null = null;
+  private governorPending: ChildProcess | null = null;
   private handReservation: HandAcquisitionReservation | null = null;
   private startEpoch = 0;
   private pauseWork: Promise<void> = Promise.resolve();
@@ -636,7 +640,7 @@ export class HostRunner extends EventEmitter {
         reservation = await this.reserveAcquisition(req.acquisitionHelper, `App ${req.projectId}`);
         current(); this.handReservation = reservation;
       }
-      const args = [...req.hostArgs, '--status=stdout', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
+      const args = [...req.hostArgs, '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
         const devUrl = new URL(await this.startDev(req));
         if (req.panelUrl) {
@@ -679,12 +683,14 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
+      host.stdin!.on('error', error => this.addLog(`[panel] host control pipe: ${error.message}`));
       const child = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
       placement?.begin(this.placementTimeoutMs);
       const onLine = (line: string) => {
+        if (this.host !== child) return;
         const marker = line.indexOf('@delivered ');
         if (marker >= 0) {
           if (marker > 0) this.onHostLine(line.slice(0, marker));
@@ -897,6 +903,41 @@ export class HostRunner extends EventEmitter {
     if (this.s.switchView) await this.send(this.s.channelUrl, !flat);
     this.addLog(`[panel] asked the host for ${flat ? '2D / Orthographic' : '3D / Perspective'}`);
     this.set({ flat });  // projection applies at once; a switchable host's next status line confirms the view
+  }
+
+  /** A write reaching the pipe does not establish that the browser applied the new limit. */
+  async setFrameGovernor(projectId: string, runEpoch: string, enabled: boolean): Promise<HostStatusLine> {
+    const child = this.host, pipe = child?.stdin;
+    const current = () => child === this.host && this.s.phase === 'running' && this.s.projectId === projectId && this.s.capture?.epoch === runEpoch;
+    if (!child || !pipe?.writable || projectId === DEBUG_SESSION_ID || !current() || typeof this.s.status?.frameGovernor !== 'boolean')
+      throw new Error('Adaptive FPS is unavailable for this run');
+    if (this.governorPending === child) throw new Error('An Adaptive FPS change is already pending');
+    if (this.s.status.frameGovernor === enabled) return this.s.status;
+    this.governorPending = child;
+    try {
+      return await new Promise<HostStatusLine>((resolve, reject) => {
+        const finish = (error?: Error, status?: HostStatusLine) => {
+          clearTimeout(timer);
+          this.off('status', reported);
+          this.off('state', changed);
+          pipe.off('error', finish);
+          if (error) reject(error);
+          else resolve(status!);
+        };
+        const changed = () => { if (!current()) finish(new Error('The desktop run ended')); };
+        const reported = (status: HostStatusLine) => {
+          if (!current()) return changed();
+          if (status.frameGovernor === enabled && status.pageFpsCap === 60) finish(undefined, status);
+        };
+        const timer = setTimeout(() => finish(new Error('The host did not confirm Adaptive FPS')), 3000);
+        this.on('status', reported);
+        this.on('state', changed);
+        pipe.once('error', finish);
+        pipe.write(enabled ? '1' : '0');
+      });
+    } finally {
+      if (this.governorPending === child) this.governorPending = null;
+    }
   }
 
   /** Show or hide input debug images during a run without restarting the host. */

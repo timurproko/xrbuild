@@ -228,7 +228,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for the standalone Hands save boundary: raw_hand_publications.h adds an ordered frontier
 // on the existing observer connection, and raw_publication_tests.cpp exercises its ordering and retirement.
 // This does not change prerequisite consumers, setup resources, dependency pins, build recipes or admission checks.
-export const REVIEWED_PREREQUISITE_PRODUCER = '9a6e70fa1c0c120d211b133d50924e832b594280cac60697c70acdd94a7f9132';
+// The managed host reads pacing commands only from its launch pipe, not from prerequisite documents.
+// Governor measurements, status fields and native tests do not alter setup resources, recipes or admission checks.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'fbafab748fd57ab6ac69a5694c9a048b879f21fa39e46e0ceb35013778a3934d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -3,6 +3,9 @@
 // the app's settings and its sections (Sound), then UI Kit; folded first tabs name their cards, and controls retain their values.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
@@ -72,4 +75,70 @@ test('Runtime and Application label their first tabs, omit first-section heading
     assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false]]);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
   });
+});
+
+// The live comparison belongs to one desktop process, never to the saved Run choice or the next launch.
+test('Adaptive FPS follows host confirmation, survives a reload and returns to the saved value at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server, request, local } = await componentSettingsFixture(t, { launcher: { name: 'Viewer', inputs: ['mouse', 'keyboard'] } });
+  server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const runner = server.panel.runner, client = runSettingsClient(server.url);
+  await client.choose('launcher', { general: { frameGovernor: true } });
+  const saved = await client.view('launcher');
+  // Exercise the real child pipe and status parser without requiring a window or a camera in the browser gate.
+  const child = path.join(local, 'desktop.cjs');
+  await fs.writeFile(child, `
+    const report = enabled => console.log('@status ' + JSON.stringify({ frameGovernor: enabled, pageFpsCap: 60, handState: 'off', hands: 0, handsHz: 0 }));
+    if (!process.argv.includes('--governor-control=stdin')) process.exit(1);
+    process.stdin.setEncoding('utf8').on('data', command => {
+      if (command !== '0' && command !== '1') process.exit(2);
+      report(command === '1');
+    });
+    report(true);
+  `);
+  const signal = AbortSignal.timeout(45000);
+  try {
+    await runner.start({ projectId: 'launcher', mode: 'built', projectDir: local, entryDir: local, hostExe: process.execPath, hostArgs: [child] });
+    while (!runner.state().status) await once(runner, 'status', { signal });
+    const { capture, pid } = runner.state(), runEpoch = capture!.epoch;
+    const post = (projectId: string, epoch: string, enabled: unknown) => request('POST', '/api/run/frame-governor', { projectId, runEpoch: epoch, enabled });
+    assert.equal((await post('launcher', runEpoch, 'off')).status, 400);
+    assert.equal((await post('plain', runEpoch, false)).status, 409);
+    assert.equal((await post('launcher', 'retired', false)).status, 409);
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const field = `document.querySelector('#act-frameGovernor')`;
+      const open = async () => {
+        await navigate(`${server.url}?project=launcher`, `!!${field} && ${runSettingsRead('launcher')}`);
+        await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+      };
+      const expectSwitch = async (enabled: boolean, running = true) => {
+        const value = await evaluate(`new Promise(resolve => {
+          const end = performance.now() + 5000;
+          function sample() {
+            const el = ${field};
+            if (el && !el.disabled && el.checked === ${enabled} && el.hasAttribute('data-governor-run') === ${running}) resolve(el.checked);
+            else if (performance.now() > end) resolve(null);
+            else requestAnimationFrame(sample);
+          }
+          sample();
+        })`);
+        assert.equal(value, enabled, 'Render shows the applied value and unlocks the switch');
+      };
+      await open();
+      await expectSwitch(true);
+      for (const enabled of [false, true, false]) {
+        const changed = once(runner, 'status', { signal });
+        await evaluate(`${field}.click()`);
+        await changed;
+        await expectSwitch(enabled);
+        assert.deepEqual([runner.state().pid, runner.state().status?.frameGovernor], [pid, enabled]);
+      }
+      await open();
+      await expectSwitch(false);
+      await runner.stop(500);
+      await expectSwitch(true, false);
+    });
+    assert.equal((await post('launcher', runEpoch, false)).status, 409);
+    const after = await client.view('launcher');
+    assert.deepEqual([after.values, after.workingRevision, after.choice], [saved.values, saved.workingRevision, saved.choice]);
+  } finally { if (runner.busy) await runner.stop(500); }
 });

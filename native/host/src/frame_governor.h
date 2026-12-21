@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -43,6 +44,27 @@ class Governor {
   };
 
  public:
+  bool enabled() const { return enabled_.load(); }
+
+  void setEnabled(bool value) {
+    std::lock_guard lock(mutex_);
+    if (enabled() == value) return;
+    enabled_ = value;
+    // Provider status is edge-triggered and may not be repeated after a live switch.
+    for (auto& [id, source] : sources_) {
+      const bool running = source.running;
+      source = {};
+      source.running = running;
+    }
+    page_ = {-1, 0};
+    trial_.reset();
+    level_ = 0;
+    lastText_.clear();
+    nextSample_ = settleUntil_ = recheckAt_ = 0;
+    recoveredSince_ = -1;
+    resetRetries();
+  }
+
   void running(uint32_t id, bool value) {
     std::lock_guard lock(mutex_);
     auto& s = sources_[id];
@@ -58,7 +80,7 @@ class Governor {
   void publication(uint32_t id, double now, double capture, double hz) {
     std::lock_guard lock(mutex_);
     auto& s = sources_[id];
-    if (!s.running) return;
+    if (!enabled() || !s.running) return;
     s.reportedHz = hz;
     append(s.publications, now, capture > 0 && capture <= now ? now - capture : -1);
   }
@@ -67,7 +89,7 @@ class Governor {
     if (!std::isfinite(duration) || duration < 0) return;
     std::lock_guard lock(mutex_);
     auto& s = sources_[id];
-    if (!s.running) return;
+    if (!enabled() || !s.running) return;
     if (s.last < 0 || now - s.last >= 1000) {
       s.first = now;
       s.slowSince = -1;
@@ -78,7 +100,7 @@ class Governor {
 
   bool tick(double now, Change* out) {
     std::lock_guard lock(mutex_);
-    if (now < nextSample_) return false;
+    if (!enabled() || now < nextSample_) return false;
     nextSample_ = now + 200;
     Window current;
     bool live = false, warming = false;
@@ -224,10 +246,10 @@ class Governor {
       recheckAt_ = now + 15000;
     } else {
       trial_.reset();
-      if (harmed) {
+      if (harmed || missing) {
         retryHigherAt_ = now + backoffMs_;
         backoffMs_ = (std::min)(backoffMs_ * 2, 48000.0);
-        return change(now, previous, "tracking worsened", out);
+        return change(now, previous, missing ? "tracking interrupted" : "tracking worsened", out);
       }
       resetRetries();
       recheckAt_ = now + 15000;
@@ -251,6 +273,7 @@ class Governor {
     return true;
   }
 
+  std::atomic<bool> enabled_{true};
   mutable std::mutex mutex_;
   std::map<uint32_t, Source> sources_;
   Event page_{-1, 0};

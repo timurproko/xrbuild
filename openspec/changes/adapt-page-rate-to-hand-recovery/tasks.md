@@ -6,6 +6,6 @@
 
 ## 2. Live desktop override
 
-- [ ] 2.1 Apply run-scoped changes in the host, report the applied limit and clear timing history without restarting providers.
-- [ ] 2.2 Route the desktop switch to the current run only, retain idle persistence and handle failure and Stop.
-- [ ] 2.3 Cover the command, panel and saved-setting boundaries in tests and document the live comparison.
+- [x] 2.1 Apply run-scoped changes in the host, report the applied limit and clear timing history without restarting providers.
+- [x] 2.2 Route the desktop switch to the current run only, retain idle persistence and handle failure and Stop.
+- [x] 2.3 Cover the command, panel and saved-setting boundaries in tests and document the live comparison.

@@ -186,6 +186,27 @@ static void testFrameGovernor() {
       EXPECT(r.changes[3].second.toFps == 30 && r.changes[4].second.toFps == 45 && r.changes[5].second.toFps == 60);
     }
   }
+  // Live comparison must restore the full limit and forget pressure without needing a new provider start event.
+  {
+    GovernorRun r;
+    r.run(10, overloaded);
+    EXPECT(r.governor.fps() == 20);
+    r.governor.setEnabled(false);
+    EXPECT(!r.governor.enabled() && r.governor.fps() == 60);
+    r.run(5, overloaded);
+    EXPECT(r.governor.fps() == 60);
+    r.governor.setEnabled(true);
+    EXPECT(r.governor.enabled() && r.governor.describe() == "60 fps, no tracker");
+    for (int i = 0; i < 80; ++i) {
+      r.now += 1000.0 / 27;
+      r.governor.page(r.now, 60);
+      r.governor.inference(0, r.now, 30);
+      r.governor.publication(0, r.now, r.now - 30, 27);
+      r.governor.tick(r.now, nullptr);
+      if (i == 40) EXPECT(r.governor.fps() == 60);
+    }
+    EXPECT(r.governor.fps() == 45);
+  }
   // A 30 fps camera is slow without being GPU-bound (8 ms inference, 24% busy): never a step.
   {
     GovernorRun r;
