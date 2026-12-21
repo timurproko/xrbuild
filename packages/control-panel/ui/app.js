@@ -26,7 +26,7 @@ import { mountIconStudioDialog } from './react/icon-studio-dialog.tsx';
 import { mountJobProgressDialog } from './react/job-progress-dialog.tsx';
 import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, showProjectTools } from './react/page-menus.tsx';
 import { createVersionMenu } from './version-menu.js';
-import { createIconCrop } from './icon-crop.js';
+import { createIconUpload } from './icon-upload.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -4991,18 +4991,7 @@ function studioMode(p, mode) {
   clearStudioUpload();
 }
 
-/** Forgets a chosen, unsaved PNG. */
-function clearStudioUpload() {
-  if (studio.uploadUrl) URL.revokeObjectURL(studio.uploadUrl);
-  studio.upload = null;
-  studio.uploadUrl = null;
-  studio.crop = null;
-  $('#studio-image').hidden = true;
-  $('#studio-clear').hidden = true;
-  if (studio.mode === 'upload') studioControls(false);
-}
-
-const { fitCrop, drawCrop } = createIconCrop($('#studio-image'), studio);
+const { clearStudioUpload, showStudioUpload, fitCrop, drawCrop } = createIconUpload({ $, studio, studioMode, studioMessage, studioControls });
 
 /** Upload image…: the dialog asks for a PNG, shows it as the preview and the thumbnail, and saves it on Save. */
 function openStudioUpload(p) {
@@ -5010,31 +4999,6 @@ function openStudioUpload(p) {
   $('#studio').showModal();
   document.activeElement?.blur();
   studioMessage('info', 'Choose a PNG for this project\'s icon.', { pick: true });
-}
-
-/** A chosen PNG: previewed in the dialog until Save. */
-function showStudioUpload(file) {
-  if (file.type && file.type !== 'image/png') {
-    studioMessage('info', 'The icon must be a PNG.', { pick: true });
-    return;
-  }
-  if (studio.mode !== 'upload') studioMode(studio.project, 'upload');
-  clearStudioUpload();
-  studio.upload = file;
-  studio.uploadUrl = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    if (studio.upload !== file) return;
-    studio.crop = fitCrop(img);
-    studioMessage(null);
-    $('#studio-image').hidden = false;
-    drawCrop();
-    $('#studio-clear').hidden = false;
-    studioControls(true, true);
-    $('#studio-hint').textContent = 'Drag to move · right-drag or scroll to zoom';
-  };
-  img.onerror = () => studioMessage('info', 'The file could not be read as a PNG.', { pick: true });
-  img.src = studio.uploadUrl;
 }
 
 function openStudio(p) {
