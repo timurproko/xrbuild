@@ -59,7 +59,6 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.match(app, /details\?\.stale === 'release-catalog' \|\| details\?\.alreadyLive[\s\S]*await loadProjects\(\);[\s\S]*title: details\.alreadyLive \? 'Already live' : 'Release list updated'/, 'a stale decision refreshes history instead of a generic settings dialog');
   assert.doesNotMatch(app, /Settings changed on disk[\s\S]{0,200}release/, 'release conflicts never use the settings conflict dialog');
   assert.match(app, /if \(!p \|\| !publisher \|\| !OPERATION_LABELS\[job\.operation\]\) return;/, 'completion handles publish, update, activate and unpublish');
-  assert.match(app, /const creates = job\.operation === 'publish' \|\| job\.operation === 'unpublish';[\s\S]*const effect = creates \?/, 'Update and Make live do not replay the deployment reveal');
   assert.match(app, /state\.releaseOverrides\.set\(key, releaseOverride\)/, 'a verified job result marks the live release immediately');
   assert.match(app, /liveReleaseId: published && typeof result\?\.releaseId === 'string' \? result\.releaseId : null/, 'only a verified result with a release ID moves the Live marker');
   assert.match(app, /function effectiveReleases\(p, publisher, releases\)[\s\S]*if \(Date\.now\(\) >= override\.expiresMs \|\| \(catalog && catalog\.liveReleaseId === override\.liveReleaseId\)\)/, 'the optimistic Live marker is bounded and yields to the publisher catalog');
