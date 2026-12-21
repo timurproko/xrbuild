@@ -136,9 +136,21 @@ test('checked correction drives the same app/Hands pose and the existing raw che
       toggleRaw();window.comparisonFixture={view,appIngress,loader};return state;
     })()`);
     assert.equal(result.status, 'active'); assert.equal(result.visible, true); assert.equal(result.hidden, true);
-        assert.deepEqual(result.hands[0].keypoints, result.appHands[0].keypoints);
+    const handsPose: number[][] = result.hands[0].keypoints, appPose: number[][] = result.appHands[0].keypoints;
+    // The independently sampled poses can round differently below display precision. Use the same metre tolerance as the measured correction.
+    const coordinateToleranceM = 1e-12;
+    assert.equal(handsPose.length, appPose.length, 'the poses have the same number of joints');
+    for (const [joint, point] of handsPose.entries()) {
+      assert.equal(point.length, 3, `Hands joint ${joint} is xyz`);
+      assert.equal(appPose[joint].length, 3, `app joint ${joint} is xyz`);
+      for (const [axis, coordinate] of point.entries()) {
+        const expected = appPose[joint][axis];
+        assert.ok(Number.isFinite(coordinate) && Number.isFinite(expected) && Math.abs(coordinate - expected) < coordinateToleranceM,
+          `joint ${joint} axis ${axis}: Hands ${coordinate} m vs app ${expected} m (tolerance ${coordinateToleranceM} m)`);
+      }
+    }
     assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
-    assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < 1e-12);
+    assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < coordinateToleranceM);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
     assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
