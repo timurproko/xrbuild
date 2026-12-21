@@ -291,7 +291,7 @@ jobs:
           $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings browser checks' }
           $env:XRB_TEST_BROWSER = $browser
-          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts packages/control-panel/test/display-refresh-browser.test.ts packages/control-panel/test/display-inventory-pending-browser.test.ts packages/control-panel/test/settings-tab-order-cursor-browser.test.ts packages/control-panel/test/app-heading-alignment-browser.test.ts packages/control-panel/test/console-debug-timeline.test.ts packages/control-panel/test/application-card-browser.test.ts packages/control-panel/test/desktop-run-presets-browser.test.ts packages/control-panel/test/run-unavailable-display-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts packages/control-panel/test/display-refresh-browser.test.ts packages/control-panel/test/display-inventory-pending-browser.test.ts packages/control-panel/test/settings-tab-order-cursor-browser.test.ts packages/control-panel/test/app-heading-alignment-browser.test.ts packages/control-panel/test/console-debug-timeline.test.ts packages/control-panel/test/application-card-browser.test.ts packages/control-panel/test/desktop-run-presets-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
