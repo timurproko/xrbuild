@@ -384,9 +384,9 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card[data-collapsed] #settings-sections > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
 /* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
    just left of the chevron, so no empty band is left above the section's first field. */
-.component-settings-card[data-collapsed] .component-settings-group > h2 { display: none; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
-.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.settings-owner-heading > [data-section-heading-action] { display: flex; margin-inline-start: auto; }
+.settings-owner-heading:has(> [data-section-heading-action]) > :is(.run-presets-menu, .run-presets, .card-collapse) { margin-left: 0; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
 .component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .xrb-icon-button { right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 2 * (28px + 8px)); }

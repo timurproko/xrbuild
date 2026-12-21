@@ -1,8 +1,8 @@
 ## 1. Expanded settings section labels
 
 - [ ] 1.1 Use the first visible tab label as the expanded card title and label each later section independently.
-- [ ] 1.2 Preserve the Hands adjustment action, compact tabs and reduced-motion behavior.
-- [ ] 1.3 Cover reordering, expansion and reload in the hosted project-settings browser checks.
+- [x] 1.2 Preserve the Hands adjustment action, compact tabs and reduced-motion behavior.
+- [x] 1.3 Cover reordering, expansion and reload in the hosted project-settings browser checks.
 
 ## 2. Reload status without a Restart badge
 

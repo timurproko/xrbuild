@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -54,5 +56,41 @@ test('The Runtime title stays in place and the tabs reveal from left to right on
       const strip = document.querySelector('.settings-section-tabs');
       return { shown: !strip.hidden && strip.getBoundingClientRect().width > 0, animations: strip.getAnimations().length };
     })()`), { shown: true, animations: 0 }, 'reduced motion shows the tab row immediately');
+  });
+});
+
+test('expanded settings name Hands first and label Runtime after reordering', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const url = `${server.url}?project=launcher`;
+    await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click();
+      document.querySelector('.settings-section-tabs [data-tab="hands"]').focus()`);
+    for (let move = 0; move < 2; move++) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
+    }
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].slice(0, 2).map(tab => tab.dataset.tab)`), ['hands', 'general']);
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
+    const headings = () => evaluate(`(() => {
+      const card = document.querySelector('.component-settings-card');
+      const groups = [...card.querySelectorAll('#settings-sections > [data-settings-section]')].slice(0, 2);
+      return { title: card.querySelector('#component-settings-title').textContent,
+        sections: groups.map(group => [group.dataset.settingsSection, group.querySelector('h2')?.textContent ?? null]),
+        adjustInHeader: !!card.querySelector('.settings-owner-heading [aria-label="Adjust Hands"]') };
+    })()`);
+    const expected = { title: 'Hands', sections: [['hands', null], ['general', 'Runtime']], adjustInHeader: true };
+    assert.deepEqual(await headings(), expected);
+    await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
+    assert.deepEqual(await headings(), expected, 'a reload keeps the headings and their order');
+    t.diagnostic('Chrome showed Hands as the card title, Runtime as the next section heading, and the Adjust Hands button in the header.');
+    if (process.env.XRB_PROOF_DIR) {
+      await evaluate(`(async () => { await document.fonts.ready; document.querySelector('.component-settings-card').scrollIntoView({ block: 'center', behavior: 'instant' }); })()`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
+      await writeFile(path.join(process.env.XRB_PROOF_DIR, 'expanded-settings.png'), Buffer.from(data, 'base64'));
+    }
   });
 });
