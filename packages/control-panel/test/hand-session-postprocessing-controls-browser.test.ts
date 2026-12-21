@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -49,9 +49,13 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
     await panel.stopMesh();
     const owner = (await call('/bootstrap', { document: crypto.randomUUID() })).capability;
     const saved = await readHandsState(core, workspace), started = await call('', { provider: { owner: 'core', id: 'simulated' }, revision: saved.revision, registryRevision: 'fixture' }, owner);
-    assert.ok(started.handMeshRuntime, 'the owning Hands session received its mesh gateway');
-    // Attach the fixture's viewer through the real SDK without providing a tracked pose or claiming a drawing.
-    viewer = new HandMeshClient(started.handMeshRuntime, (url, init) => {
+    const gateway = service.meshRun;
+    assert.ok(gateway, 'the Hands session created a mesh gateway');
+    // Provider start is independent of the mesh listener; the owning viewport picks up its descriptor on heartbeat.
+    if (!gateway.server.listening) await once(gateway.server, 'listening', { signal: t.signal });
+    const { handMeshRuntime } = await call('/heartbeat', { sessionId: started.sessionId }, owner);
+    assert.ok(handMeshRuntime, 'the owning Hands session received its listening mesh gateway');
+    viewer = new HandMeshClient(handMeshRuntime, (url, init) => {
       const headers = new Headers(init?.headers); headers.set('origin', origin);
       return fetch(url, { ...init, headers });
     });
