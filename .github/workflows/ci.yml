@@ -177,14 +177,6 @@ jobs:
       - run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
-      - name: Sidebar section rename and drop in Chrome
-        if: matrix.shard == 4 && env.XRB_TEST_BROWSER == ''
-        shell: pwsh
-        working-directory: packages/control-panel
-        run: |
-          $env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-          if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for the sidebar section journey' }
-          node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/sidebar-sections-browser.test.ts
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
