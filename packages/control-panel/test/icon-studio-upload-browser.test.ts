@@ -24,8 +24,15 @@ test('icon studio uploads and saves a framed PNG for the selected project', { sk
     const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#studio-file' }) as { nodeId: number };
     await send('DOM.setFileInputFiles', { nodeId, files: [image] });
     await until(`!document.querySelector('#studio-image').hidden && !document.querySelector('#studio-take').disabled`);
+    const pixel = await evaluate(`(() => {
+      const data = document.querySelector('#studio-image').getContext('2d').getImageData(0, 0, 512, 512).data;
+      for (let i = 3; i < data.length; i += 4) if (data[i] === 255) return { x: ((i - 3) / 4) % 512, y: Math.floor((i - 3) / 2048), rgba: [...data.slice(i - 3, i + 1)] };
+      return null;
+    })()`);
+    assert.ok(pixel, 'the chosen PNG is visible in the framed preview');
     await evaluate(`document.querySelector('#studio-take').click()`);
-    await until(`document.querySelector('#studio-current').src.includes('/api/projects/launcher/icon?') && !document.querySelector('#studio-take').disabled`);
+    await until(`document.querySelector('#studio-current').src.includes('/api/projects/launcher/icon?') && document.querySelector('#studio-current').naturalWidth === 512 && !document.querySelector('#studio-take').disabled`);
+    assert.deepEqual(await evaluate(`(() => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512; const ctx = canvas.getContext('2d'); ctx.drawImage(document.querySelector('#studio-current'), 0, 0); return [...ctx.getImageData(${pixel.x}, ${pixel.y}, 1, 1).data]; })()`), pixel.rgba);
     const png = await fs.readFile(path.join(fixture.workspace, 'projects/unsorted/launcher/icon.png'));
     assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [512, 512]);
