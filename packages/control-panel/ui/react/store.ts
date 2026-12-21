@@ -1,6 +1,3 @@
-// The one store between app.js and its React views. app.js keeps the panel's state; where it re-renders a view it
-// publishes what that view shows, and components read it with useSyncExternalStore. Nothing here holds state of its own
-// beyond the last published snapshot, so React and app.js never disagree about what is shown.
 import { useSyncExternalStore } from 'react';
 
 export interface Snapshot<Model> {

@@ -1,7 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
-import { createPanelState } from './panel-state.js';
+import { panelStore } from './react/panel-store.ts';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
@@ -66,7 +66,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 const initialNavigationRequest = requestedNavigation(location.href);
 
-const state = createPanelState(initialNavigationRequest);
+const state = panelStore.initialize(initialNavigationRequest);
 
 // ---- API ----------------------------------------------------------------------------------
 
