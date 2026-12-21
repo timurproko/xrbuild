@@ -18,7 +18,7 @@ test('project context menu offers Duplicate and creates the named copy', { skip:
   const panel = createServer({ repo, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, send, on }) => {
       const until = async (condition: string) => {
         for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
         assert.fail(condition);
@@ -31,8 +31,17 @@ test('project context menu offers Duplicate and creates the named copy', { skip:
       await evaluate(`document.querySelector('#ctx-menu [data-act="duplicate"]').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Duplicate project'`);
       assert.equal(await evaluate(`document.querySelector('#ask-input').value`), 'Original app copy');
+      let pausedRequest = '';
+      const stopListening = on<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => { pausedRequest = requestId; });
+      await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects/original/duplicate', requestStage: 'Request' }] });
       await evaluate(`(() => { const input = document.querySelector('#ask-input'); input.value = 'My New App'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#ask-ok').click(); })()`);
+      for (let i = 0; i < 100 && !pausedRequest; i++) await sleep(50);
+      assert.ok(pausedRequest, 'the real duplicate request is pending');
+      assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled]`), ['Duplicating…', 'true', true]);
+      await send('Fetch.continueRequest', { requestId: pausedRequest });
       await until(`!!document.querySelector('#projects [data-id="my-new-app"]')`);
+      await send('Fetch.disable');
+      stopListening();
       const copy = JSON.parse(await fs.readFile(path.join(workspace, 'projects/apps/my-new-app/app.json'), 'utf8'));
       assert.equal(copy.name, 'My New App');
       assert.equal(await evaluate(`document.querySelector('#projects [data-id="my-new-app"]').getAttribute('aria-current')`), 'true');
