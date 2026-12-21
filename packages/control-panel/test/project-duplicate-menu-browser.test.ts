@@ -50,9 +50,11 @@ test('project context menu offers Duplicate and creates the named copy', { skip:
       await until(`!document.querySelector('#ctx-menu').hidden`);
       await evaluate(`document.querySelector('#ctx-menu [data-act="duplicate"]').click()`);
       await until(`document.querySelector('#ask').open`);
+      assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled]`), ['Duplicate', null, false]);
       await evaluate(`(() => { const input = document.querySelector('#ask-input'); input.value = 'My New App'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#ask-ok').click(); })()`);
       await until(`document.querySelector('#ask-input-error').textContent.includes('already exists')`);
       assert.equal(await evaluate(`document.querySelector('#ask-input-error').textContent`), 'A project with this name already exists.');
+      assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled]`), ['Duplicate', null, false]);
     });
   } finally { await panel.close(); }
 });
