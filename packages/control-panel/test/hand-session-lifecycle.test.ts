@@ -108,7 +108,7 @@ for(const paused of [true,false])test(`lost applied Hands ${paused?'Pause':'Resu
 for(const paused of [true,false])test(`held lost ${paused?'Pause':'Resume'} reconciliation cannot advance the real recorder or trust the pending control`,async t=>{
   const broker=new RawHandPublicationBroker(()=>performance.now(),()=>({close(){}}));let producer!:RawProducer;const create=broker.createProducer.bind(broker);broker.createProducer=info=>(producer=create(info));
   const f=await fixture(t,1000000,broker);let lose=false,held=false,release!:()=>void;
-  const {session,view}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>release=resolve);}return response;});
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>release=resolve);}return response;}, { Socket: ClockedViewportSocket });
   try{
     await session.start(selection);f.advance(100);producer.clock(100,100,100,100);producer.accept(rawPacket(producer,1,100));
     const recorder=await f.recorder(broker),target=f.service.captureState()!;await recorder('capture-start',{commandId:'held-control',headerId:target.headerId,targetEpoch:target.targetEpoch});
