@@ -37,15 +37,26 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     // The running host answers a view switch only after a while, as a real one does.
     (server.panel.runner as unknown as { setView: (flat: boolean) => Promise<void> }).setView = () => new Promise(r => setTimeout(r, 400));
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const realFetch = window.fetch.bind(window); window.fetch = (input, init) => { const u = new URL(String(input instanceof Request ? input.url : input), location.href);
-      // The app's live setting writes take a while too, so a project reload can land before them.
-      if (/\/(app-rendering|app-cursor|runtime-settings)$/.test(u.pathname) && init?.method === 'PUT') return new Promise(r => setTimeout(r, window.__putDelay ?? 400)).then(() => realFetch(input, init));
-      return realFetch(input, init); };` });
-    await navigate(server.url, `!!document.querySelector('body[data-panel-loaded] nav .proj')`);
-    await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: String.raw`(() => {
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const u = new URL(String(input instanceof Request ? input.url : input), location.href);
+        // Delay live writes so project reloads can race them.
+        if (/\/(app-rendering|app-cursor|runtime-settings)$/.test(u.pathname) && init?.method === 'PUT') return new Promise(r => setTimeout(r, window.__putDelay ?? 400)).then(() => realFetch(input, init));
+        return realFetch(input, init);
+      };
+    })()` });
+    const row = `document.querySelector('nav .proj[data-id="' + CSS.escape(${JSON.stringify(projectId)}) + '"]')`;
+    const currentSettings = `document.querySelector('#component-settings')?.dataset.dropdownScope?.startsWith(${JSON.stringify(`${projectId}:`)})`;
+    const pick = async () => {
+      await navigate(server.url, `!!(${row})`);
+      await evaluate(`(${row}).click()`);
+      await until(currentSettings, 'Viewer settings are selected');
+    };
+    await pick();
     const run = { ...server.panel.runner.state(), projectId, phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
     (server.panel.runner as any).s = run; server.hub.send('run', run);
-    await until(`!!document.querySelector('#act-flat:enabled') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live projection switch accepts input and render scale is present');
+    await until(`${currentSettings} && !!document.querySelector('#act-flat:enabled') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live projection switch accepts input and render scale is present');
     // The page knows the app runs (its next-start settings lock) before the test changes anything.
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
     // Two Space presses before any host reply must both reach the same focused switch.
@@ -94,7 +105,6 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       assert.deepEqual(transitions(samples.map(s => s.aa)), ['', 'fxaa'], 'An unreported mode is not guessed before the first edit');
     } finally { clearInterval(ticker); }
     // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
-    const pick = async () => { await navigate(server.url, `!!document.querySelector('nav .proj')`); await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Viewer').click()`); };
     await pick();
     await until(`document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'reload reflects the live projection');
     // A refused live edit must roll back both the native checkbox and the label drawn next to it.

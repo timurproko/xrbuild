@@ -9,8 +9,10 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser } from './browser-fixture.ts';
 
+// Settings and Plugins share the Apps markup but hide its dock through page-specific CSS.
+const visibleRates = `[...document.querySelectorAll('header .stats-dock .stat')].filter(chip => chip.checkVisibility())`;
 // Include separate computed font properties: Chromium can return an empty shorthand when font features are set.
-const measure = `(()=>[...document.querySelectorAll('header .stats-dock:not([hidden]) .stat')].map(c=>{
+const measure = `(()=>(${visibleRates}).map(c=>{
   const value=c.querySelector('b'),unit=c.querySelector('small'),s=getComputedStyle(c),v=getComputedStyle(value),u=getComputedStyle(unit),r=c.getBoundingClientRect();
   const font=x=>({family:x.fontFamily,size:x.fontSize,weight:x.fontWeight,lineHeight:x.lineHeight,style:x.fontStyle,variant:x.fontVariantNumeric,letterSpacing:x.letterSpacing});
   return {text:value.textContent,codePoints:[...value.textContent].map(c=>c.codePointAt(0)),tag:value.tagName,unit:unit.textContent,width:r.width,height:r.height,padding:s.padding,gap:s.gap,borderRadius:s.borderRadius,font:font(s),valueFont:font(v),unitFont:font(u)};
@@ -35,7 +37,7 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
     for (const theme of ['light', 'dark']) {
-      await navigate(panel.url, `document.querySelectorAll('header .stats-dock .stat b').length===2`);
+      await navigate(panel.url, `(${visibleRates}).length===2`);
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const apps = await evaluate(measure);
       await navigate(new URL('/hands/', panel.url).href, `!!document.querySelector('#hands-tracking-fps') && document.body.dataset.handsView==='ready'`);
@@ -47,7 +49,7 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
     }
     for (const page of ['/plugins/', '/settings/', '/debug/', '/calibration/', '/design']) {
       await navigate(new URL(page, panel.url).href, `document.readyState==='complete'`, { loading: true });
-      assert.equal(await evaluate(`document.querySelectorAll('header .stats-dock:not([hidden]) .stat').length`), 0, `${page}: no header rates to restyle`);
+      assert.equal(await evaluate(`(${visibleRates}).length`), 0, `${page}: no visible header rates`);
     }
   });
 });
