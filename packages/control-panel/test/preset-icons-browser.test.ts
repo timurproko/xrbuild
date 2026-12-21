@@ -75,6 +75,7 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
       for (let i = 0; i < 150 && !paused; i++) await sleep(40);
       assert.ok(paused, 'the Hands dialog has requested the preset list');
       await wait(`!document.querySelector('.hands-adjust-body.is-loading')`, 'Hands settings finish loading independently');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.hands-adjust-dialog[open] [role="tab"]')].map(tab => tab.textContent.trim())`), ['Transform', 'Display', 'Layers'], 'the Settings gear opens the preset adjustment tabs');
       assert.equal(await evaluate(`(() => {
         const { width, height } = document.querySelector('.hands-adjust-dialog[open] .hands-adjust-icon').getBoundingClientRect();
         return width > 0 && height > 0;

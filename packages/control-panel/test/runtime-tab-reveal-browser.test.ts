@@ -12,6 +12,7 @@ test('The Runtime title stays in place and the tabs reveal from left to right on
     const motion = (value: string) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
     await motion('no-preference');
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
+    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs #settings-tab-general').textContent.trim()`), 'Runtime', 'the camera and launch controls belong to the Runtime tab');
     const result = await evaluate(`(async () => {
       await document.fonts.ready;
       const heading = document.querySelector('.component-settings-card .settings-owner-heading');
