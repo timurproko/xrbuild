@@ -19,3 +19,10 @@
 
 - [x] 4.1 Show Off first and Auto second in the Anti-aliasing menu, keeping the other options in order and preserving the selected value.
 - [x] 4.2 Cover the displayed Anti-aliasing and Ambient Occlusion options in hosted Chrome.
+
+## 5. Build checkbox placement, Render defaults and App title
+
+- [x] 5.1 Align Embedded on Build like Dev server on Run without touching the checkbox behavior.
+- [x] 5.2 Show Off, Off and 100% when the respective Render values are unknown, without writing any override.
+- [x] 5.3 Match the expanded App heading to its compact tab.
+- [x] 5.4 Add hosted browser assertions and captures for the three changes.

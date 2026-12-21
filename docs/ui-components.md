@@ -136,7 +136,7 @@ that is the first child of `#detail`. `buildWorkflowModel` in `ui/app.js` turns 
 redraw remounts the forms' controls, any other keeps them, so a focused field and a value being typed stay. Callbacks and form
 listeners read the selected app from `workflowCtx`, which `renderDetail` fills, so they are wired once per element. To add a field or
 action, add it to the model type, build it in the model builder that owns its tab (`packageModel`, `publicationModel`,
-`identityModels`) and draw it in the component. The Builds list has its own store (`showBuilds`), so a package arriving redraws only
+`identityModels`) and draw it in the component. On the Platform row, Build aligns Embedded to the right like Dev server on Run. The Builds list has its own store (`showBuilds`), so a package arriving redraws only
 that list. The gallery case `react-workflow` (`ui/design-system/react-workflow.tsx`) shows each state.
 
 ### Add a Settings section

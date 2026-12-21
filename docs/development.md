@@ -246,7 +246,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 
 ## App settings
 
-In `app.json`, declare the controls the panel should show in the **Application** card below **Runtime** on Run, Publish and Build. For example:
+In `app.json`, declare the controls the panel should show in the **App** card below **Runtime** on Run, Publish and Build. For example:
 
 ```json
 "appSettings": [

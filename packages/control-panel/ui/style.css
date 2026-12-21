@@ -173,19 +173,15 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .version-field[aria-busy="true"] .version { padding-right: 34px; }
 .version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: 12px; bottom: 12px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
-/* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* When the card is narrow the options wrap together, keeping Dev server right-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: 8px; }
-/* The Platform tabs carry a field title like Display or Package title; the run options align with the tab row. */
 .platform-switch { gap: var(--xrb-space-field); }
 .platform-switch .platform-title { font-size: .78rem; color: var(--muted); font-weight: 500; }
 .platform-switch .state { justify-self: start; }
-/* Only Run pushes its options to the far edge. */
 .settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.settings-tools:has(#act-dev) { grid-column-end: -1; justify-self: end; }
+.settings-tools:has(:is(#act-dev, #act-embed)) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {

@@ -242,3 +242,89 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 - **WHEN** a person opens Anti-aliasing in Render
 - **THEN** Off and Auto are the first two options without changing the current selection
 - **AND** Ambient Occlusion still offers Off, Half and Full
+
+### Requirement: Render shows effective values and complete quality presets
+
+The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without inheritance wrappers. When any field is unknown, it SHALL select its display default: Off for Ambient Occlusion and Anti-aliasing, and 100% for Render scale. Display defaults SHALL NOT be saved or counted as evidence that a quality preset matches. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering as part of the portable reset. Render SHALL NOT offer a separate Reset rendering action.
+
+#### Scenario: An app's effective settings match a preset
+
+- **GIVEN** the app declares or reports Half, MSAA 2x and 100% and the user has not overridden them
+- **WHEN** the Render tab opens
+- **THEN** it shows Medium, Half, MSAA 2x and 100% without storing a preset or per-field choice
+
+#### Scenario: Inheriting and changing a preset
+
+- **GIVEN** Medium is applied and Ambient Occlusion and Render scale are inherited from it
+- **WHEN** the user chooses High
+- **THEN** the three fields show High's values without creating per-field overrides
+
+#### Scenario: A custom combination returns to a preset
+
+- **GIVEN** Medium is applied
+- **WHEN** the user changes any of its three values to a value that does not match any preset combination
+- **THEN** Quality shows Custom, which cannot apply a setting
+- **AND** choosing Medium again clears the differing field override and restores the entire Medium combination
+
+#### Scenario: Known settings do not match a preset
+
+- **WHEN** the effective combination does not match a named preset
+- **THEN** Quality shows Custom and the three known values remain selected normally
+
+#### Scenario: Information is unavailable
+
+- **GIVEN** a selected app has no reliable information for an unset field
+- **WHEN** the Render tab opens
+- **THEN** that field shows its display default, Quality shows Custom, and known fields are still displayed
+- **AND** when there is no selected app the panel shows no stale Render values
+
+#### Scenario: Reset restores the app's settings
+
+- **GIVEN** the stopped app has a selected Quality preset, individual rendering overrides and another portable Run choice
+- **WHEN** the user chooses Run presets → Reset to defaults in the Settings header
+- **THEN** the current app's active platform loses the Quality selection and field overrides along with its other portable choices, and Render follows the app again without saving copies of its values
+- **AND** named presets, other platforms' portable choices and the app's authored settings remain unchanged
+
+#### Scenario: Reset removes the last Debug layout
+
+- **GIVEN** Desktop has a selected Debug layout and the app's Debug Overlay is on
+- **WHEN** Reset to defaults removes the last selected Debug layout
+- **THEN** the panel also saves the app-local Debug Overlay setting as off
+- **AND** selecting a layout again does not turn Overlay back on
+
+#### Scenario: A single field can still follow its source
+
+- **WHEN** the user chooses Clear override for one overridden rendering field
+- **THEN** that field follows its Quality preset or the app again without clearing other choices
+
+#### Scenario: No separate reset during a run
+
+- **WHEN** the user makes temporary Render edits while the app runs
+- **THEN** Run presets stays locked and there is no action to clear all rendering choices at once
+- **AND** Stop discards temporary edits and restores the saved settings rather than resetting them to defaults
+
+### Requirement: First tabs identify their cards
+
+When Runtime or Application is folded, its first tab SHALL be named Runtime or App, respectively. The expanded Application card SHALL also be titled App. When either card is expanded, its first section SHALL have no General subheading.
+
+#### Scenario: Folded Runtime
+- **WHEN** the Runtime card is folded
+- **THEN** its General section tab is named Runtime
+
+#### Scenario: Folded Application
+- **WHEN** the Application card is folded
+- **THEN** its General section tab is named App
+
+#### Scenario: Expanded first sections
+- **WHEN** either card is expanded
+- **THEN** its first section has no General subheading, and the Application card heading reads App
+
+## ADDED Requirements
+
+### Requirement: Build Embedded aligns with Run Dev server
+
+When Build offers Embedded, its toggle SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the toggle works.
+
+#### Scenario: An app offers Embedded on Build
+- **WHEN** a person opens Build and there is room on the Platform row
+- **THEN** the platform choices stay on the left and Embedded sits on the right, at the same edge as Dev server on Run.

@@ -12,3 +12,6 @@ The settings card already computes a visible, ordered section list for compact t
 - In the app's Hands dialog only, disable the Presets icon while the first list request is pending. Background refreshes keep the usable list available; a failed first request keeps Retry reachable. The runtime lock takes precedence.
 - Separate the Anti-aliasing menu order from the runtime's mode order. Put Off first and Auto second; leave the other modes in their original order and preserve the selected value. Ambient Occlusion has no Auto choice and already starts with Off.
 - Exercise drag, expansion and reload in hosted project-settings Chrome. Exercise the status bar's More and reload paths in hosted Chrome using the public panel fixture. In the Hands dialog, hold and release the real list request to check clicks before and after the list is available. Capture comparable visible states without private data.
+- Apply the same Platform row layout rule to Embedded and Dev server without changing either toggle.
+- Use display defaults for unknown Render fields without changing effective settings, quality matching or storage.
+- Share the App label between the expanded heading and the compact app settings tab.
