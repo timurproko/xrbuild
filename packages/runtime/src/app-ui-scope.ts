@@ -78,7 +78,23 @@ export function suspendDomUi(root: HTMLElement): () => void {
   return () => { if (value) root.style.setProperty('display', value, priority); else root.style.removeProperty('display'); };
 }
 
-export function suspendAppUi(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground?: Object3D): () => void {
+// Roots drawn at full output over the scene: hands, the scene cursor, controller rays, the return control and the debug close glyph.
+const overlays = new Set<WeakRef<Object3D>>();
+const overlayEntries = new WeakMap<Object3D, WeakRef<Object3D>>();
+
+export function markAppOverlay(root: Object3D): void {
+  if (overlayEntries.has(root)) return;
+  const entry = new WeakRef(root);
+  overlayEntries.set(root, entry); overlays.add(entry);
+}
+
+export interface SuspendedOverlays {
+  /** The roots this call hid, which are exactly the ones `restore` shows again. */
+  roots: ReadonlySet<Object3D>;
+  restore: () => void;
+}
+
+function suspend(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground: Object3D | undefined, withOverlays: boolean): SuspendedOverlays {
   const changed: Object3D[] = [];
   const hide = (root: Object3D) => {
     for (let at: Object3D | null = root; at; at = at.parent) if (at === foreground) return;
@@ -98,6 +114,41 @@ export function suspendAppUi(appLayers: Iterable<Object3D>, appModal: Object3D |
     }
   }
   for (const root of kit) hide(root);
+  if (withOverlays) for (const entry of overlays) {
+    const root = entry.deref();
+    if (!root) { overlays.delete(entry); continue; }
+    hide(root);
+  }
   // Scoped to the draws. Never overwrite an app's visibility, animation or modal state across frames.
-  return () => { for (const root of changed) root.visible = true; };
+  return { roots: new Set(changed), restore: () => { for (const root of changed) root.visible = true; } };
+}
+
+export function suspendAppUi(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground?: Object3D): () => void {
+  return suspend(appLayers, appModal, foreground, false).restore;
+}
+
+/** `suspendAppUi` plus the marked overlays: everything the upscaled scene draw must leave out of the reduced target. */
+export function suspendOverlays(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground?: Object3D): SuspendedOverlays {
+  return suspend(appLayers, appModal, foreground, true);
+}
+
+const drawn = (object: Object3D): boolean => {
+  const o = object as { isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
+  return !!(o.isMesh || o.isLine || o.isPoints || o.isSprite);
+};
+
+/**
+ * Hides every drawn object outside `roots`, so a draw of `scene` shows only those subtrees. Lights stay: they are
+ * not drawn objects, and the overlays are lit by the scene's own lights and environment.
+ */
+export function showOnly(scene: Object3D, roots: ReadonlySet<Object3D>): () => void {
+  const hidden: Object3D[] = [];
+  const visit = (object: Object3D, inside: boolean) => {
+    if (!object.visible) return;
+    inside ||= roots.has(object);
+    if (!inside && drawn(object)) { object.visible = false; hidden.push(object); return; }
+    for (const child of object.children) visit(child, inside);
+  };
+  visit(scene, false);
+  return () => { for (const object of hidden) object.visible = true; };
 }

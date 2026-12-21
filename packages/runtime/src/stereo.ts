@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import type { DisplayInfo } from './host.ts';
 import type { Vec3 } from './protocol.ts';
-import type { EyePasses } from './render-passes.ts';
+import type { EyePasses, EyeScenePass } from './render-passes.ts';
+import { showOnly, type SuspendedOverlays } from './app-ui-scope.ts';
+import { upscaledSceneSize, type UpscaleMode } from './rendering-settings.ts';
 
 /** Viewer position used before the tracker reports one, and for the head camera (panel frame, metres). */
 export const NOMINAL_EYE: Vec3 = [0, 0, 0.6];
@@ -150,6 +152,11 @@ export class StereoRenderer {
   onPass: (() => void) | null = null;
   /** The app's anti-aliasing passes (render-passes.ts); null draws each eye directly. */
   passes: EyePasses | null = null;
+  /** Upscale (rendering-settings.ts) and the pass that draws the scene at that reduced size; either one missing draws each eye directly. */
+  upscale: UpscaleMode = 'off';
+  scenePass: EyeScenePass | null = null;
+  /** Hides what Upscale keeps out of the reduced scene (UI, hands, cursor, controls) and says which roots it hid. */
+  hideOverlays: (() => SuspendedOverlays) | null = null;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly display: DisplayInfo;
   private _stereo: boolean;
@@ -208,9 +215,28 @@ export class StereoRenderer {
 
   /** One eye into the current viewport: through the anti-aliasing passes when the app chose some. */
   private draw(scene: THREE.Scene, camera: THREE.Camera, foreground?: (camera: THREE.Camera) => void): void {
-    if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
+    if (this.scenePass && this.hideOverlays && this.upscale !== 'off') this.drawUpscaled(this.scenePass, this.hideOverlays, scene, camera);
+    else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
     else this.renderer.render(scene, camera);
     foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
+  }
+
+  /** The scene at the reduced size, enlarged into the eye; then only the overlays, at full output, over it. */
+  private drawUpscaled(pass: EyeScenePass, hide: () => SuspendedOverlays, scene: THREE.Scene, camera: THREE.Camera): void {
+    const size = upscaledSceneSize({ width: Math.max(1, Math.round(this.eyeW * this.resolutionScale)), height: Math.max(1, Math.round(this.eyeH * this.resolutionScale)) }, this.upscale);
+    const overlays = hide();
+    try { pass.render(scene, camera, size.width, size.height); } finally { overlays.restore(); }
+    if (!overlays.roots.size) return;
+    // The scene's lights and environment stay in the draw; its background and everything else are already in the eye.
+    const restoreVisibility = showOnly(scene, overlays.roots);
+    const r = this.renderer, background = scene.background, autoClear = r.autoClear;
+    scene.background = null;
+    r.autoClear = false;
+    try { r.render(scene, camera); } finally {
+      r.autoClear = autoClear;
+      scene.background = background;
+      restoreVisibility();
+    }
   }
 
   /** Renders both eyes, or the configured orthographic camera directly in mono. */

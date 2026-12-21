@@ -13,7 +13,7 @@ import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
 import { renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
-import { createEyePasses, needsPasses } from './render-passes.ts';
+import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
@@ -53,7 +53,7 @@ import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 import { loadReturnOverlay } from './return-overlay.ts';
 import { mountDebugCloseButton } from './debug-close-button.ts';
-import { suspendAppUi, suspendDomUi, type AppUiLayer } from './app-ui-scope.ts';
+import { markAppOverlay, suspendAppUi, suspendDomUi, suspendOverlays, type AppUiLayer } from './app-ui-scope.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
@@ -286,6 +286,9 @@ export class Runtime {
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
   private passesGeneration = 0;
+  private scenePassGeneration = 0;
+  /** The runtime draws the scene at the Upscale size: not an icon, not an app with its own post-processing or its own Upscale. */
+  private upscaleHere = false;
   private stopLiveRendering: (() => void) | null = null;
   /** Effective app-owned parameters, with per-setting live change subscriptions. */
   get appSettings(): AppSettings { return this.settings; }
@@ -468,8 +471,13 @@ export class Runtime {
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
+    this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer);
+    if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
+    this.view.upscale = this._rendering.upscale;
+    markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
     this.handsObject.overScene = options.handsOverScene !== false;
     this.rebuildPasses();
+    this.rebuildScenePass();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
     this.settings = connectAppSettings(options.appSettings, { live: !this.icon });
     if (!this.icon) {
@@ -1159,6 +1167,7 @@ export class Runtime {
       try { foreground.render(this.renderer, eye, scene, inputs); }
       finally { for (const o of inputs) o.visible = false; }
     } : undefined;
+    this.view.hideOverlays = this.view.scenePass ? () => suspendOverlays(this.appUiLayers, this.interaction.modalRoot, foreground?.scene) : null;
     try {
       if (xr) this.drawXr(scene, camera);
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
@@ -1234,6 +1243,9 @@ export class Runtime {
       this.view.passes?.dispose(); this.view.passes = null;
     }
     if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildPasses();
+    this.view.upscale = next.upscale;
+    if (next.upscale !== previous.upscale || next.antialias !== previous.antialias || next.samples !== previous.samples
+      || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildScenePass();
     this.noteSceneSize();
     for (const listener of this.renderingListeners) listener(next);
   }
@@ -1286,6 +1298,20 @@ export class Runtime {
   onRenderingChange(listener: (settings: RenderingSettings) => void): () => void {
     this.renderingListeners.add(listener);
     return () => { this.renderingListeners.delete(listener); };
+  }
+
+  /**
+   * Replaces the pass that draws each eye's scene at the Upscale size. It carries its own anti-aliasing and ambient
+   * occlusion, so any change of those rebuilds it; until it is ready, or while Upscale is Off, eyes draw directly.
+   */
+  private rebuildScenePass(): void {
+    const generation = ++this.scenePassGeneration;
+    this.view.scenePass?.dispose(); this.view.scenePass = null;
+    if (!this.upscaleHere || this._rendering.upscale === 'off') return;
+    createEyeScenePass(this.renderer, this._rendering).then((pass) => {
+      if (this.disposed || generation !== this.scenePassGeneration) { pass?.dispose(); return; }
+      if (pass) this.view.scenePass = pass; else this.reportUpscale('unused');
+    }, (error) => { console.warn('Upscale unavailable; drawing at full size.', error); if (!this.disposed) this.reportUpscale('unused'); });
   }
 
   /** Replaces each eye's passes for the current settings; a slower earlier build never wins over a later one. */
@@ -1530,6 +1556,7 @@ export class Runtime {
     this.interaction.update([], this.metre);
     this.unbindMouse?.();
     this.view.passes?.dispose(); this.view.passes = null;
+    this.scenePassGeneration++; this.view.scenePass?.dispose(); this.view.scenePass = null;
     this.mouseButtonListeners.clear();
     this.restoreContextMenu();
     this.componentPointer.clear();

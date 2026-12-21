@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markAppOverlay } from './app-ui-scope.ts';
 import type { DisplayInfo } from './host.ts';
 import { appResumeUrl, type CameraProjection } from './launch-context.ts';
 import type { Interactor } from './interaction/core/interactor.ts';
@@ -78,6 +79,7 @@ export class ReturnControl {
     this.interaction = interaction;
     this.onActivate = options.onActivate ?? null;
     this.root.matrixAutoUpdate = false;
+    markAppOverlay(this.root);
     const base = new THREE.Mesh(roundedDisc(CAP_RADIUS + 0.004, 0.004), material('#1b1f26', { transparent: true, opacity: 0.55 }));
     this.capMaterial = material('#e6eaf0');
     this.cap = new THREE.Mesh(roundedDisc(CAP_RADIUS, CAP_DEPTH), this.capMaterial);

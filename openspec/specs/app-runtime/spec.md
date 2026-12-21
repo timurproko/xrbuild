@@ -217,9 +217,23 @@ The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, def
 
 #### Scenario: Nobody applies Upscale
 
-- **GIVEN** a run with Upscale 50% whose app declares nothing
+- **GIVEN** a run with Upscale 50% whose app declares `rendering: { passes: false }` and not `upscale: 'app'`
 - **WHEN** the run reports its baseline
 - **THEN** the report says Upscale is unused and the scene size equals the eye size
+
+#### Scenario: The runtime applies Upscale for standard apps
+
+- **GIVEN** an app that declares neither `rendering: { upscale: 'app' }` nor `passes: false`, in a desktop or 3D display run
+- **WHEN** Upscale is 75%, 67% or 50%
+- **THEN** each eye draws its scene through the selected anti-aliasing and ambient occlusion into a colour and depth target of the Upscale size, enlarges it into the eye viewport with linear filtering and writes the reduced depth, then draws only the overlays at full output with the scene's lights and environment
+- **AND** the overlays are the registered Kit UI roots and UI layers, hands, scene cursor, controller rays, return control and debug close, so their edges and Kit glass frost use the finished eye
+- **AND** ambient occlusion runs at the reduced size
+- **AND** the run reports `runtime` and Linear
+
+#### Scenario: Upscale Off and other views draw directly
+
+- **WHEN** Upscale is Off, the view is the icon view or a WebXR session, or the GPU uses reversed or logarithmic depth
+- **THEN** each eye is drawn exactly as without Upscale
 
 #### Scenario: The Debug renderer topic shows the scene size
 

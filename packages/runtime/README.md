@@ -69,9 +69,13 @@ app that never chose keeps rendering exactly as before.
   (`upscaler`: `linear`, the only type so far): the 3D scene is drawn at the Upscale share of each eye's output and then
   enlarged. `runtime.sceneSize` gives one eye's scene size (the eye's drawing size, output times Render scale, times
   Upscale) and `upscaledSceneSize(eye, upscale)` computes it for any size; both equal the eye size while Upscale is Off
-  or nothing applies it. An app that applies Upscale itself declares `rendering: { upscale: 'app' }` (or calls
+  or nothing applies it. A standard app needs nothing: the runtime hides the overlays (Kit UI, hands, scene cursor, controller
+  rays, return control, debug close), draws the scene through the chosen anti-aliasing and ambient occlusion into a
+  reduced colour and depth target per eye, enlarges it into the eye with linear filtering (writing the reduced depth),
+  then draws only the overlays at full output with the scene's lights and environment. WebXR, the icon view and
+  Upscale Off draw each eye directly. An app that applies Upscale itself declares `rendering: { upscale: 'app' }` (or calls
   `runtime.reportUpscale('app', ['linear'])` for the types it runs); the runtime reports to the panel whether Upscale is
-  applied by the runtime, the app or nothing (`unused`), and the panel shows "Not used by this app" for the last. Each
+  applied by the runtime, the app or nothing (`unused`: an app with `passes: false`, an icon view, or a GPU without standard depth), and the panel shows "Not used by this app" for the last. Each
   change of effective scene size logs `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once,
   and the `core.renderer` Debug topic gains the scene width and height. Neither field is part of the Low, Medium or
   High presets.
