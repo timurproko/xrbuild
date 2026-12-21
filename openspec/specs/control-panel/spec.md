@@ -399,7 +399,7 @@ A completed Update SHALL show its outcome. Successful results SHALL keep short r
 
 ### Requirement: Short maintenance labels
 
-Status bar maintenance items SHALL read Restart, Rebuild and Update, each in its own colour while needed, with the full reason available on hover. Progress dialog logs SHALL keep one fixed height while output streams in.
+Inline maintenance items SHALL read Rebuild and Update, each in its own colour while needed, with the full reason available on hover. Manual Restart SHALL appear only under More when needed. Progress dialog logs SHALL keep one fixed height while output streams in.
 
 #### Scenario: Rebuild required
 
@@ -923,11 +923,11 @@ Update and host Rebuild SHALL offer Cancel and stop only their owned process tre
 
 ### Requirement: Capitalised status captions
 
-Status bar maintenance items SHALL read Restart, Rebuild and Update, and every run status SHALL use the same capitalised style.
+Rebuild and Update in the status bar, the manual Restart action in More and every run status SHALL use capitalised captions.
 
 #### Scenario: Outdated panel
 - **WHEN** the panel's server code changed after it started
-- **THEN** the status bar's Restart shows in its colour, consistent with Running or Ready in the run control
+- **THEN** More offers Restart, and no Restart badge appears in the status bar
 
 ### Requirement: Rate widgets stay in the header
 
@@ -1266,7 +1266,7 @@ While an app runs, its saved settings and their dropdowns SHALL be locked, and t
 
 ### Requirement: Maintenance status bar
 
-Every panel page SHALL show at most one needed action at bottom-left: Restart, then Rebuild, then Update. Pending unswapped browser assets SHALL count as Restart needed. A failed Update SHALL NOT change priority; an active Update SHALL block Restart and Rebuild. Blocked actions SHALL be disabled with a reason. The actions SHALL keep distinct colours and hover reasons and SHALL NOT appear in the header or its menu.
+Maintenance SHALL prioritise Restart, then Rebuild, then Update. Restart SHALL appear only in More; the bar SHALL show at most one inline chip, Rebuild or Update. Pending unswapped browser assets SHALL count as Restart needed. A failed Update SHALL NOT change priority; an active Update SHALL block Restart and Rebuild. Blocked actions SHALL be disabled with a reason. Inline chips SHALL keep distinct colours and hover reasons. Maintenance actions SHALL NOT appear in the header or its menu.
 
 #### Scenario: Nothing needed
 - **WHEN** no restart, rebuild or update is needed
@@ -1278,7 +1278,7 @@ Every panel page SHALL show at most one needed action at bottom-left: Restart, t
 
 #### Scenario: Update failed
 - **WHEN** the latest Update failed and higher-priority work is needed
-- **THEN** only the highest-priority needed action shows, never a second chip beside Update
+- **THEN** only the highest-priority action is offered, without a second inline chip beside Update
 
 #### Scenario: Rebuild needed
 - **WHEN** host sources changed, no restart is needed and Update is available
@@ -1299,22 +1299,22 @@ Every panel page SHALL show at most one needed action at bottom-left: Restart, t
 
 #### Scenario: Restart alone
 - **WHEN** the panel code changed and neither an update nor a rebuild is needed
-- **THEN** only Restart shows in its colour, and clicking it restarts the panel
+- **THEN** More offers Restart without an inline badge, and choosing it restarts the panel
 
 #### Scenario: Browser assets pending
 - **WHEN** a development browser-asset change cannot be loaded by a stylesheet swap
-- **THEN** Restart is needed with Panel files changed on hover until a fresh document loads
+- **THEN** More offers Restart with Panel files changed as its reason until a fresh document loads
 
 #### Scenario: Rebuild and browser assets both pending
 - **WHEN** components need a rebuild and a browser-asset change needs a restart
-- **THEN** only Restart shows until it is satisfied, and Rebuild then shows if still needed
+- **THEN** More offers Restart without an inline badge, and Rebuild shows inline once Restart is satisfied if still needed
 
 #### Scenario: Blocked by other work
 - **WHEN** a desktop setup runs while only Restart is needed, or Update is active while Restart or Rebuild is needed
-- **THEN** the visible action is disabled with the blocking reason on hover
+- **THEN** the action is disabled with the blocking reason in its menu or hover text
 
 #### Scenario: Hovering a needed item
-- **WHEN** the pointer or keyboard focus rests on a coloured item, such as Restart while the panel code changed
+- **WHEN** the pointer or keyboard focus rests on a coloured item, such as Rebuild while host sources changed
 - **THEN** it shows a stronger tint of its own colour, with no outline ring
 
 ### Requirement: Activity console on every page
@@ -1865,11 +1865,11 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 
 #### Scenario: Replacement stylesheet fails to load
 - **WHEN** a changed stylesheet cannot be loaded
-- **THEN** the page keeps the stylesheet it had and the existing status-bar Restart becomes needed
+- **THEN** the page keeps the stylesheet it had and More offers Restart
 
 #### Scenario: Script saved while idle
 - **WHEN** a panel script is saved while no job is active, no dialog is open and no form holds unsaved input
-- **THEN** the page swaps automatically with the reload label, without restarting the server
+- **THEN** the page swaps automatically with the reload label, without restarting the server or showing an inline Restart badge
 
 #### Scenario: Script saved while a job runs
 - **WHEN** a panel script is saved while a job is active
@@ -1885,7 +1885,7 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 
 #### Scenario: Stylesheet not loaded on this page
 - **WHEN** a changed stylesheet has no matching loaded link or import
-- **THEN** the existing status-bar Restart becomes needed rather than silently dropping the change
+- **THEN** More offers Restart rather than silently dropping the change
 
 #### Scenario: Pending files survive status refreshes
 - **WHEN** server freshness polling or an Apps state push reports no server restart needed after a stylesheet cannot be swapped
@@ -1940,7 +1940,7 @@ On Windows, development startup and in-place Restart SHALL spawn serving childre
 - **THEN** no new visible Node, Windows Terminal, OpenConsole or conhost window appears and output continues to its terminal or log
 
 #### Scenario: Replacement server after Restart
-- **WHEN** the person clicks status-bar Restart in that development panel
+- **WHEN** the person chooses Restart from More in that development panel
 - **THEN** the replacement server uses the same hidden spawn options, the browser loads fresh files and no console window appears
 
 ### Requirement: Shared idle header-rate widgets
@@ -2217,12 +2217,21 @@ Settings SHALL show a MOUSE section for an app whose inputs include the mouse, w
 
 ### Requirement: Collapsed Settings shows sections as tabs
 
-The lower card of an app's Run, Publish and Build views SHALL be titled Runtime. Collapsed Runtime SHALL show one applicable section at a time. The reorderable tabs SHALL default to GENERAL, MOUSE, HANDS, DEBUG and RENDER where applicable. Expanded Runtime SHALL stack the same visible sections in the same order. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow Runtime in either view, without an Application tab or tab divider in Runtime.
+The lower settings card in Run, Publish and Build SHALL show one applicable section at a time when collapsed. Tabs SHALL default to RUNTIME, MOUSE, HANDS, DEBUG and RENDER where applicable. Expanded, the visible sections SHALL stack in tab order: the first tab labels the card, and each later tab labels its section. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow in either view, without an Application tab or divider in the settings card.
 
 #### Scenario: Reorder tabs
 - **WHEN** the person reorders a visible Runtime tab and reloads
 - **THEN** browser-local order is restored in both views and Application remains below Runtime outside the drag sources and drop targets
 - **AND** a temporarily hidden tab retains its saved place when it becomes applicable again
+
+#### Scenario: Expand with Hands first
+- **WHEN** the person moves Hands above Runtime and expands the settings card
+- **THEN** the card title is Hands, with no duplicate Hands heading above its fields, and Runtime has its own heading above its fields
+- **AND** the Hands adjustment control remains available
+
+#### Scenario: Expand after the leading section becomes unavailable
+- **WHEN** the leading saved section is hidden and the person expands the settings card
+- **THEN** the card title uses the first visible section's tab label, and later sections each keep their own heading
 
 #### Scenario: Publish after a Headset build
 - **WHEN** the person switches from Build to Publish or Run
@@ -2719,7 +2728,7 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left before the maintenance action. It SHALL open a menu containing only Rebuild all, disabled with its reason while a rebuild cannot start. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL always show a More button with vertical dots at its far left before the maintenance action. It SHALL open a menu containing Rebuild all and, only when needed, Restart. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild all
@@ -2727,7 +2736,7 @@ The status bar SHALL always show a More button with vertical dots at its far lef
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
-- **THEN** the highest-priority needed label appears after the More button, which stays in place
+- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears after it
 
 ### Requirement: Publish answers its click at once
 
@@ -4234,11 +4243,11 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (status-bar Restart, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading...` SHALL stand where Restart sits, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading...` SHALL appear beside More, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
-- **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready
+- **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
 - **AND** the label uses the console labels’ text size, with a square spinner sized to one em
 
 ### Requirement: Controls wait while the panel is away
@@ -4298,7 +4307,7 @@ Restart and Quit SHALL refuse while a publication job is queued or running, incl
 - **THEN** the panel refuses the new publication without starting a job
 
 #### Scenario: Status-bar Restart while publishing
-- **WHEN** the panel offers Restart in the status bar during an active publication
+- **WHEN** the panel offers Restart in More during an active publication
 - **THEN** the control remains visible but unavailable with a publication-specific reason
 - **AND** when the last active publication ends, normal Restart and Quit behavior resumes
 
