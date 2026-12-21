@@ -43,15 +43,13 @@ function RunSettingsRecovery({ recovery }: { recovery: Recovery }) {
 function revealRuntimeTabs(strip: HTMLElement): Animation | undefined {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const tabs = [...strip.querySelectorAll<HTMLElement>(':scope > [role="tab"]')];
-  const [first, next] = tabs, last = tabs.at(-1);
-  if (!first || !last) return;
+  const [, next] = tabs, last = tabs.at(-1);
+  if (!next || !last) return;
   const row = strip.getBoundingClientRect();
   if (!row.width) return;
 
-  // When Runtime replaces the stacked heading, leave it visible while revealing the other labels.
-  const keepsTitle = first.dataset.tab === 'general';
-  if (keepsTitle && !next) return;
-  const start = keepsTitle ? Math.max(row.left, next.getBoundingClientRect().left) : row.left;
+  // The leading tab already supplied the expanded title, so keep its label visible during the reveal.
+  const start = Math.max(row.left, next.getBoundingClientRect().left);
   // Stop the wipe just past the last tab's status dot, not at the end of the empty header space.
   const end = Math.min(row.right, last.getBoundingClientRect().right + 8);
   if (start >= end) return;
@@ -75,7 +73,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
     animateHeights: render => model ? model.actions.animateHeights(render) : render(),
   });
   const ordered = keys.map(key => shown.find(entry => entry.key === key)!);
-  const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.key === 'general' ? 'Runtime' : entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
+  const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
   const toggleRuntime = () => {
     tabReveal.current?.cancel();
     toggle();
@@ -108,30 +106,38 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   });
 
   if (!model) return null;
-  const showCard = ordered.length > 0 || !!model.recovery;
+  const first = ordered[0];
+  const HeaderAction = !collapsed ? first?.HeadingAction : undefined;
+  const showCard = !!first || !!model.recovery;
   return (
     <form key={epoch} id="component-settings" className="xrb-card-stack" data-dropdown-scope={model.scope}>
       {showCard ? (
         <section className="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible="" data-collapse-mode="tabs"
           data-settings-owner={model.ownerId} data-collapsed={ordered.length && collapsed ? '' : undefined}>
           <div ref={heading} className="settings-owner-heading xrb-card-heading" data-collapse-heading>
-            <h2 id="component-settings-title" className={ordered.length && collapsed ? 'xrb-visually-hidden' : undefined}>Runtime</h2>
+            <h2 id="component-settings-title" className={first && collapsed ? 'xrb-visually-hidden' : undefined}>{!collapsed ? first?.title ?? 'Runtime' : 'Runtime'}</h2>
             {ordered.length ? (
               <Tabs label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-" hidden={!collapsed}
                 tabs={tabs} selected={active} onSelect={select} />
             ) : null}
+            {first && HeaderAction ? <span className="xrb-inline-icons" data-section-heading-action=""><HeaderAction model={model} entry={first} /></span> : null}
             <span ref={anchor} hidden data-run-presets-anchor="" />
             {ordered.length ? <CollapseButton name="settings" controls="settings-sections" collapsed={collapsed} onToggle={toggleRuntime} label="runtime" /> : null}
           </div>
           <div ref={pane} id="settings-sections" className="xrb-stack">
             {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}
             {ordered.map((entry, index): ReactNode => {
-              const props = { model, entry }, Heading = entry.Heading, Body = entry.Component, current = active === entry.key;
+              const props = { model, entry }, Action = entry.HeadingAction, Body = entry.Component, current = active === entry.key;
               return (
                 <div key={entry.key} id={`settings-section-${entry.key}`} data-settings-key={entry.key} data-settings-section={entry.key} hidden={collapsed && !current}
                   className={`xrb-stack component-settings-group${entry.className ? ` ${entry.className}` : ''}${index > 0 ? ' xrb-section-divider' : ''}`}
                   role={collapsed ? 'tabpanel' : undefined} aria-labelledby={collapsed ? `settings-tab-${entry.key}` : undefined}>
-                  {entry.key !== 'general' && (Heading ? <Heading {...props} /> : <h2>{entry.title}</h2>)}
+                  {collapsed || index > 0 ? (Action ? (
+                    <div className="component-settings-heading">
+                      {!collapsed ? <h2>{entry.title}</h2> : null}
+                      <Action {...props} />
+                    </div>
+                  ) : !collapsed ? <h2>{entry.title}</h2> : null) : null}
                   <Body {...props} />
                 </div>
               );

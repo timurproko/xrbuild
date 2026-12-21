@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -13,7 +15,12 @@ test('Render shows actual inherited values, matches presets, restores sparse set
   await client.platform('launcher', 'desktop');
   await client.addPreset('launcher', 'desktop', 'Saved quality', { render: { preset: 'high' } });
   const presets = await client.presets('launcher');
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const proof = process.env.XRB_PROOF_DIR;
+    if (proof) {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 914, deviceScaleFactor: 1, mobile: false });
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+    }
     const go = async (id: string) => {
       await navigate(f.server.url, '!!document.querySelector("nav .proj")');
       await evaluate(`{const row=[...document.querySelectorAll('nav .proj')].find(e=>e.textContent.trim()===${JSON.stringify(id)}); row.click()}`);
@@ -94,7 +101,15 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     await persisted(undefined);
     await go('plain');
-    await expect(['Custom', 'Not reported', 'Not reported', 'Not reported']);
+    // Missing values show the requested defaults without creating a preset or saving overrides.
+    await expect(['Custom', 'Off', 'Off', '100%']);
+    await persisted(undefined, 'plain');
+    if (proof) {
+      await evaluate(`(async () => { await document.fonts.ready; document.querySelector('.rendering-settings-group').scrollIntoView({ block: 'center' }); })()`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.mkdir(proof, { recursive: true });
+      await fs.writeFile(path.join(proof, 'render-defaults.png'), Buffer.from(data, 'base64'));
+    }
     const plain = await f.get('plain');
     assert.equal((await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...plain.manifest,
       rendering: { quality: 'high', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 } }, mtimeMs: plain.manifestMtimeMs })).status, 200);
@@ -128,13 +143,12 @@ test('a report does not replace a text draft, and one field can follow an unknow
       };
       await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
       await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
-      await until(async () => await evaluate(scale) === 'Not reported');
+      await until(async () => await evaluate(scale) === '100%');
       await pickScale('125%');
       await until(async () => await chosen() === 1.25);
       await pickScale('Clear override');
-      await until(async () => await chosen() === undefined);
+      await until(async () => await chosen() === undefined && await evaluate(scale) === '100%');
       assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
-      await until(async () => await evaluate(scale) === 'Not reported');
 
       const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
       panel.runner.s = run;
