@@ -18,7 +18,7 @@ export const playbackPolicies = Object.freeze([
   Object.freeze({ kind: 'hands', schema: 'provider-hands-v1', version: 1, mode: 'raw', maxTracks: 1,
     trackLimit: 'Hands requires one representable provider track', budget: 'hands',
     prepare(track) {
-      if (track.capture.stage !== 'provider-publication' || !['provider-published','legacy-v2'].includes(track.capture.fidelity)) throw Error('Supported hand processing stage is not raw provider input');
+      if (track.capture.stage !== 'provider-publication' || !['original-provider-published','provider-published','legacy-v2'].includes(track.capture.fidelity)) throw Error('Supported hand processing stage is not raw provider input');
     },
     units: () => 'panel-metres',
     normalize: data => data.type === 'publication' ? { type: 'hands', frame: data.sample.frame } : stateRecord(data),

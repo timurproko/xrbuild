@@ -276,12 +276,14 @@ jobs:
       - name: Recorder browser regressions
         shell: pwsh
         run: |
-          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $browser) { throw 'An existing browser is required for recorder interaction checks' }
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser)) { throw 'Chrome is required for recorder interaction checks' }
           $env:XRB_TEST_BROWSER = $browser
           $env:XRB_CORE = (Get-Location).Path
           $env:XRB_PLUGIN_API = Join-Path $env:XRB_CORE 'packages/plugin-api/index.ts'
           node tools/test-runner/run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/recorder-playback-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/recorder-browser
       - name: Public build, generated dev entry and WebGL render passes
@@ -330,6 +332,10 @@ jobs:
       - run: cmake --build .artifacts/provider-session --config Release
       - run: .artifacts/provider-session/Release/acquisition-tests.exe
       - run: .artifacts/provider-session/Release/provider-frame-tests.exe
+      - run: .artifacts/provider-session/Release/raw-publication-tests.exe
+      - run: node tools/test-runner/run.mjs -- packages/control-panel/test/raw-hand-transport.test.ts
+        env:
+          XRB_TEST_RAW_PUBLICATIONS: ${{ github.workspace }}/.artifacts/provider-session/Release/raw-publication-tests.exe
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe

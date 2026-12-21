@@ -31,6 +31,11 @@ struct Record {
   int joint = -1;
   std::array<XrbHand, kHands> hands{};
 };
+struct Frontier {
+  uint32_t request = 0;
+  std::array<uint64_t, kSources> sequences{};
+};
+enum class Next { empty, observation, frontier };
 // Allocate once before providers start. Consumer serialization happens after releasing the lock.
 class Collector {
  public:
@@ -74,7 +79,7 @@ class Collector {
         captures_[source] = f.capture_time_ms;
       }
     }
-    if (r.gap && count_) {
+    if (r.gap && count_ && (!frontier_.request || count_ > beforeFrontier_)) {
       auto& previous = (*ring_)[(head_ + count_ - 1) % kSlots];
       if (previous.source == r.source && previous.gap == r.gap && previous.throughSequence + 1 == r.sequence) {
         previous.throughSequence = r.sequence; return;
@@ -82,15 +87,27 @@ class Collector {
     }
     ++count_;
   }
-  bool pop(Record& out) {
+  Next next(Record& out, Frontier& receipt, uint32_t request = 0) {
     std::lock_guard lock(mutex_);
-    if (!count_) return false;
+    // Capture the tail in the ordinary reader's critical section. New callbacks may append,
+    // but neither a full pose ring nor sustained input can postpone the receipt behind them.
+    if (request && !frontier_.request && end_ == End::none) {
+      frontier_ = {request, sequences_}; beforeFrontier_ = count_;
+    }
+    if (frontier_.request && !beforeFrontier_) {
+      receipt = frontier_; frontier_.request = 0;
+      if (end_ == End::none) return Next::frontier;
+    }
+    if (!count_) return Next::empty;
     const auto& r = (*ring_)[head_];
     // Do not copy unused hands, and never serialize while holding the callback admission lock.
     memcpy(&out, &r, offsetof(Record, hands));
     if (!r.gap && r.count) memcpy(out.hands.data(), r.hands.data(), r.count * sizeof(XrbHand));
-    head_ = (head_ + 1) % kSlots; --count_; return true;
+    head_ = (head_ + 1) % kSlots; --count_;
+    if (beforeFrontier_) --beforeFrontier_;
+    return Next::observation;
   }
+  bool pop(Record& out) { Frontier unused; return next(out, unused) == Next::observation; }
   Json terminal() {
     std::lock_guard lock(mutex_);
     if (count_ || end_ == End::none || terminalSent_) return nullptr;
@@ -102,6 +119,7 @@ class Collector {
       {"drainComplete", end_ == End::sourceRetired}};
   }
   bool ended() const { return end_ != End::none; }
+  size_t sourceCount() const { return sources_; }
 #ifdef APP_RAW_HAND_TEST
   template<class F> void holdAdmissionForTest(F f) { std::lock_guard lock(mutex_); f(); }
 #endif
@@ -110,6 +128,8 @@ class Collector {
   std::unique_ptr<std::array<Record, kSlots>> ring_;
   std::array<uint64_t, kSources> sequences_{};
   std::array<double, kSources> captures_{};
+  Frontier frontier_;
+  size_t beforeFrontier_ = 0;
   std::mutex mutex_;
   std::atomic<End> end_{End::none};
   bool terminalSent_ = false;
@@ -149,6 +169,11 @@ class Observer {
     socket_.orderedNext = [this] { return next(); };
     socket_.onDisconnect = [this] { collector_->retire(End::transportLost); };
     socket_.onMessage = [this](const uint8_t* data, size_t size) {
+      if (size == 5 && data[0] == 112) {
+        uint32_t request, idle = 0; memcpy(&request, data + 1, sizeof(request));
+        if (!request || !frontierRequest_.compare_exchange_strong(idle, request)) collector_->retire(End::transportLost);
+        return;
+      }
       if (size != 9 || data[0] != 111) { collector_->retire(End::transportLost); return; }
       double p0; memcpy(&p0, data + 1, 8);
       if (!std::isfinite(p0) || p0 < 0) { collector_->retire(End::transportLost); return; }
@@ -158,7 +183,7 @@ class Observer {
     return socket_.start();
   }
   void publish(uint32_t source, const XrbHandFrame& frame, double now) noexcept { if (collector_) collector_->publish(source, frame, now); }
-  Json receipt() const { return {{"version", 1}, {"url", socket_.url()}}; }
+  Json receipt() const { return {{"version", 1}, {"url", socket_.url()}, {"frontiers", 1}}; }
   void finish() {
     if (!collector_) return;
     collector_->retire(End::sourceRetired);
@@ -169,13 +194,19 @@ class Observer {
   }
  private:
   std::vector<uint8_t> next() {
-    Record r; Json meta;
+    Record r; Frontier frontier; Json meta;
     size_t bytes = 0;
-    if (collector_->pop(r)) {
+    const auto item = collector_->next(r, frontier, frontierRequest_.load());
+    if (item == Next::observation) {
       meta = {{"kind", r.gap ? "gap" : "publication"}, {"source", r.source}, {"sequence", r.sequence},
         {"captureTimeMs", r.size ? Json(r.capture) : Json(nullptr)}, {"publishTimeMs", std::isfinite(r.published) ? Json(r.published) : Json(nullptr)}};
       if (r.gap) { meta["reason"] = r.gap; meta["joint"] = r.joint; meta["throughSequence"] = r.throughSequence; }
       else { meta["frameSize"] = r.size; meta["count"] = r.count; meta["capabilities"] = r.capabilities; meta["trackingHz"] = r.hz; bytes = r.count * sizeof(XrbHand); }
+    } else if (item == Next::frontier) {
+      frontierRequest_ = 0;
+      Json last = Json::array();
+      for (size_t i = 0; i < collector_->sourceCount(); ++i) last.push_back(frontier.sequences[i]);
+      meta = {{"kind", "frontier"}, {"request", frontier.request}, {"lastSequences", std::move(last)}};
     } else { meta = collector_->terminal(); if (meta.is_null()) return {}; terminalOffered_ = true; }
     meta["version"] = 1;
     const auto text = meta.dump();
@@ -191,6 +222,7 @@ class Observer {
   std::unique_ptr<Collector> collector_;
   std::string epoch_;
   uint32_t wire_ = 0;
+  std::atomic<uint32_t> frontierRequest_{0};
   std::atomic<bool> terminalOffered_{false};
 };
 } // namespace rawhands
