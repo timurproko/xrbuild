@@ -3670,7 +3670,7 @@ A run SHALL start with the admitted Perspective, Render and cursor intent. Autho
 
 ### Requirement: Render shows effective values and complete quality presets
 
-The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without guess or inheritance wrappers. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering as part of the portable reset. Render SHALL NOT offer a separate Reset rendering action.
+Render SHALL select known effective values without inheritance wrappers or show display defaults without saving overrides. Quality SHALL show the preset matching all three effective values, or non-actionable Custom. Selecting a preset SHALL apply all three values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering with the other portable choices. Render SHALL NOT offer its own Reset rendering action.
 
 #### Scenario: An app's effective settings match a preset
 
@@ -3700,7 +3700,8 @@ The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render
 
 - **GIVEN** a selected app has no reliable information for an unset field
 - **WHEN** the Render tab opens
-- **THEN** that field shows an unselected state, Quality shows Custom, and known fields are still displayed
+- **THEN** the panel uses Off for unknown Ambient Occlusion or Anti-aliasing and 100% for unknown Render scale
+- **AND** known fields remain selected, and Quality shows Custom without counting display defaults as effective values
 - **AND** when there is no selected app the panel shows no stale Render values
 
 #### Scenario: Reset restores the app's settings
@@ -4383,7 +4384,7 @@ On a window wider than the maximum content width, a page SHALL keep its content 
 
 ### Requirement: First tabs identify their cards
 
-When Runtime or Application is folded, its first tab SHALL be named Runtime or App, respectively. When either card is expanded, its first section SHALL have no General subheading.
+When Runtime or Application is folded, its first tab SHALL be named Runtime or App, respectively. The expanded Application card SHALL also be titled App. When either card is expanded, its first section SHALL have no General subheading.
 
 #### Scenario: Folded Runtime
 - **WHEN** the Runtime card is folded
@@ -4395,7 +4396,7 @@ When Runtime or Application is folded, its first tab SHALL be named Runtime or A
 
 #### Scenario: Expanded first sections
 - **WHEN** either card is expanded
-- **THEN** its first section has no General subheading
+- **THEN** its first section has no General subheading, and the Application card heading reads App
 
 ### Requirement: Warm panel handoff
 
@@ -4528,3 +4529,11 @@ The active Record button SHALL have no right-hand dividing line beside its Recor
 #### Scenario: Recording activates
 - **WHEN** recording starts and its caption reads Recording
 - **THEN** the Record button has no line between it and the caption
+
+### Requirement: Build Embedded aligns with Run Dev server
+
+When Build offers Embedded, its toggle SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the toggle works.
+
+#### Scenario: An app offers Embedded on Build
+- **WHEN** a person opens Build and there is room on the Platform row
+- **THEN** the platform choices stay on the left and Embedded sits on the right, at the same edge as Dev server on Run.
