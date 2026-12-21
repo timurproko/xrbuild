@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { withBrowser } from './browser-fixture.ts';
 
 const alive = () => ({ exitCode: null, signalCode: null });
 const ready = '4567\n/devtools/browser/fixture-owned\n';
@@ -100,4 +101,14 @@ test('spawn errors and signals fail promptly without restarting or accepting sta
     await assert.rejects(waitForBrowserPort({ ...time, state: () => state, stderr: () => '', readPort: async () => { assert.fail('dead browser port must not be read'); } }), /fixture executable missing|signal SIGTERM/);
     assert.equal(time.elapsed(), 0);
   }
+});
+
+// Hosted Windows runners stalled the first test navigation of a fresh profile past its 10 s command limit while Chrome
+// finished one-time network setup; the launch tab's first page now pays that inside the startup deadline.
+test('a fixture browser has already loaded a loopback page when the test starts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  await withBrowser(async browser => {
+    const { targetInfos } = await browser.send('Target.getTargets') as { targetInfos: { type: string; url: string }[] };
+    const pages = targetInfos.filter(target => target.type === 'page');
+    assert.ok(pages.some(target => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(target.url)), JSON.stringify(pages));
+  });
 });
