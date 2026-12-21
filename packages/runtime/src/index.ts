@@ -110,6 +110,9 @@ export { ControllerModels, CONTROLLER_MODELS_FOLDER, resolveControllerProfile, t
 export { HandRays, HAND_RAY, HAND_RAY_KINDS, type HandRayInput } from './xr-hand-rays.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
+/** An app's own rendering defaults. `upscale: 'app'` declares that the app applies Upscale itself; the panel's Upscale still reaches it as `runtime.rendering.upscale`. */
+export type RenderingOption = Omit<RenderingChoice, 'upscale'> & { upscale?: RenderingChoice['upscale'] | 'app' };
+
 export interface RuntimeOptions {
   /** how panel metres map into the scene; default: panel in front of your camera */
   mapping?: PanelMapping;
@@ -119,9 +122,7 @@ export interface RuntimeOptions {
    * The app's own rendering defaults; the app's Rendering settings (launch parameters or a built page's stamp) win.
    * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
    */
-  rendering?: Omit<RenderingChoice, 'upscale'> & { passes?: boolean;
-    /** `'app'`: the app applies Upscale itself, so the panel's Upscale reaches it as `runtime.rendering.upscale` and the runtime reports it as applied by the app. */
-    upscale?: RenderingChoice['upscale'] | 'app' };
+  rendering?: RenderingOption & { passes?: boolean };
   /** App-owned declarations, as in the project's app.json. */
   appSettings?: readonly AppSetting[];
   /**
@@ -168,12 +169,12 @@ export interface RuntimeOptions {
  * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
  * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
  */
-function pageRenderingChoice(fallback?: RenderingChoice): RenderingChoice {
+function pageRenderingChoice(fallback?: RenderingOption): RenderingChoice {
   const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
   const page = (globalThis as { __APP_RENDERING__?: RenderingChoice }).__APP_RENDERING__;
   return selectRendering(renderingFromLaunch(launch.get), page, fallback);
 }
-export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
+export function pageRendering(fallback?: RenderingOption): RenderingSettings {
   return resolveRendering(pageRenderingChoice(fallback));
 }
 
@@ -182,7 +183,7 @@ export function pageRendering(fallback?: RenderingChoice): RenderingSettings {
  * none side by side (the biggest GPU cost on a 3D display); every other choice turns it off, because the runtime then
  * multisamples or filters each eye itself.
  */
-export function rendererOptions(rendering?: RenderingChoice): THREE.WebGLRendererParameters {
+export function rendererOptions(rendering?: RenderingOption): THREE.WebGLRendererParameters {
   const host = getHostInfo();
   const { antialias } = pageRendering(rendering);
   return { antialias: antialias === 'auto' ? !host?.stereo : false, powerPreference: 'high-performance' };
