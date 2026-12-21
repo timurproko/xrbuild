@@ -9,7 +9,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { MESH_CAPABILITIES } from '@app/runtime/core';
+import { HandMeshClient, MESH_CAPABILITIES } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -30,6 +30,7 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
   const origin = new URL(app.url).origin;
   panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake' }], rejected: [], error: null });
   let providerStarts = 0, launches = 0, oldCleanupFails = true, heartbeat: ReturnType<typeof setInterval> | null = null;
+  let viewer: HandMeshClient | null = null;
   const children: any[] = [];
   deps.prepare = async () => { const saved = await readHandsState(core, workspace); return { workerExe: path.join(workspace, 'xrb-provider-session.exe'), helperExe: 'fixture/acquisition.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: saved.profile, revision: saved.revision, postprocessing: structuredClone(saved.raw.postprocessing) }; };
   deps.reserve = async () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() {} });
@@ -48,7 +49,17 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
     await panel.stopMesh();
     const owner = (await call('/bootstrap', { document: crypto.randomUUID() })).capability;
     const saved = await readHandsState(core, workspace), started = await call('', { provider: { owner: 'core', id: 'simulated' }, revision: saved.revision, registryRevision: 'fixture' }, owner);
-    heartbeat = setInterval(() => { void call('/heartbeat', { sessionId: started.sessionId }, owner).catch(() => {}); }, 750);
+    assert.ok(started.handMeshRuntime, 'the owning Hands session received its mesh gateway');
+    // Attach the fixture's viewer through the real SDK without providing a tracked pose or claiming a drawing.
+    viewer = new HandMeshClient(started.handMeshRuntime, (url, init) => {
+      const headers = new Headers(init?.headers); headers.set('origin', origin);
+      return fetch(url, { ...init, headers });
+    });
+    viewer.update([], performance.now());
+    heartbeat = setInterval(() => {
+      viewer?.update([], performance.now());
+      void call('/heartbeat', { sessionId: started.sessionId }, owner).catch(() => {});
+    }, 750);
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.controlCalls=[];const realFetch=fetch;window.fetch=(url,options)=>{if(String(url).includes('/api/hands/postprocessing'))controlCalls.push({url:String(url),method:options?.method||'GET',body:options?.body?JSON.parse(options.body):null});return realFetch(url,options)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
@@ -80,14 +91,15 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
       await choose('workspace:alternate/surface'); await state('applied');
       assert.equal(service.meshRun.state().owner, 'workspace:alternate'); assert.equal(oldStage.retired, true);
       assert.equal(providerStarts, 1); assert.equal(service.busy, true); assert.equal(service.meshRun.state().runId, runId);
+      assert.equal(viewer?.state?.runId, runId, 'the viewer negotiated with the same gateway throughout the switch');
       assert.equal(await evaluate('captureCalls'), 0); assert.equal(service.meshRun.state().drawingGeneration, null, 'Applied does not invent viewport drawing evidence');
       const retries = await evaluate(`controlCalls.filter(c=>c.url.endsWith('/retry')).map(c=>c.body)`);
       assert.equal(retries.length, 2); assert.ok(retries.every((r: any) => r.runId === runId && typeof r.revision === 'string'));
       await picture('controls-hands-switched-applied');
       await evaluate(`dispatchEvent(new Event('pagehide'))`);
     });
-    clearInterval(heartbeat); heartbeat = null; await call('/stop', { sessionId: started.sessionId }, owner);
+    clearInterval(heartbeat); heartbeat = null; viewer.close(); await call('/stop', { sessionId: started.sessionId }, owner);
   } finally {
-    if (heartbeat) clearInterval(heartbeat); oldCleanupFails = false; children.forEach(c => c.exit()); await app.close();
+    if (heartbeat) clearInterval(heartbeat); viewer?.close(); oldCleanupFails = false; children.forEach(c => c.exit()); await app.close();
   }
 });

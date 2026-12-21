@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { runSettingsRead } from './run-settings.client.ts';
 
 // The requested settings behavior keeps the first section's title and uses a pointing cursor on tabs.
 test('Application follows reordered tabs and settings tabs use a pointing cursor', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
@@ -22,7 +23,7 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
     };
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    await until(`!!document.querySelector('.app-settings-card [name="appSettings.music"]')`);
+    await until(`document.body?.hasAttribute('data-panel-loaded') && ${runSettingsRead('launcher')} && !!document.querySelector('.app-settings-card [name="appSettings.music"]')`);
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await until(`!!document.querySelector('.app-section-tabs [data-tab="own-sound"]')`);
     await evaluate(`document.querySelector('.app-section-tabs [data-tab="own-sound"]').focus()`);
@@ -40,9 +41,9 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const cursor = getComputedStyle(tab).cursor;
       tab.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
-      return [cursor, getComputedStyle(tab).cursor];
+      return { connected: tab.isConnected, cursor, afterDrag: getComputedStyle(tab).cursor };
     })()`);
-    assert.deepEqual(dragging, ['grabbing', 'pointer']);
+    assert.deepEqual(dragging, { connected: true, cursor: 'grabbing', afterDrag: 'pointer' });
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#app-settings-title').textContent`), 'Sound');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(section => [section.dataset.appSection, [...section.querySelectorAll(':scope > h3')].filter(heading => getComputedStyle(heading).display !== 'none').map(heading => heading.textContent)])`), [['own-sound', []], ['general', ['App']], ['library-bundled-ui-kit', ['UI Kit']]]);
