@@ -240,10 +240,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
-  A shard fails before running tests if Chrome is missing. The shard test step temporarily skips
-  `packages/control-panel/test/sidebar-sections-browser.test.ts`. This file still runs in other Chrome sessions
-  when `XRB_TEST_BROWSER` is set and `XRB_TEST_CONTROL_PANEL_STAGED_CHROME` is unset. All four shard jobs remain
-  required; the temporary exception does not apply to the public-build job.
+  A shard fails before running tests if Chrome is missing. All four shard jobs remain required.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
