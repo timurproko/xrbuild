@@ -20,6 +20,7 @@ import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
 import { mountAskDialog } from './react/ask-dialog.tsx';
 import { mountIconStudioDialog } from './react/icon-studio-dialog.tsx';
+import { mountJobProgressDialog } from './react/job-progress-dialog.tsx';
 import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu, showProjectTools } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -59,6 +60,7 @@ for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSideb
 const $ = (sel) => document.querySelector(sel);
 mountAskDialog($('#ask'));
 mountIconStudioDialog($('#studio'));
+mountJobProgressDialog($('#job-progress'));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 const initialNavigationRequest = requestedNavigation(location.href);
