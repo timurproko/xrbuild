@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, serveFirstPage, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 interface BrowserSession {
@@ -18,7 +18,8 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   // No test context here: the run boundary owns the profile; it is still removed below once the browser has exited.
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const firstPage = await serveFirstPage();
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url }), { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
@@ -29,6 +30,11 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       readPort: () => readFile(path.join(profile, 'DevToolsActivePort'), 'utf8'),
       state: () => ({ error: launchError, exitCode: processHandle.exitCode, signalCode: processHandle.signalCode }),
       stderr: () => stderr.toString('utf8'),
+    });
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Browser startup failed: the launch tab did not request its first page within the startup deadline')), startup.remaining('first page request'));
+      firstPage.requested.then(() => { clearTimeout(timer); resolve(); });
+      exited.then(() => { clearTimeout(timer); reject(new Error(`Browser startup failed: exited before its first page request\nstderr (tail): ${stderr.toString('utf8')}`)); });
     });
     const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
     assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
@@ -92,7 +98,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     closing = true;
     await send('Browser.close');
   } finally {
-    socket?.close(); processHandle.kill();
+    socket?.close(); processHandle.kill(); firstPage.close();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
     finally { if (timer) clearTimeout(timer); }
