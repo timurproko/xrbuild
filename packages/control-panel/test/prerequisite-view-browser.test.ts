@@ -21,15 +21,13 @@ test('the reviewed authored template is pinned and resources contain no authorin
   await resources.verify();
 });
 
-test('real shared view matches panel geometry and supports local picker, Done, Copy, Cancel, X and Escape', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('real shared view matches panel geometry and supports local picker, Done, Copy, Cancel, X and Escape', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async () => {
   const resources = await buildPrerequisiteResources(), ui = path.resolve(import.meta.dirname, '../ui');
-  const setupPlanPath = '/api/hands/postprocessing/setup-plan';
-  const browserTrace: Record<string, string | number | boolean | null>[] = [];
   let uploads = 0;
   const server = http.createServer(async (req, res) => {
     const route = new URL(req.url!, 'http://localhost').pathname;
     if (route === '/') return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/assets/design-system.css"><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/hands.css"><main></main>');
-    if (route === setupPlanPath) {
+    if (route === '/api/hands/postprocessing/setup-plan') {
       res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ items: [], downloadBytes: 0, installedBytes: 0, destination: 'home', input: { label: 'Surface archive', accept: '.zip' } }));
     }
     if (route.startsWith('/api/')) { uploads++; res.writeHead(500).end(); return; }
@@ -41,48 +39,9 @@ test('real shared view matches panel geometry and supports local picker, Done, C
   });
   server.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
   try {
-    await withBrowser(async ({ navigate, evaluate: rawEvaluate, send, on }) => {
-      const origin = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
-      if (process.env.XRB_TEST_BROWSER_FAILURE_DIR) {
-        // Observe the existing CDP stream: a rejected fetch can occur without a matching server request.
-        const started = performance.now(), plans = new Map<string, number>(), loaders = new Map<string, number>();
-        let count = 0;
-        const loader = (id: string) => {
-          if (!loaders.has(id)) loaders.set(id, loaders.size + 1);
-          return loaders.get(id)!;
-        };
-        const record = (event: string, facts: Record<string, string | number | boolean | null>) => {
-          if (browserTrace.length < 24) browserTrace.push({ event, ms: Math.round(performance.now() - started), ...facts });
-        };
-        on<{ frame: { parentId?: string; loaderId: string; url: string } }>('Page.frameNavigated', ({ frame }) => {
-          if (!frame.parentId) record('document', { loader: loader(frame.loaderId), fixture: URL.parse(frame.url)?.origin === origin });
-        });
-        on<{ requestId: string; loaderId: string; request: { url: string; method: string } }>('Network.requestWillBeSent', event => {
-          const url = URL.parse(event.request.url);
-          if (url?.origin !== origin || url.pathname !== setupPlanPath || event.request.method !== 'POST') return;
-          const plan = ++count;
-          plans.set(event.requestId, plan);
-          record('plan request', { plan, loader: loader(event.loaderId) });
-        });
-        on<{ requestId: string; response: { status: number } }>('Network.responseReceived', event => {
-          const plan = plans.get(event.requestId);
-          if (plan !== undefined) record('plan response', { plan, status: event.response.status });
-        });
-        on<{ requestId: string; errorText: string; canceled?: boolean }>('Network.loadingFailed', event => {
-          const plan = plans.get(event.requestId);
-          if (plan === undefined) return;
-          const code = /^net::ERR_[A-Z0-9_]+$/.test(event.errorText) ? event.errorText : null;
-          record('plan failed', { plan, code, canceled: !!event.canceled });
-          plans.delete(event.requestId);
-        });
-        on<{ requestId: string }>('Network.loadingFinished', ({ requestId }) => {
-          const plan = plans.get(requestId);
-          if (plan !== undefined) record('plan finished', { plan });
-          plans.delete(requestId);
-        });
-      }
+    await withBrowser(async ({ navigate, evaluate: rawEvaluate, send }) => {
       const evaluate = (script: string) => rawEvaluate(script.includes('await ') && !script.startsWith('(async') ? `(async()=>{${script}})()` : script);
-      await navigate(`${origin}/`, '!!document.querySelector("main")');
+      await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, '!!document.querySelector("main")');
       await evaluate(`window.prerequisite=${JSON.stringify(surfacePrerequisite())}; window.calls=[];
         Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}},configurable:true});
         window.openHost=async()=>{const {openPackagedSetup}=await import('/assets/setup.mjs');
@@ -145,8 +104,5 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       assert.equal(await evaluate(`!!document.querySelector('dialog')`), false, 'native keyboard Escape closes the shared dialog');
       assert.equal(uploads, 0, 'host picker never uploads to the panel');
     });
-  } catch (error) {
-    if (browserTrace.length) t.diagnostic(`Prerequisite browser trace: ${JSON.stringify(browserTrace)}`);
-    throw error;
   } finally { await new Promise<void>(r => server.close(() => r())); }
 });
