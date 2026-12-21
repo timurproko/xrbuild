@@ -149,7 +149,7 @@ test('the Application card folds to its own section tabs and keeps its tab, fold
     assert.deepEqual(await view(), { title: 'Application', folded: false, tabs: null, sections: all, shown: all, headings: ['Sound', 'Theme', 'Controllers'] });
     assert.equal(await evaluate(`document.querySelector('#component-settings-title').textContent`), 'Runtime');
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
-    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Application', 'Sound', 'Theme', 'Controllers'], sections: all, shown: ['general'], headings: [] });
+    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['App', 'Sound', 'Theme', 'Controllers'], sections: all, shown: ['general'], headings: [] });
     assert.deepEqual(await evaluate(`[localStorage.getItem('panel.applicationCollapsed'), localStorage.getItem('panel.appSettingsCollapsed'), document.querySelector('.component-settings-card').hasAttribute('data-collapsed')]`), ['1', '0', false], 'Runtime stays expanded');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     assert.deepEqual((await view()).shown, ['own-sound']);
@@ -159,7 +159,7 @@ test('the Application card folds to its own section tabs and keeps its tab, fold
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await sleep(200);
     const moved = ['own-sound', 'general', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Sound', 'Application', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
+    assert.deepEqual(await view(), { title: 'Application', folded: true, tabs: ['Sound', 'App', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
     assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Application sections'))`), moved);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render'], 'Runtime keeps its order');
   });
