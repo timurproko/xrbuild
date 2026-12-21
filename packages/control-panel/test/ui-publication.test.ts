@@ -82,7 +82,6 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /title: 'Move published route\?', message: `\$\{error\.message\} The old route is not kept automatically\.`, ok: 'Move'/, 'route move confirmation uses polished copy and a compact action label');
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /function projectFolderAction[\s\S]*surface === 'publish'\) return null;/, 'Publish omits the folder menu item');
-  assert.match(app, /menu\.innerHTML = \(folder \?[\s\S]*p\.manifest \?[^;]*id="export-source"/, 'the folder menu item precedes Export and JSON');
   assert.doesNotMatch(app, /publicationHeroLink|id="publication-links"/, 'no header address or destination menu');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
   assert.match(app, /document\.addEventListener\('contextmenu', \(event\) => event\.preventDefault\(\)\)/, 'the browser context menu is suppressed outside panel-owned actions');

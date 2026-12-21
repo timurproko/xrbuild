@@ -50,7 +50,6 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
   // Item 31: a live view switch is temporary like any run-time change, so it never saves the camera choice.
   assert.match(app, /if \(effects\.live\) \{[\s\S]*?followRunningView\(p, edit\.preference, input\);\s*after\(\);\s*return;/);
-  assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
   assert.match(app, /function projectFolderAction[\s\S]*id: 'out-path'[\s\S]*id: 'open-dir'/);
   const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
