@@ -279,7 +279,7 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   position is itself a choice declares `offLabel`, its chip while off, and may declare `onLabel`, its chip while on when
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
   (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false. In Desktop and Browser General,
-  **Display** is disabled and shows **Refreshing** while its inventory or the app's saved Run settings load.
+  **Display** is disabled and shows **Refreshing** while the app's saved Run settings, screen inventory or plugin-provider inventory load. A saved display that is still missing after those reads is shown as unavailable.
   **Camera Projection** sits under Input, beside Fullscreen. The switch shows **Perspective** after it when on and
   **Orthographic** when off. At idle, Camera Projection is disabled until the selected app's Run settings are available.
   It inverts the runtime `flat` flag; the portable Run setting is `general.perspective`. The tooltip explains both modes.

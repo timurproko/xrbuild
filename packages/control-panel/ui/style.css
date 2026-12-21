@@ -365,7 +365,7 @@ dialog.ask .log { max-height: 200px; }
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
 #component-settings > .card > .settings-owner-heading { margin-bottom: 4px; }
-#component-settings-title { padding-inline: var(--xrb-tab-label-inset); }
+#component-settings-title, #app-settings-title { padding-inline: var(--xrb-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
@@ -470,7 +470,8 @@ dialog.ask .log { max-height: 200px; }
   --xrb-tab-underline-bottom: 0px;
 }
 .settings-section-tabs > .xrb-tab { flex: none; }
-.settings-section-tabs > [draggable="true"] { cursor: grab; }
+.settings-section-tabs > [draggable="true"] { cursor: pointer; }
+.settings-section-tabs > .xrb-tab-dragging { cursor: grabbing; }
 /* APPLICATION folds like Runtime: folded, its section tabs fill the header row up to the chevron and only the selected
    section shows, without its heading (the tab names it) or a divider above it. It has no section gear to leave room for. */
 .app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
@@ -482,7 +483,9 @@ dialog.ask .log { max-height: 200px; }
 #app-sections { display: flex; flex-direction: column; gap: var(--xrb-space-stack); min-width: 0; }
 .app-section-tabs[hidden], .app-settings-group[hidden] { display: none; }
 .app-section-tabs > .xrb-tab { flex: none; }
-.app-section-tabs > [draggable="true"] { cursor: grab; }
+.app-section-tabs > [draggable="true"] { cursor: pointer; }
+.app-section-tabs > .xrb-tab-dragging { cursor: grabbing; }
+#app-sections > .app-settings-group:first-child > .settings-subgroup-heading > h3 { display: none; }
 .app-settings-card[data-collapsed] #app-sections > .app-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
 .app-settings-card[data-collapsed] .app-settings-group > h3, .app-settings-card[data-collapsed] .app-settings-group > .settings-subgroup-heading > h3 { display: none; }
 /* Folded Controllers keep their presets menu at the row's end. */

@@ -53,7 +53,7 @@ function Controllers({ model, frame }: { model: SettingsModel; frame: SectionFra
   return <section ref={island} {...frame} className={`${frame.className} controller-settings`} data-controller-group="" data-react-island="" />;
 }
 
-interface AppSection { key: string; title: string; draw(frame: SectionFrame): ReactNode }
+interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean): ReactNode }
 
 const APP_TITLE = 'App';
 
@@ -70,15 +70,15 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries, controllers } = model.app;
   const sections: AppSection[] = [];
-  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: frame => (
+  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
-      {index > 0 ? <h3 className="xrb-section-label">{section.title}</h3> : null}
+      {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
       <div className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</div>
     </section>
   ) });
-  for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: frame => (
+  for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
-      <h3 className="xrb-section-label">{library.title}</h3>
+      {!first ? <h3 className="xrb-section-label">{library.title}</h3> : null}
       <div className="settings-grid">{library.fields.map(field => <LibraryControl key={field.kind === 'select' ? field.select.name : field.name} field={field} />)}</div>
     </section>
   ) });
@@ -94,7 +94,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   return (
     <section className="card app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" data-collapsible="" data-collapsed={collapsed ? '' : undefined}>
       <div className="settings-owner-heading xrb-card-heading" data-collapse-heading="">
-        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{APP_TITLE}</h2>
+        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         {shown.length ? (
           <Tabs label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-" hidden={!collapsed}
             tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select} />
@@ -107,7 +107,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
             className: `xrb-stack settings-subgroup app-settings-group${index > 0 ? ' xrb-section-divider' : ''}`,
             ...(collapsed ? { role: 'tabpanel' as const, 'aria-labelledby': `app-tab-${section.key}` } : {}),
-          }))}
+          }, index === 0))}
         </div>
       ) : <Help as="p" className="settings-empty">No app settings.</Help>}
     </section>
