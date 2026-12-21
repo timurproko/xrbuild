@@ -9,9 +9,10 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // The Build layout request puts Embedded opposite the platform buttons, like Dev server on Run.
 test('Build aligns Embedded to the same Platform row edge as Run aligns Dev server', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
-  const { server } = await componentSettingsFixture(t, {
-    launcher: { name: 'Gallery viewer', scripts: { dev: 'vite --host 127.0.0.1' }, plugins: { 'desktop-package': { title: 'Gallery viewer', id: 'GalleryViewer' } } },
+  const { server, local } = await componentSettingsFixture(t, {
+    launcher: { name: 'Gallery viewer', scripts: { dev: 'dev' }, plugins: { 'desktop-package': { title: 'Gallery viewer', id: 'GalleryViewer' } } },
   });
+  await fs.writeFile(path.join(local, 'package.json'), JSON.stringify({ name: 'gallery-viewer', private: true, scripts: { dev: 'vite' } }));
   server.panel.packagers = { found: [{ dir: REPO, packager }], problems: [] };
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 914, deviceScaleFactor: 1, mobile: false });
