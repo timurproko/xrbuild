@@ -42,9 +42,10 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       const ring = (selector: string) => evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return [s.outlineStyle, s.borderTopColor, s.boxShadow !== 'none'].join(' '); })()`);
       const accent: string = await evaluate(`(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
       const field = '#detail input:is([type="text"], :not([type]))';
-      await evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
+      // Hosted runs read the field hovered but not focused: it can lose focus or be replaced after the Build tab opens,
+      // so focus is given again until the field holds both states at once.
       await hover(field);
-      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).matches(':hover:focus')`), true, 'the field is focused and hovered');
+      await until(`(e => { if (!e.matches(':focus')) e.focus(); return e.matches(':hover:focus'); })(document.querySelector(${JSON.stringify(field)}))`, 'the field is focused and hovered');
       assert.equal(await ring(field), `none ${accent} true`, 'a focused, hovered field shows only its selection ring');
       await hover('#ring-dropdown .dropdown-btn');
       assert.equal(await ring('#ring-dropdown .dropdown-btn'), `none ${accent} true`, 'an open, hovered dropdown shows only its selection ring');
