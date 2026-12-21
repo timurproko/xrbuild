@@ -3475,6 +3475,30 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 - **THEN** Off and Auto are the first two options without changing the current selection
 - **AND** Ambient Occlusion still offers Off, Half and Full
 
+### Requirement: Apps choose Upscale in Render
+
+The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, the only type now, default Linear) after Render scale for non-Headset apps. Upscaler SHALL follow Upscale and be disabled while Upscale is Off, and an Upscaler type that the running app does not report as runnable SHALL be disabled. Both SHALL be saved as `rendering.upscale` and `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated with the other rendering fields, carried to runs as `app-upscale` and `app-upscaler`, stamped into built pages as `__APP_RENDERING__`, served live by `/api/app-rendering`, and stored in a Run preset's render group. They SHALL NOT be part of the Low, Medium and High presets. During a run they SHALL change that run only and offer Clear override. While an app runs and its baseline report says Upscale is unused, or reports nothing, the panel SHALL show "Not used by this app".
+
+#### Scenario: Upscale round trip
+
+- **WHEN** the user saves Upscale 50% for an idle app and runs it
+- **THEN** the run's launch carries `app-upscale=50`
+
+#### Scenario: Upscaler waits for Upscale
+
+- **WHEN** Upscale is Off
+- **THEN** Upscaler shows Linear disabled
+
+#### Scenario: A run that does not use Upscale says so
+
+- **GIVEN** a running app whose baseline report says Upscale is unused or reports nothing
+- **THEN** Render shows "Not used by this app"
+
+#### Scenario: Invalid values are refused
+
+- **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
+- **THEN** the panel refuses it and keeps the existing choices
+
 ### Requirement: Rebuild refreshes a workspace app's core copies
 
 Rebuild of a workspace app SHALL first bring every copy of the core runtime and component libraries that differs from

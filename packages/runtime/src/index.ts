@@ -12,14 +12,14 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { renderingFromLaunch, resolveRendering, selectRendering, type RenderingChoice, type RenderingSettings } from './rendering-settings.ts';
+import { renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { createEyePasses, needsPasses } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
-export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings } from './rendering-settings.ts';
+export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -119,7 +119,9 @@ export interface RuntimeOptions {
    * The app's own rendering defaults; the app's Rendering settings (launch parameters or a built page's stamp) win.
    * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
    */
-  rendering?: RenderingChoice & { passes?: boolean };
+  rendering?: Omit<RenderingChoice, 'upscale'> & { passes?: boolean;
+    /** `'app'`: the app applies Upscale itself, so the panel's Upscale reaches it as `runtime.rendering.upscale` and the runtime reports it as applied by the app. */
+    upscale?: RenderingChoice['upscale'] | 'app' };
   /** App-owned declarations, as in the project's app.json. */
   appSettings?: readonly AppSetting[];
   /**
@@ -277,6 +279,9 @@ export class Runtime {
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private readonly legacyResolutionScale: number | undefined;
+  private upscaleState: UpscaleReport = { applied: 'unused', types: [] };
+  private loggedScene: string | null = null;
+  private loggedUpscaled = false;
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
   private passesGeneration = 0;
@@ -456,6 +461,7 @@ export class Runtime {
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
     this.legacyResolutionScale = options.resolutionScale;
     this.authoredRendering = selectRendering(options.rendering);
+    if (options.rendering?.upscale === 'app') this.upscaleState = { applied: 'app', types: ['linear'] };
     const launchRendering = pageRenderingChoice();
     this.renderingChoice = selectRendering(launchRendering, this.authoredRendering);
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
@@ -475,9 +481,10 @@ export class Runtime {
       if (this.stopLiveRendering) {
         const reporter = appRenderingReporter(href, this.legacyResolutionScale);
         this.managedRendering = { overrides: launchRendering, reporter };
-        reporter.report(this.authoredRendering);
+        reporter.reportUpscale(this.upscaleState, this.authoredRendering);
       }
     }
+    this.noteSceneSize();
     if (this.channel && host) {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
@@ -485,6 +492,7 @@ export class Runtime {
         info: () => renderer.info,
         // One eye of the drawing buffer: half of it side by side.
         eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
+        sceneSize: () => this.sceneSize,
       });
       this.rendererTopic = topic;
       this.view.onBeforePass = () => topic.beforePass();
@@ -495,6 +503,7 @@ export class Runtime {
     this.channel?.onView((v) => {
       this.view.setEyeSize(v.width, v.height);
       this.applyView(v.stereo);
+      this.noteSceneSize();
     });
     this.channel?.onProjection((value) => {
       const projection: CameraProjection = value.orthographic ? 'orthographic' : 'perspective';
@@ -1216,14 +1225,60 @@ export class Runtime {
     const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
     const previous = this._rendering;
     if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale
-      && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion) return;
+      && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion
+      && next.upscale === previous.upscale && next.upscaler === previous.upscaler) return;
     this._rendering = next;
     if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
     if (previous.ambientOcclusion !== 'off' && previous.ambientOcclusion !== next.ambientOcclusion) {
       this.view.passes?.dispose(); this.view.passes = null;
     }
     if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildPasses();
+    this.noteSceneSize();
     for (const listener of this.renderingListeners) listener(next);
+  }
+
+  /** Who applies Upscale in this run and which Upscaler types that route can run. */
+  get upscaleReport(): UpscaleReport { return this.upscaleState; }
+
+  /**
+   * Declares who applies `runtime.rendering.upscale`: the runtime's own scene pass or the app (`'app'`, with the Upscaler
+   * types it implements). The panel disables types an app cannot run, and shows "Not used by this app" while nothing applies it.
+   */
+  reportUpscale(applied: UpscaleApplied, types: readonly UpscalerType[] = applied === 'unused' ? [] : ['linear']): void {
+    const next: UpscaleReport = { applied, types: applied === 'unused' ? [] : [...types] };
+    if (JSON.stringify(next) === JSON.stringify(this.upscaleState)) return;
+    this.upscaleState = Object.freeze(next);
+    this.managedRendering?.reporter.reportUpscale(next, this.authoredRendering);
+    this.noteSceneSize();
+  }
+
+  /**
+   * One eye's 3D scene size in pixels: the eye's drawing size (output times Render scale) times Upscale. Equal to the
+   * drawing size while Upscale is Off or nothing applies it, so apps can size their scene targets from it unconditionally.
+   */
+  get sceneSize(): { width: number; height: number } {
+    const eye = this.eyeDrawingSize();
+    return this.upscaleState.applied === 'unused' ? eye : upscaledSceneSize(eye, this._rendering.upscale);
+  }
+
+  private eyeDrawingSize(): { width: number; height: number } {
+    const eye = this.view.viewSize(), scale = this.view.resolutionScale;
+    return { width: Math.max(1, Math.round(eye.width * scale)), height: Math.max(1, Math.round(eye.height * scale)) };
+  }
+
+  /** One console line per change of effective scene size, which the host copies into host.log. */
+  private noteSceneSize(): void {
+    const { upscale, upscaler } = this._rendering;
+    const scene = this.sceneSize, eye = this.eyeDrawingSize();
+    const key = `${scene.width}x${scene.height} of ${eye.width}x${eye.height}`;
+    // A run that never upscales stays silent; the first upscaled size and the return to full size are logged.
+    const wasUpscaled = this.loggedUpscaled;
+    this.loggedUpscaled = upscale !== 'off';
+    if (key === this.loggedScene) return;
+    this.loggedScene = key;
+    if (!this.loggedUpscaled && !wasUpscaled) return;
+    const label = upscale === 'off' ? 'off' : `${UPSCALE_LABELS[upscale]} ${upscaler}`;
+    console.log(`[render] upscale ${label}: scene ${scene.width}x${scene.height} of ${eye.width}x${eye.height} per eye (${this.upscaleState.applied})`);
   }
 
   /** Calls `listener` with the new settings whenever they change during the run; returns the unsubscribe function. */

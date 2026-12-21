@@ -95,3 +95,30 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(runtime, /resolved\.antialias === 'auto' && !this\._stereo && !builtIn \? \{ \.\.\.resolved, samples: 4 \} : resolved/);
   assert.match(runtime, /if \(this\.disposed \|\| generation !== this\.passesGeneration\) \{ passes\?\.dispose\(\); return; \}/);
 });
+
+// Intent: Upscale and Upscaler are live Render fields, and a run's baseline says who applies Upscale.
+test('live Render settings carry Upscale and Upscaler, and the run baseline reports who applies Upscale', async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  const idle = panel.runner.state();
+  const report = (route: string, body: unknown) => fetch(new URL(route, f.server.url), { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify(body) });
+  panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+  panel.previewProjection = null; panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'native-run' }, close() {} };
+  try {
+    const native = '/api/app-rendering?project=launcher&run=native-run';
+    const startedMs = panel.runner.state().startedMs;
+    const edit = (rendering: unknown) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: startedMs, rendering });
+    const upscale = { applied: 'app', types: ['linear'] };
+    assert.equal((await report(native, { authored: {}, upscale: { applied: 'gpu', types: [] } })).status, 400, 'an unknown route is refused');
+    assert.equal((await report(native, { authored: {}, upscale: { applied: 'app', types: ['temporal'] } })).status, 400, 'an unknown type is refused');
+    assert.equal((await report(native, { authored: {}, upscale })).status, 204);
+    assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, { authored: {}, upscale });
+    assert.equal((await edit({ upscale: '50', upscaler: 'linear' })).status, 200);
+    // Linear is the inherited default, so choosing it stores nothing, like Auto or 100%.
+    assert.deepEqual((await f.request('GET', native)).json, { upscale: '50' });
+    assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'temporary: nothing is saved while the app runs');
+    assert.equal((await edit({ upscale: '60' })).status, 400);
+    assert.equal((await edit({ upscaler: 'temporal' })).status, 400);
+    assert.equal((await edit({ upscale: null, upscaler: null })).status, 200);
+    assert.deepEqual((await f.request('GET', native)).json, {}, 'Clear override returns to the app\'s own setting');
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
+});

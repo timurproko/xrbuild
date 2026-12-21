@@ -1,5 +1,8 @@
 // Saved intent is sparse; only delivery expands a complete preset into runtime choices.
 export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale'];
+/** Render choices the Low, Medium and High presets leave alone; their defaults are Off and Linear. */
+export const UPSCALE_FIELDS = ['upscale', 'upscaler'];
+export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear' });
 export const RENDER_RECIPES = Object.freeze({
   low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 }),
   medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 }),
@@ -52,7 +55,7 @@ export function patchRenderIntent(manifest, intent, patch, report) {
     if (next[key] === value) continue; // An existing explicit choice stays explicit.
     const inherited = { ...next };
     delete inherited[key];
-    if (RENDER_FIELDS.includes(key) && value === renderValues(manifest, inherited, report)[key]) delete next[key];
+    if ((RENDER_FIELDS.includes(key) || UPSCALE_FIELDS.includes(key)) && value === (renderValues(manifest, inherited, report)[key] ?? UPSCALE_DEFAULTS[key])) delete next[key];
     else next[key] = value;
   }
   return next;

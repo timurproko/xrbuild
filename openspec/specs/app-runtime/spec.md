@@ -194,6 +194,27 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 - **WHEN** it runs with a quality preset whose defaults differ from those choices
 - **THEN** it still uses 100% and Off and exposes the other selected profile recommendations without rewriting app-authored lights or effects
 
+### Requirement: Apps choose how large their 3D scene is drawn
+
+The runtime SHALL expose an Upscale choice (Off, 75%, 67% or 50% of each eye's output, default Off) and an Upscaler type (Linear, default Linear) as `runtime.rendering.upscale` and `runtime.rendering.upscaler`, resolved like the other rendering fields from launch parameters `app-upscale` and `app-upscaler`, then the baked page settings, then `RuntimeOptions.rendering`. The per-eye 3D scene size SHALL be the per-eye output times Render scale times Upscale, exposed as `runtime.sceneSize` and by the `upscaledSceneSize` helper; Upscale does not change the output or Render scale. An app that applies Upscale itself SHALL declare `rendering: { upscale: 'app' }`. The runtime SHALL report to a managed panel whether this run applies Upscale (`runtime`, `app` or `unused`) and which Upscaler types that route runs; a run that reports nothing is unused. The runtime SHALL log one console line per change of effective scene size, naming the type, and the Debug Renderer topic SHALL report the scene width and height.
+
+#### Scenario: Apps read the scene size
+
+- **GIVEN** an app on a 3840x2160 eye with Render scale 100% and Upscale 50%
+- **WHEN** it reads `runtime.sceneSize`
+- **THEN** it gets 1920x1080
+
+#### Scenario: Nobody applies Upscale
+
+- **GIVEN** a run with Upscale 50% whose app declares nothing
+- **WHEN** the run reports its baseline
+- **THEN** the report says Upscale is unused and the scene size equals the eye size
+
+#### Scenario: A change of scene size is logged
+
+- **WHEN** Upscale changes to 50% Linear in an app that applies it
+- **THEN** the console shows `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once
+
 ### Requirement: Hands are drawn over the scene
 
 The runtime SHALL draw tracked hands over the app's scene in every eye and render pass, so no app geometry cuts them,

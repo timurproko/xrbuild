@@ -27,7 +27,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
       await evaluate(`document.querySelector('#settings-tab-render')?.click()`);
     };
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
-    const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .xrb-option-label')].map(e=>e.textContent.trim())`);
+    const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .xrb-option-label')].map(e=>e.textContent.trim()).slice(0, 4)`);
     const expect = async (values: string[]) => {
       for (let i = 0; i < 80; i++) { if (JSON.stringify(await labels()) === JSON.stringify(values)) return; await sleep(50); }
       assert.deepEqual(await labels(), values);
@@ -174,4 +174,43 @@ test('a report does not replace a text draft, and one field can follow an unknow
       assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
     });
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
+});
+
+// Intent: Upscale and Upscaler sit after Render scale; Upscaler waits for Upscale; a run that does not use Upscale says so.
+test('Render shows Upscale and Upscaler after Render scale, and a run that does not use Upscale says so', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
+  const panel = f.server.panel as any, idle = panel.runner.state();
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+      const dropdown = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown')`;
+      const shown = (field: string) => evaluate(`${dropdown(field)}.querySelector('.xrb-option-label').textContent.trim()`);
+      const disabled = (field: string) => evaluate(`${dropdown(field)}.querySelector('button').disabled`);
+      const note = `document.querySelector('.rendering-settings-group .render-note')?.textContent.trim() ?? ''`;
+      const pick = async (field: string, value: string) => {
+        await evaluate(`${dropdown(field)}.querySelector('button').click()`);
+        await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)}).click()`);
+      };
+      await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
+      await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+      await until(`!!document.querySelector('[name="rendering.upscaler"]')`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-3)`),
+        ['rendering.renderScale', 'rendering.upscale', 'rendering.upscaler'], 'Upscale and Upscaler follow Render scale');
+      assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Upscaler waits for Upscale');
+      assert.equal(await evaluate(note), '', 'no run, no note');
+      await pick('upscale', '50%');
+      await until(`!${dropdown('upscaler')}.querySelector('button').disabled`);
+      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.upscale !== '50'; i++) await sleep(50);
+      assert.deepEqual((await client.view('launcher')).values.render, { upscale: '50' });
+
+      const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+      panel.runner.s = run; f.server.hub.send('run', run);
+      panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'upscale-run' }, close() {} };
+      await until(`${note} === 'Not used by this app'`);
+      const endpoint = new URL('/api/app-rendering?project=launcher&run=upscale-run', f.server.url);
+      const reported = await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, upscale: { applied: 'app', types: ['linear'] } }) });
+      assert.equal(reported.status, 204);
+      await until(`${note} === ''`);
+    });
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
 });

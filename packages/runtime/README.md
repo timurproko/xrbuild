@@ -65,6 +65,16 @@ app that never chose keeps rendering exactly as before.
 - **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
   supersamples; below 1 saves GPU. Explicit scale (including 100%) overrides the chosen preset. Otherwise the preset
   defaults to 75%, 100% or 125%, or the app's `resolutionScale` applies if no preset is selected.
+- **Upscale** (`upscale`: `off`, `75`, `67` or `50`, percent of each eye's output; default Off) and **Upscaler**
+  (`upscaler`: `linear`, the only type so far): the 3D scene is drawn at the Upscale share of each eye's output and then
+  enlarged. `runtime.sceneSize` gives one eye's scene size (the eye's drawing size, output times Render scale, times
+  Upscale) and `upscaledSceneSize(eye, upscale)` computes it for any size; both equal the eye size while Upscale is Off
+  or nothing applies it. An app that applies Upscale itself declares `rendering: { upscale: 'app' }` (or calls
+  `runtime.reportUpscale('app', ['linear'])` for the types it runs); the runtime reports to the panel whether Upscale is
+  applied by the runtime, the app or nothing (`unused`), and the panel shows "Not used by this app" for the last. Each
+  change of effective scene size logs `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once,
+  and the `core.renderer` Debug topic gains the scene width and height. Neither field is part of the Low, Medium or
+  High presets.
 - **Live changes:** a run started from the panel follows Render changes made while it runs (it reads
   `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
   passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` changes the app's own
@@ -75,7 +85,7 @@ app that never chose keeps rendering exactly as before.
   the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
   were built with.
 
-Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`),
+Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`, `app-upscale`, `app-upscaler`),
 then baked page settings (`__APP_RENDERING__`), then `RuntimeOptions.rendering`. Preset defaults fill remaining fields.
 Live overrides end with the run; rebuild or re-publish to update existing delivered content. `runtime.rendering`
 reports the choices and resolved profile, read-only:
