@@ -14,7 +14,8 @@ export async function withPostprocessing(run: (browser: Browser) => Promise<void
       const pathname = new URL(req.url!, 'http://localhost').pathname;
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
+        // Let Chrome fetch the module graph with the styles, before the CDP call that mounts the editor.
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="modulepreload" href="/hands-postprocessing.js"><link rel="modulepreload" href="/vendor/react-dom-client.js"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
       }
       await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }

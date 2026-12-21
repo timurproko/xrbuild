@@ -16,11 +16,12 @@ export function browserStartupBudget(options: { now?: () => number; timeoutMs?: 
   } });
 }
 
-export function browserArguments(profile: string, { initialUrl = 'about:blank' } = {}): string[] {
+export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false } = {}): string[] {
   return ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     // Like the native host, keep ownership on elevated Windows runners instead of
     // asking Explorer to relaunch the browser under a different token/process.
-    '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`, initialUrl];
+    '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    ...(logToStderr ? ['--enable-logging=stderr'] : []), initialUrl];
 }
 
 /**

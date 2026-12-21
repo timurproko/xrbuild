@@ -21,6 +21,17 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(25)}assert.fail(expression)};
     await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+    // The shortcut and position use different stores, so shortcut readiness cannot prove the position was saved.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const response = fetch(input, init);
+        if (!window.observeCenterSave || init?.method !== 'PUT' || new URL(input, location.href).pathname !== '/api/debug/presets') return response;
+        const overlay = JSON.parse(init.body).document.overlay;
+        if (overlay?.position !== 'center' || overlay?.align !== 'center') return response;
+        return response.then(result => { window.centerSaveStatus = result.status; return result; });
+      };
+    })()` });
     await navigate(app.url+'debug/',`!!document.querySelector('#debug-overlay-shortcut')&&!document.querySelector('[data-page-pending]')`);
     await evaluate(`document.querySelector('#debug-overlay-tab').click()`);
     await evaluate(`document.querySelector('#debug-overlay-position button').click()`);
@@ -37,7 +48,7 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
     await evaluate(`document.querySelector('#debug-overlay-opacity-percent').closest('.xrb-number-control').querySelector('[data-number-step=up]').click()`);
     await wait(`document.querySelector('#debug-overlay-opacity').value==='0.38'`);
     for(let i=0;i<100;i++){const s=await fetch(app.url+'api/debug/presets').then(r=>r.json());if(s.document.overlay.opacity===.38)break;if(i===99)assert.fail('opacity not saved');await sleep(20)}
-    await evaluate(`document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="vertical:center"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="horizontal:center"]').click()`);
+    await evaluate(`window.observeCenterSave = true; document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="vertical:center"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="horizontal:center"]').click()`);
     await evaluate(`document.querySelector('#debug-overlay-shortcut').click()`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-shortcut').textContent`),'Press shortcut…');
     await evaluate(`document.querySelector('#debug-overlay-shortcut').dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',altKey:true,bubbles:true,cancelable:true}))`);
@@ -45,6 +56,8 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
     assert.equal((await fetch(app.url+'api/debug/shortcut').then(r=>r.json())).shortcut,'Alt+KeyK');
     await evaluate(`document.querySelector('#debug-overlay-shortcut').click();document.querySelector('#debug-overlay-shortcut').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-shortcut').textContent`),'Alt+K');
+    await wait(`Number.isInteger(window.centerSaveStatus)`);
+    assert.equal(await evaluate('window.centerSaveStatus'), 200, 'the presets API saved both Center axes before reload');
     await navigate(app.url+'debug/',`document.querySelector('#debug-overlay-shortcut')?.textContent==='Alt+K'&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-position button').textContent`),'Center');
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-opacity-percent').value`),'38');

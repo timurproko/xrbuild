@@ -14,7 +14,9 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     const open = async (id: string) => {
       await navigate(`${f.server.url}?project=${id}`, `!!document.querySelector('#component-settings')`);
       await evaluate(`localStorage.setItem('panel.selected', ${JSON.stringify(id)}); document.querySelector('[data-id="${id}"]')?.click()`);
-      await until(`${runSettingsRead(id)} && !!document.querySelector('#component-settings [data-settings-section="general"]') && !document.querySelector('#component-settings [aria-busy="true"]')`);
+      const settings = `#component-settings[data-dropdown-scope^="${id}:"]`;
+      // Projection unlocks when saved Run settings are applied; Display can still be refreshing the screen inventory.
+      await until(`${runSettingsRead(id)} && !!document.querySelector('${settings} #act-flat:enabled') && !document.querySelector('${settings} .cursor-settings-group [aria-busy="true"]')`, `${id}: saved Run settings and any Mouse controls are ready`);
     };
     const choose = async (value: string) => {
       await evaluate(`(() => { const input = document.querySelector('#component-settings [name="cursor"]'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);

@@ -3636,7 +3636,11 @@ function wireNumberSlider(slider) {
   const number = slider.parentElement.querySelector('input[type="number"]');
   slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
   slider.addEventListener('change', () => number.dispatchEvent(new Event('change', { bubbles: true })));
-  number.addEventListener('input', () => { editedFields.add(number); if (number.validity.valid) syncNumberSlider(number); });
+  number.addEventListener('input', () => {
+    if (number.name === 'cursorScale' && !cursorScaleDraftBase.has(number)) cursorScaleDraftBase.set(number, Number(number.defaultValue));
+    editedFields.add(number);
+    if (number.validity.valid) syncNumberSlider(number);
+  });
   number.addEventListener('blur', () => {
     // Reverting the text before blur fires no change. Finish the form edit against the latest project.
     if (editedFields.has(number)) discardNumberEdit(number);
@@ -3667,6 +3671,7 @@ function restoreNumberSlider(number) {
 }
 function discardNumberEdit(number) {
   editedFields.delete(number);
+  cursorScaleDraftBase.delete(number);
   if (!settingsRefreshPending) return restoreNumberSlider(number);
   // A press on a different stepper can cause this blur. Give it the new value before the click runs,
   // but leave its button in place until the press (or the browser's Tab navigation) has finished.
@@ -3999,6 +4004,8 @@ let workflowHost = null;
 let workflowGeneralError = null;
 /** Number fields the person typed into and has not committed: leaving one without a change restores the saved value. */
 const editedFields = new WeakSet();
+// A React redraw can update the input's defaultValue while its visible draft still belongs to the old scale.
+const cursorScaleDraftBase = new WeakMap();
 /** A redraw waited for the field being edited in the Settings card; it runs when the edit ends. */
 let settingsRefreshPending = false;
 /** The field whose value was refused: it keeps the draft on screen, and with it the redraws wait, until a redraw is forced. */
@@ -4331,7 +4338,9 @@ function wireComponentSettings(form) {
       if (run != null) return; // Live input already applied.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
       const scale = input.name === 'cursorScale';
-      if (!input.validity.valid && (!scale || !input.value || Number(input.defaultValue) !== currentNumberValue(input))) {
+      const scaleBase = cursorScaleDraftBase.get(input) ?? Number(input.defaultValue);
+      cursorScaleDraftBase.delete(input);
+      if (!input.validity.valid && (!scale || !input.value || scaleBase !== currentNumberValue(input))) {
         discardNumberEdit(input); return;
       }
       clearAppSettingError(input);

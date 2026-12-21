@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
+import { mkdir, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+
+export interface BrowserNavigationState {
+  path: string;
+  allowsPending: boolean;
+  phase: 'mark previous document' | 'Page.navigate' | 'wait for readiness' | 'ready';
+}
+
+type DiagnosticRequest = (method: string, params: object, timeoutMs: number) => Promise<any>;
+type BrowserMilestone = 'debuggingPortMs' | 'targetRequestedMs' | 'targetHeadersMs' | 'firstTargetMs' | 'targetConnectedMs';
+type HttpEvent = { request: IncomingMessage; response: ServerResponse };
+type HttpRequest = { path: string; method: string | null; receivedMs: number; finishedMs: number | null; status: number | null };
+
+export function observeBrowserFailure(now = () => performance.now()) {
+  const started = now();
+  const elapsed = () => Math.round((now() - started) * 10) / 10;
+  const startup: Partial<Record<BrowserMilestone, number>> = {};
+  let firstNavigation: ReturnType<typeof observeNavigation> | undefined;
+  let currentNavigation: ReturnType<typeof observeNavigation> | undefined;
+  let networkError: string | null = null;
+
+  function observeNavigation(url: URL | null) {
+    const requests: HttpRequest[] = [], documents: HttpRequest[] = [];
+    const outstanding = new WeakMap<IncomingMessage, HttpRequest>();
+    const browser = { requestedMs: null as number | null, firstResponseMs: null as number | null, status: null as number | null };
+    const beganMs = elapsed();
+    let navigateSentMs: number | null = null, navigateRepliedMs: number | null = null;
+    let documentRequestId: string | undefined;
+    const port = url?.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ? Number(url.port || 80) : null;
+    return {
+      request(req: IncomingMessage) {
+        if (port === null || req.socket.localPort !== port || !req.url?.startsWith('/')) return;
+        const pathname = req.url.split(/[?#]/, 1)[0].slice(0, 512);
+        const row = { path: pathname, method: req.method ?? null, receivedMs: elapsed(), finishedMs: null, status: null };
+        outstanding.set(req, row);
+        // Keep the first document requests even when their assets and API calls fill the recent log.
+        if (pathname === url?.pathname && documents.length < 8) documents.push(row);
+        else {
+          requests.push(row);
+          if (requests.length > 64) requests.shift();
+        }
+      },
+      finish(req: IncomingMessage, res: ServerResponse) {
+        const row = outstanding.get(req);
+        if (row) { row.status = res.statusCode; row.finishedMs = elapsed(); }
+      },
+      event(method: string | undefined, params: any) {
+        if (method === 'Network.requestWillBeSent' && params.type === 'Document' && browser.requestedMs === null) {
+          const requested = URL.parse(params.request.url);
+          if (url && requested?.origin === url.origin && requested.pathname === url.pathname) {
+            documentRequestId = params.requestId;
+            browser.requestedMs = elapsed();
+          }
+        } else if (method === 'Network.responseReceived' && params.type === 'Document'
+          && documentRequestId !== undefined && params.requestId === documentRequestId && browser.firstResponseMs === null) {
+          browser.firstResponseMs = elapsed();
+          browser.status = params.response.status;
+        }
+      },
+      sent() { navigateSentMs = elapsed(); },
+      replied() { navigateRepliedMs = elapsed(); },
+      snapshot() {
+        return {
+          path: url?.pathname ?? null, beganMs, navigateSentMs, navigateRepliedMs, browser: { ...browser },
+          http: [...documents, ...requests].sort((a, b) => a.receivedMs - b.receivedMs).map(row => ({ ...row })),
+
+        };
+      },
+    };
+  }
+
+  const requestStart = channel('http.server.request.start'), responseFinish = channel('http.server.response.finish');
+  const onRequest = (message: unknown) => currentNavigation?.request((message as HttpEvent).request);
+  const onResponse = (message: unknown) => {
+    const { request, response } = message as HttpEvent;
+    currentNavigation?.finish(request, response);
+    if (firstNavigation !== currentNavigation) firstNavigation?.finish(request, response);
+  };
+  requestStart.subscribe(onRequest);
+  responseFinish.subscribe(onResponse);
+  return {
+    mark(name: BrowserMilestone) { startup[name] = elapsed(); },
+    navigation(url: URL | null) {
+      currentNavigation = observeNavigation(url);
+      firstNavigation ??= currentNavigation;
+      return currentNavigation;
+    },
+    event(method: string | undefined, params: any) { currentNavigation?.event(method, params); },
+    networkUnavailable() { networkError = 'Could not enable Chrome Network events'; },
+    snapshot(stderr: string, exitCode: number | null, signalCode: string | null) {
+      return {
+        clock: 'milliseconds since Chrome launch', capturedMs: elapsed(), startup: { ...startup },
+        firstNavigation: firstNavigation?.snapshot() ?? null,
+        failedNavigation: currentNavigation && currentNavigation !== firstNavigation ? currentNavigation.snapshot() : null,
+        networkError, chrome: {
+          exitCode, signalCode,
+          stderr: stderr.split(/\r?\n/).filter(line => !line.includes('CONSOLE(')).join('\n')
+            .replace(/\b(?:https?|wss?|file):\/\/[^\s"'<>]+/gi, '[URL omitted]'),
+        },
+      };
+    },
+    close() { requestStart.unsubscribe(onRequest); responseFinish.unsubscribe(onResponse); },
+  };
+}
+
+type BrowserFailureTrace = ReturnType<ReturnType<typeof observeBrowserFailure>['snapshot']>;
+
+// Collect structural state, not the document, URL query, storage, or field values.
+const snapshotExpression = `(() => {
+  const select = selector => document.querySelector(selector);
+  const state = node => node && ({
+    tag: node.localName, id: node.id || null, role: node.getAttribute('role'),
+    key: node.dataset.surface ?? node.dataset.choice ?? node.dataset.tab ?? node.dataset.view ?? null,
+    selected: node.getAttribute('aria-selected'), pressed: node.getAttribute('aria-pressed'),
+    checked: node.getAttribute('aria-checked'), disabled: node.matches(':disabled,[aria-disabled="true"]'), hidden: node.hidden,
+  });
+  const layout = node => {
+    const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
+    return { ...state(node), left: rect.left, width: rect.width, height: rect.height, scrollHeight: node.scrollHeight,
+      heightAnimating: node.hasAttribute('data-xrb-height-animating'),
+      transition: style.transitionProperty, duration: style.transitionDuration };
+  };
+  return {
+    path: location.pathname,
+    readiness: {
+      document: document.readyState, visibility: document.visibilityState, fonts: document.fonts.status,
+      previousDocument: window.__fixturePreviousDocument === true,
+      workspacePending: !!document.body?.classList.contains('workspace-pending'),
+      pagePending: !!select('[data-page-pending]'), shellPending: !!select('[data-page-shell-pending]'),
+      loadingImages: Array.from(document.images).filter(image => !image.complete).length,
+      projectsRendered: !!select('#projects .proj'), settingsRendered: !!select('#component-settings'),
+    },
+    selection: {
+      project: select('#projects .proj.selected')?.dataset.id ?? null,
+      focus: state(document.activeElement),
+      controls: [...document.querySelectorAll('[role="tab"][aria-selected="true"], [data-choice][aria-pressed="true"], #run-dock button:not([data-run-pause]), [data-settings-key="debug"] [role="switch"]')].slice(0, 24).map(state),
+      debugCards: document.querySelectorAll('#run-debug .app-debug-card').length,
+    },
+    transitions: {
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      layout: [...document.querySelectorAll('.project-workflow-tabs, .xrb-tab-indicator, .hands-panel, #debug-sidebar, [data-xrb-height-animating]')].slice(0, 24).map(layout),
+      animations: document.getAnimations().slice(0, 24).map(animation => ({
+        target: animation.effect?.target instanceof Element ? state(animation.effect.target) : null,
+        property: animation.transitionProperty ?? animation.animationName ?? null,
+        playState: animation.playState, pending: animation.pending,
+        progress: animation.effect?.getComputedTiming().progress ?? null,
+      })),
+    },
+  };
+})()`;
+
+export async function collectBrowserFailure(root: string, request: DiagnosticRequest | undefined, navigation: BrowserNavigationState | undefined, trace: BrowserFailureTrace) {
+  // These deadlines are independent of the test; capture starts only after the original failure.
+  const budgetMs = 1500;
+  const [snapshot, screenshot] = await Promise.allSettled([
+    request?.('Runtime.evaluate', { expression: snapshotExpression, returnByValue: true }, budgetMs).then(reply => {
+      if (reply.exceptionDetails || !reply.result?.value) throw new Error('Page state unavailable');
+      return reply.result.value;
+    }),
+    request?.('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, budgetMs).then(reply => {
+      if (typeof reply.data !== 'string' || !reply.data) throw new Error('Screenshot unavailable');
+      return Buffer.from(reply.data, 'base64');
+    }),
+  ]);
+  const folder = path.join(root, `browser-${randomUUID()}`);
+  await mkdir(folder, { recursive: true });
+  let image: string | null = null;
+  let imageError = screenshot.status === 'rejected' ? String(screenshot.reason) : request ? null : 'No open browser target';
+  if (screenshot.status === 'fulfilled' && screenshot.value) {
+    try {
+      await writeFile(path.join(folder, 'viewport.png'), screenshot.value);
+      image = 'viewport.png';
+    } catch (error) { imageError = String(error); }
+  }
+  await writeFile(path.join(folder, 'state.json'), JSON.stringify({
+    testFile: process.argv[1] ? path.relative(process.cwd(), process.argv[1]) : null,
+    navigation: navigation ?? null,
+    trace,
+    page: snapshot.status === 'fulfilled' ? snapshot.value ?? null : null,
+    screenshot: image,
+    captureErrors: {
+      page: snapshot.status === 'rejected' ? String(snapshot.reason) : request ? null : 'No open browser target',
+      screenshot: imageError,
+    },
+  }, null, 2));
+  console.error(`[browser-fixture] Failure diagnostics: ${path.basename(folder)}/state.json${image ? ' and viewport.png' : ''}`);
+}

@@ -27,8 +27,13 @@ test('failed or refused platform presses roll the shared slot back to the last c
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // Browser is offered as a standalone WebXR platform, so Run has Desktop, Browser and Headset.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const realFetch=fetch;window.fetch=async(...args)=>{const response=await realFetch(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};` });
-    const until = async (expr: string, label = expr) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } throw Error(label); };
+    const sees = async (expr: string) => {
+      for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return true; await sleep(50); }
+      return false;
+    };
+    const until = async (expr: string, label = expr) => assert.ok(await sees(expr), label);
     const slot = async () => (await client.view('launcher')).platform, shown = `document.querySelector('#settings .platform-options [aria-pressed="true"]')?.dataset.choice`;
+    const refused = `document.querySelector('[data-toast-id="platform-save-launcher"][role="alert"] strong')?.textContent === 'Not saved'`;
     const failures: string[] = [];
     for (const c of CASES) {
       const name = `${c.presses.length} press(es) ${c.presses.join(' > ')}, ${c.switched ? 'then Build' : 'no switch'}, ${c.fail} write fails with ${c.status}`;
@@ -46,17 +51,21 @@ test('failed or refused platform presses roll the shared slot back to the last c
       await evaluate(`window.__release()`);
       // The confirmed platform: unchanged when the first write fails, press 1's when only the queued write fails.
       const confirmed = c.fail === 'first' ? 'host:' : c.presses[0], expected = PLATFORM[confirmed];
-      for (let i = 0; i < 60 && await slot() !== expected; i++) await sleep(50);
-      await sleep(800);
+      // The confirmed slot can be on disk before the queued refusal has finished reloading it into the page.
+      const notice = await sees(refused);
+      const restored = c.switched || await sees(`${shown} === ${JSON.stringify(confirmed)}`);
       const after = { slot: await slot(), shown: c.switched ? null : await evaluate(shown) };
-      if (after.slot !== expected || after.shown !== null && after.shown !== confirmed) { failures.push(`${name}: saved ${after.slot} (want ${expected}), shown ${after.shown} (want ${confirmed})`); continue; }
+      if (!notice || !restored || after.slot !== expected || !c.switched && after.shown !== confirmed) {
+        failures.push(`${name}: refusal notice ${notice}, saved ${after.slot} (want ${expected}), shown ${after.shown} (want ${confirmed})`);
+        continue;
+      }
       await evaluate(`window.fetch=window.__realFetch`);
       if (c.switched) {
         await evaluate(`document.querySelector('[data-surface="display"]').click()`);
-        await sleep(1200);
-        const back = await evaluate(shown);
-        if (back !== confirmed) failures.push(`${name}: returning to Run shows ${back} (want ${confirmed})`);
-        if (await slot() !== expected) failures.push(`${name}: returning to Run saved ${await slot()} (want ${expected})`);
+        const runSelected = `!!document.querySelector('[data-surface="display"][aria-selected="true"]')`;
+        if (!await sees(`${runSelected} && ${shown} === ${JSON.stringify(confirmed)}`)) failures.push(`${name}: returning to Run shows ${await evaluate(shown)} (want ${confirmed})`);
+        const back = await slot();
+        if (back !== expected) failures.push(`${name}: returning to Run saved ${back} (want ${expected})`);
       }
     }
     assert.deepEqual(failures, [], `${failures.length} of ${CASES.length} cases`);

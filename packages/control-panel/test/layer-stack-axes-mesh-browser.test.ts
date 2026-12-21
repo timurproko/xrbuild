@@ -35,8 +35,10 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.writes=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));else if(init?.method&&init.method!=='GET')writes.push(init.method+' '+url);return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
       const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
       await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'axes-mesh',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
-      for (let i = 0; i < 200 && !(await evaluate(`v.meshStatus === 'Running' && meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`)); i++) await sleep(25);
-      assert.equal(await evaluate(`v.meshStatus`), 'Running');
+      const freshFit = `v.meshStatus === 'Running' && meshFrames.some(f => f.hands.some(h => h.jointFrames))`;
+      let fitted = false;
+      for (let i = 0; i < 200 && !(fitted = await evaluate(freshFit)); i++) await sleep(25);
+      assert.ok(fitted, 'a fresh fit is drawn from frames with joint frames before toggling the overlay');
       const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
       // Only the hand's own area of the viewport, so the ticked checkbox in the sidebar cannot make two captures differ.
       const handArea = await evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x + r.width * .3, y: r.y + r.height * .2, width: r.width * .4, height: r.height * .5, scale: 1 }; })()`);
@@ -56,7 +58,8 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       const before = await evaluate(`(() => { const mark = meshFrames.length; (${axesBox}).click(); return mark; })()`) as number;
       const on = await shot(), onArea = await areaShot();
       assert.equal(await evaluate(`(${axesBox}).checked`), true, 'the checkbox is ticked');
-      assert.equal(await evaluate(`v.meshStatus`), 'Running', 'the mesh keeps running');
+      // Fit age can vary independently of the overlay. A held fit still draws the mesh; fallback does not.
+      assert.match(await evaluate(`v.meshStatus`), /^Running(?: \(held fit\))?$/, 'the mesh keeps drawing');
       assert.notEqual(offArea, onArea, 'the preview draws the axes over the hand');
       assert.equal(await evaluate(`writes.length`), writesBefore, 'ticking Joint axes writes nothing to the panel, so a running app is not told');
       for (let i = 0; i < 100 && !(await sentFrom(before)); i++) await sleep(50);

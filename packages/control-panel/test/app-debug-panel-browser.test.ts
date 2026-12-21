@@ -7,6 +7,7 @@ import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
+import type { RemoteUpdateStatus } from '../src/remote-updates.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
@@ -18,7 +19,7 @@ async function savedDebug(server: { url: string }, overlay: boolean, layouts: st
   assert.deepEqual(await read(), { overlay, layouts }, message);
 }
 
-async function fixture(t: TestContext, mode = 'enabled', realRepo = false, layouts = true) {
+async function fixture(t: TestContext, mode = 'enabled', realRepo = false, layouts = true, update?: RemoteUpdateStatus) {
   const root = await temporaryDirectory(t, { prefix: 'app-debug' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo);
@@ -35,6 +36,10 @@ async function fixture(t: TestContext, mode = 'enabled', realRepo = false, layou
   if (layouts) await storeDebugLayouts(workspace);
   const server = createServer({ repo: realRepo ? REPO : repo, workspace, port: await freePort() });
   if (realRepo) server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  if (update) {
+    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+    server.panel.remoteUpdates.status = update;
+  }
   server.panel.awaitPublicationStatus = true;
   server.panel.publishers = { found: [{ dir: workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: 'https://example.test/apps/sample/' }),
@@ -57,7 +62,7 @@ async function seedDefaultCards(server: Awaited<ReturnType<typeof fixture>>, car
 }
 
 /**
- * Board edits land in the Custom values and leave saved presets unchanged; Save preset… writes them into the default
+ * Board edits land in the Custom values and leave saved presets unchanged; Save presetï¿½ writes them into the default
  * preset, which is what an app that chose no preset shows while it runs.
  */
 async function saveBoardToDefault(server: Awaited<ReturnType<typeof fixture>>, evaluate: (expression: string) => Promise<any>) {
@@ -574,14 +579,17 @@ test('palette adds independent camera instances and saves gear options without a
 });
 
 test('sidebar cards fit active content across Apps, Plugins, Settings, Design, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const server=await fixture(t,'enabled',true);
+  const server = await fixture(t, 'enabled', true, true, {
+    available: true, core: { available: true, branch: 'main', tip: '3718e62762c9d4c95dd43fdb3928dcfc8deb317c', checkedMs: Date.now() }, workspace: null,
+  });
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
     for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
       const panel = `document.querySelector('${selector}')`;
-      const ready = route === '' ? `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
-        : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value` : 'true';
+      const ready = route === '' ? `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
+        : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value`
+        : route.startsWith('design') ? `document.querySelector('.xrb-status-bar [data-status-item="update"]')?.dataset.needed === 'true'` : 'true';
       await navigate(server.url + route, `!!${panel} && ${panel}.getBoundingClientRect().height > 0 && !!${panel}.textContent.trim() && (${ready})`);
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
       assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
@@ -642,8 +650,7 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
           'New project hover matches regular sidebar items');
       }
       if(route.startsWith('design')){
-        await evaluate(`import('/navigation.js').then(({renderRemoteUpdate})=>renderRemoteUpdate(document.querySelector('#panel-menu'),{available:true,core:{available:true,before:'abc',after:'def'}},()=>{}))`);
-        assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="update"]').dataset.needed`),'true','Design shows Update as needed in the status bar');
+        assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="update"]').dataset.tooltip`), 'New commits on core', 'Design shows the serverâ€™s Update reason in the status bar');
         assert.equal(await evaluate(`!!document.querySelector('.xrb-app-bar [data-maintenance], .xrb-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
         assert.ok(await evaluate(`(()=>{const b=document.querySelector('.xrb-status-bar').getBoundingClientRect(),p=document.querySelector('.design-case-picker').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the header picker');
       }

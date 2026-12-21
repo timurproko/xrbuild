@@ -25,7 +25,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
   const manifest = () => fs.readFile(path.join(project, 'app.json'), 'utf8').then(JSON.parse);
   const portable = () => fetch(`${server.url}api/projects/headset-proof/portable-run`).then(r => r.json());
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
       const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
       const idle = (q: string) => `!!document.querySelector('${q}') && !document.querySelector('${q}').closest('label, .dropdown')?.hasAttribute('aria-busy')`;
       const pick = async (values: string[]) => {
@@ -69,8 +69,11 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       assert.equal(await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').checked`), true, 'the hidden Hand ray kept its saved value');
       await pick(['hand', 'controller']);
       await until(`!!${models} && ${models}.textContent.trim() === 'Off'`);
-      // A reload keeps every choice; app.json never took them.
-      await navigate(server.url, `!!document.querySelector('#component-settings [name="headsetInputs"]')`);
+      // The reload can draw the default Headset controls before the saved Run settings arrive.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('run-settings-shown', event => {
+        if (event.detail.id === 'headset-proof') window.headsetRunSettingsShown = true;
+      });` });
+      await navigate(server.url, `window.headsetRunSettingsShown === true && !!document.querySelector('#component-settings [name="headsetInputs"]')`);
       await until(`${idle('#component-settings [data-headset-input="handRay"]')} && !!${models}`);
       assert.deepEqual(await general(), { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
       assert.equal(Object.hasOwn(await manifest(), 'headset'), false, 'Headset inputs are Run settings, not app.json fields');

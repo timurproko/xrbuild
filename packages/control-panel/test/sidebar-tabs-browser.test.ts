@@ -15,6 +15,7 @@ test('shared sidebar defaults, compact minimum, icon-first Hands tabs and balanc
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
   onTeardown(t,()=>app.close());
   await withBrowser(async({send,navigate,evaluate})=>{
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
     await navigate(app.url+'hands/',`document.querySelector('[data-field="sizeFactor"]')&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`Math.round(document.querySelector('.hands-panel').getBoundingClientRect().width)`),340);
