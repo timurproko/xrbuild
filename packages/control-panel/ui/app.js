@@ -751,15 +751,22 @@ function pluginsView() {
   if (state.pluginsLoaded && !servicesPending()) return state.plugins;
   return readServicesCache().plugins ?? state.plugins;
 }
+let pluginRequests = 0;
 const loadPlugins = async () => {
-  // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
-  state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
-  state.pluginsLoaded = true;
-  if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
-  for (const { id } of allProjects()) representProject(id);
-  renderDetail();
-  renderHost();
-  // Settings reads none of this inventory: redrawing it here would drop the focus or open dropdown of whoever is using it.
+  pluginRequests++;
+  if (state.pluginsLoaded) redrawSettingsCard();
+  try {
+    // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+    state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
+    state.pluginsLoaded = true;
+    if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
+    for (const { id } of allProjects()) representProject(id);
+    renderDetail();
+    renderHost();
+  } finally {
+    pluginRequests--;
+    redrawSettingsCard();
+  }
 };
 // Update status of the core and the workspace. It never fetches: "behind" is as of the last fetch, which only Update itself runs.
 const loadUpdate = async () => {
@@ -3786,7 +3793,7 @@ function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const displayWaiting = monitorsRequest || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
+  const displayWaiting = monitorsRequest || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
