@@ -145,8 +145,9 @@ test('checked correction drives the same app/Hands pose and the existing raw che
   });
 });
 
-// Intent: Smoothing and Constraints run together from the Layers tab; Display names the last enabled layer and offers Joint axes.
-test('Smoothing and Constraints are added side by side and the Display row follows the last layer', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+// Intent: Smoothing and Constraints run together from the Layers tab; Display lists both layers, each in its own colour, and the
+// Constraints card's Show row offers Joint axes (owner's ask: Joint axes belongs to Constraints, not Display).
+test('Smoothing and Constraints are added side by side, both listed in Display, and Joint axes is in the Constraints card', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -156,22 +157,29 @@ test('Smoothing and Constraints are added side by side and the Display row follo
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
     const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
     const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
+    const jointAxes = () => evaluate(`(() => { const box = document.querySelector('#hands-constraints-root [data-joint-axes]'); return box && { enabled: !box.disabled, label: box.closest('label').textContent.trim() }; })()`) as Promise<{ enabled: boolean; label: string } | null>;
     const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
     const state = await readHandsState(core, workspace);
     assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved in the order added');
-    for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
-    assert.deepEqual((await rows()).slice(0, 3), ['Skeleton', 'Constraints', 'Joint axes'], 'the corrected row takes the last enabled layer and Joint axes is offered');
+    for (let i = 0; i < 100 && !(await rows()).includes('Constraints'); i++) await sleep(30);
+    const both = await rows();
+    assert.deepEqual(both.slice(0, 3), ['Skeleton', 'Smoothing', 'Constraints'], 'Display lists the provider skeleton, then each layer in run order');
+    assert.ok(!both.includes('Joint axes'), `Display no longer offers Joint axes: ${both}`);
+    assert.deepEqual(await jointAxes(), { enabled: true, label: 'Joint axes' }, 'the Constraints card offers Joint axes while Constraints is last');
+    assert.equal(await evaluate(`!!document.querySelector('#hands-correction-root [data-joint-axes]')`), false, 'the Smoothing card has no Joint axes');
+    const swatchColors = await evaluate(`['#hands-correction-root', '#hands-constraints-root'].map(root => getComputedStyle(document.querySelector(root + ' [data-corrective-swatch]')).backgroundColor)`) as string[];
+    assert.notEqual(swatchColors[0], swatchColors[1], `each layer has its own colour: ${swatchColors}`);
     const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };
     assert.deepEqual(picker.groups.slice(0, 2), ['Skeleton', 'Skeleton']);
     assert.equal(picker.disabled, 'core/experimental-refiner|core/constraints', 'an added layer is greyed in the picker');
     // A card ignores a click while its own selector is disabled for a save, so wait for it to be usable.
     for (let i = 0; i < 100 && await evaluate(`document.querySelector('#hands-constraints-root [data-correction-selector]').disabled`); i++) await sleep(30);
     await evaluate(`document.querySelector('#hands-constraints-root [data-correction-layer-remove]').click()`); await settle('#hands-constraints-root');
-    for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
+    for (let i = 0; i < 100 && (await rows()).includes('Constraints'); i++) await sleep(30);
     const after = await rows();
-    assert.ok(after.includes('Smoothing') && !after.includes('Joint axes'), `Display falls back to Smoothing: ${after}`);
+    assert.ok(after.includes('Smoothing') && !after.includes('Constraints'), `Display falls back to Smoothing: ${after}`);
     const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id);
     for (let i = 0; i < 100 && (await saved()).length !== 1; i++) await sleep(30);
     assert.deepEqual(await saved(), ['experimental-refiner']);
@@ -179,8 +187,8 @@ test('Smoothing and Constraints are added side by side and the Display row follo
   });
 });
 
-// Intent: dragging a skeleton card on the Hands page saves the run order in the preset; the Display row and Joint axes follow the new
-// last layer, and the order and a collapsed card are kept after a reload.
+// Intent: dragging a skeleton card on the Hands page saves the run order in the preset; the Display rows follow the new order, the
+// Constraints card's Joint axes is offered only while Constraints is last, and the order and a collapsed card are kept after a reload.
 test('a skeleton card dragged on the Hands page saves the run order, and the order and a collapsed card survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-order-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
@@ -195,12 +203,14 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
     const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
+    const axesEnabled = () => evaluate(`!document.querySelector('#hands-constraints-root [data-joint-axes]').disabled`) as Promise<boolean>;
     const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? [];
     const cards = () => evaluate(`[...document.querySelectorAll('[data-layer-group="skeleton"] [data-correction-layer]')].filter(c => !c.hidden).map(c => [c.querySelector('strong').textContent, c.hasAttribute('data-collapsed'), !c.querySelector('[data-layer-body]').hidden])`) as Promise<[string, boolean, boolean][]>;
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
-    for (let i = 0; i < 100 && !(await rows()).includes('Joint axes'); i++) await sleep(30);
-    assert.deepEqual((await rows()).slice(1, 3), ['Constraints', 'Joint axes'], 'with Constraints last, its joint frames are offered');
+    for (let i = 0; i < 100 && !(await rows()).includes('Constraints'); i++) await sleep(30);
+    assert.deepEqual((await rows()).slice(1, 3), ['Smoothing', 'Constraints'], 'Display lists both layers in run order');
+    assert.equal(await axesEnabled(), true, 'with Constraints last, its joint frames are offered');
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
     await evaluate(`document.querySelector('#hands-correction-root [data-layer-collapse]').click()`);
     assert.deepEqual(await cards(), [['Smoothing', true, false], ['Constraints', false, true]], 'Smoothing folds to its header');
@@ -214,9 +224,9 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 });
     for (let i = 0; i < 100 && (await saved())[0] !== 'constraints'; i++) await sleep(30);
     assert.deepEqual(await saved(), ['constraints', 'experimental-refiner'], 'the preset keeps the dragged order');
-    for (let i = 0; i < 100 && (await rows()).includes('Joint axes'); i++) await sleep(30);
-    const display = await rows();
-    assert.ok(display[1] === 'Smoothing' && !display.includes('Joint axes'), `the corrected row names Smoothing, now last, and Joint axes is not offered: ${display}`);
+    for (let i = 0; i < 100 && (await rows())[1] !== 'Constraints'; i++) await sleep(30);
+    assert.deepEqual((await rows()).slice(1, 3), ['Constraints', 'Smoothing'], 'the Display rows follow the new run order');
+    assert.equal(await axesEnabled(), false, 'with Smoothing last, Joint axes is not offered');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
     await navigate(url, `document.body?.dataset.handsView==='ready' && document.querySelector('#hands-constraints-root [data-correction-layer]')?.hidden===false && document.querySelector('#hands-correction-root [data-correction-layer]')?.hidden===false`);
     assert.deepEqual(await cards(), [['Constraints', false, true], ['Smoothing', true, false]], 'after a reload the cards keep the saved order and Smoothing stays folded');
@@ -233,19 +243,53 @@ test('picking Constraints while Smoothing is still saving keeps both layers', { 
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
-    // Each save is held open for 300 ms, so the second pick arrives while the first is certainly in flight.
-    await evaluate(`{const saved=window.fetch;window.inFlight=0;window.mostInFlight=0;window.fetch=async(url,options={})=>{if(options.method!=='PUT'||!String(url).includes('/api/hands/correction'))return saved(url,options);mostInFlight=Math.max(mostInFlight,++inFlight);try{await new Promise(r=>setTimeout(r,300));return await saved(url,options)}finally{inFlight--}};}`);
-    await evaluate(`{for(const [root,key] of [['#hands-correction-root','core/experimental-refiner'],['#hands-constraints-root','core/constraints']]){const select=document.querySelector(root+' [data-correction-selector]');select.value=key;select.dispatchEvent(new Event('change',{bubbles:true}));}}`);
-    let ids: string[] = [];
-    for (let i = 0; i < 150; i++) {
-      await sleep(40);
-      try { ids = ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? []; } catch { ids = []; }
-      if (ids.length === 2) break;
-    }
-    assert.deepEqual(ids, ['experimental-refiner', 'constraints']);
-    assert.equal(await evaluate('mostInFlight'), 1, 'the page sends one save at a time, so the second pick waits for the first');
-    await sleep(500);
-    assert.deepEqual(((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'and nothing is lost afterwards');
+    // Hold the first real PUT until the second pick, independently of browser or server speed.
+    await evaluate(`(() => {
+      const fetch = window.fetch.bind(window);
+      const started = Promise.withResolvers(), held = Promise.withResolvers(), completed = Promise.withResolvers();
+      const probe = window.layerSaveProbe = { started: started.promise, release: held.resolve, completed: completed.promise, peak: 0 };
+      let calls = 0, pending = 0;
+      const statuses = [];
+      window.fetch = async (url, options) => {
+        if (options?.method !== 'PUT' || new URL(url, location.href).pathname !== '/api/hands/correction') return fetch(url, options);
+        const first = ++calls === 1;
+        probe.peak = Math.max(probe.peak, ++pending);
+        try {
+          if (first) { started.resolve(); await held.promise; }
+          const response = await fetch(url, options);
+          statuses.push(response.status);
+          if (statuses.length === 2) completed.resolve(statuses);
+          return response;
+        } finally { pending--; }
+      };
+    })()`);
+    const pick = (key: string) => evaluate(`{
+      const picker = document.querySelector('#hands-layer-value');
+      picker.value = ${JSON.stringify(key)};
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    }`);
+    await pick('core/experimental-refiner');
+    await evaluate('layerSaveProbe.started');
+    await pick('core/constraints');
+    assert.equal(await evaluate(`document.querySelector('#hands-constraints-root').dataset.dirty`), 'true', 'the second pick is queued while the first save is held');
+    await evaluate('layerSaveProbe.release()');
+    assert.deepEqual(await evaluate('layerSaveProbe.completed'), [200, 200], 'both real writes succeed');
+    // Reading the profile while a PUT replaces it can deny Windows that rename.
+    await evaluate(`new Promise(resolve => {
+      const cards = [...document.querySelectorAll('#hands-correction-root, #hands-constraints-root')];
+      const settle = () => {
+        if (!cards.every(card => card.dataset.saving === 'false' && card.dataset.dirty === 'false')) return;
+        observer.disconnect();
+        resolve();
+      };
+      const observer = new MutationObserver(settle);
+      for (const card of cards) observer.observe(card, { attributes: true, attributeFilter: ['data-saving', 'data-dirty'] });
+      settle();
+    })`);
+    assert.equal(await evaluate('layerSaveProbe.peak'), 1, 'the page sends one save at a time');
+    const state = await readHandsState(core, workspace);
+    assert.deepEqual((state.raw.correction as { layers: { key: { id: string } }[] }).layers.map(layer => layer.key.id),
+      ['experimental-refiner', 'constraints'], 'both layers persist in the order picked');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });

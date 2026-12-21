@@ -23,6 +23,7 @@ async function fixture(t,options={}){
   const raw={version:1,limits:{handles:8},observe(s){
     const queue=[];let waiting=null,closed=false;
     const h={source:s.sourceEpoch,startAfterSequence:s.lastSequence,read(){if(queue.length)return Promise.resolve(queue.shift());if(closed)return Promise.resolve(null);return new Promise(resolve=>waiting=resolve);},close(){closed=true;handles.delete(h);waiting?.(null);waiting=null;},deliver(e){if(closed)return;if(waiting){const resolve=waiting;waiting=null;resolve(e);}else queue.push(e);}};
+    if(options.frontier)h.frontier=options.frontier;
     handles.add(h);return h;
   }};
   const writer=options.createWriter??(async(...args)=>{const w=await createCaptureWriter(...args),finish=w.finish;w.finish=(...args)=>{finishes++;return finish(...args);};return w;});
@@ -40,6 +41,26 @@ async function fixture(t,options={}){
   return {home,capture,abort,source,start,read,emit,advance,broadcast,get wall(){return now;},gap(sequence,captureTimeMs){source.lastSequence=sequence;for(const h of handles)h.deliver({kind:'gap',sequence,throughSequence:sequence,captureTimeMs,publishTimeMs:null,reason:'invalid-joint'});},get target(){return target;},set target(v){target=v;broadcast();},set max(v){max=v;},get held(){return held;},get reservations(){return reservations;},get releases(){return releases;},get finishes(){return finishes;},set externalBusy(v){held=v;},get handleCount(){return handles.size;}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+// XR2-207: Finish must drain a delayed raw publication without extending the pinned interval.
+for(const stop of ['user','maximum','loss','timeout','unsupported'])test(`standalone Hands stop boundary: ${stop}`,async t=>{
+  const frontier=Promise.withResolvers();
+  const f=await fixture(t,{frontier:stop==='unsupported'?undefined:()=>frontier.promise});
+  f.target={...f.target,kind:'hands'}; await f.start();
+  f.advance(100);f.emit(2,180);await flush();
+  const isMax=stop==='maximum';f.advance(isMax?4900:100);
+  const save=f.capture.finish();assert.equal(f.capture.status().phase,'saving');
+  if(stop==='loss'){f.gap(3,250);frontier.resolve(3);}
+  else if(stop==='timeout')f.advance(1000);
+  else if(stop!=='unsupported'){f.emit(3,isMax?5090:290);f.emit(4,isMax?5100:300);frontier.resolve(4);}
+  await save;frontier.resolve(null);
+  const {header,events}=await f.read();
+  const reason={loss:'input-gap',timeout:'drain-incomplete',unsupported:'user-prefix'}[stop]??null;
+  const durationMs=isMax?5000:stop==='loss'?150:200;
+  assert.deepEqual(header.integrity,{endMs:durationMs,reason});
+  assert.equal(header.complete,reason===null);assert.equal(f.finishes,1);
+  assert.deepEqual(events.filter(e=>e.data.type==='publication').map(e=>[e.sourceSequence,e.offsetMs]),reason?[[2,80]]:[[2,80],[3,isMax?4990:190]]);
+});
 
 // Literal baselines intentionally precede the extraction. Expected bytes/fields must not
 // be derived from the adapter, descriptor builder or coordinator under test.

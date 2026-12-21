@@ -96,6 +96,7 @@ startup still supports ordinary retry. Shutdown stops accepting reconnects befor
 Arbitrary JSON runtime-state writes are not executable-code changes.
 
 Project workflow tabs hide Publish when the installed publisher list is empty, including stale saved Publish selections.
+Without a saved publisher, Publish selects the first listed publisher. Restoring the tab does not save that choice.
 An installed but unconfigured publisher still exposes its configuration workflow. Workflow switches preserve the mounted
 project identity/title while updating fields and actions. Global Settings hides the redundant All filter when Apps is the
 only settings module, selecting Apps instead; All remains available when another settings-owning module exists.
@@ -278,6 +279,7 @@ run: { version: 1, platform: 'visor', presets: { kind: 'visor' }, capabilities: 
   position is itself a choice declares `offLabel`, its chip while off, and may declare `onLabel`, its chip while on when
   that differs from the field label. With both, `sides: 'on-left' | 'on-right'` draws the two labels beside the switch
   (the design system's `switchWithSides`). `inverted: true` makes a switch on while its value is false. In Desktop and Browser General,
+  **Display** is disabled and shows **Refreshing** while its inventory or the app's saved Run settings load.
   **Camera Projection** sits under Input, beside Fullscreen. The switch shows **Perspective** after it when on and
   **Orthographic** when off. At idle, Camera Projection is disabled until the selected app's Run settings are available.
   It inverts the runtime `flat` flag; the portable Run setting is `general.perspective`. The tooltip explains both modes.
@@ -391,6 +393,11 @@ independent latch. A slow handle retires with `subscriber-overflow`; native cont
 loss explicitly retires observation without waiting for consumer capacity or affecting live acquisition.
 No automatic reconnect revives a retired epoch. A source must be discovered and bound anew; missing intervals
 cannot be repaired. The handle/listener limits apply even when a plugin never reads its results.
+
+An observer with native frontier support exposes `handle.frontier()`. It seals only that handle at a
+source sequence after the native transport has delivered all preceding publications and gaps in order.
+The caller still drains the handle to that sequence. A missing, timed-out or retired request returns `null`;
+this is not evidence that the observer drained. Other handles and live acquisition remain active.
 
 Disable, failed/timed-out pending activation, late factory return, owner change and shutdown abort owned reads
 and remove listeners through the existing five-second lifecycle. Passive observation does not claim capture

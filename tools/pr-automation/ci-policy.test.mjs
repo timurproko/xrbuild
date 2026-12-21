@@ -209,9 +209,9 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
   const build = job('public-build');
   assert.doesNotMatch(build, /^    (?:if|needs):/m, 'no readiness or path filter');
   assert.match(build, /runs-on: windows-latest/);
-  assert.match(build, /timeout-minutes: 12/);
-  // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
   const jobSettings = build.split(/^    steps:/m)[0];
+  assert.match(jobSettings, /^    timeout-minutes: 20$/m, 'browser journeys and public staging share the job budget');
+  // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
   assert.doesNotMatch(jobSettings, /\$\{\{\s*runner\./);
   const step = build.match(/- name: Public build, generated dev entry and WebGL render passes\n([\s\S]*?)(?=      - name:)/)?.[1];
   assert.ok(step);

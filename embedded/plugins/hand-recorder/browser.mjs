@@ -8,10 +8,19 @@ export function mount(host) {
   tab.body.classList.add('hand-recorder-library');
   const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
   const transport = doc.createElement('template');
-  transport.innerHTML = '<button type="button" class="small recorder-play" data-no-tooltip disabled>▶ Play</button><button type="button" class="small recorder-stop" data-no-tooltip disabled>■ Stop</button><div class="recorder-track"><div class="recorder-fill"></div><input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position"><input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point"><input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point"><span class="recorder-in-label">In</span><span class="recorder-out-label">Out</span></div><output class="recorder-time">– / –</output>';
+  transport.innerHTML = `<button type="button" class="small recorder-play" data-no-tooltip disabled>▶ Play</button>
+    <button type="button" class="small recorder-stop" data-no-tooltip disabled>■ Stop</button>
+    <div class="recorder-track">
+      <input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
+      <input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point">
+      <input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point">
+      <span class="recorder-marker recorder-in-marker" aria-hidden="true"><span class="recorder-marker-label">In</span></span>
+      <span class="recorder-marker recorder-out-marker" aria-hidden="true"><span class="recorder-marker-label">Out</span></span>
+    </div><output class="recorder-time">– / –</output>`;
   const transportNodes = [...transport.content.childNodes];
   const position = transport.content.querySelector('.recorder-position'), rangeIn = transport.content.querySelector('.recorder-in'), rangeOut = transport.content.querySelector('.recorder-out'), readout = transport.content.querySelector('.recorder-time');
-  const inLabel = transport.content.querySelector('.recorder-in-label'), outLabel = transport.content.querySelector('.recorder-out-label'), fill = transport.content.querySelector('.recorder-fill');
+  const track = transport.content.querySelector('.recorder-track');
+  const inMarker = track.querySelector('.recorder-in-marker'), outMarker = track.querySelector('.recorder-out-marker');
   const play = transport.content.querySelector('.recorder-play'), stop = transport.content.querySelector('.recorder-stop');
   const list = doc.createElement('div'); list.className = 'list'; tab.body.append(list);
   let state = null, selected = null, at = 0, signature = '', editing = false, disposed = false, polling = false, mutation = false, readGeneration = 0, pendingRead = null;
@@ -42,14 +51,14 @@ export function mount(host) {
   }
   async function operate(action, fields = {}, captured = null) {
     const entry = captured ?? chosen(); if (action !== 'stop' && (!entry || entry.id !== selected || pendingSelection)) return;
-    if (action === 'seek') acceptPlayback(playback);
     const serial = ++commandSerial, selection = selected; operating++; readGeneration++; renderControls();
     try {
       const next = await host.request(action, { method: 'POST', body: action === 'stop' ? {} : { id: entry.id, revision: entry.revision, ...fields } });
       if (!disposed && serial === commandSerial && selection === selected) acceptPlayback(next);
       if (pendingRead) await pendingRead.catch(() => {}); await refresh(true);
-    } catch (error) { if (!disposed && serial === commandSerial && selection === selected) report(error); }
-    finally { operating--; if (!disposed) renderControls(); }
+    } catch (error) {
+      if (!disposed && serial === commandSerial && selection === selected) { if (action === 'seek') acceptPlayback(playback); report(error); }
+    } finally { operating--; if (!disposed) renderControls(); }
   }
   const report = error => {
     if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
@@ -99,7 +108,7 @@ export function mount(host) {
       const stripe = doc.createElement('span'); stripe.className = 'stripe';
       const main = doc.createElement('span'); main.className = 'main';
       const title = doc.createElement('span'); title.className = 'title';
-      const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name'; button.textContent = entry.name; button.title = entry.name; button.setAttribute('aria-pressed', String(entry.id === selected));
+      const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name'; button.textContent = entry.name; button.setAttribute('aria-pressed', String(entry.id === selected));
       const detail = doc.createElement('span'); detail.className = 'detail'; detail.textContent = `${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}${entry.kinds?.length ? ' · ' + entry.kinds.map(k => ({ mouse: 'Mouse', hands: 'Hands', keyboard: 'Keyboard' })[k]).join(' · ') : ''}`;
       title.append(button); main.append(title, detail); row.append(stripe, main); list.append(row);
       row.onclick = () => select(entry.id);
@@ -125,12 +134,13 @@ export function mount(host) {
     tab.strip.classList.toggle('hand-recorder-transport', hasItems);
     if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
     if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
+    position.toggleAttribute('data-xrb-range-fill', !!live);
+    position.style.setProperty('--range-progress', live ? `${100 * live.elapsedMs / live.maxMs}%` : '0%');
     if (live) {
       play.disabled = stop.disabled = remove.disabled = true;
-      rangeIn.hidden = rangeOut.hidden = inLabel.hidden = outLabel.hidden = true;
+      rangeIn.hidden = rangeOut.hidden = inMarker.hidden = outMarker.hidden = true;
       for (const input of [position, rangeIn, rangeOut]) input.disabled = true;
       position.max = String(live.maxMs / 1000); position.value = String(live.elapsedMs / 1000);
-      fill.hidden = false; fill.style.left = '0%'; fill.style.width = `${100 * live.elapsedMs / live.maxMs}%`;
       readout.textContent = `${time(live.elapsedMs / 1000)} / ${time(live.maxMs / 1000)}`; return;
     }
     rangeIn.hidden = rangeOut.hidden = false;
@@ -141,12 +151,20 @@ export function mount(host) {
     for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation || synchronizing || cleanup; }
     play.disabled = !entry || !state?.playbackAvailable || synchronizing || mutation || !!operating || !!playback?.busy;
     stop.disabled = !(playback?.busy || operating);
-    inLabel.hidden = outLabel.hidden = !entry; fill.hidden = !entry;
+    inMarker.hidden = outMarker.hidden = !entry;
     at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
-    const duration = entry?.duration || 1; fill.style.left = `${100 * (entry?.in ?? 0) / duration}%`; fill.style.width = `${100 * ((entry?.out ?? 0) - (entry?.in ?? 0)) / duration}%`;
-    inLabel.style.left = `${100 * (entry?.in ?? 0) / duration}%`; outLabel.style.left = `${100 * (entry?.out ?? 0) / duration}%`;
+    const duration = entry?.duration || 1;
+    inMarker.style.setProperty('--at', String((entry?.in ?? 0) / duration));
+    outMarker.style.setProperty('--at', String((entry?.out ?? 0) / duration));
+    stackLabels();
     readout.textContent = entry ? `${time(at)} / ${time(entry.duration)}` : '– / –';
   }
+  function stackLabels() {
+    const span = Number(outMarker.style.getPropertyValue('--at')) - Number(inMarker.style.getPropertyValue('--at'));
+    track.toggleAttribute('data-stack-labels', span * (track.clientWidth - 16) < 32);
+  }
+  const trackSize = new doc.defaultView.ResizeObserver(stackLabels);
+  trackSize.observe(track);
   remove.onclick = async () => {
     const entry = chosen(); if (!entry || mutation) return;
     if (await host.ui.confirm({ title: 'Delete recording?', message: entry.name, ok: 'Delete', cancel: 'Cancel', danger: true })) {
@@ -156,17 +174,20 @@ export function mount(host) {
   };
   play.onclick = () => void operate('play'); stop.onclick = () => void operate('stop');
   const beginPosition = pointerId => {
-    const entry = chosen(); if (!entry || mutation || pendingSelection || positionDraft?.cancelled) return null;
-    return positionDraft ??= { ...entry, pointerId, originalPosition: at, value: at };
+    const entry = chosen(); if (!entry || position.disabled || rangeDraft || positionDraft?.cancelled) return null;
+    if (positionDraft) return pointerId === null || positionDraft.pointerId === pointerId ? positionDraft : null;
+    return positionDraft = { ...entry, pointerId, originalPosition: at, value: at };
   };
   const commitPosition = draft => {
     if (!draft) return; positionDraft = null;
     if (draft.cancelled || draft.id !== selected) { acceptPlayback(playback); renderControls(); return; }
     const value = Math.max(draft.in, Math.min(draft.out, draft.value));
+    // Keep the thumb at the committed draft while the backend acknowledges it, so the next native key starts there.
+    at = value;
     if (value !== draft.originalPosition && state?.playback) void operate('seek', { positionMs: value * 1000 }, draft);
     else renderControls();
   };
-  position.addEventListener('pointerdown', event => { if (event.button === 0) beginPosition(event.pointerId); }, { capture: true });
+  position.addEventListener('pointerdown', event => { if (event.button === 0 && !beginPosition(event.pointerId)) event.preventDefault(); }, { capture: true });
   position.oninput = () => { const draft = beginPosition(null); if (!draft) return; draft.value = at = Number(position.value); renderControls(); };
   position.onchange = () => { if (positionDraft?.cancelled) { commitPosition(positionDraft); return; } const draft = beginPosition(null); if (draft) { draft.value = Number(position.value); commitPosition(draft); } };
   const commitRange = draft => {
@@ -176,39 +197,47 @@ export function mount(host) {
     if (draft.in === draft.originalIn && draft.out === draft.originalOut) { renderControls(); return; }
     void change('range', { id: draft.id, revision: draft.revision, in: draft.in, out: draft.out });
   };
-  for (const [input, side] of [[rangeIn, 'in'], [rangeOut, 'out']]) {
+  for (const [input, marker, side] of [[rangeIn, inMarker, 'in'], [rangeOut, outMarker, 'out']]) {
     const begin = pointerId => {
-      const entry = chosen(); if (!entry || mutation || pendingSelection || rangeDraft?.cancelled) return null;
-      return rangeDraft ??= { ...entry, originalIn: entry.in, originalOut: entry.out, pointerId, side };
+      const entry = chosen(); if (!entry || input.disabled || positionDraft || rangeDraft?.cancelled) return null;
+      if (rangeDraft) return rangeDraft.side === side && rangeDraft.pointerId === pointerId ? rangeDraft : null;
+      return rangeDraft = { ...entry, originalIn: entry.in, originalOut: entry.out, pointerId, side };
     };
-    input.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      if (rangeDraft && rangeDraft.pointerId !== event.pointerId) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-      begin(event.pointerId);
-    }, { capture: true });
-    input.oninput = () => {
-      const draft = begin(null); if (!draft || draft.side !== side) return;
-      draft[side] = Number(input.value); renderControls();
+    const move = (draft, value) => {
+      if (value >= 0 && value <= draft.duration && (side === 'in' ? value < draft.out : value > draft.in)) draft[side] = value;
+      renderControls();
     };
+    marker.onpointerdown = event => {
+      if (event.button !== 0 || rangeDraft) return;
+      const draft = begin(event.pointerId); if (!draft) return;
+      draft.startX = event.clientX;
+      input.focus({ preventScroll: true }); marker.setPointerCapture(event.pointerId); event.preventDefault();
+    };
+    marker.onpointermove = event => {
+      const draft = rangeDraft;
+      if (draft?.pointerId !== event.pointerId || draft.side !== side || draft.cancelled) return;
+      const fraction = (event.clientX - draft.startX) / Math.max(1, track.clientWidth - 16);
+      const raw = (side === 'in' ? draft.originalIn : draft.originalOut) + fraction * draft.duration;
+      move(draft, Math.max(0, Math.min(draft.duration, Math.round(raw * 100) / 100)));
+    };
+    marker.onpointerup = event => { if (rangeDraft?.pointerId === event.pointerId && rangeDraft.side === side) commitRange(rangeDraft); };
+    marker.onlostpointercapture = event => {
+      if (rangeDraft?.pointerId === event.pointerId && rangeDraft.side === side) {
+        rangeDraft = null; acceptPlayback(playback); renderControls();
+      }
+    };
+    input.oninput = () => { const draft = begin(null); if (draft) move(draft, Number(input.value)); };
     input.onchange = () => {
-      if (rangeDraft?.cancelled) { commitRange(rangeDraft); return; }
-      const draft = begin(null); if (!draft || draft.side !== side) return;
-      draft[side] = Number(input.value); commitRange(draft);
+      const draft = rangeDraft?.cancelled && rangeDraft.pointerId === null ? rangeDraft : begin(null);
+      if (draft) { move(draft, Number(input.value)); commitRange(draft); }
     };
   }
-  // The shared pointer adapter emits change during pointerup. Reconcile only after it has finished.
+  // The native position input may emit change during pointerup before this fallback runs.
   for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, event => {
     const positionEdit = positionDraft;
     if (positionEdit?.pointerId === event.pointerId) queueMicrotask(() => {
       if (disposed || positionDraft !== positionEdit) return;
       if (type === 'pointercancel') { positionDraft = null; acceptPlayback(playback); renderControls(); } else commitPosition(positionEdit);
-    });
-    const draft = rangeDraft;
-    if (!draft || draft.pointerId !== event.pointerId) return;
-    queueMicrotask(() => {
-      if (disposed || rangeDraft !== draft) return;
-      if (type === 'pointercancel') { rangeDraft = null; renderControls(); }
-      else commitRange(draft);
     });
   }, { capture: true, signal: host.signal });
   function renderHeaders(){
@@ -265,5 +294,5 @@ export function mount(host) {
   }
   renderList(); renderControls();
   const stopPoll = host.session.poll(refresh, { interval: 750, onError: report });
-  return () => { disposed = true; stopPoll(); stopRun(); tab.dispose(); };
+  return () => { disposed = true; trackSize.disconnect(); stopPoll(); stopRun(); tab.dispose(); };
 }

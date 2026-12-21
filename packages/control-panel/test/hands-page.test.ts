@@ -174,7 +174,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.doesNotMatch(await handsMarkup(), /hands-view-activity/, 'no separate viewport label');
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
   assert.match(js, /const tracking = snapshot\?\.runtime \? \(snapshot\.handState === 'running' \? \{ text: 'Running', tone: 'ok' \} : null\) : displayTracking;/, 'managed Hands uses native provider status; standalone Hands keeps its acquisition status');
-  assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), choice\('skeleton', displayCorrection\.label, true, null\), \.\.\.\(displayAxes \? \[choice\('axes', 'Joint axes'[^\]]*\] : \[\]\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, the filter row is drawing-only, the mesh keeps its own state');
+  assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, each skeleton layer row is drawing-only, the mesh keeps its own state');
   assert.match(js, /choice\('mesh', shortLayerName\(displayLayer\.label\), displayLayer\.ready, displayActivity, displayLayer\.label\)/);
   assert.match(await fs.readFile(path.join(ui, 'react/hands/display.tsx'), 'utf8'), /<span className="hands-display-slot">\s*<span className="hands-display-state" data-tone=\{choice\.badge\?\.tone \?\? ''\} data-empty=\{choice\.badge \? undefined : ''\}>/, 'every row holds its badge slot');
   assert.match(post, /const shown = !layer\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
@@ -189,7 +189,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
 
 test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
   const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8'), layersJs = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands-layers.js'), 'utf8');
-  assert.match(js, /const skeletons = displayCorrection \? \[choice\('raw', skeletonName\(\), true, tracking\), choice\('skeleton', displayCorrection\.label, true, null\)/, 'with a skeleton layer on, the provider row is the uncorrected skeleton and the last enabled layer adds its own row under its name');
+  assert.match(js, /const skeletons = displayCorrection \? \[choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)/, 'with skeleton layers on, the provider row is the uncorrected skeleton and each enabled layer adds its own row under its name, the last one last');
   assert.match(js, /const groups = \[\{ heading: 'Skeleton', choices: skeletons \},\s*\.\.\.\(displayLayer \? \[\{ heading: 'Hand mesh',/, 'provider and mesh groups are preserved');
   const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
   assert.ok(layersJs.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
@@ -211,9 +211,17 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');
   assert.match(viewSource, /rawVisual\.applyAppearance\(\{ \.\.\.appearance, showPinchGrabIndicator: false \}\)/, 'the provider skeleton keeps every preset setting');
   assert.match(viewSource, /\{ \.\.\.appearance, jointColorLinear: color, boneColorLinear: color \}/, 'the corrected skeleton changes only its colour');
-  assert.match(viewSource, /correctiveColor = '#facc15'/, 'the corrective colour defaults to yellow');
-  assert.match(await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true }), /id="hands-correction-color" data-corrective-swatch="" class="xrb-swatch"/, 'the Smoothing card exposes its colour');
-  assert.match(js, /view\?\.setCorrectiveColor\?\.\(correctiveColor\)/, 'the chosen colour reaches the view');
+  // Intent (owner's ask): each skeleton layer has its own default colour, none of them the earlier shared yellow.
+  const { LAYER_COLORS } = await import('../ui/hands-layer-slots.js');
+  const defaults = Object.values(LAYER_COLORS);
+  assert.deepEqual(Object.keys(LAYER_COLORS).sort(), ['constraints', 'smoothing'], 'both skeleton layer places have a default colour');
+  assert.equal(new Set(defaults).size, defaults.length, 'no two layers share a default colour');
+  assert.ok(!defaults.includes('#facc15'), 'no layer defaults to yellow');
+  // Intent (owner's ask): the colour swatch sits in the card header just before the on/off switch, with no Color title.
+  const card = await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true });
+  assert.match(card, /<button type="button" id="hands-correction-color" data-corrective-swatch="" class="xrb-swatch"[^>]*><\/button><label class="xrb-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
+  assert.doesNotMatch(card, />Color</, 'the card has no Color title');
+  assert.match(js, /view\?\.setLayerColors\?\.\(\{ last: layerColors\[layerOrder\.last\], first: layerColors\[layerOrder\.first\] \}\)/, 'each layer\'s chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');
   assert.match(layers, /section\(smoothingRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(constraintsRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(meshRoot, 'mesh', \{ group: 'Hand mesh'/, 'skeleton layers come first, then hand meshes');
   assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');

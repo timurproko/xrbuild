@@ -1,20 +1,21 @@
 .hand-recorder-transport { display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:6px var(--xrb-content-inline); min-height:54px; border-bottom:1px solid var(--line); background:var(--surface); }
 .hand-recorder-transport[hidden] { display:none; }
 .recorder-time { min-width:82px; text-align:right; font-size:.72rem; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.recorder-track { position:relative; height:38px; margin:0 8px; }
-.recorder-track .recorder-position { position:absolute; top:12px; left:0; width:100%; z-index:1; }
-.recorder-track .recorder-position::-webkit-slider-thumb { width:12px; height:12px; margin-top:3px; clip-path:polygon(50% 0,100% 100%,0 100%); }
-.recorder-track .recorder-position::-moz-range-thumb { width:12px; height:12px; clip-path:polygon(50% 0,100% 100%,0 100%); }
-.recorder-fill { position:absolute; top:18px; height:4px; background:var(--accent); opacity:.5; pointer-events:none; }
-.recorder-track .recorder-handle { position:absolute; inset:0; appearance:none; width:100%; height:38px; margin:0; padding:0; background:transparent; border:0; box-shadow:none; pointer-events:none; z-index:2; }
-.recorder-track input.recorder-handle::-webkit-slider-runnable-track { height:4px; background:transparent; }
-.recorder-track input.recorder-handle::-webkit-slider-thumb { appearance:none; width:6px; height:20px; margin-top:-18px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
-.recorder-track input.recorder-handle::-moz-range-track { height:4px; background:transparent; }
-.recorder-track input.recorder-handle::-moz-range-thumb { width:6px; height:20px; border:0; border-radius:2px; background:var(--accent); pointer-events:auto; cursor:ew-resize; }
-.recorder-track input.recorder-handle:disabled::-webkit-slider-thumb { pointer-events:none; background:var(--muted); }
-.recorder-handle:focus-visible { outline:none; }
-.recorder-track input.recorder-handle:focus-visible::-webkit-slider-thumb { outline:2px solid var(--accent); outline-offset:3px; }
-.recorder-in-label,.recorder-out-label { position:absolute; top:-1px; transform:translateX(-50%); pointer-events:none; font-size:9px; line-height:12px; color:var(--muted); background:var(--surface); padding:0 2px; z-index:3; }
+.recorder-track { position:relative; height:58px; margin:0 12px; --track-center:42px; }
+.recorder-track .recorder-position { position:absolute; top:calc(var(--track-center) - 8px); left:0; z-index:1; }
+.recorder-track .recorder-handle { position:absolute; width:1px; height:1px; margin:0; padding:0; opacity:0; pointer-events:none; }
+/* At the shared center line the slider always wins the hit test. Trim labels and
+   the ends of the vertical marks remain draggable when the thumb covers a mark. */
+.recorder-marker { position:absolute; top:0; bottom:0; width:0; left:calc(8px + (100% - 16px) * var(--at, 0)); color:var(--muted); pointer-events:none; }
+.recorder-marker::before { content:""; position:absolute; top:calc(var(--track-center) - 12px); left:-1.5px; width:3px; height:24px; border-radius:2px; background:currentColor; pointer-events:auto; cursor:ew-resize; touch-action:none; }
+.recorder-marker-label { position:absolute; top:14px; left:0; min-width:24px; transform:translateX(-50%); text-align:center; font-size:.72rem; line-height:16px; pointer-events:auto; cursor:ew-resize; touch-action:none; }
+.recorder-track[data-stack-labels] .recorder-out-marker .recorder-marker-label { top:0; }
+.recorder-track:has(.recorder-in:disabled) .recorder-marker::before,
+.recorder-track:has(.recorder-in:disabled) .recorder-marker-label { pointer-events:none; }
+.recorder-marker:hover, .recorder-in:focus-visible ~ .recorder-in-marker, .recorder-out:focus-visible ~ .recorder-out-marker { color:var(--fg); }
+.recorder-in:focus-visible ~ .recorder-in-marker .recorder-marker-label,
+.recorder-out:focus-visible ~ .recorder-out-marker .recorder-marker-label { outline:2px solid var(--accent); border-radius:3px; }
+.recorder-marker[hidden] { display:none; }
 .hand-recorder-library > .list:has(> .empty-note) { display:flex; flex:1; }
 .hand-recorder-library .empty-note { margin:0; flex:1; }
 .recorder-row { grid-template-columns:4px minmax(0,1fr); cursor:pointer; }
@@ -22,14 +23,17 @@
 .recorder-row[data-selected="true"] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
 .recorder-row[data-selected="true"] .stripe { background:var(--accent); }
 .recorder-name { display:block; width:100%; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; line-height:inherit; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.recorder-name:hover { color:var(--accent); }
+.recorder-row:not(:has(.xrb-name-editor)):hover { background:color-mix(in srgb, var(--muted) 18%, var(--surface-2)); }
+.recorder-row[data-selected="true"]:not(:has(.xrb-name-editor)):hover { background:color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
+button.recorder-name:is(:hover, :active):not(:disabled) { background:transparent; color:inherit; border-color:transparent; }
 .recorder-row:has(.xrb-name-editor) .title { overflow:visible; }
 .recorder-row .xrb-name-editor { height:28px; }
 .recorder-menu { position:fixed; z-index:100; min-width:150px; }
 .xrb-run-control .recorder-record { color:var(--err); }
 .xrb-run-control .recorder-record[aria-pressed="true"] { background:var(--err-soft); border-color:var(--err); }
 .xrb-run-control .recorder-record:disabled { color:var(--muted); }
-.hand-recorder-transport[data-recording="true"] .recorder-fill { background:var(--err); }
-.hand-recorder-transport[data-recording="true"] .recorder-position::-webkit-slider-thumb { background:var(--err); }
-.hand-recorder-transport[data-recording="true"] .recorder-position::-moz-range-thumb { background:var(--err); }
+.hand-recorder-transport[data-recording="true"] .recorder-track { height:24px; --track-center:12px; }
+.hand-recorder-transport[data-recording="true"] .recorder-position { --range-fill-color:var(--err); }
+.hand-recorder-transport[data-recording="true"] .recorder-position::-webkit-slider-thumb { background:var(--err); box-shadow:0 0 0 1px var(--err); }
+.hand-recorder-transport[data-recording="true"] .recorder-position::-moz-range-thumb { background:var(--err); box-shadow:0 0 0 1px var(--err); }
 @media (max-width:560px) { .hand-recorder-transport { grid-template-columns:auto auto minmax(0,1fr); gap:4px 8px; } .recorder-track { grid-column:1 / -1; grid-row:2; margin-inline:10px; } .recorder-time { grid-column:3; grid-row:1; justify-self:end; } }

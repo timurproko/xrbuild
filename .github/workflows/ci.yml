@@ -229,7 +229,8 @@ jobs:
     name: Public build targets and leak gates
     # Every PR, including drafts and docs-only changes; fixture payloads need no CEF or devices.
     runs-on: windows-latest
-    timeout-minutes: 12
+    # The browser journeys run before the public build; keep time for both without changing their individual deadlines.
+    timeout-minutes: 20
     env:
       XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
       XRB_TEST_BROWSER_FAILURE_DIR: ${{ github.workspace }}/.artifacts/public-build-reports/browser-failures
@@ -272,35 +273,47 @@ jobs:
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/reload-view-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/panel-reload
-      - name: Project settings save in Chrome
+      - name: Project settings in Chrome
         shell: pwsh
         timeout-minutes: 3
         run: |
           $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings save browser checks' }
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the project settings browser checks' }
           $env:XRB_TEST_BROWSER = $browser
-          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts packages/control-panel/test/display-refresh-browser.test.ts packages/control-panel/test/console-debug-timeline.test.ts packages/control-panel/test/application-card-browser.test.ts packages/control-panel/test/desktop-run-presets-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
-      - name: Hands preset and live-tuning browser regressions
+      - name: Publisher default selection in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the Publisher selection browser check' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 --test-name-pattern='^Publish defaults to the first publisher' packages/control-panel/test/workspace-onboarding.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/publisher-default
+      - name: Hands preset, Layers and live-tuning browser regressions
         shell: pwsh
         timeout-minutes: 3
         run: |
           $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           if (-not (Test-Path $browser)) { throw 'Chrome is required for Hands browser checks' }
           $env:XRB_TEST_BROWSER = $browser
-          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-presets-safety-browser.test.ts packages/control-panel/test/hand-adjustments-menu-browser.test.ts packages/control-panel/test/hands-live-tuning-browser.test.ts
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-presets-safety-browser.test.ts packages/control-panel/test/hand-adjustments-menu-browser.test.ts packages/control-panel/test/hands-dialog-layers-browser.test.ts packages/control-panel/test/hands-fullscreen-sidebar-browser.test.ts packages/control-panel/test/hand-correction-browser.test.ts packages/control-panel/test/hands-live-tuning-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/hands-browser
       - name: Recorder browser regressions
         shell: pwsh
         run: |
-          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $browser) { throw 'An existing browser is required for recorder interaction checks' }
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser)) { throw 'Chrome is required for recorder interaction checks' }
           $env:XRB_TEST_BROWSER = $browser
           $env:XRB_CORE = (Get-Location).Path
           $env:XRB_PLUGIN_API = Join-Path $env:XRB_CORE 'packages/plugin-api/index.ts'
           node tools/test-runner/run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/recorder-playback-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/recorder-browser
       - name: Public build, generated dev entry and WebGL render passes
@@ -349,6 +362,10 @@ jobs:
       - run: cmake --build .artifacts/provider-session --config Release
       - run: .artifacts/provider-session/Release/acquisition-tests.exe
       - run: .artifacts/provider-session/Release/provider-frame-tests.exe
+      - run: .artifacts/provider-session/Release/raw-publication-tests.exe
+      - run: node tools/test-runner/run.mjs -- packages/control-panel/test/raw-hand-transport.test.ts
+        env:
+          XRB_TEST_RAW_PUBLICATIONS: ${{ github.workspace }}/.artifacts/provider-session/Release/raw-publication-tests.exe
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe

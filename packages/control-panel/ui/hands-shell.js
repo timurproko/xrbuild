@@ -33,11 +33,29 @@ export function mountHandsShell(view) {
   // with its menus, which attach inside the fullscreen element; it starts hidden on every entry.
   const workspace = document.getElementById('hands-workspace'), viewport = document.getElementById('hands-viewport'), button = document.getElementById('hands-fullscreen');
   const sidebarToggle = document.getElementById('hands-sidebar-toggle');
+  // The open side panel floats over the view's right edge, above the Display card's corner. A panel tall enough to
+  // reach the card would cover it, so the card then sits left of the panel, on the same bottom line. Whether it reaches
+  // is judged from where the card's corner would be (the view and the card's height), never from where the card is
+  // now, so moving the card cannot change the answer.
+  const panel = document.getElementById('hands-panel'), displayCard = document.getElementById('hands-display');
+  const placeDisplay = () => {
+    let right = '';
+    if (document.fullscreenElement === workspace && workspace.hasAttribute('data-sidebar-open') && panel.getClientRects().length > 0) {
+      const view = viewport.getBoundingClientRect(), side = panel.getBoundingClientRect(), gap = parseFloat(getComputedStyle(displayCard).bottom) || 0;
+      if (side.bottom + gap > view.bottom - gap - displayCard.offsetHeight) right = `${Math.round(view.right - side.left + gap)}px`;
+    }
+    if (displayCard.style.right !== right) displayCard.style.right = right;
+  };
+  // The panel's height follows its tab and cards, the card's its fold, the view's the screen.
+  const placement = new ResizeObserver(placeDisplay);
+  for (const element of [viewport, panel, displayCard]) placement.observe(element);
+  signal.addEventListener('abort', () => placement.disconnect());
   const showSidebar = open => {
     workspace.toggleAttribute('data-sidebar-open', open);
-    sidebarToggle.innerHTML = iconSvg(open ? 'sidebar-open' : 'sidebar');
+    sidebarToggle.innerHTML = iconSvg('sidebar');
     sidebarToggle.setAttribute('aria-label', open ? 'Hide sidebar' : 'Show sidebar');
     sidebarToggle.setAttribute('aria-expanded', String(open));
+    placeDisplay();
   };
   sidebarToggle.addEventListener('click', () => showSidebar(!workspace.hasAttribute('data-sidebar-open')), { signal });
   let controlHome = null, wasActive = false;
@@ -53,7 +71,7 @@ export function mountHandsShell(view) {
     }
     const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.xrb-app-bar');
     if (stats && statsSlot && bar) { if (active) statsSlot.append(stats); else if (stats.parentElement !== bar) bar.append(stats); }
-    button.innerHTML = iconSvg(active || detached ? 'exit-fullscreen' : 'fullscreen');
+    button.innerHTML = iconSvg('fullscreen');
     button.setAttribute('aria-label', detached ? 'Bring the view back' : active ? 'Exit fullscreen' : 'Enter fullscreen');
   };
   const report = work => void work.catch(error => { const output = document.getElementById('hands-view-error'); output.textContent = error.message; output.hidden = false; });

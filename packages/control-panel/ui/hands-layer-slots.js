@@ -4,6 +4,12 @@ export const keyOf = p => p ? `${p.owner}/${p.id}` : '';
 /** A skeleton layer's place: the Constraints layer after the filters. A card edits the layer of its own place. */
 export const slotOf = key => key === CONSTRAINTS ? 'constraints' : 'smoothing';
 export const SLOT_DEFAULT = { smoothing: { owner: 'core', id: 'experimental-refiner' }, constraints: { owner: 'core', id: 'constraints' } };
+/**
+ * Each place's skeleton colour in the Hands preview, a viewer preference kept per browser under `layerColorKey(place)`. The
+ * defaults differ from each other and from the preset's blue skeleton, so every skeleton drawn at once can be told apart.
+ */
+export const LAYER_COLORS = { smoothing: '#fb923c', constraints: '#c084fc' };
+export const layerColorKey = slot => `xrb.hands.layerColor.${slot}`;
 
 /**
  * The saved stack (an ordered list of layers) seen as the one-module choice a card edits: the layer of this place, and the

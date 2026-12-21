@@ -159,7 +159,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
         if(e.kind==='skip')continue;
         if(e.kind==='gap'){
           const wall=e.sourceTimeMs===null?null:e.sourceTimeMs+r.offsetMs,loss=wall===null?null:offset(t,wall);
-          if(wall!==null&&!loss||wall===null&&t.paused)continue;
+          if(wall!==null&&(!loss||t.nativeDrain&&loss.ms>=t.duration)||wall===null&&t.paused&&!t.nativeDrain)continue;
           t.lossAt=loss?.ms??null;t.unknownFrontier=wall===null;
           void finish('input-gap',wall??now(),true);break;
         }
@@ -227,16 +227,34 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   function finish(reason='user',wall=now(),partial=false) {
     const t=take;if(!t)return Promise.resolve(status());
     if(t.phase==='arming'){t.cancelStart=true;return t.startWork.catch(()=>{}).then(()=>finish(reason,wall,partial));}
-    if(t.finishWork)return t.finishWork;
+    if(t.finishWork){if(partial&&t.phase==='saving')t.partialReason??=reason;return t.finishWork;}
     if(t.phase!=='recording')return Promise.resolve(status());
-    t.phase='saving';t.endWall=Math.max(t.startWall,Math.min(now(),wall));t.duration=Math.max(.001,elapsed(t,t.endWall));t.partialReason??=t.pauseUncertain?'pause-unverified':partial?reason:`${reason}-prefix`;clearDeadline(t);clearUncertainty(t);
+    t.phase='saving';t.endWall=Math.max(t.startWall,Math.min(now(),wall));t.duration=Math.max(.001,elapsed(t,t.endWall));
+    if(t.pauseUncertain||partial)t.partialReason??=t.pauseUncertain?'pause-unverified':reason;
+    clearDeadline(t);clearUncertainty(t);
     if(t.pauseUncertain)t.lossAt=Math.min(t.lossAt??Infinity,elapsed(t,t.endWall));
     refresh();const current=snapshot.targets.find(x=>sameTarget(x,t.target));
-    for(const r of t.readers){r.through=(current?sources(current).find(s=>match(r,s))?.source.lastSequence:null)??r.lastRead;if(r.lastRead>=r.through){r.controlClose=true;r.handle?.close();}}
+    const requestFrontier=t.nativeDrain=!t.partialReason&&current?.running&&current.kind==='hands'&&['user','maximum'].includes(reason)&&t.readers.every(r=>typeof r.handle?.frontier==='function');
+    const observed=t.readers.map(r=>(current?sources(current).find(s=>match(r,s))?.source.lastSequence:null)??r.lastRead);
+    for(const [i,r] of t.readers.entries())r.through=requestFrontier?Infinity:observed[i];
+    const closeReader=r=>{r.controlClose=true;r.handle?.close();};
+    const drain=async()=>{
+      let verified=requestFrontier;
+      if(requestFrontier)await Promise.all(t.readers.map(async(r,i)=>{
+        const through=await r.handle.frontier().catch(()=>null);
+        if(Number.isSafeInteger(through)&&through>=observed[i]&&through>=r.lastRead)r.through=through;
+        else{verified=false;r.through=Math.max(observed[i],r.lastRead);}
+        if(r.lastRead>=r.through)closeReader(r);
+      }));
+      else for(const r of t.readers)if(r.lastRead>=r.through)closeReader(r);
+      await Promise.all(t.readers.map(r=>r.work));
+      if(t.readers.some(r=>r.lastRead<r.through))t.partialReason??='drain-incomplete';
+      if(!verified)t.partialReason??=`${reason}-prefix`;
+    };
     t.finishWork=(async()=>{
       let drainTimer;try{
-        await Promise.race([Promise.all(t.readers.map(r=>r.work)),new Promise(resolve=>{drainTimer=timeout(()=>{t.partialReason??='drain-incomplete';resolve();},1000);})]);
-        cancelTimeout(drainTimer);for(const r of t.readers){r.controlClose=true;r.handle?.close();}
+        await Promise.race([drain(),new Promise(resolve=>{drainTimer=timeout(()=>{t.partialReason??='drain-incomplete';resolve();},1000);})]);
+        cancelTimeout(drainTimer);for(const r of t.readers)closeReader(r);
         await Promise.all(t.readers.map(r=>r.work));await t.checkpoint;
         for(const r of t.readers)flushBoundaries(t,r);
         if(t.partialReason)t.writer.sealPartial(t.partialReason,t.unknownFrontier?null:t.lossAt??t.duration);

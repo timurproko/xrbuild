@@ -214,20 +214,34 @@ test('browser creates the first requested template only after confirmation and p
   });
 });
 
-test('restoring Publish never initializes a missing workspace, but explicit publisher selection saves settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Publish defaults to the first publisher without a startup write and keeps a saved choice', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await fixture(t, 'missing', true);
-  f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [], status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async () => ({ url: '' }), unpublish: async () => ({}) } }], problems: [] };
+  const plugin = path.join(f.core, 'embedded/plugins/fixture');
+  await f.write(path.join(plugin, 'package.json'), {
+    type: 'module', xrBuild: { publishers: [{ module: './publisher.mjs' }, { module: './staging.mjs' }] },
+  });
+  await f.write(path.join(plugin, 'staging.mjs'), `import { createPublisher as primary } from './publisher.mjs';
+    export function createPublisher(context) { return { ...primary(context), name: 'staging', origin: 'https://staging.example.test' }; }`);
+  await f.server.panel.loadPublishers();
+  const field = `document.querySelector('[name="publication.publisher"]')`;
+  const button = `${field}.closest('.dropdown').querySelector('.dropdown-btn')`;
+  const savedPublisher = async () => (await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.publication?.publisher;
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(f.server.url, `!!document.querySelector('.project-workflow-tabs')`);
     await evaluate(`localStorage.setItem('panel.surface','publish')`);
-    await navigate(f.server.url, `!!document.querySelector('[name="publication.publisher"]')`);
-    await sleep(200);
+    await navigate(f.server.url, `!!${field}`);
+    assert.equal(await evaluate(`${button}.textContent.trim()`), 'example.test', 'the closed field shows the default instead of a blank');
+    await evaluate(`${button}.click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected')])`),
+      [['example.test', 'true'], ['staging.example.test', 'false']], 'the first real option is selected in menu order');
+    assert.equal(await savedPublisher(), undefined);
     await assert.rejects(fs.access(f.workspace));
-    assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
-    assert.equal(await evaluate(`document.querySelector('[name="publication.publisher"]').value`), '');
-    await evaluate(`const publisher=document.querySelector('[name="publication.publisher"]');publisher.value='fixture';publisher.dispatchEvent(new Event('change',{bubbles:true}))`);
-    for (let i = 0; i < 100 && !(await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.publication?.publisher; i++) await sleep(50);
-    assert.equal((await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.publication?.publisher, 'fixture');
+
+    await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'staging.example.test').click()`);
+    await until(evaluate, `${field}.value === 'staging' && !document.querySelector('#act-publish').disabled`);
+    assert.equal(await savedPublisher(), 'staging');
+    await navigate(f.server.url, `!!${field}`);
+    assert.equal(await evaluate(`${button}.textContent.trim()`), 'staging.example.test', 'a saved selection takes precedence over the first option');
     await assert.rejects(fs.access(path.join(f.workspace, 'projects/unsorted/hello-xr')));
   });
 });

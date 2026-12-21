@@ -38,19 +38,19 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       for (let i = 0; i < 200 && !(await evaluate(`v.meshStatus === 'Running' && meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`)); i++) await sleep(25);
       assert.equal(await evaluate(`v.meshStatus`), 'Running');
       const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
-      // Only the hand's own area of the viewport, so the ticked checkbox in the Display card cannot make two captures differ.
+      // Only the hand's own area of the viewport, so the ticked checkbox in the sidebar cannot make two captures differ.
       const handArea = await evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x + r.width * .3, y: r.y + r.height * .2, width: r.width * .4, height: r.height * .5, scale: 1 }; })()`);
       const areaShot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png', clip: handArea })).data as string; };
       const sentFrom = (from: number) => evaluate(`meshFrames.slice(${from}).filter(f=>f.hands.length).at(-1)?.hands.map(h=>({k:h.keypoints,j:h.jointFrames})) ?? null`);
-      const axesBox = `[...document.querySelectorAll('#hands-display-choices label')].find(l => l.textContent.includes('Joint axes'))?.querySelector('input')`;
-      // Add Constraints the way a person does, so the Display card offers the Joint axes row.
+      const axesBox = `document.querySelector('#hands-constraints-root [data-joint-axes]:not(:disabled)')`;
+      // Add Constraints the way a person does, so its card offers Joint axes in its Show row.
       await evaluate(`document.querySelector('[data-tab="post"]').click()`);
       for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#hands-layer-picker .dropdown-btn')`)); i++) await sleep(50);
       await evaluate(`document.querySelector('#hands-layer-picker .dropdown-btn').click()`);
       await sleep(300);
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === 'Skeleton: Constraints').click()`);
       for (let i = 0; i < 100 && !(await evaluate(`!!(${axesBox})`)); i++) await sleep(50);
-      assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Display card offers Joint axes while Constraints runs');
+      assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Constraints card offers Joint axes while Constraints runs');
       const off = await shot(), offArea = await areaShot(), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
       // The frame count is read inside the click, so only frames sent after it can satisfy the fresh-frame assertion.
       const before = await evaluate(`(() => { const mark = meshFrames.length; (${axesBox}).click(); return mark; })()`) as number;

@@ -148,6 +148,27 @@ test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton o
       assert.equal(start.mesh!.title, 'SOMA', 'the hand mesh card takes the layer\'s own name under the Hand mesh heading');
       assert.deepEqual(start.mesh!.header.slice(0, 4), ['Collapse SOMA', 'SOMA', 'Prerequisite', 'Install'], 'the status chip comes first, Install after it');
       assert.deepEqual([start.smoothing!.grip, start.constraints!.grip, start.mesh!.grip], [true, true, false], 'only skeleton cards have a grip, while two of them can swap');
+      // Intent: the requested top-center grip must not shift the chevron or title next to SOMA.
+      const alignment = () => browser.evaluate(`(() => {
+        const measure = root => {
+          const card = document.querySelector(root + ' .hands-mesh-layer');
+          const box = selector => card.querySelector(selector).getBoundingClientRect();
+          const bounds = card.getBoundingClientRect(), grip = box('[data-layer-grip]'), chevron = box('[data-layer-collapse]'), title = box('strong');
+          return { centerOffset: (grip.left + grip.right - bounds.left - bounds.right) / 2,
+            aboveTitle: grip.top >= bounds.top && grip.bottom <= title.top,
+            chevronInset: chevron.left - bounds.left, titleInset: title.left - bounds.left };
+        };
+        return ['#hands-correction-root', '#hands-constraints-root', '#hands-postprocessing-root'].map(measure);
+      })()`) as Promise<{ centerOffset: number; aboveTitle: boolean; chevronInset: number; titleInset: number }[]>;
+      const checkAlignment = async () => {
+        const [smoothing, constraints, mesh] = await alignment();
+        for (const [name, card] of [['Smoothing', smoothing], ['Constraints', constraints]] as const) {
+          assert.ok(Math.abs(card.centerOffset) < 1 && card.aboveTitle, `${name}'s grip is centered above its title`);
+          assert.ok(Math.abs(card.chevronInset - mesh.chevronInset) < 1, `${name}'s chevron lines up with SOMA's`);
+          assert.ok(Math.abs(card.titleInset - mesh.titleInset) < 1, `${name}'s title lines up with SOMA's`);
+        }
+      };
+      await checkAlignment();
 
       // Drag Constraints by its grip onto the top half of Smoothing.
       const box = (selector: string) => browser.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`) as Promise<{ x: number; y: number; width: number; height: number }>;
@@ -183,6 +204,7 @@ test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton o
       await browser.evaluate(`document.querySelector('#hands-constraints-root [data-layer-collapse]').click()`);
       const folded = await until(tab, value => !!value.constraints?.collapsed, 'Constraints collapses');
       assert.deepEqual({ ...folded.constraints, header: folded.constraints!.header.slice(0, 4) }, { title: 'Constraints', group: 'skeleton', header: ['Reorder Constraints', 'Expand Constraints', 'Constraints', 'Ready'], collapsed: true, body: false, expanded: 'false', grip: true });
+      await checkAlignment();
       assert.equal(folded.smoothing!.body, true, 'the other card stays expanded');
       assert.deepEqual(folded.stored, ['core/constraints']);
       await browser.evaluate(`remount()`);

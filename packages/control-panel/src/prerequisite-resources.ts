@@ -200,11 +200,18 @@ import { digest, plainPath } from './package-content.ts';
 // hands.css groups the Layers tab cards under layer-type headings and adds the cards' drag grip, collapse chevron and drop marks
 // (.hands-layer-group, .hands-layer-grip, .hands-layer-collapse, data-collapsed/-dragging/-drop). The only added marker is the
 // existing .xrb-icon-button class in the grip and chevron rule (52 -> 53). The setup view draws none of these; no text changed.
+// design-system.css drops the sidebar list label's side margin, so section headings start at the cards' left edge, and renames
+// the remaining card inset property to --xrb-sidebar-list-item-inset. The dropped reference is the only removed marker
+// (1135 -> 1134). The setup view has no sidebar list, so nothing it shows or does changed; the other resources are unchanged.
+// Centering the Hands grip removes one shared icon selector; the setup view does not draw the layer cards.
+// The shared status bar uses the page inset, and Runtime owns its title offset and fold spacing. Setup has neither view.
+// The Runtime preset button uses the accent for its Custom dot; the only additional style.css marker is the existing
+// .xrb-presets-custom selector. Setup has no Runtime card.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
-  'design-system.css': ['54132d00a246cf91fe96f2a7757a2ef8133e5b37d2b3ee1eac73cd335694db6b', 1135, 'b02cecbd148642a1b393ab031ac4e379f6383e6c12f41a942e2d811be78662b5'],
-  'style.css': ['8bfc7632f4ed49c4aed6502ccbbca3ee1eb83d21816d3a0574b84e46db9bddef', 87, 'dfa9d05b9b44eb4143b372c29572276cefbf34cb3e71a9f8ebf5a477150c10af'],
-  'hands.css': ['48e730edfd71827d4badd9b64fb9b61fe2482101f833272175f379a5ee96f1f3', 53, '2e89ad8bee837f36bbdc6bfc2e4e2b24aef0a86ef6f70dcd16349b7cd2c11d5f'],
+  'design-system.css': ['3d3fae14fa07d819e97b2b4e0865f42f7899ea2b28030884e26067248bcb01bd', 1136, '3922525a3b988798bd5b90b9607c0465719162a65293dc16952d5348f197711d'],
+  'style.css': ['31d87d2b512dc5f1c79e69bfc5e5a18c1f0c0ed3f8e061f2a94a7e6f0210bec8', 89, 'a0a5d2576d7180ff7e6ba54163b55f7be9da8ffcf91875e6dddb9ed8efd57262'],
+  'hands.css': ['ce3c39b7a89a54e46fd9444051726aacfdd7ad5ea56a3d1583f97acdae011b22', 53, '8bec1433004f7e3ab421447f9facbc9bebd529337ccbb4b32e8b6e79ce22be97'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

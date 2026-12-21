@@ -198,6 +198,45 @@ test('the viewer comparison with both layers draws the constrained joints and ca
   assert.ok(differing > 20, `${differing} frames differ from Smoothing alone`);
 });
 
+// Intent (owner's ask): with Smoothing and Constraints both on, the viewer lists and draws both layers, not only the last one.
+test('with Smoothing first, the viewer\'s first-layer skeleton is exactly what Smoothing alone gives, which Constraints then changes', () => {
+  const r = rig(), smoothingOnly = rig();
+  r.ingress.configureCorrectionLayers([{ module: pose }, { module: constraints }], () => 0);
+  smoothingOnly.ingress.configureCorrectionLayers([{ module: pose }], () => 0);
+  const joints = (hands: ReturnType<HandInput['sample']>) => hands.map(h => h.keypoints.map(p => [...p]));
+  let drawn = 0, changed = 0;
+  frames.forEach(f => {
+    const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); smoothingOnly.ingress.push('native', f, t);
+    const final = joints(r.ingress.sample(t + 8)), first = joints(r.ingress.layerSample(t + 8)), alone = joints(smoothingOnly.ingress.sample(t + 8));
+    if (!first.length) return;
+    drawn++;
+    assert.deepEqual(first, alone, 'the first-layer skeleton is Smoothing\'s own output');
+    if (JSON.stringify(first) !== JSON.stringify(final)) changed++;
+  });
+  assert.ok(drawn > 40, `${drawn} frames drawn`);
+  assert.ok(changed > drawn / 2, `${changed} of ${drawn} frames differ from the final, constrained skeleton`);
+});
+
+test('with Constraints first, the viewer\'s first-layer skeleton is drawn beside the final one, and a single layer draws none', () => {
+  const r = rig(), single = rig();
+  r.ingress.configureCorrectionLayers([{ module: constraints }, { module: pose }], () => 0);
+  single.ingress.configureCorrectionLayers([{ module: pose }], () => 0);
+  let drawn = 0, changed = 0;
+  frames.forEach(f => {
+    const t = f.captureTimeMs + 5; r.ingress.push('native', f, t); single.ingress.push('native', f, t);
+    const final = r.ingress.sample(t + 8), first = r.ingress.layerSample(t + 8);
+    single.ingress.sample(t + 8);
+    assert.deepEqual(single.ingress.layerSample(t + 8), [], 'one layer has no first-layer skeleton');
+    if (!first.length) return;
+    drawn++;
+    assert.deepEqual(first.map(h => h.id), final.map(h => h.id), 'the same hands as the final skeleton');
+    assert.ok(first.every(h => h.keypoints.length === 21));
+    if (JSON.stringify(first.map(h => h.keypoints)) !== JSON.stringify(final.map(h => h.keypoints))) changed++;
+  });
+  assert.ok(drawn > 40, `${drawn} frames drawn`);
+  assert.ok(changed > drawn / 2, `${changed} of ${drawn} frames differ from Smoothing's final skeleton`);
+});
+
 test('a format-1 descriptor reads as a stack of one and a stack keeps its keys in order', () => {
   const layer = { version: 1, key: 'core/experimental-refiner', provider: 'native', filteringPolicy: 'owns-smoothing', settingsVersion: 2, settings: { a: 1 } };
   const one = correctionDescriptor(layer)!;

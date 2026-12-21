@@ -66,7 +66,7 @@ test('Runtime and Application label their first tabs, omit first-section heading
     // Folded, Application shows one section under its tab.
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'Application folds');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['Application', 'Sound', 'UI Kit']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['App', 'Sound', 'UI Kit']);
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
     assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false]]);
