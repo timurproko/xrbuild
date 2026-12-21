@@ -453,8 +453,8 @@ dialog.ask .log { max-height: 200px; }
 @container (max-width: 500px) {
   .settings-grid > :has(.app-setting-range-row) { grid-column: 1 / -1; }
 }
-.app-setting-range-row { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
-.app-setting-range-row > [data-app-setting-value] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; min-inline-size: 4ch; text-align: end; color: var(--fg); font-variant-numeric: tabular-nums; }
+.app-setting-range-row:has(> [data-app-setting-value]) { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
+.app-setting-range-row > [data-app-setting-value] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; color: var(--fg); }
 .app-setting-range-row > .field-error { grid-column: 1 / -1; }
 
 /* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */

@@ -9,6 +9,28 @@ export const QUALITY_PRESETS = ['low', 'medium', 'high'] as const;
 export type QualityPreset = typeof QUALITY_PRESETS[number];
 export const AMBIENT_OCCLUSION_MODES = ['off', 'half', 'full'] as const;
 export type AmbientOcclusionMode = typeof AMBIENT_OCCLUSION_MODES[number];
+/** Share of each eye's output the 3D scene is drawn at before it is enlarged: Off, then 75%, 67% and 50%. */
+export const UPSCALE_MODES = ['off', '75', '67', '50'] as const;
+export type UpscaleMode = typeof UPSCALE_MODES[number];
+export const UPSCALE_LABELS: Readonly<Record<UpscaleMode, string>> = Object.freeze({ off: 'Off', '75': '75%', '67': '67%', '50': '50%' });
+/** Linear is the only enlarging method so far; further types join this list. */
+export const UPSCALER_TYPES = ['linear'] as const;
+export type UpscalerType = typeof UPSCALER_TYPES[number];
+export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.freeze({ linear: 'Linear' });
+export const UPSCALE_DEFAULT: UpscaleMode = 'off';
+export const UPSCALER_DEFAULT: UpscalerType = 'linear';
+const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5 });
+/** Which route draws the scene smaller: the runtime's own pass, the app itself, or nothing (the scene stays at output size). */
+export const UPSCALE_APPLIED = ['runtime', 'app', 'unused'] as const;
+export type UpscaleApplied = typeof UPSCALE_APPLIED[number];
+/** What a run reports about Upscale: who applies it and which Upscaler types that route can run. */
+export interface UpscaleReport { applied: UpscaleApplied; types: readonly UpscalerType[] }
+
+/** One eye's 3D scene size for an Upscale choice; `eye` is the per-eye output already scaled by Render scale. Never below 1 pixel. */
+export function upscaledSceneSize(eye: { width: number; height: number }, upscale: UpscaleMode): { width: number; height: number } {
+  const factor = UPSCALE_FACTORS[upscale];
+  return { width: Math.max(1, Math.round(eye.width * factor)), height: Math.max(1, Math.round(eye.height * factor)) };
+}
 export interface RenderingProfile {
   /** Recommended square shadow-map size, subject to GPU limits. */
   readonly shadowMapSize: number;
@@ -27,7 +49,7 @@ export const RENDER_PROFILES: Readonly<Record<QualityPreset, RenderingProfile>> 
 export const RENDER_SCALE = Object.freeze({ min: 0.5, max: 2, step: 0.25, default: 1 });
 
 /** Stored or authored choices. Unset is distinct from an explicit Off or 100% override. */
-export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode }
+export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType }
 /** Input to a settings patch: null clears that field; omission leaves it alone. */
 export type RenderingPatch = { [K in keyof RenderingChoice]?: RenderingChoice[K] | null };
 export interface RenderingSettings {
@@ -39,12 +61,16 @@ export interface RenderingSettings {
   /** Recommendations for apps and lighting themes, not automatic changes to scene lights or bloom. */
   qualityProfile: RenderingProfile | null;
   ambientOcclusion: AmbientOcclusionMode;
+  upscale: UpscaleMode;
+  upscaler: UpscalerType;
 }
 
 const oneOf = <T>(values: readonly T[], value: unknown): value is T => (values as readonly unknown[]).includes(value);
 export const isAntialiasMode = (value: unknown): value is AntialiasMode => oneOf(ANTIALIAS_MODES, value);
 export const isQualityPreset = (value: unknown): value is QualityPreset => oneOf(QUALITY_PRESETS, value);
 export const isAmbientOcclusionMode = (value: unknown): value is AmbientOcclusionMode => oneOf(AMBIENT_OCCLUSION_MODES, value);
+export const isUpscaleMode = (value: unknown): value is UpscaleMode => oneOf(UPSCALE_MODES, value);
+export const isUpscalerType = (value: unknown): value is UpscalerType => oneOf(UPSCALER_TYPES, value);
 export function isRenderScale(value: unknown): value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < RENDER_SCALE.min || value > RENDER_SCALE.max) return false;
   const steps = (value - RENDER_SCALE.min) / RENDER_SCALE.step;
@@ -55,6 +81,8 @@ const fields = {
   renderScale: { valid: isRenderScale, param: 'app-render-scale', expectation: `${RENDER_SCALE.min} to ${RENDER_SCALE.max} in steps of ${RENDER_SCALE.step}` },
   quality: { valid: isQualityPreset, param: 'app-quality', expectation: `one of ${QUALITY_PRESETS.join(', ')}` },
   ambientOcclusion: { valid: isAmbientOcclusionMode, param: 'app-ao', expectation: `one of ${AMBIENT_OCCLUSION_MODES.join(', ')}` },
+  upscale: { valid: isUpscaleMode, param: 'app-upscale', expectation: `one of ${UPSCALE_MODES.join(', ')}` },
+  upscaler: { valid: isUpscalerType, param: 'app-upscaler', expectation: `one of ${UPSCALER_TYPES.join(', ')}` },
 } as const;
 const keys = Object.keys(fields) as (keyof RenderingChoice)[];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -96,7 +124,8 @@ export function resolveRendering(...sources: unknown[]): RenderingSettings {
   return { antialias, samples: antialias.startsWith('msaa-') ? Number(antialias.slice(5)) : 0,
     filter: antialias === 'fxaa' || antialias === 'smaa' ? antialias : 'none',
     renderScale: choice.renderScale ?? qualityProfile?.renderScale ?? RENDER_SCALE.default,
-    quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off' };
+    quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off',
+    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT };
 }
 
 export function renderingFromLaunch(get: (parameter: string) => string | null): RenderingChoice {

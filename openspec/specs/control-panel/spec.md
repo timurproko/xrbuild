@@ -751,7 +751,7 @@ Headers SHALL hold no maintenance items; Design's title is followed by its right
 
 ### Requirement: Shared thin tab and search indicators
 
-All text, activity, compact, icon and legacy tabs SHALL use one design-system indicator with a 1-pixel rounded accent underline aligned to the divider. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
+All text, activity, compact, icon and legacy tabs SHALL use one design-system rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
 
 #### Scenario: Consistent underline geometry
 - **WHEN** tabs or search render on any core page
@@ -760,6 +760,11 @@ All text, activity, compact, icon and legacy tabs SHALL use one design-system in
 #### Scenario: Compact icon edges
 - **WHEN** tabs switch to icons or the visible overflow selection changes
 - **THEN** leading and trailing icon frames remain equally inset using shared component geometry
+
+#### Scenario: Same thickness at a fractional display scale
+
+- **WHEN** the panel shows several tab bars at a fractional display scale such as 150% or 187.5%, each bar at its own sub-pixel position
+- **THEN** every selected-tab underline covers the same whole number of device pixel rows, 1px rounded to the nearest device pixel: two at 150% and 187.5%, one at 100% and 125%
 
 ### Requirement: Shared tab-block motion and bright selection
 
@@ -3474,6 +3479,45 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 - **WHEN** a person opens Anti-aliasing in Render
 - **THEN** Off and Auto are the first two options without changing the current selection
 - **AND** Ambient Occlusion still offers Off, Half and Full
+
+### Requirement: Apps choose Upscale in Render
+
+The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, default Linear) after Render scale for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Upscaler SHALL be disabled while Upscale is Off.
+
+#### Scenario: Both fields follow the other Render routes
+
+- **WHEN** Upscale or Upscaler is chosen
+- **THEN** it is saved as `rendering.upscale` or `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated, carried as `app-upscale` and `app-upscaler`, stamped as `__APP_RENDERING__`, served by `/api/app-rendering` and stored in a Run preset's render group
+
+#### Scenario: Run changes are temporary
+
+- **WHEN** the user changes either field during a run
+- **THEN** only that run changes, Clear override is offered, and nothing is saved
+
+#### Scenario: Upscaler types the app cannot run
+
+- **GIVEN** a running app whose baseline report lists the Upscaler types it runs
+- **THEN** a type outside that list is disabled
+
+#### Scenario: Upscale round trip
+
+- **WHEN** the user saves Upscale 50% for an idle app and runs it
+- **THEN** the run's launch carries `app-upscale=50`
+
+#### Scenario: Upscaler waits for Upscale
+
+- **WHEN** Upscale is Off
+- **THEN** Upscaler shows Linear disabled
+
+#### Scenario: A run that does not use Upscale says so
+
+- **GIVEN** a running app whose baseline report says Upscale is unused or reports nothing
+- **THEN** Render shows "Not used by this app"
+
+#### Scenario: Invalid values are refused
+
+- **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
+- **THEN** the panel refuses it and keeps the existing choices
 
 ### Requirement: Rebuild refreshes a workspace app's core copies
 

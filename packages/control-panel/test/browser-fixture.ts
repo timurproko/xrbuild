@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { after } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, serveFirstPage, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 import { collectBrowserFailure, observeBrowserFailure, type BrowserNavigationState } from './browser-failure-diagnostics.ts';
@@ -15,13 +16,13 @@ interface BrowserSession {
 }
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(run: (browser: BrowserSession) => Promise<void>) {
-  // No test context here: the run boundary owns the profile; it is still removed below once the browser has exited.
+export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor }: { deviceScaleFactor?: number } = {}) {
+  // No test context here: the run boundary owns the profile; the file still removes it once the browser has exited.
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const diagnosticsRoot = process.env.XRB_TEST_BROWSER_FAILURE_DIR;
   const firstPage = await serveFirstPage();
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url, logToStderr: Boolean(diagnosticsRoot) }), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url, logToStderr: Boolean(diagnosticsRoot), deviceScaleFactor }), { stdio: ['ignore', 'ignore', 'pipe'] });
   const trace = diagnosticsRoot ? observeBrowserFailure() : undefined;
   let navigation: BrowserNavigationState | undefined;
   let debugRequest: Parameters<typeof collectBrowserFailure>[1];
@@ -140,9 +141,25 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   } finally {
     trace?.close();
     socket?.close(); processHandle.kill(); firstPage.close();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
-    finally { if (timer) clearTimeout(timer); }
-    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    // 'close' waits for every process holding the inherited stderr pipe, which includes each Chrome helper process
+    // that keeps the profile's files open; ending the browser process alone does not free them.
+    const removal = exited.then(() => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+    endingBrowsers.add(removal);
+    removal.then(() => endingBrowsers.delete(removal), () => undefined);
   }
 }
+
+// On a loaded Windows runner Chrome's helper processes have outlived the ended browser by more than a minute, and
+// that wait used to cancel tests whose own steps had finished. A file now waits for its browsers once, after its
+// last test; a rejected removal stays in the set, so this hook reports it.
+const endingBrowsers = new Set<Promise<void>>();
+// An ended browser still running after this long has leaked; the file fails instead of holding its CI job.
+const BROWSER_EXIT_LIMIT_MS = 300_000;
+after(async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const leaked = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${endingBrowsers.size} ended browser(s) still held their profile after ${BROWSER_EXIT_LIMIT_MS / 1000} s`)), BROWSER_EXIT_LIMIT_MS);
+  });
+  try { await Promise.race([Promise.all(endingBrowsers), leaked]); }
+  finally { clearTimeout(timer); }
+});

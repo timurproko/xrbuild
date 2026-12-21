@@ -1732,8 +1732,8 @@ async function hydrateRunOverrides() {
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
-const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion)$/;
-const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion)$)/;
+const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
  * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
@@ -3585,6 +3585,8 @@ const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x
 const antialiasOrder = mode => mode === 'off' ? 0 : mode === 'auto' ? 1 : 2;
 const ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antialiasOrder(a) - antialiasOrder(b));
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '50%']];
+const UPSCALER_CHOICES = [['linear', 'Linear']];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 const FOLLOW_RENDERING = '~follow';
@@ -3600,21 +3602,21 @@ function renderModel(p) {
   const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
-  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off' } = values;
+  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear' } = values;
   const match = matchingQuality(values);
   // A tuple can match without a complete preset being applied. Give that display-only state its own key so
   // picking the matching preset still changes the value and applies its profile as well as the three fields.
   const complete = intent.preset === match && Object.keys(intent).length === 1;
   const selectedQuality = match && !complete ? `~match:${match}` : match;
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
-  const choose = (label, key, value, choices, tooltip, disabledOptions = []) => {
+  const choose = (label, key, value, choices, tooltip, disabledOptions = [], unavailable = false) => {
     const follow = key !== 'quality' && Object.hasOwn(chosen, key);
     const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
     return { label, ...selectModel(`rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {
         ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
       }, ...(key === 'quality' ? { defaultLabel: 'Custom', placeholder: matchLabel ?? 'Custom' } : {}),
-      disabledOptions, raw: true, disabled: locked, title: title ?? tooltip,
+      disabledOptions, raw: true, disabled: locked || unavailable, title: title ?? tooltip,
     }) };
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
@@ -3625,7 +3627,15 @@ function renderModel(p) {
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', specialScale ? [String(renderScale)] : []);
-  return { selects: [quality, occlusion, aa, resolution] };
+  // A run's report says who draws the scene smaller. Without a run, or from an app that reports nothing, there is no one to ask.
+  const report = live ? live.renderingBaseline?.upscale : undefined;
+  const unused = !!live && (!report || report.applied === 'unused');
+  const unrunnable = UPSCALER_CHOICES.map(([id]) => id).filter(id => report && report.applied !== 'unused' && !report.types.includes(id));
+  const upscaling = choose('Upscale', 'upscale', upscale, UPSCALE_CHOICES,
+    'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
+  const upscaleType = choose('Upscaler', 'upscaler', upscaler, UPSCALER_CHOICES,
+    'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
+  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType], ...(unused ? { note: 'Not used by this app' } : {}) };
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
 // Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it (drawn by the React blocks).
@@ -3689,9 +3699,8 @@ function syncNumberSlider(number, value = number.value) {
   if (!slider) return;
   slider.value = value;
   if (slider.hasAttribute('data-cursor-scale-range')) return showCursorPreviewScale(slider.valueAsNumber);
-  const unit = slider.dataset.appSettingRange, text = `${slider.value}${unit}`;
-  slider.parentElement.querySelector('[data-app-setting-value]').textContent = text;
-  if (unit) slider.setAttribute('aria-valuetext', text);
+  const unit = slider.dataset.appSettingRange;
+  if (unit) slider.setAttribute('aria-valuetext', `${slider.value}${unit}`);
 }
 // Restore reverted controls in place, not the whole form. An input may already contain a newer, uncommitted draft.
 function restoreAppSettingsFields(previous, saved) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE } from '@app/runtime';
+import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
 import { matchingQuality, patchRenderIntent, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
 
@@ -22,6 +22,8 @@ test('the panel choices and complete recipes agree with the runtime', () => {
   const values: number[] = [];
   for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max; value += RENDER_SCALE.step) values.push(value);
   assert.deepEqual(list('RENDER_SCALE_CHOICES'), values);
+  assert.deepEqual(list('UPSCALE_CHOICES'), UPSCALE_MODES.map(mode => [mode, UPSCALE_LABELS[mode]]));
+  assert.deepEqual(list('UPSCALER_CHOICES'), UPSCALER_TYPES.map(type => [type, UPSCALER_LABELS[type]]));
   assert.deepEqual(list('QUALITY_CHOICES').map(([key]: string[]) => key), QUALITY_PRESETS);
   assert.deepEqual(list('AO_CHOICES').map(([key]: string[]) => key), AMBIENT_OCCLUSION_MODES);
   for (const key of QUALITY_PRESETS) {
@@ -73,4 +75,20 @@ test('complete presets stay sparse, and clearing a field follows later app and p
   assert.deepEqual(renderIntent(stored), { preset: 'high' });
   assert.deepEqual(renderForRuntime(stored), RENDER_RECIPES.high);
   assert.deepEqual(withRenderIntent(stored, patchRenderIntent(stored, intent, { preset: null })), manifest);
+});
+
+// Intent: Upscale and Upscaler are Render fields of the app manifest, kept out of the Low, Medium and High presets.
+test('Upscale and Upscaler validate in app.json, stay out of the presets and are saved only when chosen', () => {
+  const base = { name: 'Demo', kind: 'app' };
+  assert.deepEqual(validateManifest({ ...base, rendering: { upscale: '50', upscaler: 'linear' }, renderingDefaults: { upscale: 'off' } }, '/p'), []);
+  assert.deepEqual(validateManifest({ ...base, rendering: { upscale: '60', upscaler: 'temporal' }, renderingDefaults: { upscale: 'app' } }, '/p').map(e => e.field),
+    ['rendering.upscale', 'rendering.upscaler', 'renderingDefaults.upscale']);
+  for (const recipe of Object.values(RENDER_RECIPES)) assert.deepEqual(Object.keys(recipe).filter(key => key.startsWith('upscale')), []);
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.medium, upscale: '50' }), 'medium', 'Upscale does not change which preset the other values match');
+  const manifest = {};
+  assert.deepEqual(patchRenderIntent(manifest, {}, { upscale: 'off' }), {}, 'the default is not stored');
+  assert.deepEqual(patchRenderIntent(manifest, {}, { upscale: '50' }), { upscale: '50' });
+  assert.deepEqual(patchRenderIntent(manifest, { preset: 'high' }, { upscale: '75' }), { preset: 'high', upscale: '75' });
+  assert.deepEqual(patchRenderIntent(manifest, { upscale: '50', upscaler: 'linear' }, { upscale: null, upscaler: null }), {});
+  assert.deepEqual(renderForRuntime({ renderingDefaults: { upscale: '75' } }, { upscale: '50' }), { upscale: '50' });
 });

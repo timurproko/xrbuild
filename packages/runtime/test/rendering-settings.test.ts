@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering } from '../src/index.ts';
+import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
-const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off' } as const;
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear' } as const;
 
 test('only managed launch context reports app-owned rendering inputs', t => {
   const requests: { url: string; init?: RequestInit }[] = [];
@@ -86,13 +86,14 @@ test('managed runs report later app-owned changes and keep them behind temporary
     app.runtime.setRendering({ renderScale: 1.5 });
     assert.equal(app.runtime.rendering.renderScale, 1.5);
     await until(() => posts.length === 2);
-    assert.deepEqual(posts, [{ authored: {} }, { authored: { renderScale: 1.5 } }]);
+    const unused = { applied: 'unused', types: [] };
+    assert.deepEqual(posts, [{ authored: {}, upscale: unused }, { authored: { renderScale: 1.5 }, upscale: unused }]);
     overrides = { renderScale: 1.25 };
     await until(() => app.runtime.rendering.renderScale === 1.25);
     app.runtime.setRendering({ renderScale: .75 });
     assert.equal(app.runtime.rendering.renderScale, 1.25, 'the active override still wins');
     await until(() => posts.length === 3);
-    assert.deepEqual(posts[2], { authored: { renderScale: .75 } });
+    assert.deepEqual(posts[2], { authored: { renderScale: .75 }, upscale: unused });
     overrides = {};
     await until(() => app.runtime.rendering.renderScale === .75);
     assert.equal(posts.length, 3, 'panel changes are not reported as app data');
@@ -164,6 +165,69 @@ test('each eye is drawn through the anti-aliasing passes when present, into its 
   view.passes = { render: (_scene, _camera, w, h) => calls.push(`passes:${w}x${h}`), dispose() {} };
   view.render(new THREE.Scene(), new THREE.PerspectiveCamera(), { left: [-0.03, 0, 0.6], right: [0.03, 0, 0.6] });
   assert.deepEqual(calls.filter((c) => c.startsWith('passes') || c === 'direct' || c.startsWith('viewport')), ['viewport:0', 'passes:800x450', 'viewport:800', 'passes:800x450', 'viewport:0']);
+});
+
+// Intent: Upscale (Off, 75%, 67%, 50%) and Upscaler (Linear) reach every route the other Render fields use.
+test('Upscale and Upscaler validate, travel as launch parameters and are stamped into built pages', () => {
+  assert.deepEqual(renderingChoiceErrors({ upscale: '50', upscaler: 'linear' }), []);
+  assert.deepEqual(renderingChoiceErrors({ upscale: 'off' }, true), []);
+  assert.deepEqual(renderingChoiceErrors({ upscale: null, upscaler: null }, true), []);
+  assert.deepEqual(renderingChoiceErrors({ upscale: '60', upscaler: 'temporal' }).map(e => e.field), ['rendering.upscale', 'rendering.upscaler']);
+  assert.deepEqual(renderingChoiceErrors({ upscale: 'app' }).map(e => e.field), ['rendering.upscale'], 'app is a runtime option, never a stored choice');
+  const choice = { upscale: '67', upscaler: 'linear' } as const;
+  assert.deepEqual(renderingLaunchParameters(choice), [['app-upscale', '67'], ['app-upscaler', 'linear']]);
+  const launched = new Map(renderingLaunchParameters(choice));
+  assert.deepEqual(renderingFromLaunch(name => launched.get(name) ?? null), choice);
+  assert.match(renderingDocument('<html><head></head></html>', choice), /__APP_RENDERING__=\{"upscale":"67","upscaler":"linear"\}/);
+  assert.deepEqual(patchRendering({ upscale: '50' }, { upscale: null }), {});
+  assert.deepEqual(resolveRendering({ upscale: '75' }), { ...noPreset, antialias: 'auto', samples: 0, filter: 'none', renderScale: 1, upscale: '75' });
+  assert.deepEqual(resolveRendering({ quality: 'high' }, { upscale: '50' }).upscale, '50', 'a preset leaves Upscale to its own choice');
+  assert.equal(resolveRendering({ quality: 'high' }).upscale, 'off');
+});
+
+test('the per-eye scene size is the eye drawing size times Upscale, never below one pixel', () => {
+  const eye = { width: 3840, height: 2160 };
+  assert.deepEqual(upscaledSceneSize(eye, 'off'), eye);
+  assert.deepEqual(upscaledSceneSize(eye, '75'), { width: 2880, height: 1620 });
+  assert.deepEqual(upscaledSceneSize(eye, '67'), { width: 2573, height: 1447 });
+  assert.deepEqual(upscaledSceneSize(eye, '50'), { width: 1920, height: 1080 });
+  assert.deepEqual(upscaledSceneSize({ width: 1, height: 1 }, '50'), { width: 1, height: 1 });
+});
+
+test('the runtime exposes Upscale, its scene size and who applies it, and logs each change of scene size once', t => {
+  const g = globalThis as typeof globalThis & Record<string, unknown>;
+  const original = { width: g.innerWidth, height: g.innerHeight };
+  Object.assign(g, { innerWidth: 800, innerHeight: 450 });
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (line: unknown) => { lines.push(String(line)); });
+  const renderer = () => ({
+    domElement: { style: {}, addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }), setPointerCapture() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer);
+  try {
+    g.__APP_RENDERING__ = { upscale: '50', upscaler: 'linear' };
+    const idle = createApp(renderer(), { runtime: { pointer: false, rendering: { passes: false } }, autoStart: false });
+    assert.deepEqual(idle.runtime.upscaleReport, { applied: 'unused', types: [] });
+    assert.deepEqual(idle.runtime.sceneSize, { width: 800, height: 450 }, 'nobody applies Upscale: the scene stays at output size');
+    idle.dispose();
+    const app = createApp(renderer(), { runtime: { pointer: false, rendering: { passes: false, upscale: 'app' } }, autoStart: false });
+    assert.equal(app.runtime.rendering.upscale, '50');
+    assert.equal(app.runtime.rendering.upscaler, 'linear');
+    assert.deepEqual(app.runtime.upscaleReport, { applied: 'app', types: ['linear'] });
+    assert.deepEqual(app.runtime.sceneSize, { width: 400, height: 225 });
+    assert.ok(lines.some(line => line === '[render] upscale 50% linear: scene 400x225 of 800x450 per eye (app)'), lines.join('\n'));
+    lines.length = 0;
+    app.runtime.setRendering({ upscale: '75' });
+    assert.deepEqual(lines, ['[render] upscale 75% linear: scene 600x338 of 800x450 per eye (app)']);
+    app.runtime.setRendering({ upscale: '75' });
+    assert.equal(lines.length, 1, 'an unchanged scene size is not logged again');
+    app.dispose();
+  } finally {
+    delete g.__APP_RENDERING__;
+    if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
+    if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
+  }
 });
 
 test('the runtime reports the run settings and applies the render scale; an explicit scale wins over resolutionScale', () => {

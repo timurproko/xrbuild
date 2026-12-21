@@ -39,13 +39,26 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
     // The running host answers a view switch only after a while, as a real one does.
     (server.panel.runner as unknown as { setView: (flat: boolean) => Promise<void> }).setView = () => new Promise(r => setTimeout(r, 400));
+    const viewerRoute = `/api/projects/${encodeURIComponent(projectId)}`;
     await send('Page.addScriptToEvaluateOnNewDocument', { source: String.raw`(() => {
       const realFetch = window.fetch.bind(window);
+      // Startup answers that redraw the Runtime card: a redraw makes its controls again, so keyboard focus on one is lost.
+      const redrawing = new Map([['/api/plugins', 'plugins'], [${JSON.stringify(`${viewerRoute}/portable-run`)}, 'savedRunSettings'], [${JSON.stringify(`${viewerRoute}/runtime-settings`)}, 'runOverrides']]);
+      const reads = window.__redrawingReads = Object.fromEntries([...redrawing.values()].map(name => [name, { started: 0, applied: 0 }]));
       window.fetch = (input, init) => {
         const u = new URL(String(input instanceof Request ? input.url : input), location.href);
         // Delay live writes so project reloads can race them.
         if (/\/(app-rendering|app-cursor|runtime-settings)$/.test(u.pathname) && init?.method === 'PUT') return new Promise(r => setTimeout(r, window.__putDelay ?? 400)).then(() => realFetch(input, init));
-        return realFetch(input, init);
+        const read = (init?.method ?? 'GET') === 'GET' && reads[redrawing.get(u.pathname)];
+        if (!read) return realFetch(input, init);
+        read.started++;
+        // The page redraws as soon as it has parsed the answer, so one task later that redraw is done.
+        const applied = () => setTimeout(() => read.applied++);
+        return realFetch(input, init).then(response => {
+          const json = response.json.bind(response);
+          response.json = () => json().finally(applied);
+          return response;
+        }, error => { applied(); throw error; });
       };
     })()` });
     const row = `document.querySelector('nav .proj[data-id="' + CSS.escape(${JSON.stringify(projectId)}) + '"]')`;
@@ -61,6 +74,8 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await until(`${currentSettings} && !!document.querySelector('#act-flat:enabled') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live projection switch accepts input and render scale is present');
     // The page knows the app runs (its next-start settings lock) before the test changes anything.
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
+    // An answer still on its way would redraw the card between the focus and the Tab below.
+    await until(`Object.values(window.__redrawingReads).every(read => read.started > 0 && read.applied === read.started)`, 'Viewer\'s saved Run settings, the plugin inventory and the run\'s overrides are applied');
     // Two Space presses before any host reply must both reach the same focused switch.
     const delayedView = server.panel.runner.setView, requests: boolean[] = [];
     const pending = Promise.withResolvers<void>();

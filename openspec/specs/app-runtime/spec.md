@@ -194,6 +194,43 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 - **WHEN** it runs with a quality preset whose defaults differ from those choices
 - **THEN** it still uses 100% and Off and exposes the other selected profile recommendations without rewriting app-authored lights or effects
 
+### Requirement: Apps choose how large their 3D scene is drawn
+
+The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
+
+#### Scenario: Apps read the scene size
+
+- **GIVEN** an app on a 3840x2160 eye with Render scale 100% and Upscale 50%
+- **WHEN** it reads `runtime.sceneSize`
+- **THEN** it gets 1920x1080
+
+#### Scenario: Upscale resolves like the other rendering fields
+
+- **WHEN** Upscale is set by the launch parameters `app-upscale` and `app-upscaler`, the baked page settings or `RuntimeOptions.rendering`
+- **THEN** the first valid source in that order wins, and `runtime.sceneSize` and the `upscaledSceneSize` helper give the scene size
+
+#### Scenario: An app applies Upscale itself
+
+- **GIVEN** an app that declares `rendering: { upscale: 'app' }`
+- **WHEN** it runs under a managed panel
+- **THEN** its baseline report says the app applies Upscale and which Upscaler types it runs
+
+#### Scenario: Nobody applies Upscale
+
+- **GIVEN** a run with Upscale 50% whose app declares nothing
+- **WHEN** the run reports its baseline
+- **THEN** the report says Upscale is unused and the scene size equals the eye size
+
+#### Scenario: The Debug renderer topic shows the scene size
+
+- **WHEN** a client watches the Debug Renderer topic
+- **THEN** it receives the scene width and height beside the eye size
+
+#### Scenario: A change of scene size is logged
+
+- **WHEN** Upscale changes to 50% Linear in an app that applies it
+- **THEN** the console shows `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once
+
 ### Requirement: Hands are drawn over the scene
 
 The runtime SHALL draw tracked hands over the app's scene in every eye and render pass, so no app geometry cuts them,
