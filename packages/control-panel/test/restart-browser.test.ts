@@ -96,7 +96,7 @@ test('Restart clicked while the panel is being prepared outside the browser foll
     await evaluate(`window.__staleMarker=true`);
     await panel.prepare();
     // The open page still offers Restart (as the person saw), and the person clicks it.
-    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
     await sleep(600);
@@ -117,7 +117,7 @@ test('an open page whose server goes into preparation shows the progress by itse
     await panel.prepare();
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'Restart gives its place to the label while preparing');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'manual Restart is unavailable while Reloading shows');
     await panel.finish();
     await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
   });

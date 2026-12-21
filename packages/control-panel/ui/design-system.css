@@ -894,9 +894,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) > .xrb-help { flex: 1; min-width: 0; }
 .xrb-setup-heading > .xrb-setup-checks:has(.xrb-setup-terms) { flex: none; white-space: nowrap; }
 
-/* Status bar along the bottom of every page: maintenance (Restart, Rebuild, Update) on the left, grey while not needed,
-   in their own colour when needed, always clickable; the console's Jobs, Logs and Debug on the right. Pages reserve its
-   height so nothing sits underneath it. */
+/* The status bar leaves the left side to More and needed maintenance, and the right to console tabs.
+   Pages reserve its height so nothing sits underneath it. */
 /* The drawer follows the workspace's content edges even when the workspace reaches its maximum width. */
 :root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
 .xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-workspace-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
@@ -915,7 +914,7 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-status-more { padding: 0 4px; }
 .xrb-status-more svg { display: block; }
 .xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: .45; cursor: default; }
-/* Reload notice: where Restart sits while the panel restarts. Not a control, so no hover or pointer. */
+/* Reload feedback is not a control, so it has no hover or pointer. */
 .xrb-status-reloading { cursor: default; color: var(--muted); }
 .xrb-status-reloading:hover { background: transparent; color: var(--muted); }
 .xrb-status-reloading-spinner { width: 1em; height: 1em; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
@@ -923,7 +922,6 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 html[data-panel-away] [data-away-disabled] { opacity: .45; cursor: default; }
 .xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
 .xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
-.xrb-status-item[data-needed="true"][data-status-item="restart"] { color: var(--warn); background: var(--warn-soft); }
 .xrb-status-item[data-needed="true"][data-status-item="rebuild"] { color: var(--rebuild); background: var(--rebuild-soft); }
 .xrb-status-item[data-needed="true"][data-status-item="update"] { color: var(--update); background: var(--update-soft); }
 /* Hover and keyboard focus are a soft fill, never a ring: idle and open items use the neutral fill, a coloured item a

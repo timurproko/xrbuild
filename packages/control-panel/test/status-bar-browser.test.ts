@@ -9,7 +9,7 @@ import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('shared maintenance shows only Restart, else Rebuild, else Update, and explains blockers', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared maintenance keeps Restart in More and shows only Rebuild or Update inline', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
@@ -18,9 +18,9 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
   onTeardown(t,()=>panel.close());
   await withBrowser(async({send,navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
-    const items=`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;
+    const items=`[...document.querySelectorAll('[data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;
     for(const page of ['/','/hands/']){
-      await navigate(new URL(page,panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3`,{loading:true});
+      await navigate(new URL(page,panel.url).href,`document.querySelectorAll('[data-status-item]').length===3`,{loading:true});
       assert.deepEqual((await evaluate(items)).map((item:string)=>item.split(':')[0]),['restart','rebuild','update'],`${page}: in order`);
       assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #host-rebuild, #panel-restart, #panel-update')`),false,`${page}: not in the header or the menu`);
     }
@@ -32,16 +32,16 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
       return original(url,init);};}`});
     // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
-    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
+    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
     await until(`${items}.join()==='restart:false,rebuild:true,update:true'`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),'Host sources changed','a short reason shows on hover');
-    const state = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
+    const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, only Rebuild shows even when remote commits are available.
     assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['rebuild', 'enabled', 'Host sources changed'], ['update', 'hidden', 'New commits on core']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
-    await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),rebuild:()=>ran.push('rebuild'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('.xrb-status-bar [data-status-item]'))b.click();`);
+    await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),rebuild:()=>ran.push('rebuild'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);
     assert.deepEqual(await evaluate('ran'),['rebuild']);
     // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
@@ -49,7 +49,7 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.xrb-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
+    assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
     await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran, document.querySelector('.xrb-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbStatusBar.set('rebuild',{needed:false,disabled:true,disabledReason:'Stop the running app first'});document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
@@ -61,29 +61,30 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.xrb-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
     // Local Restart takes priority over both Rebuild and Update.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
-    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'a needed Restart shows alone, enabled');
+    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'the needed manual action is available');
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'Restart wins as the only chip');
-    const restartColour = await colour('restart');
-    await evaluate(`document.querySelector('[data-status-item="restart"]').click()`);
+    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'Restart takes priority over both inline chips');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`), [], 'Restart is never an inline chip');
+    await evaluate(`if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Rebuild or Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(i=>i.textContent)`), ['Rebuild all'], 'no duplicate Restart in More');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild all', 'Restart'], 'manual Restart is only in More');
     await evaluate(`document.body.click()`);
     // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
     assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'a failed Update leaves Restart first');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'enabled', 'hidden'], 'once Restart is satisfied, only Rebuild shows');
+    const rebuildColour = await colour('rebuild');
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'hidden', 'enabled'], 'with no local steps left, Update can be retried');
-    assert.notEqual(restartColour, await colour('update'), 'each needed item has its own colour');
+    assert.notEqual(rebuildColour, await colour('update'), 'inline items use distinct colors');
     // A new Restart need is visible but disabled while a retry is active.
     await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'queued',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['rebuild', 'hidden', 'Update in progress'], ['update', 'hidden', 'New commits on core']]);
-    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.querySelector('[data-status-item="restart"]').click()`);
+    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran'), [], 'a running Update cannot be interrupted by Restart');
     await evaluate(`document.xrbConsole.jobs.delete(9998);document.xrbConsole.jobs.delete(9999);document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
@@ -92,7 +93,7 @@ test('shared maintenance shows only Restart, else Rebuild, else Update, and expl
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Desktop setup in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:false})`);
     assert.deepEqual((await evaluate(state))[0], ['restart', 'disabled', 'Desktop setup in progress'], 'blocking work shows the needed Restart disabled with why');
-    assert.deepEqual(await evaluate(`(()=>{document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
+    assert.deepEqual(await evaluate(`(()=>{if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
     await evaluate(`document.xrbConsole.jobs.delete(9997);document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
     // A page can force a blocker it knows first.

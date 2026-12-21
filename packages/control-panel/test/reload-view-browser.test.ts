@@ -30,6 +30,16 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
   onTeardown(t, () => panel.close());
   await panel.start();
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    const proof = process.env.XRB_PROOF_DIR;
+    if (proof) {
+      await fs.mkdir(proof, { recursive: true });
+      await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+    const capture = async (name: string) => {
+      if (!proof) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(proof, name), Buffer.from(data, 'base64'));
+    };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       if (!sessionStorage.getItem('panel.restartHandoff')) return;
       window.replacement = true;
@@ -61,6 +71,7 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
     const restart = async () => {
       const switched = once(panel.events, 'switched', { signal: AbortSignal.timeout(12000) });
       await evaluate(`document.xrbStatusBar.set('restart', { needed: true, reason: 'Panel files changed' });
+        document.querySelector('[data-status-menu="more"]').click();
         document.querySelector('[data-status-item="restart"]').click()`);
       await switched;
     };
@@ -85,10 +96,12 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
         hidesNew: next.opacity === '0', label: ${label}.textContent.trim(), bodyPending: document.querySelector('#dashboard').inert };
     })()`);
     assert.deepEqual(frame, { active: true, oldVisible: true, hidesNew: true, label: 'Reloading...', bodyPending: true });
+    await capture('status-reloading.png');
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden && !document.documentElement.matches(':active-view-transition')`);
     assert.equal(await evaluate(`document.querySelector('#projects').ariaLabel`), 'Available projects');
     await waitForStartup();
+    await capture('status-ready.png');
     t.diagnostic('Chrome held the outgoing Apps frame and Reloading status while projects were pending, then revealed Available projects.');
 
     await evaluate('window.previousApps = true');

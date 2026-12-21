@@ -6,6 +6,6 @@
 
 ## 2. Reload status without a Restart badge
 
-- [ ] 2.1 Remove the inline Restart badge, keeping manual Restart in More when needed and keeping the existing Reloading... state.
-- [ ] 2.2 Cover the inline bar, the needed manual action and the reload handoff in hosted browser checks.
-- [ ] 2.3 Update user and design-system guidance about maintenance placement.
+- [x] 2.1 Remove the inline Restart badge, keeping manual Restart in More when needed and keeping the existing Reloading... state.
+- [x] 2.2 Cover the inline bar, the needed manual action and the reload handoff in hosted browser checks.
+- [x] 2.3 Update user and design-system guidance about maintenance placement.
