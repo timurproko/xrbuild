@@ -118,7 +118,12 @@ export function updateFailureNotice(job, error = '') {
     check: `Could not check the ${where}. Review its Git status, then retry.`,
   };
   const diverged = refused?.step === 'fetch' && /\bbranches have diverged\b/i.test(refused.error ?? '');
+  const recovery = {
+    'uncommitted-work': 'Update kept the workspace on its branch because it has uncommitted changes. Preserve them before switching branches.',
+    'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
+  };
   const message = conflict ? `Local changes in the ${label(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
+    : recovery[refused?.recoveryBlock] ? recovery[refused.recoveryBlock]
     : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
     : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
     : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'

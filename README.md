@@ -282,9 +282,10 @@ and 3D, shows the input provider's camera view and renders app icons.
 **Update** freshly fetches and fast-forwards both the running core checkout and the selected workspace to each
 `origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
 in place. Workspace settings and user projects always stay local, including when upstream changes those paths;
-skipped defaults are reported for explicit adoption. Genuine source collisions, unsafe history or an old removed
-upstream leave that checkout untouched while the other is still attempted; any failure makes the job fail with both
-results. Its compact result has one short line per repository; full revisions and steps stay in View job.
+skipped defaults are reported for explicit adoption. A workspace with unsuitable upstream tracking can return to
+origin's default branch when it has no uncommitted changes or commits outside that branch. When it cannot recover
+safely, the dialog explains why. The other checkout is still attempted, and any failure shows both results.
+The compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.
 A workspace with only unpublished commits has nothing to pull and does not block Update. The panel prepares changed
 public core dependencies, then rebuilds outdated native output. When a successful Update needs new code loaded, the
