@@ -1703,11 +1703,6 @@ function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
-/** This app's Run waiting in the job queue, or null. */
-const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'preview-run'].includes(job.kind) && job.projectId === p.id && job.state === 'queued') ?? null;
-/** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
-const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
-
 async function startProjectRun(p) {
   await platformFlow.settled(p.id);
   const { platform } = await runSettings.ensure(p.id);
