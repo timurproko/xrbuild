@@ -18,6 +18,7 @@ import { sizePairedPlatformSlots, watchPairedPlatformSlotWidths } from './platfo
 import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
+import { mountAskDialog } from './react/ask-dialog.tsx';
 import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu, showProjectTools } from './react/page-menus.tsx';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -55,6 +56,7 @@ import { publisherAccessExplains, publisherAccessHtml } from './publisher-accoun
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
 const $ = (sel) => document.querySelector(sel);
+mountAskDialog($('#ask'));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 const initialNavigationRequest = requestedNavigation(location.href);
