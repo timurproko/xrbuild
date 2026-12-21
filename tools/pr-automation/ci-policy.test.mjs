@@ -190,6 +190,8 @@ test('control-panel runs as four independent shards of its own test command, out
   assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
   assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
+  // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
+  assert.match(shards, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
 });
 

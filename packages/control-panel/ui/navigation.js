@@ -218,12 +218,15 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
     : null;
   // Every tool page shows a running app's status and Stop in its header.
   const disposeAppRun = maintenance && safe === location.origin ? mountAppRunHeader(button.closest('.xrb-app-bar, .top')) : () => {};
+  const setTools=next=>{
+    if(signal.aborted)return;
+    const focused=menu.contains(document.activeElement)?document.activeElement?.dataset.navigation:null;
+    renderNavigationMenu(menu,{origin,tools:next,current,indicators:maintenance,maintenance:local});
+    if(focused)menu.querySelector(`[data-navigation="${CSS.escape(focused)}"]`)?.focus();
+  };
   if(discover&&safe)void fetch(new URL('/api/navigation',safe),{cache:'no-store',signal}).then(async response=>{
     if(!response.ok)return;
-    const data=await response.json();if(signal.aborted||!Array.isArray(data.tools))return;
-    const focused=menu.contains(document.activeElement)?document.activeElement?.dataset.navigation:null;
-    renderNavigationMenu(menu,{origin,tools:data.tools,current,indicators:maintenance,maintenance:local});
-    if(focused)menu.querySelector(`[data-navigation="${CSS.escape(focused)}"]`)?.focus();
+    const data=await response.json();if(Array.isArray(data.tools))setTools(data.tools);
   }).catch(()=>{/* Existing local links remain usable when discovery is unavailable. */});
   const close=()=>{menu.hidden=true;button.setAttribute('aria-expanded','false');};
   const dismiss=()=>{close();button.focus();};
@@ -232,5 +235,8 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   menu.addEventListener('keydown',e=>menuKeyboard(e,menu,dismiss),{signal});
   menu.addEventListener('click',e=>{const item=e.target.closest('[data-navigation]'),action=item?.dataset.navigation;if(['restart','rebuild','rebuild-all','update'].includes(action)&&safe!==location.origin){close();return;}if(action==='rebuild-all'){e.preventDefault();close();void rebuildHostInPlace(origin,{all:true});return;}if(action==='update'){e.preventDefault();if(item.getAttribute('aria-disabled')==='true')return;close();void updateInPlace(origin);return;}if(action==='restart'||action==='rebuild'){e.preventDefault();close();void (action==='restart'?restartPanelInPlace(origin):rebuildHostInPlace(origin));return;}if(e.target.closest('[aria-current="page"]'))e.preventDefault();close();},{signal});
   document.addEventListener('click',e=>{if(!button.contains(e.target)&&!menu.contains(e.target))close();},{signal});
-  addEventListener('resize',close,{signal});return ()=>{events.abort();disposeAppRun();statusBar?.dispose();menu.replaceChildren();close();};
+  addEventListener('resize',close,{signal});
+  // A page that discovers its own tools redraws the menu through setTools. Disposing and mounting again would replace the
+  // shared status bar, whose new Restart, Rebuild and Update stay hidden until it has read the status routes again.
+  return Object.assign(()=>{events.abort();disposeAppRun();statusBar?.dispose();menu.replaceChildren();close();},{setTools});
 }
