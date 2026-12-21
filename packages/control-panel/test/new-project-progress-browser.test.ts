@@ -1,18 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { componentSettingsFixture } from './component-settings.fixture.ts';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 
 test('New project shows progress on its confirmation while the request is pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const fixture = await componentSettingsFixture(t);
-  await withBrowser(async ({ navigate, evaluate, send, on }) => {
+  const workspace = await temporaryDirectory(t, { prefix: 'new-project-progress' });
+  const existing = path.join(workspace, 'projects/unsorted/launcher');
+  await fs.mkdir(existing, { recursive: true });
+  await fs.writeFile(path.join(existing, 'app.json'), JSON.stringify({ name: 'Launcher', kind: 'app', entry: '.' }));
+  await fs.writeFile(path.join(existing, 'index.html'), '<title>Launcher</title>');
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort();
+  const panel = createServer({ repo, workspace, port });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  try { await withBrowser(async ({ navigate, evaluate, send, on }) => {
     const until = async (condition: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
       assert.fail(condition);
     };
-    await navigate(fixture.server.url, `!!document.querySelector('#new-project')`);
+    await navigate(panel.url, `!!document.querySelector('#new-project')`);
     await evaluate(`document.querySelector('#new-project').click()`);
     await until(`document.querySelector('#ask').open`);
+    assert.deepEqual(await evaluate(`(() => {
+      const error = document.querySelector('#ask-input-error');
+      const close = document.querySelector('#ask-close');
+      return [error.className, error.hidden, close.className, close.getAttribute('aria-label'), close.dataset.appIcon, close.hidden];
+    })()`), ['xrb-help field-error', true, 'xrb-dialog-close xrb-dialog-close-corner', 'Close', 'close', true]);
     let pausedRequest = '';
     const stopListening = on<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => { pausedRequest = requestId; });
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects/new', requestStage: 'Request' }] });
@@ -24,5 +41,5 @@ test('New project shows progress on its confirmation while the request is pendin
     await until(`!!document.querySelector('#projects [data-id="sample-project"]')`);
     await send('Fetch.disable');
     stopListening();
-  });
+  }); } finally { await panel.close(); }
 });
