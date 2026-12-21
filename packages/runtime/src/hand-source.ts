@@ -75,6 +75,10 @@ export class HandFrameIngress {
   /** Viewer-only: the same tracked frames smoothed by the SDK with correction Off, for Raw comparison. Never feeds input, gestures or meshes. */
   private offViewer: HandInput | null = null;
   private offViewerWanted = false;
+  /** Viewer-only, while both layers run: the first layer's own hands (see layerSample). Never feeds input, gestures or meshes. */
+  private layerViewer: HandInput | null = null;
+  private layerViewerWanted = false;
+  private smoothedSample: { samplePageMs: number; hands: Hand[] } | null = null;
   private readonly stopRetirement: () => void;
   onReset: (() => void) | null = null;
   providerIdentity: string | null = null;
@@ -133,7 +137,7 @@ export class HandFrameIngress {
   configureConstraints(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
     if (this.closed || !module && !this.constraints) return;
     if (module && module === this.constraintsModule && settingsVersion === this.constraintsSettingsVersion && this.constraints?.configure(settings)) return;
-    this.constraints?.close(); this.constraints = null; this.configuration++; this.offViewer = null;
+    this.constraints?.close(); this.constraints = null; this.configuration++; this.offViewer = null; this.layerViewer = null;
     this.constraintsModule = module; this.constraintsSettingsVersion = settingsVersion;
     this.boundary();
     if (module) this.constraints = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), () => {}, this.budget);
@@ -143,7 +147,7 @@ export class HandFrameIngress {
     if (this.closed || !module && !this.correction) return;
     // Same module and settings schema: only values changed, so keep the hands, learned data and filters.
     if (module && module === this.correctionModule && settingsVersion === this.correctionSettingsVersion && this.correction?.configure(settings)) return;
-    this.correction?.close(); this.correction = null; this.configuration++; this.offViewer = null;
+    this.correction?.close(); this.correction = null; this.configuration++; this.offViewer = null; this.layerViewer = null;
     this.correctionModule = module; this.correctionSettingsVersion = settingsVersion;
     this.boundary();
     if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); }, this.budget);
@@ -153,7 +157,7 @@ export class HandFrameIngress {
     const previous = this.resettingInput; this.resettingInput = true;
     try { this.input.reset(now); } finally { this.resettingInput = previous; }
   }
-  private boundary(): void { this.offViewer = null; this.onReset?.(); this.generation++; this.resetInput(this.inputNow()); this.capabilities = ALL_CAPABILITIES; }
+  private boundary(): void { this.offViewer = null; this.layerViewer = null; this.smoothedSample = null; this.onReset?.(); this.generation++; this.resetInput(this.inputNow()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
   private inputNow: () => number;
@@ -177,9 +181,11 @@ export class HandFrameIngress {
     let effective = frame;
     if (this.constraints && this.constraints.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry) === false) return false;
     if (this.correction) {
-      const processed = this.correction.process(this.constraintsLead ? this.constrainFrame(frame, capturePageMs) : frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
+      const led = this.constraintsLead ? this.constrainFrame(frame, capturePageMs) : null;
+      const processed = this.correction.process(led ?? frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
       if (processed === false) return false;
       effective = processed;
+      if (led && this.layerViewerWanted) (this.layerViewer ??= new HandInput()).push(prepareHandFrame(led, this.profile), capturePageMs);
     }
     const prepared = prepareHandFrame(effective, this.profile);
     if ((this.correction || this.constraints) && this.offViewerWanted) {
@@ -242,9 +248,23 @@ export class HandFrameIngress {
       offKeypoints: ((k) => k ? points(k) : null)(off.find(o => o.id === h.id)?.keypoints),
     }))) });
   }
+  /**
+   * Viewer-only: while both layers run, the hands the first one gives at this display moment, so the viewer can draw that
+   * layer's own skeleton beside the final one; empty otherwise. With Smoothing first they are the smoothed hands that
+   * Constraints then finishes, read after sample() for the same moment. With Constraints first they are its joints of each
+   * capture through a separate viewer-only SDK filter, as the correction-Off comparison is.
+   */
+  layerSample(samplePageMs: number): Hand[] {
+    this.layerViewerWanted = !!this.correction && !!this.constraints;
+    if (!this.layerViewerWanted) return [];
+    if (this.constraintsLead) return this.layerViewer?.sample(samplePageMs) ?? [];
+    const smoothed = this.smoothedSample;
+    return smoothed?.samplePageMs === samplePageMs ? smoothed.hands : [];
+  }
   sample(samplePageMs: number, observe?: HandObservationSink): Hand[] {
     this.spentMs = 0;
     const shown = this.sampleCorrected(samplePageMs, observe), layer = this.constraints;
+    this.smoothedSample = this.layerViewerWanted && this.correction && layer && !this.constraintsLead ? { samplePageMs, hands: shown } : null;
     if (!layer || this.constraintsLead || !shown.length) return shown;
     const constrained = layer.constrainSample(shown.map(h => ({ id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1, keypoints: h.keypoints })), samplePageMs);
     if (!constrained) return shown;

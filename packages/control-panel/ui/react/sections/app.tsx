@@ -69,7 +69,7 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries, controllers } = model.app;
   const sections: AppSection[] = [];
-  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? 'Application' : section.title, draw: frame => (
+  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? 'App' : section.title, draw: frame => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
       {index > 0 ? <h3 className="xrb-section-label">{section.title}</h3> : null}
       <div className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</div>

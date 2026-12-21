@@ -17,6 +17,7 @@
   --xrb-workspace-sticky-top: calc(var(--xrb-app-bar-height, var(--top-h)) + var(--xrb-workspace-block-start));
   --xrb-sticky-mask-gap: 10px;
   --xrb-tab-underline-h: 1px; --xrb-tab-underline-radius: 999px; --xrb-tab-underline-bottom: -1px;
+  --xrb-tab-label-inset: 2px;
   --xrb-tab-icon-size: 16px; --xrb-tab-icon-hit: 28px; --xrb-tab-icon-gap: 8px;
   --xrb-tab-icon-outset: calc((var(--xrb-tab-icon-size) - var(--xrb-tab-icon-hit)) / 2);
   --xrb-space-field: 4px; --xrb-space-stack: 12px; --xrb-space-section: 24px;
@@ -158,7 +159,7 @@ body.xrb-console-open .xrb-status-bar::before { display: none; }
 .xrb-workspace-sidebar > .nav-tabs > .xrb-search-icon { margin-inline-start: -6px; }
 
 /* Sidebar lists share the Apps geometry. Headers stay outside the scrollport; a headerless list starts at the same inset. */
-.xrb-workspace-sidebar:has(> .xrb-sidebar-list) { --xrb-sidebar-list-gap: 8px; --xrb-sidebar-list-label-inset: 12px; }
+.xrb-workspace-sidebar:has(> .xrb-sidebar-list) { --xrb-sidebar-list-gap: 8px; --xrb-sidebar-list-item-inset: 12px; }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list):not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: var(--card-inline); }
 .xrb-workspace-sidebar:has(> .xrb-sidebar-list) > :is(.xrb-workspace-sidebar-heading, .nav-tabs) { margin-bottom: var(--card-inline); }
 .xrb-workspace-sidebar > .xrb-sidebar-list { gap: var(--xrb-sidebar-list-gap); padding-bottom: var(--card-inline); }
@@ -176,16 +177,16 @@ body.xrb-console-open .xrb-status-bar::before { display: none; }
   padding: 0 0 var(--xrb-sidebar-list-gap); user-select: none;
   background: linear-gradient(to bottom, var(--surface) calc(100% - var(--xrb-sidebar-list-gap)), transparent);
 }
-.xrb-sidebar-list-label-text { flex: 1; min-width: 0; margin-inline: var(--xrb-sidebar-list-label-inset); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrb-sidebar-list-label-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xrb-sidebar-list-items { display: flex; flex-direction: column; gap: var(--xrb-sidebar-list-gap); min-width: 0; }
 .xrb-sidebar-list .xrb-sidebar-list-empty { margin: 0; }
 button.xrb-sidebar-list-item {
-  position: relative; width: 100%; text-align: left; padding: var(--xrb-sidebar-list-gap) var(--xrb-sidebar-list-label-inset);
+  position: relative; width: 100%; text-align: left; padding: var(--xrb-sidebar-list-gap) var(--xrb-sidebar-list-item-inset);
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
 }
 button.xrb-sidebar-list-item--details {
   display: grid; grid-template-columns: 4px 40px minmax(0, 1fr) auto; align-items: center;
-  gap: var(--xrb-sidebar-list-label-inset); padding-inline-start: 0;
+  gap: var(--xrb-sidebar-list-item-inset); padding-inline-start: 0;
 }
 .xrb-sidebar-list-item--details > .text { min-width: 0; }
 .xrb-sidebar-list-item--details .name { font-weight: 600; font-size: .95rem; display: flex; gap: 6px; align-items: center; }
@@ -580,7 +581,7 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .xrb-tab-toolbar-end { justify-self: end; margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-tabs, .activity-tabs { position: relative; display: flex; gap: 20px; align-items: stretch; height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
 :where([role="tablist"]) { position: relative; }
-.xrb-tab, .activity-tab, .xrb-console-title { padding: 0 2px; font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.xrb-tab, .activity-tab, .xrb-console-title { padding: 0 var(--xrb-tab-label-inset); font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
 .xrb-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .xrb-tabs.xrb-tabs-compact { align-items: flex-end; gap: 18px; flex: none; box-sizing: border-box; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding: 0; }
 .xrb-tabs-compact .xrb-tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 8px; }
@@ -896,10 +897,9 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 /* Status bar along the bottom of every page: maintenance (Restart, Rebuild, Update) on the left, grey while not needed,
    in their own colour when needed, always clickable; the console's Jobs, Logs and Debug on the right. Pages reserve its
    height so nothing sits underneath it. */
-/* The page's outer content edges: its gutter, wider once the workspace reaches its maximum width. The status bar items and
-   the console's tabs, lists and Hide chevron start and end on the outer edges of the page's cards. */
+/* The drawer follows the workspace's content edges even when the workspace reaches its maximum width. */
 :root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
-.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-content-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
+.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-workspace-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
 /* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
    subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
 body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }

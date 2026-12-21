@@ -714,10 +714,20 @@ const loadRemoteUpdates = async () => {
   if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
   renderUpdate();
 };
+let monitorsRequest = null;
 /** The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now. */
-const loadMonitors = async () => {
-  try { state.monitors = ((await api('GET', '/api/monitors')).monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` })); }
-  finally { state.monitorsLoaded = true; state.monitorsAt = Date.now(); }
+const loadMonitors = () => {
+  if (monitorsRequest) return monitorsRequest;
+  monitorsRequest = api('GET', '/api/monitors').then(({ monitors }) => {
+    state.monitors = (monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` }));
+  }).finally(() => {
+    monitorsRequest = null;
+    state.monitorsLoaded = true;
+    state.monitorsAt = Date.now();
+    redrawSettingsCard();
+  });
+  if (state.monitorsLoaded) redrawSettingsCard();
+  return monitorsRequest;
 };
 // A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
 const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors().then(() => renderDetail()).catch(() => {}); };
@@ -1764,11 +1774,7 @@ const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'previe
 /** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
 const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
 
-/**
- * Starts an app on its saved Run settings, from every tab alike. Only how it is started (Dev server, hand timeline) is the
- * page's own.
- */
-async function startProjectRun(p, handTimeline = false) {
+async function startProjectRun(p) {
   await platformFlow.settled(p.id);
   const { platform } = await runSettings.ensure(p.id);
   if (platform === 'headset') throw new Error('Running on a headset is not supported yet. Build a package instead.');
@@ -1784,7 +1790,7 @@ async function startProjectRun(p, handTimeline = false) {
     });
   }
   return startManagedRun(p, mode, flat, () => withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/run`, {
-    receipt, mode, ...(handTimeline === true ? { handTimeline: true } : {}),
+    receipt, mode,
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
   })));
@@ -1876,7 +1882,7 @@ async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
@@ -2002,17 +2008,18 @@ async function openHandsAdjust(presetId, presetName) {
     });
     if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
-  // The corrected skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page; each skeleton layer's card has the swatch.
-  { const swatches = [...panel.querySelectorAll('[data-corrective-swatch]')];
-    if (swatches.length) {
-      let color = '#facc15';
-      try { color = localStorage.getItem('xrb.hands.correctiveColor') || color; } catch { /* storage unavailable */ }
-      const paint = () => { for (const swatch of swatches) swatch.style.backgroundColor = color; };
-      paint();
-      for (const correctiveSwatch of swatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: color,
-        onInput: next => { color = next; paint(); },
-        onClose: next => { color = next; paint(); try { localStorage.setItem('xrb.hands.correctiveColor', next); } catch { /* storage unavailable */ } } }));
-    } }
+  // Each skeleton layer's colour is the Hands view's own preference, kept per browser as on the Hands page; the swatch sits in its card's header.
+  for (const [slot, rootId] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
+    const layerSwatch = panel.querySelector(`#${rootId} [data-corrective-swatch]`);
+    if (!layerSwatch) continue;
+    let color = LAYER_COLORS[slot];
+    try { color = localStorage.getItem(layerColorKey(slot)) || color; } catch { /* storage unavailable */ }
+    const paint = () => { layerSwatch.style.backgroundColor = color; };
+    paint();
+    layerSwatch.addEventListener('click', () => openColorPopover(layerSwatch, { value: color,
+      onInput: next => { color = next; paint(); },
+      onClose: next => { color = next; paint(); try { localStorage.setItem(layerColorKey(slot), next); } catch { /* storage unavailable */ } } }));
+  }
   // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
   let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;
@@ -2358,13 +2365,19 @@ async function freshProject(p) {
 }
 async function publishFromPage(p, operation) {
   if (state.preparingPublication.has(p.id)) return;
-  const input = $('#build-settings [name="publication.version"]'), typed = input?.value.trim() ?? '';
+  const form = $('#build-settings'), typed = form?.querySelector('[name="publication.version"]')?.value.trim() ?? '';
+  const draft = !p.manifest.publication?.publisher && form ? new FormData(form) : null;
   // The click answers at once: the button spins and stays disabled until the question opens or the attempt ends.
   state.preparingPublication.add(p.id);
   renderDetail(true);
   let current;
-  try { current = await freshProject(p); }
-  finally { state.preparingPublication.delete(p.id); renderDetail(true); }
+  try {
+    if (draft) await saveSettings(p, draft, 'publication.publisher');
+    current = await freshProject(p);
+  } finally { state.preparingPublication.delete(p.id); renderDetail(true); }
+  // A restored tab only previews the default. Do not send a publish request unless the server saved that destination.
+  if (draft && (current.manifest.publication?.publisher !== draft.get('publication.publisher')
+    || !(current.publicationStandalone ?? current.publication)?.available)) return;
   const request = releaseRequest(current, typed);
   const problem = request ? versionFieldProblem(request.version, { kind: 'publication', published: publishedVersions(current) }) : null;
   if (problem) {
@@ -2733,7 +2746,8 @@ function publicationModel(p) {
     const unconfigured = info.publishers.find((item) => item.name === name)?.configured === false;
     return [name, unconfigured ? 'warn' : destination?.state === 'published' ? 'ok' : destination?.state === 'failed' ? 'warn' : null];
   }).filter(([, mark]) => mark));
-  const selectedPublisher = pub.publisher || '';
+  const defaultPublisher = pub.publisher ? null : info.publishers[0];
+  const selectedPublisher = pub.publisher || defaultPublisher?.name || '';
   const status = effectivePublicationStatus(p, selectedPublisher, p.publicationDestinations?.[selectedPublisher]?.status ?? info.status);
   // 'failed' from a publisher's status: published (it has a record), but the site does not serve it. Still published:
   // the action is Unpublish, and the note says why it is not reachable.
@@ -2752,7 +2766,10 @@ function publicationModel(p) {
   const actionName = published && versioned ? 'update' : 'publish';
   const busyOperation = pending ? (operation ?? 'publish') : null;
   const savingDestination = state.savingPublication.has(p.id);
-  const canPublish = !!selectedPublisher && info.available && (p.manifest.scripts?.build || p.entryExists);
+  const hasBuild = p.manifest.scripts?.build || p.entryExists;
+  // The server availability describes the saved choice. An unsaved default can be checked against the listed destination.
+  const canPublishDefault = defaultPublisher?.configured === true && hasBuild;
+  const canPublish = !!selectedPublisher && info.available ? hasBuild : canPublishDefault;
   const retainedVersions = catalog?.releases.map((release) => release.version) ?? [];
   const nextVersion = versioned ? nextPublicationVersion(pub.versions?.[selectedPublisher], retainedVersions) : '';
   const versionValid = !versioned || !!bumpPackageVersion(nextVersion, 'patch');
@@ -2810,7 +2827,7 @@ function publicationModel(p) {
     // The action row holds Publish/Update, or Activate while a retained release is inspected.
     action: { button: inspectAction ?? actionButton, spinner },
     publication: {
-      publisher: dropdownModel('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length }),
+      publisher: dropdownModel('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length }),
       slug: textModel('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking || !publisherNames.length, readonly: published }),
       versions, result: configure ?? failure, historyError: releases?.error ?? null,
     },
@@ -3154,13 +3171,14 @@ const releaseRunSurfacePins = () => platformFlow.releasePins();
 const projectSurface = (p) => platformFlow.surface(p);
 async function selectProjectSurface(p, surface) {
   await platformFlow.switchSurface(p, surface);
-  // Publish: persist an unambiguous default publisher only on this explicit action, never on startup/re-render.
-  if (surface === 'publish' && projectSurface(p) === 'publish' && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher && p.publication?.publishers.length === 1) {
+  // The switch can redraw or replace the project. Only save the default for the current model of the app just opened.
+  const current = workflowCtx.p;
+  if (current?.id !== p.id) return;
+  p = current;
+  if (surface === 'publish' && projectSurface(p) === 'publish'
+    && !platformFlow.saving(p.id) && !p.manifest.publication?.publisher) {
     const publisher = $('#build-settings [name="publication.publisher"]');
-    if (publisher) {
-      publisher.value = p.publication.publishers[0].name;
-      publisher.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    if (publisher?.value) await saveSettings(p, new FormData(publisher.form), 'publication.publisher');
   }
 }
 /** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */
@@ -3763,7 +3781,9 @@ function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(runDropdownModel);
+  const displayWaiting = monitorsRequest || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
+  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
+    runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
   const projectionWaiting = core && !rp.runShown && !view.facts.running;
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
@@ -4834,7 +4854,7 @@ $('#run-note').addEventListener('click', () => { if ($('#run-note').classList.co
 // ---- Debug ---------------------------------------------------------------------------------
 // The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
 // selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
-activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null, startTimeline: (p) => startProjectRun(p, true), blocker: (p) => runBlocker(p) });
+activity.debug.configure({ settings: runSettings, selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null });
 async function loadDebug() {
   await activity.debug.load();
   renderRun();

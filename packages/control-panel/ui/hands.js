@@ -7,6 +7,7 @@ import { openColorPopover, closeColorPopover, installNumberSteppers, setTabDot }
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
+import { LAYER_COLORS, layerColorKey } from './hands-layer-slots.js';
 export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
 import { handsRuntimeRequests, movedPreset } from './hands-runtime-target.js';
@@ -257,17 +258,15 @@ function mountViewPreferences() {
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
-  // The corrected skeleton's colour is a viewer preference (this browser only): it tells that skeleton apart
-  // from the provider's own, which keeps the preset's colours. Apps draw only the corrected skeleton, in preset colours.
-  // Each skeleton layer's card has the same swatch, so the colour can be changed from whichever card is there.
-  const correctiveSwatches = [...document.querySelectorAll('[data-corrective-swatch]')];
-  if (correctiveSwatches.length) {
-    let correctiveColor = stored('xrb.hands.correctiveColor') || '#facc15';
-    const applyCorrective = () => { for (const swatch of correctiveSwatches) swatch.style.backgroundColor = correctiveColor; view?.setCorrectiveColor?.(correctiveColor); };
-    for (const correctiveSwatch of correctiveSwatches) correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: correctiveColor,
-      onInput: color => { correctiveColor = color; applyCorrective(); },
-      onClose: color => { correctiveColor = color; try { localStorage.setItem('xrb.hands.correctiveColor', color); } catch { /* Storage may be blocked. */ } applyCorrective(); } }));
-    applyCorrective();
+  // Each skeleton layer's swatch, in its card's header, sets that layer's colour.
+  for (const [slot, root] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
+    const layerSwatch = $(root).querySelector('[data-corrective-swatch]');
+    if (!layerSwatch) continue;
+    const paint = () => { layerSwatch.style.backgroundColor = layerColors[slot]; applyLayerColors(); };
+    layerSwatch.addEventListener('click', () => openColorPopover(layerSwatch, { value: layerColors[slot],
+      onInput: color => { layerColors[slot] = color; paint(); },
+      onClose: color => { layerColors[slot] = color; try { localStorage.setItem(layerColorKey(slot), color); } catch { /* Storage may be blocked. */ } paint(); } }));
+    paint();
   }
   swatch.addEventListener('click', () => {
     const owner = snapshot?.presetId;
@@ -307,9 +306,14 @@ const appDrawing = () => { const value = displayValue(); return JSON.stringify([
 let drawnByApp = null;
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
 drawnByApp = appDrawing();
-const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw'), axes: displayAxes && value.includes('axes') }); };
+const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw'), layer: !!displayFirst && value.includes('layer'), axes: displayAxes && value.includes('axes') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const drawing = appDrawing(); if (drawing === drawnByApp) return; drawnByApp = drawing; const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
-let displayLayer, displayAxes = false, displayCorrection = null, displayActivity = null, displayTracking = null;
+let displayLayer, displayAxes = false, displayCorrection = null, displayFirst = null, displayActivity = null, displayTracking = null;
+// Each skeleton layer's colour is a viewer preference (this browser only) that tells its skeleton apart from the provider's own,
+// which keeps the preset's colours, and from the other layer's. Apps draw only the final skeleton, in preset colours.
+const layerColors = Object.fromEntries(Object.entries(LAYER_COLORS).map(([slot, color]) => [slot, stored(layerColorKey(slot)) || color]));
+let layerOrder = { last: null, first: null };
+const applyLayerColors = () => view?.setLayerColors?.({ last: layerColors[layerOrder.last], first: layerColors[layerOrder.first] });
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
 const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
@@ -328,15 +332,24 @@ const renderDisplayChoices = () => {
   // Managed runs use the host report; the standalone page still owns its own acquisition status.
   const tracking = snapshot?.runtime ? (snapshot.handState === 'running' ? { text: 'Running', tone: 'ok' } : null) : displayTracking;
   // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
-  // its corrected skeleton under the filter's name.
+  // its corrected skeleton under the filter's name. With two layers on, the first one's own skeleton ("layer") comes between.
   const choice = (key, label, ready, badge, fullName = label) => ({ key, label, ready, fullName, badge });
-  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), choice('skeleton', displayCorrection.label, true, null), ...(displayAxes ? [choice('axes', 'Joint axes', true, null, 'Joint axes: each joint\'s frame, in this preview only')] : [])] : [choice('skeleton', skeletonName(), true, tracking)];
+  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), ...(displayFirst ? [choice('layer', displayFirst.label, true, null)] : []), choice('skeleton', displayCorrection.label, true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
   const groups = [{ heading: 'Skeleton', choices: skeletons },
     ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
   publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
   { const group = $('hands-adjustments-root').querySelector('[data-skeleton-group]');
     if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); } }
+  renderJointAxes();
+};
+// Joint axes sits in the Constraints card's Show row, not in Display, but is kept with the Display choices in this browser.
+// It can be turned on only while Constraints is the last layer that is on: only then are its joint frames the final joints'.
+let jointAxesBox = null;
+const renderJointAxes = () => {
+  if (!jointAxesBox) return;
+  jointAxesBox.checked = displayValue().includes('axes'); jointAxesBox.disabled = !displayAxes;
+  jointAxesBox.closest('[data-joint-axes-choice]').dataset.tooltip = displayAxes ? 'Each joint\'s frame, in this preview only' : 'Shown while Constraints is the last layer that is on';
 };
 const showLayer = layer => {
   if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
@@ -353,8 +366,15 @@ const correctionRequest = async (method, body, suffix = '') => {
 /** A skeleton layer's card has an edit or a save in flight. */
 const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
 const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
-  // The corrected skeleton's row is named by the last enabled skeleton layer in run order. Joint axes is offered while Constraints is that last layer: only then does it give the final joints' frames.
-  onLayer: (layer, layers) => { const axes = layers?.last === 'constraints'; if (JSON.stringify(layer) === JSON.stringify(displayCorrection) && axes === displayAxes) return; displayCorrection = layer; displayAxes = axes; applyDisplay(); renderDisplayChoices(); },
+  // The corrected skeleton's row is named by the last enabled skeleton layer in run order and the row before it by the first,
+  // while both are on. Joint axes follows whether Constraints is that last layer.
+  onLayer: (layer, layers) => {
+    const last = layers?.last ?? null, other = last === 'constraints' ? 'smoothing' : 'constraints', first = last && layers[other] ? other : null;
+    layerOrder = { last, first }; applyLayerColors();
+    const firstLayer = first ? layers[first] : null, axes = last === 'constraints';
+    if (JSON.stringify([layer, firstLayer]) === JSON.stringify([displayCorrection, displayFirst]) && axes === displayAxes) return;
+    displayCorrection = layer; displayFirst = firstLayer; displayAxes = axes; applyDisplay(); renderDisplayChoices();
+  },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
@@ -369,7 +389,10 @@ const { correction, constraints, mesh: postprocessing } = mountHandLayers($('han
     beginWrite();
     try { return await operation(); } finally { endWrite(); }
   }),
-} });
+}, jointAxes: true });
+jointAxesBox = $('hands-constraints-root').querySelector('[data-joint-axes]');
+jointAxesBox.addEventListener('change', () => toggleDisplay('axes', jointAxesBox.checked));
+renderJointAxes();
 // Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
 let reloadGeneration = 0;
 async function reloadPreset(data = null) {

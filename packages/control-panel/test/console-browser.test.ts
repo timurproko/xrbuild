@@ -343,7 +343,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
   });
 });
 
-test('with the console open on Apps, the console and status bar line up with the content gutters, the sidebar with the content top and the page scrollbar with the window edge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('with the console open on Apps, the status bar keeps the standard page inset, the drawer follows the content gutters, and the sidebar and scrollbar stay aligned', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityTab','jobs')` });
@@ -352,16 +352,20 @@ test('with the console open on Apps, the console and status bar line up with the
       await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .xrb-tab')`);
       const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
         const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
+        const header=getComputedStyle(document.querySelector('.xrb-app-bar'));
+        const lastTab=[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect();
         return {sidebar:box('#projects').left,card:box('.component-settings-card').right,title:box('.xrb-console-title').left,chevron:box('.xrb-console-close').right,
-          more:box('[data-status-menu="more"]').left,consoleEnd:[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect().right,
+          moreInset:box('[data-status-menu="more"]').left,tabInset:document.documentElement.clientWidth-lastTab.right,
+          pageInset:{left:parseFloat(header.paddingLeft),right:parseFloat(header.paddingRight)},
           line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
       const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);
       near(x.title, x.sidebar, 'the console title starts at the sidebar card left edge');
       near(x.line.left, x.sidebar, 'console lists start at the sidebar card left edge');
-      near(x.more, x.sidebar, 'More starts at the sidebar card left edge');
       near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');
       near(x.line.right, x.card, 'console lists end at the content card right edge');
-      near(x.consoleEnd, x.card, 'the last console item ends at the content card right edge');
+      // The requested Hands alignment uses the same window inset as the header, even when Apps content is centered.
+      near(x.moreInset, x.pageInset.left, 'More uses the standard left page inset');
+      near(x.tabInset, x.pageInset.right, 'the last console tab uses the standard right page inset');
       // Asked for wide monitors: the content keeps its capped width while the page scrollbar sits at the window edge, as on
       // narrower windows, and the sidebar starts level with the content.
       const edges = await evaluate(`(async()=>{const track=()=>document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"]:not([hidden])');

@@ -4,10 +4,10 @@
 import { refreshDropdown } from './design-system.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
 import { drawLayersFrame } from './react/hands/layers.tsx';
-import { projectSlot, keyOf, slotOf, SLOT_DEFAULT } from './hands-layer-slots.js';
+import { projectSlot, keyOf, slotOf, SLOT_DEFAULT, LAYER_COLORS, layerColorKey } from './hands-layer-slots.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast } from './toast.js';
-export { projectSlot };
+export { projectSlot, LAYER_COLORS, layerColorKey };
 
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
 /** The layer keys of collapsed cards, shared by the Hands page and every app's Hands dialog. */
@@ -22,8 +22,9 @@ function readCollapsed(storage) {
  * Both skeleton cards (Smoothing, Constraints) share the one `correction` request set; `correction.onLayer(layer, layers)` hears the
  * last enabled skeleton layer in run order, every layer by place, and `layers.last`, the place of that last layer.
  * `onNeedsSetup(needs)` hears whether any shown layer has an unmet prerequisite.
+ * `jointAxes` adds the Joint axes checkbox to the Constraints card's Show row, for a page with a Hands preview to run.
  */
-export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {}, onNeedsSetup = () => {} } = {}) {
+export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {}, onNeedsSetup = () => {}, jointAxes = false } = {}) {
   container.classList.add('hands-layers');
   const disposeFrame = container.querySelector('#hands-layer-picker') ? null : drawLayersFrame(container);
   const doc = container.ownerDocument, storage = doc.defaultView?.localStorage;
@@ -74,17 +75,17 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
       grip.setAttribute('aria-label', `Reorder ${name}`);
     }
   };
-  const slotEditor = (slot, root, swatchId) => {
+  const slotEditor = (slot, root, swatchId, extra = {}) => {
     const sent = result => { take({ ...latest, ...result }); return projectSlot(latest, slot); };
     const own = () => latest?.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot)?.key ?? SLOT_DEFAULT[slot];
-    return mountHandsPostprocessing(root, { ...correctionOptions, correction: true, swatchId,
+    return mountHandsPostprocessing(root, { ...correctionOptions, ...extra, correction: true, swatchId,
       load: async presetId => { take(await correctionOptions.load(presetId)); return projectSlot(latest, slot); },
       save: async body => sent(await correctionOptions.save({ ...body, layer: body.selected ?? own() })),
       retry: async body => sent(await correctionOptions.retry(body)),
       onLayer: layer => { cards(); if (JSON.stringify(layer) === JSON.stringify(shown[slot])) return; shown[slot] = layer; reportLayers(); } });
   };
   const smoothing = slotEditor('smoothing', smoothingRoot, 'hands-correction-color');
-  const constraints = slotEditor('constraints', constraintsRoot, 'hands-constraints-color');
+  const constraints = slotEditor('constraints', constraintsRoot, 'hands-constraints-color', { jointAxes });
   // A refresh with the page's own read of the stack goes to a card as the choice it edits.
   const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { take(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
   const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });

@@ -14,11 +14,14 @@ async function request(method, body, suffix = '') {
   if (!res.ok) { const error = new Error(data.error ?? 'Post-processing request failed'); error.status = res.status; throw error; }
   return data;
 }
-/** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. `title` names the card from the plugin label. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label } = {}) {
+/**
+ * Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. `title` names the card from the plugin label.
+ * `jointAxes` draws the card's Show row with a Joint axes checkbox, which this editor never reads or saves.
+ */
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label, jointAxes = false } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
-  const disposeForm = drawPostprocessingForm(root, correction, swatchId);
+  const disposeForm = drawPostprocessingForm(root, correction, swatchId, jointAxes);
   const find = (selector, within = root) => within.querySelector(correction ? selector.replaceAll('data-mesh-', 'data-correction-') : selector);
   const form = find('form'), select = find('[data-mesh-selector]'), fields = find('[data-mesh-fields]');
   const message = find('[data-mesh-message]'), recovery = find('[data-mesh-recovery]');

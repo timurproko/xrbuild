@@ -57,7 +57,8 @@
 .hands-viewport[data-idle] .hands-view-tools, .hands-viewport[data-idle] .hands-display-widget, .hands-viewport[data-idle] .hands-view-run { opacity: 0; pointer-events: none; }
 .hands-viewport[data-idle] .hands-view-tools * { pointer-events: none !important; }
 .hands-viewport[data-idle], .hands-viewport[data-idle] canvas { cursor: none; }
-/* Display: a small always-open card in the viewer's bottom-right corner, its checkboxes showing what is drawn. */
+/* Display: a small always-open card in the viewer's bottom-right corner, its checkboxes showing what is drawn.
+   In fullscreen hands-shell.js moves it left of an open side panel that reaches down to it. */
 .hands-display-widget { position: absolute; right: var(--xrb-space-stack); bottom: var(--xrb-space-stack); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); border-radius: 8px; }
 /* The widget never outgrows the viewer: past its height the choices scroll inside it. */
 .hands-display-widget { max-height: calc(100% - 2 * var(--xrb-space-stack)); box-sizing: border-box; min-height: 0; }
@@ -157,12 +158,13 @@
 .hands-layers .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
 .hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .hands-mesh-layer { container-type: inline-size; }
+/* Reserve space above the header only when the grip can reorder the card. */
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; padding-block-start: 34px; }
 .hands-mesh-layer-header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }
 .hands-mesh-layer-header strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The grip and the chevron lead the title; their padding is offset like the remove button's, so the icons line up with the content edge. */
-.hands-mesh-layer-header > button.xrb-icon-button:is(.hands-layer-grip, .hands-layer-collapse) { margin: -4px -8px -4px -6px; }
-.hands-mesh-layer-header > .hands-layer-grip + .hands-layer-collapse { margin-left: -4px; }
-.hands-layer-grip { color: var(--muted); cursor: grab; touch-action: none; }
+/* Offset the chevron's button padding so the icon lines up with the content edge. */
+.hands-mesh-layer-header > button.hands-layer-collapse { margin: -4px -8px -4px -6px; }
+.hands-mesh-layer-header > .hands-layer-grip { position: absolute; inset-block-start: 2px; inset-inline: 0; margin-inline: auto; cursor: grab; touch-action: none; }
 .hands-layers[data-layer-dragging], .hands-layers[data-layer-dragging] * { cursor: grabbing !important; user-select: none; }
 .hands-mesh-layer[data-collapsed] .hands-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 /* While a skeleton card is dragged it fades, and an accent line marks where it lands. */
@@ -207,6 +209,7 @@
 /* The header reaches 6px into the card padding so the x icon lines up with the content edge without overflowing. */
 .hands-mesh-layer > .hands-mesh-layer-header { margin-right: -6px; }
 .hands-mesh-layer.is-off :is([data-mesh-fields], [data-correction-fields]) { opacity: .5; }
+.hands-layers [data-correction-fields] .xrb-switch { color: var(--muted); font-weight: 400; }
 /* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
 .hands-adjustments-recovery { display: none !important; }
 /* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
