@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-21-adapt-page-rate-to-hand-recovery/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-21-adapt-page-rate-to-hand-recovery/acceptance.md",
   "finalizedDate": "2026-12-21",
-  "specBaseSha": "07fec5c8f0931af55f1fc74534bed3b983b845e3",
+  "specBaseSha": "754bfc8f7ceb748c563d096c97d16bdc7647a5ac",
   "acceptanceScenarios": [
     "A steady 45 Hz or faster tracker keeps the full page limit, including busy 49 Hz tracking.",
     "Sustained slow tracking can trigger a useful lower limit, but ineffective reductions return to the previous limit.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Switching Adaptive FPS off restores the 60 fps limit and switching on starts fresh timing without a restart or a saved override."
   ],
   "archiveDigest": "db42feafb139b365809606db6c17bec753c36e19b5f10e2e85e3353f34ee4e27",
-  "specDigest": "fcf7584349f398e3d9aac2c881446d7175a872cc1c3db8366bb7acf2dd5667be",
+  "specDigest": "e674df532f7e03ec99a9638561f48b88ae9b4fd96722f1ac75dc73a344a170f9",
   "tasksDigest": "43f534ffe40255cc3a58d40035721221a4d137894721ecdbdfea8775c76718f8",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
