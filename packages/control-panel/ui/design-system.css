@@ -602,7 +602,11 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-tab[aria-selected="true"] .xrb-tab-count { background: var(--accent-soft); color: var(--accent); }
 .xrb-tab:hover:not(:disabled), .activity-tab:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--fg); }
 .xrb-tab[aria-selected="true"], .xrb-tab[aria-selected="true"]:hover:not(:disabled), .activity-tab[aria-selected="true"], .activity-tab[aria-selected="true"]:hover:not(:disabled) { background: transparent; color: var(--fg); border-bottom-color: transparent; }
-.xrb-tab-indicator, :is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { position: absolute; left: 0; bottom: var(--xrb-tab-underline-bottom); z-index: 1; height: var(--xrb-tab-underline-h); border-radius: var(--xrb-tab-underline-radius); background: var(--accent); pointer-events: none; }
+/* The underline is a border, not a filled 1px box: at a fractional display scale (150%, 187.5%) a fill covers one or two
+   device rows depending on where its tab bar lands, while a border's width snaps to whole device pixels wherever it is,
+   so every bar draws the same rows. The extra 0.4px makes that snap round 1px to the nearest device pixel rather than
+   down: one row at 100% and 125%, two from 150% to 200%. No fill: it would add its own one or two rows. */
+.xrb-tab-indicator, :is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { position: absolute; left: 0; bottom: var(--xrb-tab-underline-bottom); z-index: 1; height: 0; border-bottom: calc(var(--xrb-tab-underline-h) + .4px) solid var(--accent); border-radius: var(--xrb-tab-underline-radius); pointer-events: none; }
 .xrb-tab-indicator { max-width: 100%; transform-origin: left center; }
 :is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { content: ''; width: 100%; }
 [data-xrb-tabs-enhanced] > [role="tab"]::after { display: none; }

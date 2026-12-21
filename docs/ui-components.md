@@ -39,7 +39,7 @@ Header Play/Stop buttons and FPS badges share `--xrb-header-control-h` (34px). R
 
 ## Tabs and search underline
 
-Text, compact, activity, icon and legacy tabs share the same 1px rounded accent underline, aligned to the divider. Search uses that same thickness across its field. `installTabs()` enhances every ARIA tablist and search bar; selection changes animate, while entry/resize snaps into place and reduced motion disables transitions. Hosts still own selection and panels. Selected text/icons and sidebar choice-list items use the bright theme foreground (white in dark mode), while inactive entries stay muted.
+Text, compact, activity, icon and legacy tabs share the same 1px rounded accent underline, aligned to the divider and rounded to whole device pixels, so every bar draws it equally thick at a fractional display scale such as 150%. Search uses that same thickness across its field. `installTabs()` enhances every ARIA tablist and search bar; selection changes animate, while entry/resize snaps into place and reduced motion disables transitions. Hosts still own selection and panels. Selected text/icons and sidebar choice-list items use the bright theme foreground (white in dark mode), while inactive entries stay muted.
 
 Tab clicks and keyboard selection reuse Apps' shared 220ms card-height transition for both growth and shrinkage. Rapid switches retarget from the current height, reduced motion skips animation, and completion restores natural height and scrolling. Transient overflow is hidden from native and overlay scrollbars until the transition settles; tab-strip underlines are not clipped.
 
