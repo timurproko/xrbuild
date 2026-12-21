@@ -245,7 +245,7 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 
 ### Requirement: Render shows effective values and complete quality presets
 
-The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render scale as ordinary selected values, without inheritance wrappers. When any field is unknown, it SHALL select its display default: Off for Ambient Occlusion and Anti-aliasing, and 100% for Render scale. Display defaults SHALL NOT be saved or counted as evidence that a quality preset matches. Quality SHALL show the preset matching all three values or a non-actionable Custom state. Selecting a named preset SHALL apply all three preset values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering as part of the portable reset. Render SHALL NOT offer a separate Reset rendering action.
+Render SHALL select known effective values without inheritance wrappers or show display defaults without saving overrides. Quality SHALL show the preset matching all three effective values, or non-actionable Custom. Selecting a preset SHALL apply all three values together. Reset to defaults in the Settings header's Run preset menu SHALL restore app rendering with the other portable choices. Render SHALL NOT offer its own Reset rendering action.
 
 #### Scenario: An app's effective settings match a preset
 
@@ -275,7 +275,8 @@ The panel SHALL show known effective Ambient Occlusion, Anti-aliasing and Render
 
 - **GIVEN** a selected app has no reliable information for an unset field
 - **WHEN** the Render tab opens
-- **THEN** that field shows its display default, Quality shows Custom, and known fields are still displayed
+- **THEN** the panel uses Off for unknown Ambient Occlusion or Anti-aliasing and 100% for unknown Render scale
+- **AND** known fields remain selected, and Quality shows Custom without counting display defaults as effective values
 - **AND** when there is no selected app the panel shows no stale Render values
 
 #### Scenario: Reset restores the app's settings

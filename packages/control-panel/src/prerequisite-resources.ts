@@ -210,7 +210,8 @@ import { digest, plainPath } from './package-content.ts';
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   'design-system.css': ['ea6a13417337ad4fe4612c46d2c61b4a957cbb77fe1515bb4166332388800692', 1135, 'd116e3f64b993eb4c3fdd87b452e93d9b423a01531d880d78c4c19c07f626a92'],
-  'style.css': ['f702d132c63e53d3991eef841d0ddb2e2ebcb48c096946bee3565de5eb1a8480', 89, '0f5c46840c8e128ac7d755b925847dd095ab4a8672c8d258f264761799c68cf8'],
+  // The Build Embedded pill uses the Dev server alignment rule; neither toggle is present in setup, and the 89 markers are unchanged.
+  'style.css': ['616a65fdeec6b928839946391642fd750a68c476129f131474ee9957463dedc9', 89, '700a8224f70ef79fc9a129385ebe3771b576c84ea572d8107dbe49e398dd87a8'],
   'hands.css': ['ce3c39b7a89a54e46fd9444051726aacfdd7ad5ea56a3d1583f97acdae011b22', 53, '8bec1433004f7e3ab421447f9facbc9bebd529337ccbb4b32e8b6e79ce22be97'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
