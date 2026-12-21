@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
+import {onTeardown} from '@xr-build/test-runner/temp';
+import {freePort} from '../src/host-runner.ts';
+import {createServer} from '../src/server.ts';
+import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/navigation.js';
 import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
 
@@ -56,24 +60,26 @@ test('update presentation follows its steps and reports Git refusals and the res
   assert.equal(notStarted.title,'Update needs attention');assert.equal(notStarted.message,'The workspace is not a Git clone.');assert.equal(notStarted.output,'The workspace is not a Git clone.');
 });
 
-test('the passive update hint and local eligibility remain read-only until the explicit action',async()=>{
-  const ui=path.resolve(import.meta.dirname,'../ui');
-  const [app,index]=await Promise.all(['app.js','index.html'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.doesNotMatch(index,/id="update-chip"/);
-  assert.match(app,/renderRemoteUpdate\(\$\('#panel-menu'\), state\.remoteUpdates/);
-  assert.match(app,/api\('GET', '\/api\/update\/available'\)/);
-  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), rebuildAll: \(\) => rebuildHost\(true\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
-  assert.match(app,/api\('GET', '\/api\/update'\)/);
-  assert.doesNotMatch(app,/api\('POST', '\/api\/update'\)/,'only the explicit menu action starts an update');
-  const [dialog,setup]=await Promise.all(['rebuild-dialog.js','desktop-setup.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(dialog,/'\/api\/update', \{kind: 'update', state: 'running', lines: \[\]\}, options, 'Update', 'Update'\)/);
-  assert.match(setup,/action === 'Update' \? 'Install missing prerequisites, then update core and workspace and rebuild\.'/);
-  assert.match(setup,/data-desktop-build>\$\{action === 'Update' \? 'Update' : 'Rebuild'\}<\/button>/);
-  // One action for both repositories: no text the person sees still says "Update workspace".
-  for (const file of await fs.readdir(ui)) {
-    if (!/\.(js|html|css)$/.test(file)) continue;
-    assert.doesNotMatch(await fs.readFile(path.join(ui,file),'utf8'),/Update workspace|Updating workspace/,`${file} still says Update workspace`);
-  }
+// OpenSpec (control-panel): Passive remote updates share maintenance indicators.
+test('the passive update hint and local eligibility remain read-only until the explicit action', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  const before = await snapshot(dir), tip = await f.workspace.publish('shared.txt', 'New room defaults\n');
+  const server = createServer({ repo: f.core.checkout, workspace: dir, workspaceKind: 'explicit', port: await freePort() });
+  server.panel.updateDeps = { git: f.runner };
+  onTeardown(t, () => server.close());
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  await server.panel.remoteUpdates.check(true);
+  const availability = await fetch(new URL('/api/update/available', server.url));
+  assert.equal(availability.status, 200);
+  const offer = await availability.json();
+  assert.equal(offer.workspace.available, true);
+  assert.equal(offer.workspace.tip, tip);
+  const eligibility = await fetch(new URL('/api/update', server.url));
+  assert.equal(eligibility.status, 200);
+  assert.equal((await eligibility.json()).workspace.behind, 0, 'local eligibility reads the unfetched tracking ref');
+  assert.equal(git(dir, 'rev-parse', 'origin/main'), before.head);
+  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual(server.panel.jobs.list(), []);
 });
 
 test('setup action descriptions use sentence capitalization without changing job metadata',()=>{
