@@ -20,6 +20,10 @@ The General tabs of Runtime and Application SHALL be named Runtime and App, resp
 - **WHEN** a person moves an Application section ahead of App and expands the card
 - **THEN** the card heading names the first visible section, and the remaining sections follow in tab order with their own headings
 
+#### Scenario: Application changes view
+- **WHEN** the person switches Application between its section tabs and expanded heading
+- **THEN** the first tab label and the expanded heading keep the same text origin
+
 ### Requirement: Display distinguishes loading from unavailability
 
 The Display dropdown SHALL show a disabled Refreshing state while the selected app's saved choice, screen inventory or plugin-provider inventory is loading. It SHALL preserve a genuinely unavailable saved choice once loading finishes.

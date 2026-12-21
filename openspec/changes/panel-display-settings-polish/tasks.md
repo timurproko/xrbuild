@@ -7,4 +7,5 @@
 
 - [x] Follow the first ordered Application section in the expanded title and headings.
 - [x] Show pointing cursors on settings tabs and grabbing only during a drag.
-- [x] Exercise reordering and cursor states in Chrome.
+- [x] Align the Application heading with its first tab across view changes.
+- [x] Exercise reordering, alignment and cursor states in Chrome.
