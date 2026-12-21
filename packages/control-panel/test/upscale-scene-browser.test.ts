@@ -27,6 +27,9 @@ test('Upscale draws the scene reduced in both eyes while a Kit label and a hand 
         // A white plate turned off the pixel grid: its edge is hard at full size and soft once enlarged.
         const plate = new THREE.Mesh(new THREE.PlaneGeometry(.12, .12), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
         plate.position.set(-.15, .06, 0); plate.rotation.z = .35; scene.add(plate);
+        // Ambient occlusion only runs when a lit material is drawn; this one sits clear of the regions compared below.
+        const lit = new THREE.Mesh(new THREE.BoxGeometry(.1, .05, .03), new THREE.MeshStandardMaterial({ color: '#b0b0b0' }));
+        lit.position.set(.02, .1, -.015); scene.add(lit);
         const label = new Label('XR', { size: .06, color: '#ffcc00' }); label.position.set(0, -.08, .01); scene.add(label);
         const keypoints = Array.from({ length: 21 }, (_, i) => [.13 + (i % 5) * .03, -.07 + Math.floor(i / 5) * .03, .02]);
         scene.add(rt.handsObject);
