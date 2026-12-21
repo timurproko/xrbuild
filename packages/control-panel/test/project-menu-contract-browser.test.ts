@@ -9,7 +9,7 @@ test('project row menu exposes Rebuild and opens Favicon as a submenu', { skip: 
   const fixture = await componentSettingsFixture(t, { launcher: { scripts: { build: 'build' } } });
   const broken = path.join(fixture.workspace, 'projects/unsorted/broken');
   await fs.mkdir(broken, { recursive: true });
-  await fs.writeFile(path.join(broken, 'app.json'), '{');
+  await fs.writeFile(path.join(broken, 'xrb-project.json'), '{');
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
