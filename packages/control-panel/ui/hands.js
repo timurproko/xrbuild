@@ -85,7 +85,8 @@ async function applyViewProfile(data, generation = profileGeneration) {
 async function mountAdjustments(data) {
   if (!data.profile || adjustments || disposed) return;
   const { mountHandAdjustments } = await import('./hands-adjustments.js');
-  if (disposed) return;
+  // A refresh can mount the editor while another load awaits the same module.
+  if (adjustments || disposed) return;
   adjustments = mountHandAdjustments($('hands-adjustments-root'), {
     setup: $('hands-setup'),
     load: presetId => request('GET', null, presetId ? `/api/hands?presetId=${encodeURIComponent(presetId)}` : '/api/hands'),
