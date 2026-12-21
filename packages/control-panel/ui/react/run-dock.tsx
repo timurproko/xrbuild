@@ -1,9 +1,13 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { panelStore } from './panel-store.ts';
+import { useStore } from './store.ts';
 
-type Model = { running: boolean; hidden: boolean; disabled: boolean; title: string; paused: boolean; pauseEnabled: boolean };
+export type RunDockModel = { running: boolean; hidden: boolean; disabled: boolean; title: string; paused: boolean; pauseEnabled: boolean };
 
-function RunDock({ model, onRun, onPause }: { model: Model; onRun: () => void; onPause: () => void }) {
+function RunDock({ onRun, onPause }: { onRun: () => void; onPause: () => void }) {
+  const { model } = useStore(panelStore.runDock);
+  if (!model) return null;
   const label = model.running ? 'Stop' : 'Start';
   const pauseLabel = model.paused ? 'Resume' : 'Pause';
   return <div className="run-project xrb-run-control" data-panel-run-control="">
@@ -20,5 +24,5 @@ function RunDock({ model, onRun, onPause }: { model: Model; onRun: () => void; o
 
 export function mountRunDock(dock: HTMLElement, actions: { onRun: () => void; onPause: () => void }) {
   const root = createRoot(dock);
-  return (model: Model) => flushSync(() => root.render(<RunDock model={model} {...actions} />));
+  return (model: RunDockModel) => flushSync(() => { panelStore.runDock.publish(model); root.render(<RunDock {...actions} />); });
 }

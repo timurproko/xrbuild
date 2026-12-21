@@ -3,8 +3,10 @@ import type { Snapshot, Store } from './store.ts';
 import type { SettingsModel } from './types.ts';
 import type { BuildsModel, WorkflowModel } from './workflow-types.ts';
 import type { SidebarModel } from './sidebar-shell.tsx';
+import type { HeaderRatesModel } from './header-rates.tsx';
+import type { RunDockModel } from './run-dock.tsx';
 
-type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel };
+type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
 
 const snapshots: Snapshots = {
@@ -12,6 +14,8 @@ const snapshots: Snapshots = {
   workflow: { model: null, epoch: 0 },
   builds: { model: null, epoch: 0 },
   sidebar: { model: null, epoch: 0 },
+  headerRates: { model: null, epoch: 0 },
+  runDock: { model: null, epoch: 0 },
 };
 const listeners = new Set<() => void>();
 
@@ -38,4 +42,6 @@ export const panelStore = {
   workflow: slice('workflow'),
   builds: slice('builds'),
   sidebar: slice('sidebar'),
+  headerRates: slice('headerRates'),
+  runDock: slice('runDock'),
 };
