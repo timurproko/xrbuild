@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DisplayInfo } from './host.ts';
+import { markAppOverlay } from './app-ui-scope.ts';
 import type { PanelFrame } from './stereo.ts';
 
 export const CLOSE_INSET = 6;
@@ -48,6 +49,7 @@ export function stereoCloseGlyph(doc: Document, display: DisplayInfo) {
   root.matrixAutoUpdate = false;
   root.renderOrder = Number.MAX_SAFE_INTEGER; // UI, then hands and the ordinary scene mouse cursor, in each eye.
   root.userData.ambientOcclusion = false;
+  markAppOverlay(root);
   mesh.raycast = () => {}; // It is not a scene/hand target.
   root.add(mesh);
   let last: number | undefined, hoverScale = 1;
