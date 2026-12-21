@@ -183,4 +183,27 @@ Existing packages remain unchanged until rebuilt.
 
 ## Frame-rate governor
 
-A camera tracker and the page share one GPU: with the page at 60 fps and little GPU time to spare, each inference queues behind render frames and tracking falls (a 10 ms render gave 31 Hz at 60 fps and 59 Hz at 30 fps). While an input provider reports inference timing (`hand_timing_v1`), the host steps the page's frame rate 60, 45, 30, 20 when tracking stays under 55 Hz for 1 s with inference busy at least half of each second (and at least 2 results in it), and back up one level after 3 s of mean inference at or under 10 ms. It never goes below 20 fps; the presenter keeps presenting every vsync. Each change is a `[host] frame governor: page 60 -> 45 fps (...)` log line and shows on the Session card. The desktop Run switch **Adaptive FPS** (Runtime → Render) turns it off for an app (it is saved as `plugins.desktop.frameGovernor`); `--frame-governor=off`, or `"frameGovernor": false` in the config file, does the same. Off asks no timing for the governor; Opt-in hand timeline capture is unaffected. Each input is judged on its own, so one healthy tracker never hides another's slowdown.
+A camera tracker and the page can compete for the same GPU. **Adaptive FPS** starts with a 60 fps page limit.
+The host checks each running provider that reports inference timing (`hand_timing_v1`) separately, not the fastest
+input shown in the header. Tracking at or above 45 Hz is green, even if inference takes more than 10 ms. Slow visuals,
+a missing tracker, a single dip or a low-rate camera with short inference do not trigger a cut.
+
+For sustained tracking below 45 Hz (at least two results and half a second of inference in a one-second window,
+held for a second), the host tries a lower limit from 45, 30 and 20 fps. It skips limits that cannot slow the measured
+page. It compares fresh timing windows: a move into green, a gain of at least 3 Hz, or a substantial reduction in
+95th-percentile publication gap or pose age at comparable rates can justify a cut. Otherwise it restores the prior
+limit before trying a different one. A page already at 20 fps or slower gets no further cut.
+
+Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
+up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
+without inference restores 60 fps. The presenter still runs every vsync. See **Debug → Session → Page rate limit** and
+**Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
+
+The desktop **Runtime → Render → Adaptive FPS** launch choice is saved as `plugins.desktop.frameGovernor`.
+`--frame-governor=off` or `"frameGovernor": false` in the config file also disables pacing. Off requests no timing
+for the governor; opt-in hand timeline capture is unaffected.
+
+While a desktop app runs, use the same switch to compare **On → Off → On** in one scene. Off restores the normal
+60 fps limit, not a guaranteed frame rate. On starts fresh timing windows. The panel waits for the host to report the
+applied setting and limit; a host without live control keeps the switch locked. Stop discards the override, including
+when the original launch choice was Off. The switch does not restart providers or change Render quality.

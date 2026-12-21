@@ -4414,6 +4414,14 @@ ${target.identity.slug}`;
         this.previewProjection = null;
         sendJson(res, 200, this.runner.state());
         return true;
+      case 'POST run/frame-governor': {
+        const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown }>(req);
+        if (typeof body?.projectId !== 'string' || typeof body.runEpoch !== 'string' || typeof body.enabled !== 'boolean')
+          throw new HttpError(400, 'Adaptive FPS needs the running project, run epoch and a boolean');
+        try { sendJson(res, 200, await this.runner.setFrameGovernor(body.projectId, body.runEpoch, body.enabled)); }
+        catch (error) { throw new HttpError(409, (error as Error).message); }
+        return true;
+      }
       case 'POST run/cameras': {
         const { enabled } = await readJson<{ enabled?: boolean }>(req);
         if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');

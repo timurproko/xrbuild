@@ -78,13 +78,16 @@ static void testArgs() {
 // display 27 Hz / 25-36 ms (site logs); the same 10 ms render gave 31 Hz / 30 ms at 60 fps and 59 Hz at 30 fps (bench).
 struct GovernorRun {
   framegov::Governor governor;
-  double now = 0;
+  double now = 0, pageCapacity = 60;
+  bool pageSeen = true, running = true;
   std::map<uint32_t, double> next;
   std::vector<std::pair<double, framegov::Change>> changes;
   // plant(source, cap, now) gives that input's {rate, inference ms} under the current page rate; rate 0: no results.
   template <class Plant> void runSources(double seconds, uint32_t sources, Plant plant) {
     const double end = now + seconds * 1000;
+    for (uint32_t id = 0; id < sources; ++id) governor.running(id, running);
     for (; now < end; now += 16) {
+      if (pageSeen) governor.page(now, (std::min)(pageCapacity, double(governor.fps())));
       for (uint32_t id = 0; id < sources; ++id) {
         double& due = next[id];
         for (;;) {
@@ -92,6 +95,7 @@ struct GovernorRun {
           if (hz <= 0) { due = now; break; }
           if (due > now) break;
           governor.inference(id, due, ms);
+          governor.publication(id, due, due - ms, hz);
           due += 1000.0 / hz;
         }
       }
@@ -111,58 +115,97 @@ static void testFrameGovernor() {
     r.run(60, [](int, double t) { return Plant{59.5 + 2.5 * std::sin(t / 700.0), 8.0}; });
     EXPECT(r.changes.empty() && r.governor.fps() == 60);
   }
-  // A heavy app on a 4K display: 27 Hz with 25-36 ms whatever the page does. Steps 60, 45, 30, 20, one about every 2.5 s, then stops at 20.
+  // The green boundary and the reported 60 fps / 49 Hz interaction must survive busy inference and a short dip.
+  for (double hz : {45.0, 49.0, 54.0}) {
+    GovernorRun r;
+    r.run(30, [hz](int, double t) { return t > 5000 && t < 5250 ? Plant{29, 30} : Plant{hz, 13.5}; });
+    EXPECT(r.changes.empty() && r.governor.fps() == 60);
+  }
+  // The 4K trace unchanged by pacing must not leave the page parked at 20.
   {
     GovernorRun r;
-    r.run(60, [](int, double t) { return Plant{27.0, 30.5 + 5.5 * std::sin(t / 300.0)}; });
-    EXPECT(r.changes.size() == 3);
-    if (r.changes.size() == 3) {
-      EXPECT(r.changes[0].second.fromFps == 60 && r.changes[0].second.toFps == 45 && r.changes[1].second.toFps == 30 && r.changes[2].second.toFps == 20);
-      EXPECT(r.changes[0].first >= 1900 && r.changes[0].first <= 2300);  // 1 s to fill the rate window, then 1 s slow
-      EXPECT(r.changes[1].first - r.changes[0].first >= 2400 && r.changes[1].first - r.changes[0].first <= 2800);  // 1.5 s settle + 1 s slow
+    r.run(6, [](int, double t) { return Plant{27.0, 30.5 + 5.5 * std::sin(t / 300.0)}; });
+    EXPECT(r.changes.size() == 2 && r.governor.fps() == 60);
+    if (r.changes.size() == 2) {
+      EXPECT(r.changes[0].second.toFps == 45 && r.changes[1].second.toFps == 60);
+      EXPECT(r.changes[0].first >= 1900 && r.changes[0].first <= 2300);
       EXPECT(r.changes[0].second.text.find("tracking 27 Hz") != std::string::npos);
     }
-    EXPECT(r.governor.fps() == 20 && r.governor.describe().find("20 fps") == 0);
   }
-  // Render load that 45 fps relieves (as 30 fps did in the bench): one step, and no step back while inference stays slow.
+  // A 45 fps probe cannot free time on a 32 fps page. Stale or already slower pages are not candidates.
+  {
+    const auto slow = [](int, double) { return Plant{29, 30}; };
+    GovernorRun r;
+    r.pageCapacity = 32;
+    r.run(5, slow);
+    EXPECT(r.changes.size() == 2 && r.changes.front().second.toFps == 30 && r.governor.fps() == 60);
+    GovernorRun limited;
+    limited.pageCapacity = 19.8;
+    limited.run(10, slow);
+    limited.pageSeen = false;
+    limited.governor.page(limited.now - 2000, 60);
+    limited.run(10, slow);
+    limited.running = false;
+    limited.pageSeen = true;
+    limited.pageCapacity = 60;
+    limited.run(10, slow);
+    EXPECT(limited.changes.empty());
+  }
+  // A useful intermediate limit is recovered quickly when raising it causes a real loss, then retried less often.
   {
     GovernorRun r;
-    r.run(40, [](int cap, double) { return cap >= 60 ? Plant{31.0, 30.0} : Plant{58.0, 14.0}; });
-    EXPECT(r.changes.size() == 1 && r.governor.fps() == 45);
-  }
-  // The load goes away: one level up per 3 s of headroom (after the 1.5 s settle), one level at a time, back to 60.
-  {
-    GovernorRun r;
-    r.run(10, [](int, double) { return Plant{27.0, 30.0}; });
-    const size_t down = r.changes.size();
-    EXPECT(down == 3 && r.governor.fps() == 20);
-    r.run(30, [](int, double) { return Plant{59.0, 8.0}; });
-    EXPECT(r.changes.size() == down + 3 && r.governor.fps() == 60);
-    if (r.changes.size() == down + 3) {
-      EXPECT(r.changes[down].second.fromFps == 20 && r.changes[down].second.toFps == 30 && r.changes[down + 1].second.toFps == 45 && r.changes[down + 2].second.toFps == 60);
-      EXPECT(r.changes[down + 1].first - r.changes[down].first >= 4400 && r.changes[down + 1].first - r.changes[down].first <= 5000);
+    r.run(25, [](int cap, double) { return cap == 60 ? Plant{31, 30} : Plant{59, 13.5}; });
+    EXPECT(r.governor.fps() == 45 && r.changes.size() == 5);
+    if (r.changes.size() == 5) {
+      EXPECT(r.changes[1].second.toFps == 60 && r.changes[2].second.toFps == 45);
+      EXPECT(r.changes[2].first - r.changes[1].first < 1600);
+      EXPECT(r.changes[3].first - r.changes[2].first > r.changes[1].first - r.changes[0].first);
     }
   }
-  // A load that returns right after a step up doubles the next hold, so the rate does not flap every few seconds.
-  // Loaded at 0-5 s and 13-21 s (it only hurts at 60 fps); the first step up comes 4.5 s after the step down, the second 7.5 s.
+  // Recovery may give up surplus Hz, but must not reduce the page again for a green 49 Hz.
   {
     GovernorRun r;
-    r.run(40, [](int cap, double t) { return (t < 5000 || (t >= 13000 && t < 21000)) && cap >= 60 ? Plant{31.0, 30.0} : Plant{59.0, 8.0}; });
-    EXPECT(r.changes.size() == 4);
-    if (r.changes.size() == 4) {
-      EXPECT(r.changes[0].second.toFps == 45 && r.changes[1].second.toFps == 60 && r.changes[2].second.toFps == 45 && r.changes[3].second.toFps == 60);
-      const double firstHold = r.changes[1].first - r.changes[0].first, secondHold = r.changes[3].first - r.changes[2].first;
-      EXPECT(firstHold >= 4400 && firstHold <= 5600);
-      EXPECT(secondHold >= 7400 && secondHold <= 8600);
+    r.run(4, [](int cap, double) { return cap == 60 ? Plant{31, 30} : Plant{59, 13.5}; });
+    r.run(20, [](int, double) { return Plant{49, 13.5}; });
+    EXPECT(r.changes.size() == 2 && r.governor.fps() == 60);
+  }
+  // Each rung buys more hand updates. A later healthy stream above the former 10 ms ceiling must recover all the way.
+  const auto overloaded = [](int cap, double) {
+    if (cap == 60) return Plant{27, 30};
+    if (cap == 45) return Plant{31, 30};
+    if (cap == 30) return Plant{36, 25};
+    return Plant{40, 20};
+  };
+  for (const Plant healthy : {Plant{59, 13.5}, Plant{59, 8}, Plant{30, 8}}) {
+    GovernorRun r;
+    r.run(10, overloaded);
+    EXPECT(r.changes.size() == 3 && r.governor.fps() == 20 && r.governor.describe().find("20 fps") == 0);
+    r.run(20, [healthy](int, double) { return healthy; });
+    EXPECT(r.changes.size() == 6 && r.governor.fps() == 60);
+    if (r.changes.size() == 6) {
+      EXPECT(r.changes[3].second.toFps == 30 && r.changes[4].second.toFps == 45 && r.changes[5].second.toFps == 60);
     }
   }
-  // After a step down the tracker is limited by a 30 fps camera, not the GPU (30 Hz, 8 ms): that is headroom too.
+  // Live comparison must restore the full limit and forget pressure without needing a new provider start event.
   {
     GovernorRun r;
-    r.run(10, [](int, double) { return Plant{27.0, 30.0}; });
+    r.run(10, overloaded);
     EXPECT(r.governor.fps() == 20);
-    r.run(30, [](int, double) { return Plant{30.0, 8.0}; });
+    r.governor.setEnabled(false);
+    EXPECT(!r.governor.enabled() && r.governor.fps() == 60);
+    r.run(5, overloaded);
     EXPECT(r.governor.fps() == 60);
+    r.governor.setEnabled(true);
+    EXPECT(r.governor.enabled() && r.governor.describe() == "60 fps, no tracker");
+    for (int i = 0; i < 80; ++i) {
+      r.now += 1000.0 / 27;
+      r.governor.page(r.now, 60);
+      r.governor.inference(0, r.now, 30);
+      r.governor.publication(0, r.now, r.now - 30, 27);
+      r.governor.tick(r.now, nullptr);
+      if (i == 40) EXPECT(r.governor.fps() == 60);
+    }
+    EXPECT(r.governor.fps() == 45);
   }
   // A 30 fps camera is slow without being GPU-bound (8 ms inference, 24% busy): never a step.
   {
@@ -173,7 +216,7 @@ static void testFrameGovernor() {
   // A tracker that stalls (no results) is not a slow tracker; one that is gone releases the page after 3 s.
   {
     GovernorRun r;
-    r.run(4, [](int, double) { return Plant{27.0, 30.0}; });
+    r.run(4, overloaded);
     EXPECT(r.governor.fps() < 60);
     const size_t n = r.changes.size();
     r.run(2, [](int, double) { return Plant{0.0, 0.0}; });
@@ -184,7 +227,7 @@ static void testFrameGovernor() {
   // A live 8 Hz tracker with 120 ms inferences is slow, not stalled: it steps down. A 1 Hz trickle and a stall do not.
   {
     GovernorRun r;
-    r.run(6, [](int, double) { return Plant{8.0, 120.0}; });
+    r.run(3, [](int, double) { return Plant{8.0, 120.0}; });
     EXPECT(r.governor.fps() < 60 && !r.changes.empty() && r.changes[0].second.text.find("tracking 8 Hz") != std::string::npos);
     GovernorRun trickle;
     trickle.run(20, [](int, double) { return Plant{1.0, 120.0}; });
@@ -193,7 +236,7 @@ static void testFrameGovernor() {
   // Two inputs: a busy 27 Hz tracker is not hidden by a healthy 30 Hz one, and two healthy inputs change nothing.
   {
     GovernorRun r;
-    r.runSources(6, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{27.0, 30.0} : Plant{30.0, 8.0}; });
+    r.runSources(3, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{27.0, 30.0} : Plant{30.0, 8.0}; });
     EXPECT(r.governor.fps() < 60 && !r.changes.empty() && r.changes[0].second.text.find(", input 0") != std::string::npos);
     GovernorRun healthy;
     healthy.runSources(20, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{59.0, 8.0} : Plant{30.0, 8.0}; });
@@ -202,13 +245,13 @@ static void testFrameGovernor() {
   // Headroom must be continuous: a 2.5 s dropout (shorter than the 3 s idle release) in the middle of a hold restarts it.
   {
     GovernorRun r;
-    r.run(8, [](int, double) { return Plant{27.0, 30.0}; });
+    r.run(4, [](int cap, double) { return cap == 60 ? Plant{27, 30} : Plant{59, 8}; });
     EXPECT(r.governor.fps() < 60);
     const size_t n = r.changes.size();
-    r.run(2, [](int, double) { return Plant{59.0, 8.0}; });
+    r.run(1, [](int, double) { return Plant{59.0, 8.0}; });
     r.run(2.5, [](int, double) { return Plant{0.0, 0.0}; });
     r.run(1.2, [](int, double) { return Plant{59.0, 8.0}; });
-    EXPECT(r.changes.size() == n);  // 2 s + 1.2 s of headroom, never 3 s in a row
+    EXPECT(r.changes.size() == n);  // The hold cannot span a dropout.
     r.run(4, [](int, double) { return Plant{59.0, 8.0}; });
     EXPECT(r.changes.size() == n + 1);
   }
