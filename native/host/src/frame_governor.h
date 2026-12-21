@@ -116,7 +116,9 @@ class Governor {
         continue;
       }
       const Timing t = measure(s);
-      if (now - s.last > (std::max)(200.0, 2000.0 / t.hz)) {
+      // A stalled stream still fills most of the rolling window. Require a result within two
+      // expected periods, allowing 50 ms for jitter on faster providers.
+      if (now - s.last > (std::max)(50.0, 2000.0 / t.hz)) {
         s.slowSince = -1;
         warming = true;
         continue;

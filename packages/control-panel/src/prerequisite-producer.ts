@@ -230,7 +230,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // This does not change prerequisite consumers, setup resources, dependency pins, build recipes or admission checks.
 // The managed host reads pacing commands only from its launch pipe, not from prerequisite documents.
 // Governor measurements, status fields and native tests do not alter setup resources, recipes or admission checks.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'fbafab748fd57ab6ac69a5694c9a048b879f21fa39e46e0ceb35013778a3934d';
+export const REVIEWED_PREREQUISITE_PRODUCER = 'e2996469520da210e2eb5bb874e15ea833e46228f0ef3fd2886e429912c80e99';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
