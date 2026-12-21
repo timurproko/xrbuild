@@ -184,6 +184,34 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
+// A hosted publication test read Restart hidden on /design: the page remounted its navigation when discovery answered,
+// which replaced the status bar with one that had not yet read /api/panel.
+test('Design keeps its status bar and Restart when navigation discovery answers late', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  const freshness=f.panel.panel.panelFreshness();
+  t.mock.method(f.panel.panel,'panelFreshness',()=>({...freshness,outdated:true,newestSource:'packages/control-panel/src/panel.ts'}));
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top){
+      const held=new Promise(resolve=>{window.__releaseNavigation=resolve;}),original=window.fetch;
+      window.fetch=function(input,init){return String(input)==='/api/navigation'?held.then(()=>original.call(this,input,init)):original.call(this,input,init);};
+    }`});
+    const restart=`document.querySelector('[data-status-item="restart"]')`;
+    await navigate(`${f.url}design`,`${frameReady}&&${restart}&&!${restart}.hidden`);
+    const after=await evaluate(`new Promise(resolve=>{
+      const bar=document.querySelector('.xrb-status-bar'),menu=document.querySelector('#panel-menu'),item=menu.querySelector('[data-navigation]');
+      const observer=new MutationObserver(()=>{
+        if(item.isConnected)return;
+        observer.disconnect();
+        const now=${restart};
+        resolve({sameBar:document.querySelector('.xrb-status-bar')===bar,restartHidden:!now||now.hidden});
+      });
+      observer.observe(menu,{childList:true,subtree:true});
+      window.__releaseNavigation();
+    })`);
+    assert.deepEqual(after,{sameBar:true,restartHidden:false});
+  });
+});
+
 test('Design Main collects shared primitives with interactive local-only examples', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{

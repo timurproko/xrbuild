@@ -142,7 +142,10 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
     assert.ok(await gone(orphan), `orphaned sandbox is collected after readiness\n${output}`);
     assert.ok(await gone(legacyBackup), 'an older, receipted backup expires at this successful start');
     assert.ok(await fs.lstat(path.join(unknown, 'workspace')).then(() => true), 'an unattributable group stays');
-    assert.match(output, /unknown-0000000c has no recorded owning checkout/);
+    // The maintenance pass logs this notice after it removes the orphan, so the removal can be visible first.
+    const notice = /unknown-0000000c has no recorded owning checkout/;
+    for (let i = 0; i < 100 && !notice.test(output); i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.match(output, notice);
     assert.equal(JSON.parse(await fs.readFile(path.join(generation, 'snapshot.json'), 'utf8')).worktree, await fs.realpath(f.core), 'the launch recorded its owner');
   } finally {
     try {

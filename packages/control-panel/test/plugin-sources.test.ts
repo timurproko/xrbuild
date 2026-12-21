@@ -146,25 +146,29 @@ test('failed new-source factories are unavailable rather than silently retaining
 
 test('automatic discovery refreshes idle preference changes, defers busy work and blocks changed module code until restart', async t => {
   const f = await fixture(t); f.panel.discoveryMaxAgeMs = 0;
-  await f.plugins();
+  // The list answers provisionally after a short grace period while the scan it started may still be replacing
+  // services, which takes longer on a loaded runner. afterDiscovery waits for that scan without starting one of its
+  // own, so the list read stays the only trigger of discovery here.
+  const discover = async () => { await f.plugins(); await f.panel.readPluginServices({ afterDiscovery: true }); };
+  await discover();
   const change = async (origin: string) => {
     const file = path.join(f.workspace, 'xrb-plugins.json'), prefs = JSON.parse(await fs.readFile(file, 'utf8'));
     prefs.origins = { shared: origin }; await fs.writeFile(file, JSON.stringify(prefs));
   };
-  await change('bundled'); await f.plugins();
-  assert.equal(f.panel.publishers.found[0].plugin!.key, 'bundled:shared');
+  await change('bundled'); await discover();
+  assert.equal(f.panel.publishers.found[0]?.plugin?.key, 'bundled:shared');
   const completion = deferred();
   const job = f.panel.jobs.start('web-build', null, 'active work', () => completion.promise);
   try {
-    await change('workspace'); await f.plugins();
-    assert.equal(f.panel.pluginServiceStatus().pending, true); assert.equal(f.panel.publishers.found[0].plugin!.key, 'bundled:shared');
+    await change('workspace'); await discover();
+    assert.equal(f.panel.pluginServiceStatus().pending, true); assert.equal(f.panel.publishers.found[0]?.plugin?.key, 'bundled:shared');
     await assert.rejects(f.panel.publish({} as any), /discovery changed/);
   } finally { completion.resolve(); await f.panel.jobs.wait(job); }
-  assert.equal(job.state, 'done'); await f.plugins();
-  assert.equal(f.panel.pluginServiceStatus().pending, false); assert.equal(f.panel.publishers.found[0].plugin!.key, 'workspace:shared');
+  assert.equal(job.state, 'done'); await discover();
+  assert.equal(f.panel.pluginServiceStatus().pending, false); assert.equal(f.panel.publishers.found[0]?.plugin?.key, 'workspace:shared');
   const module = path.join(f.workspace, 'plugins/shared/services.mjs');
   await fs.writeFile(module, (await fs.readFile(module, 'utf8')).replaceAll("label:'Workspace'", "label:'Updated after restart'"));
-  await f.plugins();
+  await discover();
   assert.equal(f.panel.publishers.found.length, 0); assert.match(f.panel.pluginServiceStatus().problem!, /restart/);
   await assert.rejects(f.panel.publish({} as any), /restart/i);
   const script = `import {discoverPublishers} from ${JSON.stringify(import.meta.resolve('../src/publishers.ts'))}; const result=await discoverPublishers(process.argv[1],process.argv[2]); console.log(result.found[0]?.publisher.label);`;

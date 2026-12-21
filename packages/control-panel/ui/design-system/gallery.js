@@ -76,26 +76,21 @@ window.addEventListener('message', async event => {
   finally { port.close(); }
 });
 const designLink = {id: 'design-system', label: 'Design', url: new URL('/design', origin).href};
-let disposeNavigation;
 // A standalone preview returns to the real panel for maintenance; never issue cross-origin mutations.
 document.querySelector('#panel-menu').addEventListener('click', event => {
   const action = event.target.closest('[data-navigation]')?.dataset.navigation;
   if (origin !== location.origin && ['restart', 'rebuild', 'rebuild-all', 'update'].includes(action)) event.stopImmediatePropagation();
 }, {capture:true});
-function mountNavigation(tools=[]) {
-  disposeNavigation?.();
-  disposeNavigation = mountToolNavigation(document.querySelector('#panel-menu-button'), document.querySelector('#panel-menu'), {
-    origin, current: 'design-system', discover: false,
-    tools: [...tools.filter(tool => tool.id !== 'design-system'), designLink],
-  });
-}
-mountNavigation();
+const designTools = (tools=[]) => [...tools.filter(tool => tool.id !== 'design-system'), designLink];
+const navigation = mountToolNavigation(document.querySelector('#panel-menu-button'), document.querySelector('#panel-menu'), {
+  origin, current: 'design-system', discover: false, tools: designTools(),
+});
 // Discovery is read-only; explicit shell menu actions use real shared maintenance handlers.
 // Case documents keep connect-src 'none' and mock every API operation.
 void fetch('/api/navigation', {cache:'no-store'}).then(async response => {
   if (!response.ok) return;
   const data = await response.json();
-  if (Array.isArray(data.tools)) mountNavigation(data.tools);
+  if (Array.isArray(data.tools)) navigation.setTools(designTools(data.tools));
 }).catch(() => { /* Keep basic app navigation available if discovery is unavailable. */ });
 const identity = () => setPageIdentity('Design', '🎨', getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim());
 identity();window.addEventListener('xrb-theme-change', identity);

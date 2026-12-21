@@ -183,6 +183,10 @@ jobs:
         env:
           XRB_TEST_CONTROL_PANEL_STAGED_CHROME: '1'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
+          # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and
+          # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
+          # job, so Chrome's first page or module requests waited past the tests' limits.
+          XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
       - name: Maintenance status in Chrome
         if: matrix.shard == 1 && env.XRB_TEST_BROWSER == ''
         shell: pwsh

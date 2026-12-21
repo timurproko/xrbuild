@@ -27,7 +27,9 @@ test('Render lists Off before Auto without changing the selected value', { skip:
     await until(`${button('antialias')}?.textContent.trim() === 'Off'`, 'the app’s configured Anti-aliasing value is displayed');
     const open = async (field: string) => {
       await evaluate(`${button(field)}.click()`);
-      assert.equal(await evaluate(`${button(field)}.getAttribute('aria-expanded')`), 'true');
+      // A late read can redraw Settings between the click and this read. The redraw makes a new button that says
+      // aria-expanded false, and the open list rebinds to it on the next frame. Wait for that instead of reading at once.
+      await until(`${button(field)}?.getAttribute('aria-expanded') === 'true' && !!document.querySelector('.dropdown-list')`, `the ${field} list opens`);
       return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(option => option.textContent.trim())`);
     };
     assert.deepEqual(await open('antialias'), ['Off', 'Auto', 'MSAA 2x', 'MSAA 4x', 'MSAA 8x', 'FXAA', 'SMAA']);
