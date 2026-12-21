@@ -2,6 +2,7 @@
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
 import { ago, gb, num } from './panel-format.js';
+import { ApiError } from './panel-api-error.js';
 import { panelStore } from './react/panel-store.ts';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
@@ -70,23 +71,6 @@ const initialNavigationRequest = requestedNavigation(location.href);
 const state = panelStore.initialize(initialNavigationRequest);
 
 // ---- API ----------------------------------------------------------------------------------
-
-/** Setting names as the panel labels them, for one-line save errors. */
-const FIELD_LABELS = { display: 'Display', inputs: 'Input', input: 'Input', platform: 'Platform', handPreset: 'Hands preset', name: 'Name', description: 'Description', icon: 'Icon', iconColor: 'Icon colour', iconShape: 'Icon shape', target: 'Platform', fullscreen: 'Fullscreen' };
-/** The first rejected setting as one short sentence: "Display must be a provider name (…)". */
-function fieldErrorSentence(fields) {
-  const first = Array.isArray(fields) ? fields.find(f => f && typeof f.field === 'string' && typeof f.message === 'string') : null;
-  if (!first) return null;
-  const label = FIELD_LABELS[first.field] ?? FIELD_LABELS[first.field.split('.')[0]] ?? first.field;
-  return first.message.startsWith(`${first.field} `) ? `${label} ${first.message.slice(first.field.length + 1)}` : `${label}: ${first.message}`;
-}
-class ApiError extends Error {
-  constructor(status, data) {
-    super(fieldErrorSentence(data?.fields) ?? data?.error ?? `HTTP ${status}`);
-    this.status = status;
-    this.data = data;
-  }
-}
 
 // Restart, Rebuild and Update along the bottom. This page pushes its live states and runs its own actions, so their
 // jobs appear in Jobs here; the bar also refreshes itself from the status routes.
