@@ -170,15 +170,6 @@ jobs:
       - run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
-      - name: Verify the declared Hands controls in hosted Chrome
-        if: github.event_name == 'pull_request' && matrix.shard == 1
-        shell: pwsh
-        working-directory: packages/control-panel
-        run: |
-          $env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-          if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for the Hands controls check' }
-          $cases = '^(post-processing declared controls|arbitrary declaration defaults|a missing prerequisite)'
-          node ../../tools/test-runner/run.mjs -- --test-concurrency=2 "--test-name-pattern=$cases" test/hand-postprocessing-controls-browser.test.ts
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
