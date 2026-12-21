@@ -1524,7 +1524,7 @@ const runOverrides = (p) => {
   return projectRunning(p) && held && held.startedMs === state.run?.startedMs ? held.values : null;
 };
 /** Live UI Kit edits of each project's current run, so overlapping requests settle per field (see live-component-edits.js). */
-const liveEdits = new Map();
+const liveEdits = state.liveEdits;
 function liveEditsOf(p, kind = 'componentSettings') {
   const startedMs = state.run.startedMs, key = `${kind}:${p.id}`;
   let held = liveEdits.get(key);
@@ -3746,7 +3746,7 @@ function renderSwitchModels(rp) {
  * card's tabs, always present. `p` is the app on the tab shown, whose run lock applies; `rp` is the app as the Run tab
  * shows it.
  */
-const settingsView = { p: null, rp: null, hands: [], handsKey: '' };
+const settingsView = state.settingsView;
 const settingsActions = {
   animateHeights: (render) => animateDetailHeights(render),
   presetsSlot,
@@ -3917,7 +3917,7 @@ function vscodeLink(workspaceRelative) {
 // ---- the workflow card: the Run, Publish and Build tabs (react/workflow-card.tsx draws it) ----
 
 /** The app the card is drawn for, read by the card's handlers when they run: the card stays mounted between redraws. */
-const workflowCtx = { p: null, rp: null, surface: 'display' };
+const workflowCtx = state.workflowCtx;
 /** The element React draws the workflow card into (it adds no box of its own), the first child of #detail. */
 let workflowHost = null;
 /** The Run form's general error line as showFieldErrors last worked it out; a redraw from the state starts over. */
@@ -4930,7 +4930,7 @@ ${folder}/${file}`;
 
 // ---- icon studio --------------------------------------------------------------------------
 
-const studio = { project: null, frameOrigin: location.origin, helloTimer: 0, nextId: 1, pending: new Map(), paused: false };
+const studio = state.studio;
 
 /** Pause / play the app preview; the app holds its animation frames while paused. */
 function studioPause(paused) {
