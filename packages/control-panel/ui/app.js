@@ -22,6 +22,7 @@ import { headerRateText } from './header-rates.js';
 import { showHeaderRates } from './react/header-rates.tsx';
 import { mountRunDock } from './react/run-dock.tsx';
 import { mountAskDialog } from './react/ask-dialog.tsx';
+import { runAsk } from './ask-dialog-controller.js';
 import { mountIconStudioDialog } from './react/icon-studio-dialog.tsx';
 import { mountJobProgressDialog } from './react/job-progress-dialog.tsx';
 import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, showProjectTools } from './react/page-menus.tsx';
@@ -347,57 +348,11 @@ function ask({ title, message = '', address = '', input = null, link = null, ok 
   okBtn.type = danger ? 'button' : 'submit';
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (callback, value) => {
-      if (settled) return;
-      settled = true;
-      dlg.removeEventListener('close', onClose);
-      dlg.removeEventListener('cancel', onCancel);
-      okBtn.onclick = null;
-      inputElement.oninput = null;
-      closeButton.onclick = null;
-      $('#ask-cancel').onclick = null;
-      if (dlg.open) dlg.close();
-      callback(value);
-    };
-    const done = (value) => finish(resolve, value);
-    const fail = (error) => finish(reject, error);
-    // The previous dialog's close event is dispatched later; while this one is open it is not ours to act on.
-    const onClose = () => { if (!dlg.open) done(null); };
-    // While a confirmed action runs (validate), the dialog cannot be cancelled: the action is already under way.
-    let busy = false;
-    const onCancel = (event) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); };
-    dlg.addEventListener('close', onClose);
-    dlg.addEventListener('cancel', onCancel);
-    okBtn.onclick = async (ev) => {
-      ev.preventDefault();
-      const value = input ? inputElement.value.trim() : true;
-      if (!validate) return done(value);
-      okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
-      // A slow action shows its progress on the button at once, so the dialog never looks stuck.
-      if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); }
-      try {
-        const error = await validate(value);
-        if (error) {
-          showInputError(error);
-          inputElement.focus();
-          return;
-        }
-        done(value);
-      } catch (error) {
-        fail(error);
-      } finally {
-        okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
-        okBtn.textContent = ok; okBtn.removeAttribute('aria-busy');
-      }
-    };
-    $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
-    closeButton.onclick = (event) => { event.preventDefault(); done(null); };
-    // Over another open dialog (the job's progress), this one covers it: nothing behind shows through.
-    dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
-    dlg.showModal();
-    (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus();
+  return runAsk($, { dlg, closeButton, inputElement, okBtn, showInputError, input, validate,
+    onBusy: () => { if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); } },
+    onIdle: () => { okBtn.textContent = ok; okBtn.removeAttribute('aria-busy'); },
+    onCancel: (event, busy) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); },
+    onFocus: () => (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus(),
   });
 }
 
