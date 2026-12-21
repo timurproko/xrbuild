@@ -19,7 +19,13 @@ async function fixture(t: TestContext) {
   panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake metadata only' }], error: null, rejected: [] });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   const base = `http://127.0.0.1:${port}`;
-  const get = () => fetch(base + '/api/hands').then(r => r.json());
+  const get = async (presetId?: string) => {
+    const url = new URL('/api/hands', base);
+    if (presetId) url.searchParams.set('presetId', presetId);
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
   const apply = async (x: number) => { const current = await get(); return fetch(base + '/api/hands/apply', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: current.revision, profile: { offsetMm: { x } } }) }); };
   return { core, workspace, panel, app, base, state, get, apply, close: async () => { await app.close(); } };
 }
@@ -36,27 +42,89 @@ class AckSocket {
   close() {}
 }
 
-test('own notifications before/after autosave preserve quiet success and failed-delivery retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  for (const ordering of ['before', 'after']) for (const delivery of ['failed', 'applied', 'old-native-bundle']) await t.test(`${ordering} response, ${delivery} delivery`, async t => {
+// Control which real signal reaches the editor first even if Chrome or the panel is delayed.
+function orderOwnNotification(ordering: 'before' | 'after') {
+  return `(() => {
+    const before = ${ordering === 'before'};
+    const notice = Promise.withResolvers();
+    const audit = window.ownChange = { connected: () => false, revision: null };
+    window.EventSource = class extends EventSource {
+      addEventListener(type, listener, options) {
+        if (type !== 'hands-changed') return super.addEventListener(type, listener, options);
+        audit.connected = () => this.readyState === EventSource.OPEN;
+        return super.addEventListener(type, event => {
+          if (audit.revision) return listener(event);
+          const dispatch = () => {
+            audit.revision = JSON.parse(event.data).revision;
+            audit.saving = document.querySelector('#hands-adjustments-root').dataset.saving;
+            listener(event);
+            notice.resolve();
+          };
+          if (before) dispatch(); else audit.release = dispatch;
+        }, options);
+      }
+    };
+    if (before) {
+      const fetchResponse = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await fetchResponse(...args);
+        if (args[0] === '/api/hands/apply' && response.ok) await notice.promise;
+        return response;
+      };
+    }
+  })()`;
+}
+
+// Hands' Honest Apply contract: an own notification cannot turn a runtime save into a conflict or hide a delivery failure.
+for (const ordering of ['before', 'after'] as const) for (const delivery of ['failed', 'applied', 'old-native-bundle'] as const) {
+  test(`Hands own notification ${ordering} the save response with ${delivery} runtime delivery`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
     const f = await fixture(t);
-    f.panel.liveHands = new LiveHands(handProfile(), f.state.revision); f.panel.nativeHandPolicy = 'native'; f.panel.runner.s.phase = 'running';
-    class NoAckSocket extends AckSocket { send(_data: ArrayBuffer) {} }
-    f.panel.nativeHandSocket = delivery === 'old-native-bundle' ? NoAckSocket : AckSocket; f.panel.runner.s.channelUrl = delivery === 'failed' ? null : 'ws://fixture/?token=owned';
     try {
+      const live = new LiveHands(f.state.profile, f.state.revision);
+      // The app starts with its launch profile applied; only the delivery of later edits varies.
+      const { runId, sequence, revision } = live.envelope;
+      live.acknowledge({ runId, sequence, revision });
+      class NoAckSocket extends AckSocket { override send() {} }
+      f.panel.activeHandSource = f.state.provider;
+      f.panel.nativeHandPolicy = 'native';
+      f.panel.nativeHandSocket = delivery === 'old-native-bundle' ? NoAckSocket : AckSocket;
+      f.panel.setLiveHands(live, undefined, { projectId: 'example', projectName: 'Example app', presetId: 'default', presetName: 'Default' });
+      Object.assign(f.panel.runner.s, { phase: 'running', projectId: 'example', handPresetId: 'default', channelUrl: delivery === 'failed' ? null : 'ws://fixture/' });
+      const { presetId } = await fetch(f.base + '/api/hands/runtime').then(r => r.json());
+      assert.equal(presetId, `run:${live.envelope.runId}`, 'the editor targets the managed run, not the idle profile');
       await withBrowser(async ({ send, navigate, evaluate }) => {
-        await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.ownNotices=0;const ES=window.EventSource;window.EventSource=class extends ES{addEventListener(type,listener,options){return super.addEventListener(type,type==='hands-changed'?e=>setTimeout(()=>{listener(e);window.ownNotices++;},300):listener,options)}};${ordering === 'before' ? `const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(args[0]==='/api/hands/apply')await new Promise(resolve=>setTimeout(resolve,650));return r;};` : ''}` });
-        await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
-        await evaluate(commitX(25)); await until(evaluate, `window.ownNotices>0 && (${settled})`);
-        assert.equal((await f.get()).profile.offsetMm.x, 25);
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: orderOwnNotification(ordering) });
+        await navigate(f.base + '/hands/', `document.body?.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
+        await until(evaluate, 'window.ownChange.connected()');
+        await evaluate(commitX(25));
+        await until(evaluate, settled);
+        if (ordering === 'after') {
+          await until(evaluate, '!!window.ownChange.release');
+          await evaluate('window.ownChange.release()');
+        }
+        const current = await f.get(presetId);
+        const actualDelivery = delivery === 'applied' ? 'applied' : 'failed';
+        assert.deepEqual(await evaluate('({ revision: ownChange.revision, saving: ownChange.saving })'),
+          { revision: current.revision, saving: String(ordering === 'before') }, 'the notification belongs to this edit and arrived in the intended order');
+        assert.equal(current.profile.offsetMm.x, 25);
+        assert.equal(current.deliveryState, actualDelivery);
         assert.equal(await evaluate(`!!document.querySelector('[data-action="apply"],[data-action="reload"]')`), false);
-        assert.equal(await evaluate(`document.querySelector('[data-recovery]').hidden`), delivery === 'applied');
-        if (delivery !== 'applied') assert.match(await evaluate(`document.querySelector('[data-status]').textContent`), /Couldn't apply.*Retry/);
-        await evaluate(commitX(26)); await until(evaluate, settled);
-        assert.equal((await f.get()).profile.offsetMm.x, 26, 'a new commit never needs Reload after an own notification');
+        const toast = '[data-toast-id="hands-adjustments-save"]:not([data-leaving])';
+        const message = await evaluate(`document.querySelector('${toast} .xrb-toast-text')?.textContent ?? ''`);
+        if (delivery === 'applied') assert.equal(message, '');
+        else {
+          assert.match(message, /Couldn't apply to the running app/);
+          assert.equal(await evaluate(`document.querySelector('${toast} .xrb-toast-actions button')?.textContent`), 'Retry');
+        }
+        await evaluate(commitX(26));
+        await until(evaluate, settled);
+        assert.equal((await f.get(presetId)).profile.offsetMm.x, 26, 'a new commit never needs Reload after an own notification');
+        assert.equal((await readHandsState(f.core, f.workspace)).revision, f.state.revision, 'runtime saves leave the idle preset unchanged');
+        t.diagnostic(`Hands settled at 25 mm then 26 mm; runtime delivery ${actualDelivery}; ${message || 'no notification'}; idle preset unchanged`);
       });
     } finally { await f.close(); }
   });
-});
+}
 
 test('browser delivery without a consumer times out, matches late ACK and retires deadlines', { timeout: 15000 }, async t => {
   const f = await fixture(t), session = 'browser-session-12345678', token = 'browser-token-1234567890';
