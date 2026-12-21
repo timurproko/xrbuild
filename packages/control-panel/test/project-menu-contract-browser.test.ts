@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 
 test('project row menu exposes Rebuild and opens Favicon as a submenu', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const fixture = await componentSettingsFixture(t, { launcher: { scripts: { build: 'build' } } });
+  const broken = path.join(fixture.workspace, 'projects/unsorted/broken');
+  await fs.mkdir(broken, { recursive: true });
+  await fs.writeFile(path.join(broken, 'app.json'), '{');
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
@@ -33,5 +38,9 @@ test('project row menu exposes Rebuild and opens Favicon as a submenu', { skip: 
     await evaluate(`document.querySelector('button.proj[data-id="plain"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await until(`!document.querySelector('#ctx-menu').hidden && document.querySelector('#ctx-menu').dataset.project === 'plain'`);
     assert.equal(await evaluate(`document.querySelector('#ctx-menu [data-act="rebuild-app"]').hidden`), true, 'a project without a build script offers no Rebuild');
+    await until(`!!document.querySelector('button.proj[data-id="broken"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="broken"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await until(`!document.querySelector('#ctx-menu').hidden && document.querySelector('#ctx-menu').dataset.project === 'broken'`);
+    assert.deepEqual(await evaluate(`['favicon', 'rebuild-app'].map(action => document.querySelector('#ctx-menu [data-act="' + action + '"]').hidden)`), [true, true], 'a broken manifest offers neither Favicon nor Rebuild');
   });
 });
