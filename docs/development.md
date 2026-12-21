@@ -238,6 +238,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
+  Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
+  slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
   A shard fails before running tests if Chrome is missing. The shard test step temporarily skips
   `packages/control-panel/test/sidebar-sections-browser.test.ts`. This file still runs in other Chrome sessions
   when `XRB_TEST_BROWSER` is set and `XRB_TEST_CONTROL_PANEL_STAGED_CHROME` is unset. All four shard jobs remain
