@@ -641,6 +641,7 @@ int main() {
       std::lock_guard<std::mutex> g(pageMutex);
       pageReport = r;
       lastPageFrameMs = channel::hostTimeMs();
+      governor.page(lastPageFrameMs.load(), r.fps);
     };
     chan.onDebugWatch = [&](const std::vector<std::string>&) {
       updateCameraStream();
@@ -850,7 +851,8 @@ int main() {
       const std::string name = sel.inputs[i];
       auto source = std::make_unique<providers::Sink>(sink);
       const auto sourceId = static_cast<uint32_t>(i);
-      auto live = [&, i, sourceId](const XrbHandFrame& frame, double, uint32_t publication = 0) {
+      auto live = [&, i, sourceId, governorOn](const XrbHandFrame& frame, double now, uint32_t publication = 0) {
+        if (governorOn) governor.publication(sourceId, now, frame.capture_time_ms, frame.tracking_hz);
         // The SDK keeps hands from different messages until they time out. Give each provider's
         // local hand IDs a stable, process-wide ID so two plugins can both track hand 0.
         std::vector<XrbHand> hands;
@@ -896,7 +898,8 @@ int main() {
           if (timeline && timeline->active()) handtimeline::providerTiming(timeline->buffer(), sourceId, event);
         };
       }
-      source->inputStatus = [&, i, name](int state, float hz, const std::string& text) {
+      source->inputStatus = [&, i, name, sourceId](int state, float hz, const std::string& text) {
+        governor.running(sourceId, state == XRB_INPUT_RUNNING);
         int overall = XRB_INPUT_FAILED;
         {
           std::lock_guard<std::mutex> lock(inputMutex);

@@ -1,13 +1,4 @@
 #pragma once
-// Input-first page frame-rate governor. A camera tracker and the page share one GPU: when the page
-// renders at 60 fps with little GPU time to spare, every inference queues behind render frames and tracking
-// falls (measured: the same 10 ms render gave 31 Hz tracking at 60 fps and 59 Hz at 30 fps). The governor
-// trades page frames for tracking: it steps the page's windowless frame rate down a ladder while tracking
-// stays slow, and back up one level at a time when the tracker has headroom. The presenter is not involved:
-// it keeps presenting every vsync with current eye poses.
-//
-// Inputs are each tracker's per-frame inference durations (hand_timing_v1). Pure logic with injected time,
-// so tests drive it with recorded traces. inference() may be called from any thread; tick() from one.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -15,128 +6,258 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace framegov {
 
 inline constexpr int kLadder[] = {60, 45, 30, 20};
 inline constexpr int kLevels = (int)(sizeof(kLadder) / sizeof(kLadder[0]));
-
-struct Config {
-  double minHz = 55;                // tracking below this is slow
-  double minLiveCount = 2;          // fewer completions in a second: a stalled or absent tracker, not a slow one
-  double busyFraction = 0.5;        // slow tracking counts only while inference fills this share of each second
-  double slowMs = 1000;             // slow for this long before a step down
-  double settleMs = 1500;           // after a change the one-second rate window still holds the old rate
-  double headroomMs = 3000;         // headroom for this long before a step up
-  double headroomInferenceMs = 10;  // mean inference time that predicts the higher level will hold (idle GPU: 6-8 ms)
-  double idleRestoreMs = 3000;      // no inference results this long: the tracker is gone, restore the top rate
-  double flapWindowMs = 15000;      // a step down this soon after a step up doubles the next hold
-  double maxHeadroomMs = 48000;
-  double calmMs = 60000;            // this long without a change forgets the doubled hold
-};
+inline constexpr double kGreenHz = 45;
 
 struct Change {
   int fromFps = 0, toFps = 0;
-  std::string text;  // for the log and the Debug Session card
+  std::string text;
 };
 
+// The page, input providers and host loop have different clocks of work. All timestamps below
+// are on the host's monotonic millisecond clock, including the raw sensor arrival timestamp.
 class Governor {
- public:
-  explicit Governor(Config config = {}) : cfg_(config), hold_(config.headroomMs) {}
+  struct Event { double at, value; };
+  struct Source {
+    bool running = false;
+    std::deque<Event> inference, publications;
+    double first = -1, last = -1, slowSince = -1, reportedHz = 0;
+  };
+  struct Timing {
+    double hz, busy, gap95, age95;
+    bool pressure() const { return hz < kGreenHz && busy >= 0.5; }
+  };
+  using Window = std::map<uint32_t, Timing>;
+  struct Trial {
+    int previous;
+    uint32_t source;
+    double start, pageFps;
+    Window baseline;
+  };
 
-  // One finished inference of input `source`. Each input has its own rate and inference window, so one
-  // healthy tracker never hides another's slowdown.
-  void inference(uint32_t source, double nowMs, double durationMs) {
-    if (!std::isfinite(durationMs) || durationMs < 0) return;
-    std::lock_guard<std::mutex> lock(mutex_);
-    Source& s = sources_[source];
-    if (s.events.empty() && (s.lastEventMs < 0 || nowMs - s.lastEventMs > cfg_.idleRestoreMs)) s.seenSince = nowMs;
-    s.events.push_back({nowMs, durationMs});
-    s.lastEventMs = nowMs;
-    anyEvent_ = true;
+ public:
+  void running(uint32_t id, bool value) {
+    std::lock_guard lock(mutex_);
+    auto& s = sources_[id];
+    if (!value) s = {};
+    s.running = value;
   }
 
-  // Called every host loop turn. True when the page rate should change to out->toFps.
-  bool tick(double nowMs, Change* out) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!anyEvent_) return false;
-    bool live = false, slow = false, headroom = true, judged = false;
-    double slowRate = 0, slowMean = 0;
-    uint32_t slowSource = 0;
+  void page(double now, double fps) {
+    std::lock_guard lock(mutex_);
+    page_ = {now, std::isfinite(fps) && fps > 0 ? fps : 0};
+  }
+
+  void publication(uint32_t id, double now, double capture, double hz) {
+    std::lock_guard lock(mutex_);
+    auto& s = sources_[id];
+    if (!s.running) return;
+    s.reportedHz = hz;
+    append(s.publications, now, capture > 0 && capture <= now ? now - capture : -1);
+  }
+
+  void inference(uint32_t id, double now, double duration) {
+    if (!std::isfinite(duration) || duration < 0) return;
+    std::lock_guard lock(mutex_);
+    auto& s = sources_[id];
+    if (!s.running) return;
+    if (s.last < 0 || now - s.last >= 1000) {
+      s.first = now;
+      s.slowSince = -1;
+    }
+    append(s.inference, now, duration);
+    s.last = now;
+  }
+
+  bool tick(double now, Change* out) {
+    std::lock_guard lock(mutex_);
+    if (now < nextSample_) return false;
+    nextSample_ = now + 200;
+    Window current;
+    bool live = false, warming = false;
+    std::optional<uint32_t> slow;
     for (auto& [id, s] : sources_) {
-      while (!s.events.empty() && s.events.front().at <= nowMs - 1000) s.events.pop_front();
-      if (nowMs - s.lastEventMs > cfg_.idleRestoreMs) { s.slowSince = -1; continue; }
+      if (s.last < 0 || now - s.last >= 3000) continue;
       live = true;
-      if (s.events.empty() || nowMs - s.seenSince < 1000) continue;  // the one-second window is not full yet
-      const double rate = (double)s.events.size();
-      double sum = 0;
-      for (const auto& e : s.events) sum += e.ms;
-      const double mean = sum / s.events.size(), busy = rate * mean / 1000.0;
-      // Completions that keep arriving with inference filling the second are a slow tracker, however few there
-      // are; a stall or an idle tracker leaves the second mostly empty.
-      const bool isSlow = rate < cfg_.minHz && rate >= cfg_.minLiveCount && busy >= cfg_.busyFraction;
-      // The rate window still holds the old page rate during the settle, so it cannot start the slow hold.
-      s.slowSince = isSlow && nowMs >= settleUntil_ ? (s.slowSince < 0 ? nowMs : s.slowSince) : -1;
-      judged = true;
-      if (isSlow && nowMs - s.slowSince >= cfg_.slowMs && (!slow || rate < slowRate)) slow = true, slowRate = rate, slowMean = mean, slowSource = id;
-      // Short inference means the GPU is not what limits tracking: a 30 fps camera is at 30 Hz with headroom.
-      if (mean > cfg_.headroomInferenceMs || isSlow) headroom = false;
+      trim(s.inference, now);
+      trim(s.publications, now);
+      if (now - s.first < 1000 || s.inference.size() < 2) {
+        s.slowSince = -1;
+        warming = true;
+        continue;
+      }
+      const Timing t = measure(s);
+      if (now - s.last > (std::max)(200.0, 2000.0 / t.hz)) {
+        s.slowSince = -1;
+        warming = true;
+        continue;
+      }
+      current.emplace(id, t);
+      if (!t.pressure() || now < settleUntil_) s.slowSince = -1;
+      else if (s.slowSince < 0) s.slowSince = now;
+      else if (now - s.slowSince >= 1000 && (!slow || t.hz < current.at(*slow).hz)) slow = id;
     }
     if (!live) {
-      headSince_ = -1;
-      return level_ == 0 ? false : change(nowMs, 0, "tracker idle", 0, 0, -1, out);
+      trial_.reset();
+      resetRetries();
+      nextLower_ = 1;
+      return level_ != 0 && change(now, 0, "tracker idle", out);
     }
-    // A dropout leaves nothing to judge; headroom has to be continuous, so a resumed tracker starts a fresh hold.
-    if (!judged) headSince_ = -1;
-    if (nowMs < settleUntil_ || !judged) return false;
-    if (lastChangeMs_ >= 0 && nowMs - lastChangeMs_ >= cfg_.calmMs) hold_ = cfg_.headroomMs;
-    if (slow && level_ < kLevels - 1) {
-      if (lastUpMs_ >= 0 && nowMs - lastUpMs_ < cfg_.flapWindowMs) hold_ = (std::min)(hold_ * 2, cfg_.maxHeadroomMs);
-      return change(nowMs, level_ + 1, "tracking slow", slowRate, slowMean, sources_.size() > 1 ? (int)slowSource : -1, out);
+    if (trial_) return evaluate(now, current, out);
+    if (now < settleUntil_ || current.empty()) {
+      recoveredSince_ = -1;
+      return false;
     }
-    headSince_ = headroom && level_ > 0 ? (headSince_ < 0 ? nowMs : headSince_) : -1;
-    if (headSince_ >= 0 && nowMs - headSince_ >= hold_) {
-      lastUpMs_ = nowMs;
-      return change(nowMs, level_ - 1, "headroom", 0, 0, -1, out);
+    const bool recovered = !warming && std::none_of(current.begin(), current.end(), [](const auto& entry) { return entry.second.pressure(); });
+    if (!recovered) recoveredSince_ = -1;
+    else if (recoveredSince_ < 0) recoveredSince_ = now;
+    if (recovered && now - recoveredSince_ >= 2000) {
+      nextLower_ = level_ + 1;
+      retryLowerAt_ = 0;
+    }
+
+    if (slow && now >= retryLowerAt_ && freshPage(now)) {
+      // A limit above what the app already draws frees no render time. Skip it,
+      // and leave a page already at the bottom of the ladder alone.
+      int target = (std::max)(level_ + 1, nextLower_);
+      while (target < kLevels && page_.value < kLadder[target] + 1) ++target;
+      if (target < kLevels) {
+        trial_ = Trial{level_, *slow, now, page_.value, current};
+        char why[120];
+        std::snprintf(why, sizeof(why), "trial: tracking %.0f Hz, input %u, page %.1f fps", current.at(*slow).hz, *slow, page_.value);
+        return change(now, target, why, out);
+      }
+    }
+    // Even when green is unreachable, recheck whether a previously useful cap still helps.
+    if (level_ > 0 && !warming && now >= retryHigherAt_ &&
+        ((recovered && now - recoveredSince_ >= 2000) || now >= recheckAt_)) {
+      trial_ = Trial{level_, 0, now, page_.value, current};
+      return change(now, level_ - 1, "recovery trial", out);
     }
     return false;
   }
 
-  int fps() const { std::lock_guard<std::mutex> lock(mutex_); return kLadder[level_]; }
-  // The Debug Session card's governor line: the cap and the last change.
+  int fps() const { std::lock_guard lock(mutex_); return kLadder[level_]; }
   std::string describe() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    char head[32];
-    snprintf(head, sizeof(head), "%d fps", kLadder[level_]);
-    return lastText_.empty() ? std::string(head) + (!anyEvent_ ? ", no tracker" : ", steady") : std::string(head) + ", " + lastText_;
+    std::lock_guard lock(mutex_);
+    const bool seen = std::any_of(sources_.begin(), sources_.end(), [](const auto& entry) { return entry.second.last >= 0; });
+    return std::to_string(kLadder[level_]) + " fps, " + (lastText_.empty() ? (seen ? "steady" : "no tracker") : lastText_);
   }
 
  private:
-  struct Event { double at, ms; };
-  struct Source { std::deque<Event> events; double lastEventMs = -1, seenSince = 0, slowSince = -1; };
-  bool change(double nowMs, int level, const char* why, double rate, double mean, int source, Change* out) {
+  static void trim(std::deque<Event>& events, double now) {
+    while (!events.empty() && events.front().at <= now - 1000) events.pop_front();
+  }
+  static void append(std::deque<Event>& events, double now, double value) {
+    trim(events, now);
+    if (events.size() == 512) events.pop_front();  // Bound memory even if a provider floods callbacks between host ticks.
+    events.push_back({now, value});
+  }
+  static double p95(std::vector<double>& values) {
+    if (values.empty()) return -1;
+    const auto at = values.begin() + (values.size() * 95 - 1) / 100;
+    std::nth_element(values.begin(), at, values.end());
+    return *at;
+  }
+  static Timing measure(const Source& s) {
+    double busy = 0;
+    for (const auto& e : s.inference) busy += e.value;
+    std::vector<double> gaps, ages;
+    double previous = -1;
+    for (const auto& e : s.publications) {
+      if (previous >= 0) gaps.push_back(e.at - previous);
+      if (e.value >= 0) ages.push_back(e.value);
+      previous = e.at;
+    }
+    // A window edge can miss one completion. Do not cut against a fresh green provider reading.
+    double hz = static_cast<double>(s.inference.size());
+    if (!s.publications.empty() && std::isfinite(s.reportedHz) && s.reportedHz >= kGreenHz) hz = (std::max)(hz, s.reportedHz);
+    return {hz, busy / 1000, p95(gaps), p95(ages)};
+  }
+  static bool faster(double before, double after) {
+    return after >= 0 && before - after >= (std::max)(5.0, before * 0.2);
+  }
+  // Count a move into green or a gain beyond one window-edge result. At comparable
+  // rates, a shorter publication tail or fresher pose can also justify a reduction.
+  static bool better(const Timing& a, const Timing& b) {
+    if ((a.hz >= kGreenHz) != (b.hz >= kGreenHz)) return b.hz >= kGreenHz;
+    if (std::abs(a.hz - b.hz) >= 3) return b.hz > a.hz;
+    return faster(a.gap95, b.gap95) || faster(a.age95, b.age95);
+  }
+  bool freshPage(double now) const { return page_.value > 0 && now - page_.at <= 1250; }
+
+  bool evaluate(double now, const Window& current, Change* out) {
+    const Trial& test = *trial_;
+    const bool down = level_ > test.previous;
+    // Exclude the old limit from the one-second window. Page FPS refreshes once
+    // per second and is sent every half second, so it can lag behind the hands.
+    if (now - test.start < 1200) return false;
+    bool harmed = false, missing = false;
+    for (const auto& [id, before] : test.baseline) {
+      const auto it = current.find(id);
+      if (it == current.end()) { missing = true; continue; }
+      const auto& after = it->second;
+      if (after.hz < kGreenHz && better(after, before)) harmed = true;
+    }
+    const bool effective = freshPage(now) && page_.at >= test.start + 1000 && page_.value <= test.pageFps - 1;
+    if (down && !harmed && !effective && now - test.start < 2600) return false;
+    const int previous = test.previous;
+    if (down) {
+      const bool helped = !missing && !harmed && effective && better(test.baseline.at(test.source), current.at(test.source));
+      trial_.reset();
+      if (!helped) {
+        // An intermediate limit can be useless even when the next one helps.
+        // Restore the best observed limit between trials instead of walking blindly to 20.
+        nextLower_ = level_ + 1;
+        retryLowerAt_ = now + (nextLower_ == kLevels ? 30000 : 4000);
+        if (nextLower_ == kLevels) nextLower_ = previous + 1;
+        return change(now, previous, "no tracking benefit", out);
+      }
+      resetRetries();
+      recheckAt_ = now + 15000;
+    } else {
+      trial_.reset();
+      if (harmed) {
+        retryHigherAt_ = now + backoffMs_;
+        backoffMs_ = (std::min)(backoffMs_ * 2, 48000.0);
+        return change(now, previous, "tracking worsened", out);
+      }
+      resetRetries();
+      recheckAt_ = now + 15000;
+    }
+    return false;
+  }
+
+  void resetRetries() {
+    nextLower_ = level_ + 1;
+    retryLowerAt_ = retryHigherAt_ = 0;
+    backoffMs_ = 6000;
+  }
+  bool change(double now, int level, const char* reason, Change* out) {
     const int from = kLadder[level_];
     level_ = level;
-    lastChangeMs_ = nowMs;
-    settleUntil_ = nowMs + cfg_.settleMs;
-    headSince_ = -1;
+    settleUntil_ = now + 1000;
+    recoveredSince_ = -1;
     for (auto& entry : sources_) entry.second.slowSince = -1;
-    char text[200], who[24] = "";
-    if (source >= 0) snprintf(who, sizeof(who), ", input %d", source);
-    if (rate > 0) snprintf(text, sizeof(text), "%d -> %d fps (%s: tracking %.0f Hz, inference %.1f ms%s)", from, kLadder[level], why, rate, mean, who);
-    else snprintf(text, sizeof(text), "%d -> %d fps (%s)", from, kLadder[level], why);
-    lastText_ = text;
-    if (out) *out = {from, kLadder[level], text};
+    lastText_ = std::to_string(from) + " -> " + std::to_string(kLadder[level]) + " fps (" + reason + ")";
+    if (out) *out = {from, kLadder[level], lastText_};
     return true;
   }
 
-  Config cfg_;
   mutable std::mutex mutex_;
   std::map<uint32_t, Source> sources_;
-  bool anyEvent_ = false;
-  double settleUntil_ = 0, headSince_ = -1, lastUpMs_ = -1, lastChangeMs_ = -1, hold_;
-  int level_ = 0;
+  Event page_{-1, 0};
+  std::optional<Trial> trial_;
+  double nextSample_ = 0, settleUntil_ = 0, recoveredSince_ = -1;
+  double retryLowerAt_ = 0, retryHigherAt_ = 0, recheckAt_ = 0, backoffMs_ = 6000;
+  int level_ = 0, nextLower_ = 1;
   std::string lastText_;
 };
 

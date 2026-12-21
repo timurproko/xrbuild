@@ -1,8 +1,8 @@
 ## 1. Adaptive page pacing
 
-- [ ] 1.1 Feed current page cadence and per-provider timing and state to the governor.
-- [ ] 1.2 Compare lower limits and recovery probes with their baselines, restore ineffective cuts and back off failed retries.
-- [ ] 1.3 Update the native policy tests and document the new pacing behavior.
+- [x] 1.1 Feed current page cadence and per-provider timing and state to the governor.
+- [x] 1.2 Compare lower limits and recovery probes with their baselines, restore ineffective cuts and back off failed retries.
+- [x] 1.3 Update the native policy tests and document the new pacing behavior.
 
 ## 2. Live desktop override
 
