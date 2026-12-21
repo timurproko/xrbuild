@@ -401,6 +401,46 @@ test('Design system offers dependency cases on the normal page background with s
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
 });
 
+// The panel sizing request uses Updating's Cancel as the reference for standard actions, not compact controls.
+test('standard panel actions match Update Cancel without widening compact controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${f.url}design`, frameReady);
+    await evaluate(`(async () => {
+      const { rebuildProgressDialog } = await import('/rebuild-dialog.js');
+      window.progress = rebuildProgressDialog();
+      progress.show({ id: 1, kind: 'update', state: 'running', lines: [] });
+    })()`);
+    const width = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width`);
+    const cancel = await width('[data-xrb-rebuild-cancel]');
+    assert.equal(cancel, 96);
+    await evaluate('progress.close({ restart: false })');
+    for (const selector of ['#actions .primary', '#actions .danger', '#actions .ghost']) {
+      assert.equal(await width(selector), cancel, selector);
+    }
+    assert.ok(await width('#example-reveal') > cancel, 'a longer label grows beyond the minimum');
+    for (const selector of ['#actions .small', '#actions [aria-label="Open folder"]', '#example-tab-one', '.xrb-segmented > button']) {
+      assert.ok(await width(selector) < cancel, `${selector} retains its component size`);
+    }
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`(async () => {
+      const { showErrorDialog } = await import('/error-dialog.js');
+      const { updateFailureNotice } = await import('/rebuild-dialog.js');
+      showErrorDialog({ ...updateFailureNotice(null, 'Wait for the panel restart before changing runtime files'), retry() {}, restart() {} });
+    })()`);
+    await until(evaluate, `!!document.querySelector('link[href$="error-dialog.css"]')?.sheet`);
+    const footer = await evaluate(`(() => {
+      const row = document.querySelector('.xrb-error-dialog .xrb-dialog-actions');
+      const outer = row.getBoundingClientRect();
+      const buttons = [...row.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+      return { widths: buttons.map(b => b.width), contained: buttons.every(b => b.left >= outer.left && b.right <= outer.right), rows: new Set(buttons.map(b => b.top)).size };
+    })()`);
+    assert.deepEqual(footer, { widths: [cancel, cancel, cancel], contained: true, rows: 2 });
+  });
+});
+
 test('Dialogs case shows each shared dialog template on its own, without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{

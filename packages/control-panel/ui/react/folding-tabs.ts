@@ -1,7 +1,7 @@
 // What the Runtime and Application cards share when they fold: expanded, every section shows under its own heading;
 // folded, one section shows and its tabs sit on the card's header row. The fold, the selected tab and the tabs' dragged
 // order are remembered in this browser, each card under its own keys.
-import { useLayoutEffect, useReducer } from 'react';
+import { useLayoutEffect, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { settingsTabSelection } from '../run-model.js';
 
@@ -28,12 +28,31 @@ export interface FoldingTabsOptions {
   animateHeights(render: () => void): void;
 }
 
+function revealTabs(strip: HTMLElement): Animation | undefined {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const tabs = [...strip.querySelectorAll<HTMLElement>(':scope > [role="tab"]')];
+  const [, next] = tabs, last = tabs.at(-1);
+  if (!next || !last) return;
+  const row = strip.getBoundingClientRect();
+  if (!row.width) return;
+
+  // The leading tab already supplied the expanded title, so keep its label visible during the reveal.
+  const start = Math.max(row.left, next.getBoundingClientRect().left);
+  // Stop the wipe just past the last tab's status dot, not at the end of the empty header space.
+  const end = Math.min(row.right, last.getBoundingClientRect().right + 8);
+  if (start >= end) return;
+  const clip = (edge: number) => `inset(0 ${100 * (row.right - edge) / row.width}% 0 0)`;
+  return strip.animate([{ clipPath: clip(start) }, { clipPath: clip(end) }],
+    { duration: 180, easing: 'ease-out', fill: 'backwards' });
+}
+
 /**
  * The fold, the shown sections in their saved order and the selected one, with what selects a tab and what folds the card.
  * A section not in the saved order joins after the saved ones, in its default place.
  */
 export function useFoldingTabs(o: FoldingTabsOptions) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const reveal = useRef<Animation | undefined>(undefined);
   const collapsed = readStored(o.collapsedKey) === '1';
   const orderKey = `xrb.tabOrder.${location.pathname}|${o.stripLabel}`;
   let saved: unknown = null;
@@ -56,12 +75,17 @@ export function useFoldingTabs(o: FoldingTabsOptions) {
     return () => o.host.removeEventListener('xrb-tabs-reordered', moved);
   }, [o.host, o.stripClass]);
 
+  useLayoutEffect(() => () => reveal.current?.cancel(), []);
+
   return {
     collapsed, ordered, active: selection.active,
     select(key: string) { writeStored(o.tabKey, key); redraw(); },
     toggle() {
+      reveal.current?.cancel();
       writeStored(o.collapsedKey, collapsed ? '0' : '1');
       o.animateHeights(() => flushSync(redraw));
+      const strip = !collapsed && o.host.querySelector<HTMLElement>(`.${o.stripClass}`);
+      reveal.current = strip ? revealTabs(strip) : undefined;
     },
   };
 }
