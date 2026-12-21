@@ -347,7 +347,7 @@ test('browser rebuilds through the normal project menu and loads generation-pinn
   await f.write(f.workspace, 'plugins/browser-preview/xrb-plugin.json', { title: 'Browser preview', type: 'plugin', version: '0.1.0', panel: { targets: ['webxr'] } });
   // Exercise the actual button/job/installer/build path; no native device starts.
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(f.url, `document.querySelector('.proj[data-id="bundled:demo"]')`);
+    await navigate(f.url, `!!document.querySelector('.proj[data-id="bundled:demo"]')`);
     await evaluate(`document.querySelector('.proj[data-id="bundled:demo"]').click()`);
     await evaluate(`document.querySelector('.proj[data-id="bundled:demo"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:80,clientY:300}));document.querySelector('#ctx-menu [data-act="rebuild-app"]').click()`);
     let output;
