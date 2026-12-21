@@ -724,6 +724,8 @@ const loadMonitors = () => {
     monitorsRequest = null;
     state.monitorsLoaded = true;
     state.monitorsAt = Date.now();
+    // Startup can leave the detail card alone to preserve focus, but Start still needs the fresh inventory.
+    syncRunDock(selected());
     redrawSettingsCard();
   });
   if (state.monitorsLoaded) redrawSettingsCard();
