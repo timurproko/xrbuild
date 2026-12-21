@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { packager } from '@xr-build/desktop-package/testing';
 import { REPO } from '../src/env.ts';
-import { withBrowser } from './browser-fixture.ts';
+import { sleep, withBrowser } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // The Build layout request puts Embedded opposite the platform buttons, like Dev server on Run.
@@ -17,7 +17,23 @@ test('Build aligns Embedded to the same Platform row edge as Run aligns Dev serv
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 914, deviceScaleFactor: 1, mobile: false });
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
-    await navigate(`${server.url}?project=launcher`, `!!document.querySelector('#act-dev')`);
+    const launcher = `document.querySelector('button.proj[data-id="launcher"]')`;
+    await navigate(server.url, `!!${launcher}`);
+    await evaluate(`${launcher}.click()`);
+    const until = async (selector: string) => {
+      for (let i = 0; i < 100; i++) {
+        if (await evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`)) return;
+        await sleep(50);
+      }
+      assert.fail(`${selector} did not appear on Gallery viewer: ${await evaluate(`document.querySelector('#detail')?.innerText.slice(0, 400)`)}`);
+    };
+    const capture = async (name: string) => {
+      const proof = process.env.XRB_PROOF_DIR;
+      if (!proof) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.mkdir(proof, { recursive: true });
+      await fs.writeFile(path.join(proof, `${name}.png`), Buffer.from(data, 'base64'));
+    };
     const layout = (toggle: string) => evaluate(`(async () => {
       await document.fonts.ready;
       const checkbox = document.querySelector(${JSON.stringify(toggle)});
@@ -27,14 +43,13 @@ test('Build aligns Embedded to the same Platform row edge as Run aligns Dev serv
       return { rightGap: row.right - pill.right, separate: pill.left > platforms.right,
         sameRow: pill.top >= platforms.top && pill.bottom <= platforms.bottom };
     })()`);
+    await until('#act-dev');
     const run = await layout('#act-dev');
+    await capture('run-dev-server-aligned');
     await evaluate(`document.querySelector('[role="tab"][data-surface="build"]').click()`);
+    await until('#act-embed');
     const build = await layout('#act-embed');
-    if (process.env.XRB_PROOF_DIR) {
-      const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
-      await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'build-embedded-aligned.png'), Buffer.from(data, 'base64'));
-    }
     assert.deepEqual(build, { rightGap: run.rightGap, separate: true, sameRow: true }, 'Embedded shares the row edge with Dev server and stays beside the platform buttons');
+    await capture('build-embedded-aligned');
   });
 });
