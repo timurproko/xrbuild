@@ -80,7 +80,7 @@ async function saveBoardToDefault(server: Awaited<ReturnType<typeof fixture>>, e
 
 /** A running app as the panel reports it (no host is started): the console's Debug targets it on every page. */
 function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string | null, channelUrl = 'ws://debug-fixture.test/channel', debugLayoutIds: string[] = []) {
-  const run = projectId ? { ...server.panel.runner.state(), projectId, phase: 'running', debugLayoutIds, channelUrl } : { ...server.panel.runner.state(), phase: 'idle' };
+  const run = projectId ? { ...server.panel.runner.state(), projectId, phase: 'running', startedMs: Date.now(), debugLayoutIds, channelUrl } : { ...server.panel.runner.state(), phase: 'idle' };
   (server.panel.runner as any).s = run; server.hub.send('run', run);
   return run;
 }
@@ -601,25 +601,42 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
           `empty Layers shrinks instead of keeping Setup height: ${JSON.stringify({setup:box.height,layers:layersHeight})}`);
       }
       if(route===''){
+        // The Solid add actions scenario specifies the final colors, not the transition. An Apps refresh can
+        // replace these buttons while a transition runs, so read the real hover style in the mouse event itself.
+        await evaluate(`(() => {
+          const style = document.createElement('style');
+          style.textContent = '#projects :is(#new-project, .proj) { transition: none !important; }';
+          document.head.append(style);
+        })()`);
         const hover = async (selector: string) => {
-          const button = `document.querySelector(${JSON.stringify(selector)})`;
-          assert.ok(await evaluate(`!!${button}`), `${selector} is rendered`);
           const point = await evaluate(`(() => {
-            const r = ${button}.getBoundingClientRect();
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+            const selector = ${JSON.stringify(selector)};
+            const {left, top, width, height} = document.querySelector(selector).getBoundingClientRect();
+            const x = left + width / 2, y = top + height / 2;
+            window.sidebarHover = null;
+            const capture = event => {
+              if (Math.abs(event.clientX - x) > 1 || Math.abs(event.clientY - y) > 1) return;
+              document.removeEventListener('mousemove', capture, true);
+              const button = event.target.closest(selector);
+              if (!button?.matches(':hover')) return;
+              const style = getComputedStyle(button);
+              window.sidebarHover = [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
+            };
+            document.addEventListener('mousemove', capture, true);
+            return {x, y};
           })()`);
           await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-          assert.equal(await evaluate(`${button}.matches(':hover')`), true, `${selector} receives the pointer`);
-          return evaluate(`(async () => {
-            const el = ${button}, style = getComputedStyle(el);
-            // Flush the new hover style before waiting for its transitions.
-            void style.backgroundColor;
-            await Promise.all(el.getAnimations().map(animation => animation.finished));
-            return [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
-          })()`);
+          const style = await evaluate('window.sidebarHover');
+          assert.ok(style, `${selector} receives the pointer and enters :hover`);
+          return style;
         };
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`), 'solid');
+        const rest = await evaluate(`(() => {
+          const style = getComputedStyle(document.querySelector('#new-project'));
+          return [style.backgroundColor, style.borderTopColor, style.color, style.borderTopStyle];
+        })()`);
+        assert.equal(rest[3], 'solid');
         const addHover = await hover('#new-project');
+        assert.notDeepEqual(addHover, rest, 'New project visibly responds to hover');
         assert.equal(addHover[3], 'solid');
         assert.deepEqual(addHover, await hover('#projects [data-id="other"]:not([aria-current="true"])'),
           'New project hover matches regular sidebar items');
@@ -823,9 +840,16 @@ test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay
     fakeRun(server, 'sample', undefined, [id('Cameras')]);
     await wait(`${cards}===2 && __sockets.length===1 && __sockets[0].sent.length>0`);
     assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras'], 'the widgets follow the run\'s layouts');
+    // The drawer redraws before the server admits the change, then rolls back if the live write is refused.
+    const overlayWrites = `performance.getEntriesByName(location.origin + '/api/debug/overlay')`;
     await evaluate(chooseLayouts([id('Performance')]));
-    await wait(`${cards}===4`);
+    await wait(`${overlayWrites}.length===1`);
+    assert.equal(await evaluate(`${overlayWrites}[0].responseStatus`), 200, 'the server accepts Performance for this run');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#run-debug .app-debug-card')].map(card => card.dataset.topic)`),
+      ['core.frame', 'core.renderer', 'core.session', 'core.machine'], 'Performance shows all four cards after the live write');
     await evaluate(`${overlaySwitch}.click()`);
+    await wait(`${overlayWrites}.length===2`);
+    assert.equal(await evaluate(`${overlayWrites}[1].responseStatus`), 200, 'the server accepts turning off the overlay for this run');
     await savedDebug(server, true, [first.id, second.id].sort(), 'a change during a run is for that run only');
     assert.deepEqual(server.panel.runner.state().debugLayoutIds, [id('Cameras')], 'the frozen run is not rewritten');
     fakeRun(server, null);
