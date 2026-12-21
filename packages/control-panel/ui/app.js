@@ -24,7 +24,8 @@ import { mountRunDock } from './react/run-dock.tsx';
 import { mountAskDialog } from './react/ask-dialog.tsx';
 import { mountIconStudioDialog } from './react/icon-studio-dialog.tsx';
 import { mountJobProgressDialog } from './react/job-progress-dialog.tsx';
-import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, mountVersionMenu, showProjectTools } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, showProjectTools } from './react/page-menus.tsx';
+import { createVersionMenu } from './version-menu.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -1203,35 +1204,7 @@ const closeMenu = () => {
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 
-/** The shared Patch/Minor/Major menu serves the package version and the publication Next version alike. */
-let versionMenuTarget = { input: null, commit: 'input', selector: '', projectId: null };
-/** The field the open menu acts on: a redraw while it is open remakes the field, so the one drawn now, found by its name. */
-function versionMenuInput() {
-  const { input, selector, projectId } = versionMenuTarget;
-  if (input?.isConnected) return input;
-  return selector && selected()?.id === projectId ? document.querySelector(selector) : null;
-}
-function openVersionMenu(input, commit, at) {
-  if (!input || !bumpPackageVersion(input.value, 'patch')) return false;
-  const menu = $('#version-menu');
-  menu.querySelectorAll('[data-version-bump]').forEach((item) => {
-    item.querySelector('.version-next').textContent = bumpPackageVersion(input.value, item.dataset.versionBump) ?? '';
-  });
-  closeMenu();
-  versionMenuTarget = { input, commit, selector: input.id ? `#${CSS.escape(input.id)}` : `#detail [name="${CSS.escape(input.name)}"]`, projectId: selected()?.id ?? null };
-  placeMenu(menu, at.x, at.y);
-  return true;
-}
-/**
- * Build's Package version and Publish's Next version behave as one field: typed by hand or set by Patch, Minor or Major
- * (right-click), saved on Enter or on leaving it, with the shared rule (versionFieldProblem) and the same save status.
- */
-function wireVersionField(input) {
-  if (!input) return;
-  wireVersionMenu(input, 'change');
-  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
-}
+const wireVersionField = createVersionMenu($('#version-menu'), { closeMenu, placeMenu, selectedId: () => selected()?.id ?? null });
 /** The versions already published to the app's chosen publisher: Next version cannot be one of them, or below them. */
 function publishedVersions(p) {
   const releases = releasesOf(p), catalog = releases ? effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releases) : null;
@@ -1242,25 +1215,6 @@ function versionInputProblem(p, input) {
   if (input.name === 'publication.version') return versionFieldProblem(input.value, { kind: 'publication', published: publishedVersions(p) });
   return null;
 }
-/** A version input opens the shared menu on right-click without taking focus first (no outline or tooltip flash). */
-function wireVersionMenu(input, commit) {
-  if (!input) return;
-  input.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
-  input.addEventListener('contextmenu', (event) => {
-    if (openVersionMenu(input, commit, { x: event.clientX, y: event.clientY })) event.preventDefault();
-  });
-}
-mountVersionMenu($('#version-menu'), (kind) => {
-  const { commit } = versionMenuTarget, input = versionMenuInput();
-  const version = input?.isConnected && bumpPackageVersion(input.value, kind);
-  closeMenu();
-  if (!version) return;
-  input.value = version;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  if (commit === 'change') input.dispatchEvent(new Event('change', { bubbles: true }));
-  input.focus();
-});
-$('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuInput()?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 mountSectionMenu($('#sec-menu'), action(async (act) => {
