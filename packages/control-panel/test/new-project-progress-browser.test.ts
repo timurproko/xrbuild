@@ -41,7 +41,10 @@ test('New project shows progress on its confirmation while the request is pendin
     await evaluate(`document.querySelector('#ask-ok').click()`);
     for (let i = 0; i < 100 && !pausedRequest; i++) await sleep(50);
     assert.ok(pausedRequest, 'the real creation request is pending');
-    assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled]`), ['Creating…', 'true', true]);
+    assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled, document.querySelector('#ask-cancel').disabled]`), ['Creating…', 'true', true, true]);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    assert.equal(await evaluate(`document.querySelector('#ask').open`), true, 'Escape cannot dismiss a pending creation');
     await send('Fetch.continueRequest', { requestId: pausedRequest });
     await until(`!!document.querySelector('#projects [data-id="sample-project"]')`);
     await send('Fetch.disable');
