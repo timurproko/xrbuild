@@ -35,7 +35,9 @@ test('Upscale draws the scene reduced in both eyes while a Kit label and a hand 
         rt.setStereo(true); rt.view.setEyeSize(EYE_W, EYE_H); rt.view.applyCanvasSize();
         rt.currentEyes = { left: [-.032, 0, .6], right: [.032, 0, .6] };
         rt.view.syncHeadCamera(camera);
-        rt.handsObject.update([{ keypoints, pinching: false, grabbing: false }], rt.view.panel);
+        // Every runtime frame refreshes the hands from its input, which has none here: feed one tracked hand instead.
+        const updateHands = rt.handsObject.update.bind(rt.handsObject);
+        rt.handsObject.update = (_hands, panel) => updateHands([{ keypoints, pinching: false, grabbing: false }], panel);
         const W = r.domElement.width, H = r.domElement.height;
         const targets = [];
         const render = r.render.bind(r);
