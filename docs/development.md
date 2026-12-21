@@ -238,12 +238,10 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
-  A shard fails before running tests if Chrome is missing. During the staged rollout, the shard test step reports
-  explicit skips for these browser files under `packages/control-panel/test/`:
-  `hand-postprocessing-controls-browser.test.ts`, `run-unavailable-display-browser.test.ts`, and
-  `sidebar-sections-browser.test.ts`. These three files still run in other Chrome sessions when `XRB_TEST_BROWSER`
-  is set and `XRB_TEST_CONTROL_PANEL_STAGED_CHROME` is unset. All four shard jobs
-  remain required; the temporary exceptions do not apply to the public-build job.
+  A shard fails before running tests if Chrome is missing. The shard test step temporarily skips
+  `packages/control-panel/test/sidebar-sections-browser.test.ts`. This file still runs in other Chrome sessions
+  when `XRB_TEST_BROWSER` is set and `XRB_TEST_CONTROL_PANEL_STAGED_CHROME` is unset. All four shard jobs remain
+  required; the temporary exception does not apply to the public-build job.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
@@ -279,9 +277,9 @@ Keep IDs stable and unique within the list (or within an enum's choices): start 
 letters, digits, `_` or `-`, up to 32 characters. Use at most 16 settings and 16 choices per enum, with plain
 labels of up to 80 characters. Numbers require finite `min`, `max` and positive `step`; values are aligned to steps from `min`.
 Number fields use steppers. When `control: "slider"` is set and there are at least two valid values within the
-bounds, a synchronized slider appears beside the stepper. An optional plain-text `unit` of up to 16 UTF-16 code units is appended to the slider readout without scaling the number. For example,
-`"unit": "%"` shows `60%` for the number `60`; use `"unit": " dB"` to include a space. Sliders support keyboard
-arrows, update their readout as they move, save committed edits while idle, and send temporary updates while running.
+bounds, a synchronized slider appears beside the stepper. The stepper shows the number; an optional plain-text `unit` of up to 16 UTF-16 code units is shown alone after the slider and appended to its accessible value, without scaling the number. For example,
+`"unit": "%"` shows `%` after the slider and reads `60%` for the number `60`; use `"unit": " dB"` to include a space. Sliders support keyboard
+arrows, update the stepper as they move, save committed edits while idle, and send temporary updates while running.
 Text is a single line and commits on blur or Enter. It preserves whitespace and punctuation; plain text can be empty.
 `maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
 HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective

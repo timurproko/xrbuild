@@ -21,6 +21,8 @@ export const RENDERER_DECLARATION: DebugDeclaration = {
     { key: 'programs', label: 'Shader programs' },
     { key: 'eyeWidth', label: 'Eye width', unit: 'px' },
     { key: 'eyeHeight', label: 'Eye height', unit: 'px' },
+    { key: 'sceneWidth', label: 'Scene width', unit: 'px' },
+    { key: 'sceneHeight', label: 'Scene height', unit: 'px' },
   ],
 };
 
@@ -39,6 +41,8 @@ export interface RendererTopicOptions {
   info: () => RendererInfoLike;
   /** one eye's drawing size in pixels */
   eyeSize: () => { width: number; height: number };
+  /** one eye's 3D scene size in pixels after Upscale; the eye's drawing size when omitted */
+  sceneSize?: () => { width: number; height: number };
 }
 
 /**
@@ -111,7 +115,7 @@ export class RendererTopic {
 
   private send(now: number): void {
     const info = this.options.info();
-    const eye = this.options.eyeSize();
+    const eye = this.options.eyeSize(), scene = this.options.sceneSize?.() ?? eye;
     this.channel.sendDebug({
       op: 'data', topic: RENDERER_TOPIC, t: this.options.hostNow(),
       values: {
@@ -122,6 +126,8 @@ export class RendererTopic {
         programs: info.programs ? info.programs.length : null,
         eyeWidth: count(eye.width),
         eyeHeight: count(eye.height),
+        sceneWidth: count(scene.width),
+        sceneHeight: count(scene.height),
       },
     });
     this.intervalStart = now;

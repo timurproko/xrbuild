@@ -54,9 +54,9 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
       await until(`document.body.textContent.includes('Slider refused')`);
       assert.deepEqual(await evaluate(`[${number}.value, ${slider}.value, document.activeElement === ${other}, ${other}.value,
         ${other}.closest('.app-setting-range-row').querySelector('[type=range]').value,
-        ${other}.closest('.app-setting-range-row').querySelector('[data-app-setting-value]').textContent]`),
+        ${other}.closest('.app-setting-range-row').querySelector('[type=range]').getAttribute('aria-valuetext')]`),
         [String(initial), String(initial), true, '75', '75', '75%']);
-      if (!mouse) assert.equal(await evaluate(`document.querySelector('[data-app-setting-value]').textContent`), '60%');
+      if (!mouse) assert.equal(await evaluate(`${slider}.getAttribute('aria-valuetext')`), '60%');
       await evaluate(`${other}.blur()`);
       await until('!!window.releaseBalance');
       await evaluate(`${up}; window.releaseBalance()`);
@@ -122,7 +122,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
           assert.equal(await evaluate(`document.activeElement === ${stepper(number)}`), true);
           assert.deepEqual(await evaluate(`[${number}.value, ${slider}.value, ${other}.value,
             ${other}.closest('.app-setting-range-row').querySelector('[type=range]').value,
-            ${other}.closest('.app-setting-range-row').querySelector('[data-app-setting-value]').textContent]`),
+            ${other}.closest('.app-setting-range-row').querySelector('[type=range]').getAttribute('aria-valuetext')]`),
             [String(external), String(external), '75', '75', '75%']);
           await evaluate(`${stepper(other)}.click()`);
         }
@@ -242,7 +242,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         await evaluate('window.refuse()');
         await until(`document.body.textContent.includes('Slider refused')`);
         assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, writes]`), [true, text, String(initial), [step]]);
-        if (!mouse) assert.equal(await evaluate(`document.querySelector('[data-app-setting-value]').textContent`), `${initial}%`);
+        if (!mouse) assert.equal(await evaluate(`${slider}.getAttribute('aria-valuetext')`), `${initial}%`);
         await type(typed);
         await evaluate(`${number}.blur()`);
         await until('window.saved');

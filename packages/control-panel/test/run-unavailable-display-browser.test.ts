@@ -7,12 +7,11 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { stagedChromeSkip } from './helpers/staged-chrome.ts';
 
 // A saved Display whose provider is not installed stays chosen and reads "<id> (not available)" in General, is never
 // offered, and blocks Start with the reason until another display is chosen; nothing is saved in its place, even after a
 // refresh. While the displays are not known yet it is not called missing.
-test('a missing display provider reads "(not available)" in General, is not offered and blocks Start with its reason', { skip: stagedChromeSkip, timeout: 60000 }, async t => {
+test('a missing display provider reads "(not available)" in General, is not offered and blocks Start with its reason', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'missing-display' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', display: 'missing-display' }));
@@ -47,7 +46,7 @@ test('a missing display provider reads "(not available)" in General, is not offe
 
 // The Display picker sends the short-lived handle of a screen, never its number. A screen that went stays chosen by its
 // label, and Run refuses with it until another is picked; a preset that holds it is not changed by that.
-test('a picked screen is sent by its handle, stays chosen while it is gone and is corrected without changing the preset', { skip: stagedChromeSkip, timeout: 90000 }, async t => {
+test('a picked screen is sent by its handle, stays chosen while it is gone and is corrected without changing the preset', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'picked-screen' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(path.join(project, 'dist'), { recursive: true }); await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Sample</title>');
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));

@@ -121,7 +121,8 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
       await evaluate(`${app}.click()`);
       await until(() => evaluate(`!!${slider}?.getClientRects().length && document.body.dataset.panelLoaded !== undefined`), 'App settings visible');
     };
-    const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${number}.value === '${value}' && ${readout}.textContent === '${value}%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
+    // Requested: the stepper already shows the number, so the slider's end shows only the unit ('%', not '60%').
+    const see = (value: number) => evaluate(`${slider}?.value === '${value}' && ${number}.value === '${value}' && ${readout}.textContent === '%' && ${slider}.getAttribute('aria-valuetext') === '${value}%'`);
     const arrow = async (key: 'ArrowLeft' | 'ArrowRight') => {
       const info = { key, code: key, windowsVirtualKeyCode: key === 'ArrowLeft' ? 37 : 39 };
       await send('Input.dispatchKeyEvent', { ...info, type: 'keyDown' });
@@ -148,7 +149,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await until(async () => (await f.get()).manifest.appSettingValues?.masterVolume === 62, 'keyboard edit saved as a number');
 
     await open('launcher');
-    assert.equal(await see(62), true, 'idle slider and readout hydrate from the saved value');
+    assert.equal(await see(62), true, 'idle slider and stepper hydrate from the saved value');
     const savedWrites = manifestWrites;
     // Hold the real initial hydration snapshot until a live pointer edit has already reached the server.
     await evaluate(`(() => {
@@ -190,11 +191,12 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await until(() => evaluate(`window.capturedVolumeSlider !== ${slider}`), 'the deferred hydration redraw runs after release');
     assert.equal(await see(dragged), true);
     assert.deepEqual(await evaluate(`[${field('oneStep')}.type, ${range('fraction')}.type, ${field('fraction')}.value]`), ['number', 'range', '0.3'], 'range requires a reachable second value, including exact decimal steps');
+    assert.equal(await evaluate(`!!${range('fraction')}.parentElement.querySelector('[data-app-setting-value]')`), false, 'a slider without a unit repeats nothing after it');
     assert.equal(liveWrites, dragWrites, 'change does not duplicate the live input');
     assert.equal(manifestWrites, savedWrites, 'the drag writes no manifest');
 
     await open('launcher');
-    await until(() => see(dragged), 'live range and readout hydrate during the same run');
+    await until(() => see(dragged), 'live range and stepper hydrate during the same run');
     refuseLive = true;
     await evaluate(`${slider}.focus()`);
     await arrow('ArrowLeft');
@@ -202,7 +204,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await evaluate(`${number}.focus(); ${number}.select()`);
     await send('Input.insertText', { text: '73' });
     liveRejection.resolve();
-    await until(() => evaluate(`${slider}.value === '${dragged}' && ${readout}.textContent === '${dragged}%'`), 'a refused live edit restores the last accepted value and readout');
+    await until(() => evaluate(`${slider}.value === '${dragged}' && ${slider}.getAttribute('aria-valuetext') === '${dragged}%'`), 'a refused live edit restores the last accepted value');
     assert.deepEqual(await evaluate(`[${number}.value, document.activeElement === ${number}]`), ['73', true], 'live rollback keeps newer typing');
     await evaluate(`${number}.select()`);
     await send('Input.insertText', { text: '101' });
@@ -210,7 +212,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     assert.equal(await see(dragged), true, 'rejecting the draft restores the accepted live number');
     refuseLive = false;
     setRun(idle);
-    await until(() => see(62), 'Stop restores the saved slider and readout');
+    await until(() => see(62), 'Stop restores the saved slider and stepper');
     assert.deepEqual((await f.get()).manifest.appSettingValues, { masterVolume: 62 });
     await open('bundled:launcher');
     assert.equal(await evaluate(`${slider}.disabled && ${number}.disabled`), true);
@@ -224,7 +226,6 @@ test('App slider number drafts survive project refresh and late rejection; a val
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const number = `document.querySelector('[name="appSettings.volume"]')`;
     const slider = `document.querySelector('[data-app-setting-range]')`;
-    const readout = `document.querySelector('[data-app-setting-value]')`;
     const until = async (js: string) => {
       for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
       assert.fail(js);
@@ -264,12 +265,12 @@ test('App slider number drafts survive project refresh and late rejection; a val
     await type('73');
     await evaluate('window.rejectStep()');
     await until(`${number}.getAttribute('aria-invalid') === 'true'`);
-    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, ${readout}.textContent]`), [true, '73', '60', '60%']);
+    assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, ${slider}.getAttribute('aria-valuetext')]`), [true, '73', '60', '60%']);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await until('window.writes.length === 2');
     assert.deepEqual(await evaluate('window.writes'), [61, 73]);
-    assert.deepEqual(await evaluate(`[${slider}.value, ${readout}.textContent, ${number}.hasAttribute('aria-invalid'), !!${number}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
+    assert.deepEqual(await evaluate(`[${slider}.value, ${slider}.getAttribute('aria-valuetext'), ${number}.hasAttribute('aria-invalid'), !!${number}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
     for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.volume !== 73; i++) await sleep(30);
     assert.equal((await f.get()).manifest.appSettingValues?.volume, 73);
   });

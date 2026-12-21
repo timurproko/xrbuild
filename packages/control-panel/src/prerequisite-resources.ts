@@ -210,10 +210,14 @@ import { digest, plainPath } from './package-content.ts';
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
-  'design-system.css': ['a09852c964b58ee6457fdaed2c682abce50bc3ff781774589ab3512493057c20', 1145, '6d036a2b741c0674a1b33efe6805c68db61acc6eaa17d895dc4aee9c7a5e5259'],
+  // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
+  // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
+  'design-system.css': ['7f847c6a508d6f4480304ffec40bb83b6486de48bc95374833be1ab29a785e0d', 1145, '639b14f6992ea0e7ccb77a4bcd4eb02ba2309e3c6466fcc59e559cd82f6c4610'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
-  'style.css': ['333a980275c2add7c1bec42ff81ab3fc7e65e02edde7859b03f008ac06128534', 91, '0d3392e2ad60bb4eff9dcfb004d9856b6f8192eeab0dac20b5f39dd0734f48b0'],
+  // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
+  // No marker is added or removed (still 91, same order); setup has no App card.
+  'style.css': ['efb6f7b43daa9ab05fbf3a366f9ef01e5808e568bb56e5c355c35d20f4b83e5d', 91, '2b9fee8ef3fb9cfb1909f357e5cf39c8a152511f496e307e94b946c1a2cd6ad3'],
   'hands.css': ['ce3c39b7a89a54e46fd9444051726aacfdd7ad5ea56a3d1583f97acdae011b22', 53, '8bec1433004f7e3ab421447f9facbc9bebd529337ccbb4b32e8b6e79ce22be97'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

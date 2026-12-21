@@ -1,11 +1,13 @@
-import type { QualityPreset, RenderingChoice, RenderingPatch } from '@app/runtime';
+import type { QualityPreset, RenderingChoice, RenderingPatch, UpscaleReport } from '@app/runtime';
 
 export interface RenderIntent extends RenderingChoice { preset?: QualityPreset }
 export interface RenderEdit extends RenderingPatch { preset?: QualityPreset | null }
 export interface RenderManifest { rendering?: RenderingChoice; renderingPreset?: QualityPreset; renderingDefaults?: RenderingChoice }
-export interface RenderBaseline { authored: RenderingChoice; legacyScale?: number }
+export interface RenderBaseline { authored: RenderingChoice; legacyScale?: number; upscale?: UpscaleReport }
 export const RENDER_FIELDS: readonly (keyof RenderingChoice)[];
-export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<RenderingChoice>>>>;
+export const UPSCALE_FIELDS: readonly ('upscale' | 'upscaler')[];
+export const UPSCALE_DEFAULTS: Readonly<{ upscale: 'off'; upscaler: 'linear' }>;
+export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<Omit<RenderingChoice, 'upscale' | 'upscaler'>>>>>;
 export function renderIntent(manifest?: RenderManifest): RenderIntent;
 export function withRenderIntent<T extends RenderManifest>(manifest: T, intent: RenderIntent): T;
 export function renderForRuntime(manifest?: RenderManifest, intent?: RenderIntent): RenderingChoice;

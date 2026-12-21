@@ -1,6 +1,6 @@
 import { managedSettingsEndpoint } from './component-settings-client.ts';
 import { pollManagedSettings } from './managed-settings-poll.ts';
-import { renderingChoiceErrors, selectRendering, type RenderingChoice } from './rendering-settings.ts';
+import { renderingChoiceErrors, selectRendering, type RenderingChoice, type UpscaleReport } from './rendering-settings.ts';
 
 export type AppRenderingChoice = RenderingChoice;
 
@@ -12,12 +12,12 @@ export function appRenderingEndpoint(href: string): URL | null {
 type ReportResult = 'accepted' | 'retry' | 'rejected' | 'retired';
 
 /** Report the app-owned inputs, not the current choice (which may already include panel overrides). */
-export function reportAppRenderingBaseline(href: string, authored?: RenderingChoice, legacyScale?: number, stop?: AbortSignal): Promise<ReportResult> | undefined {
+export function reportAppRenderingBaseline(href: string, authored?: RenderingChoice, legacyScale?: number, stop?: AbortSignal, upscale?: UpscaleReport): Promise<ReportResult> | undefined {
   const endpoint = appRenderingEndpoint(href);
   if (!endpoint) return;
   const timeout = AbortSignal.timeout(2000), signal = stop ? AbortSignal.any([stop, timeout]) : timeout;
   return fetch(endpoint, { method: 'POST', credentials: 'omit', signal,
-    body: JSON.stringify({ authored: selectRendering(authored), legacyScale }) }).then(response => {
+    body: JSON.stringify({ authored: selectRendering(authored), legacyScale, ...(upscale ? { upscale } : {}) }) }).then(response => {
     if (response.ok) return 'accepted';
     if (response.status === 404 || response.status === 410) return 'retired';
     return response.status >= 500 || response.status === 408 || response.status === 429 ? 'retry' : 'rejected';
@@ -27,7 +27,8 @@ export function reportAppRenderingBaseline(href: string, authored?: RenderingCho
 /** Keep one report in flight. Back off after transient failure, retaining only the newest unsent state. */
 export function appRenderingReporter(href: string, legacyScale?: number) {
   const lifetime = new AbortController(), firstDelay = 250;
-  let pending: RenderingChoice | undefined, sent: string | undefined, busy = false, delay = firstDelay;
+  // The upscale report travels with the authored choice so the panel reads both from one baseline.
+  let upscale: UpscaleReport | undefined, pending: RenderingChoice | undefined, sent: string | undefined, busy = false, delay = firstDelay;
   let retry: ReturnType<typeof setTimeout> | undefined;
   function dispose() {
     lifetime.abort();
@@ -40,9 +41,9 @@ export function appRenderingReporter(href: string, legacyScale?: number) {
       while (pending && !lifetime.signal.aborted) {
         const choice = pending;
         pending = undefined;
-        const key = JSON.stringify(choice);
+        const key = JSON.stringify([choice, upscale]);
         if (key === sent) continue;
-        const result = await reportAppRenderingBaseline(href, choice, legacyScale, lifetime.signal);
+        const result = await reportAppRenderingBaseline(href, choice, legacyScale, lifetime.signal, upscale);
         if (lifetime.signal.aborted) return;
         if (result === 'retired') { dispose(); return; }
         if (result === 'retry') {
@@ -60,6 +61,8 @@ export function appRenderingReporter(href: string, legacyScale?: number) {
   }
   return {
     report(choice: RenderingChoice) { if (!lifetime.signal.aborted) { pending = choice; if (!busy && retry === undefined) void flush(); } },
+    /** Reports which route applies Upscale and the types it runs; sent with the latest authored choice. */
+    reportUpscale(report: UpscaleReport, choice: RenderingChoice) { if (!lifetime.signal.aborted) { upscale = report; this.report(choice); } },
     dispose,
   };
 }

@@ -42,7 +42,8 @@ export interface DebugModel {
 }
 
 /** `switches`: the Run declaration's switches placed in Render (Adaptive FPS), under the dropdowns. */
-export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[] }
+/** `note`: shown under the dropdowns, e.g. that a run does not use Upscale. */
+export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; note?: string }
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }

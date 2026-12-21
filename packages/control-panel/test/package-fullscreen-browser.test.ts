@@ -35,6 +35,9 @@ test('Build takes Fullscreen from the Run values: no Build toggle, General shows
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && !!document.querySelector('#component-settings #act-fullscreen') && !!document.querySelector('.run-presets-menu [data-presets-button]')`);
       await evaluate(`document.querySelector('#component-settings #act-fullscreen').click()`);
       await until(`document.querySelector('.run-presets-menu [data-presets-button]').classList.contains('xrb-presets-custom')`);
+      // The page shows the edit before its save lands. A save still in flight when the panel closes writes config/ into the
+      // workspace during teardown removal, so the test waits for the saved Run values first.
+      await until(`fetch('/api/projects/full-proof/portable-run').then(r=>r.json()).then(v=>v.values?.general?.fullscreen===true)`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && document.querySelector('#component-settings #act-fullscreen')?.checked === true`);
     });
