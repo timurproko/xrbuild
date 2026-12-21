@@ -8,7 +8,7 @@ Describes control-panel actions that maintain the selected workspace and its nat
 
 ### Requirement: Update a Git workspace
 
-Update SHALL freshly discover and fetch origin's default branch, download required LFS content before checkout, and fast-forward only to the fetched commit while preserving local work. Dirty state alone SHALL NOT block Update. Detached, diverged and unsuitable-upstream checkouts SHALL remain refused. Update SHALL NOT stash, reset, force, rebase or create merge commits. Rebuild SHALL remain independent of Git advancement.
+Update SHALL freshly fetch origin's advertised default and fast-forward only to that commit, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block ordinary Update. Detached and diverged checkouts SHALL remain refused. Update SHALL NOT stash, reset, force, rebase or create merge commits. Rebuild SHALL remain independent of Git advancement.
 
 #### Scenario: Workspace behind its upstream
 
@@ -60,7 +60,13 @@ Update SHALL freshly discover and fetch origin's default branch, download requir
 #### Scenario: Removed or unsuitable upstream
 
 - **WHEN** the workspace tracks a deleted upstream, another branch or another remote instead of origin's current default branch
-- **THEN** Update leaves HEAD and local branch configuration unchanged, reports the branch problem and names the advertised default branch to switch to safely
+- **THEN** if the workspace is clean and current history belongs to the freshly fetched default, Update safely selects or repairs tracking for the default and completes the ordinary update without rewriting the prior branch
+- **AND** if the active branch or local default contains commits absent from the fetched history, switching would overwrite local files, a Git operation is in progress, or the target branch is in use elsewhere, Update refuses without discarding local work
+
+#### Scenario: Unsuitable upstream with uncommitted work
+
+- **WHEN** recovering the workspace branch would require switching branches or changing tracking while staged, unstaged, or untracked work exists
+- **THEN** Update leaves the workspace branch, tracking configuration, index and files unchanged and explains the uncommitted work in the attention dialog
 
 #### Scenario: Remote unreachable
 
@@ -96,7 +102,7 @@ Update SHALL freshly discover and fetch origin's default branch, download requir
 
 #### Scenario: Workspace cannot be updated
 
-- **WHEN** the workspace is not an independent clone, lacks a suitable upstream or lacks required Git LFS for incoming content
+- **WHEN** the workspace is not an independent clone, cannot safely recover unsuitable tracking or lacks required Git LFS for incoming content
 - **THEN** its reason is shown without preventing Update from attempting an eligible core checkout
 
 ### Requirement: Update does not overlap a run or a rebuild
@@ -311,6 +317,14 @@ The panel SHALL check the core and selected workspace origin default branches at
 #### Scenario: No new remote commit
 - **WHEN** the remote default-branch tip is already contained in local history or both roles resolve to the same checkout
 - **THEN** existing local commits do not cause a false update indication and the identical checkout is queried only once per check
+
+#### Scenario: Start immediately after successful Update
+- **WHEN** an explicit Update proves the advertised commits are included locally and the person starts an app before another passive check succeeds
+- **THEN** the previous offer does not reappear for those commits and an unverified repository's offer is not cleared by the other repository's success
+
+#### Scenario: A new remote commit after Update
+- **WHEN** the next successful passive check finds a new default-branch commit after Update
+- **THEN** the shared status bar can offer Update again under the normal maintenance priority
 
 ### Requirement: App settings saves do not move primary actions
 
