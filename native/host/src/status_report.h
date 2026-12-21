@@ -3,6 +3,7 @@
 // for tools (--status=stdout, read by the control panel).
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 // Decoded page heartbeat. Older pages send only fps (12-byte payload): the other values are
@@ -41,6 +42,7 @@ struct HostStatus {
   int handCount = 0;
   int clients = 0;
   int pageFpsCap = 0;           // the page's windowless frame-rate limit; 0 when not known
+  std::optional<bool> frameGovernor;  // Present only when the managed host can receive live changes.
   std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported
 };
 

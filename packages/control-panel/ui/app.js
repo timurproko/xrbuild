@@ -3221,6 +3221,7 @@ function runFacts(p, m = p.manifest) {
   const run = state.run, running = projectRunning(p), started = running && run.phase === 'running';
   return {
     running, busy: !!run && run.phase !== 'idle', runReady: started,
+    governorSwitchable: started && !!run.capture?.epoch && typeof run.status?.frameGovernor === 'boolean' && pendingGovernor?.runEpoch !== run.capture.epoch,
     viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
     handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m),
     devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
@@ -3251,8 +3252,12 @@ function projectRunView(p, m = p?.manifest) {
   const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
-/** Launch backend: what the running app reports, by the parameter that shows it (its view, and how it was started). */
-const runningValues = () => ({ flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev' });
+let pendingGovernor = null;
+/** Launch backend: what the running app reports takes precedence over saved choices only for that run. */
+const runningValues = () => ({
+  flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev',
+  frameGovernor: pendingGovernor && pendingGovernor.runEpoch === state.run?.capture?.epoch ? pendingGovernor.enabled : state.run?.status?.frameGovernor,
+});
 /**
  * A live run value the user just chose, shown until the running app reports it (or refuses it, or a few seconds pass):
  * renders in between, from a status or run event that still carries the old value, never flick the control back.
@@ -3314,7 +3319,12 @@ function runParameterFields(p, view = projectRunView(p), { dialog = false } = {}
   if (!view) return [];
   const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
   const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
-  return runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  if (!dialog && view.entry.runPlatform === 'core:desktop' && view.facts.running) {
+    const governor = fields.find(f => f.id === 'frameGovernor');
+    if (governor) governor.dom.attributes['data-governor-run'] = state.run.capture?.epoch ?? '';
+  }
+  return fields;
 }
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are
@@ -3381,13 +3391,30 @@ async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
 }
 /**
  * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): read through the app's declaration
- * (run-page-model.js), then saved as the app's Run choice. While the app runs, its view switch changes that run only.
+ * (run-page-model.js), then saved as the app's Run choice. Live switches change only the matching run.
  */
 async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
   const p = runProject(projectById(project.id) ?? project), view = projectRunView(p);
   if (!view) return;
   const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null });
   if (!edit) return;
+  // Bind the edit to the run that drew the control. A late click after Stop must never become a saved edit.
+  const runEpoch = input.dataset.governorRun;
+  if (view.entry.runPlatform === 'core:desktop' && edit.param.id === 'frameGovernor' && (runEpoch !== undefined || projectRunning(p))) {
+    if (!view.facts.governorSwitchable || !runEpoch || runEpoch !== state.run?.capture?.epoch) return;
+    const request = pendingGovernor = { projectId: p.id, runEpoch, enabled: edit.value };
+    renderDetail(true);
+    try {
+      const status = await api('POST', '/api/run/frame-governor', request);
+      if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) state.run.status = status;
+    } catch (error) {
+      if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) report(error);
+    } finally {
+      if (pendingGovernor === request) pendingGovernor = null;
+      if (state.run?.capture?.epoch === runEpoch) renderDetail(true);
+    }
+    return;
+  }
   const effects = runEditEffects(edit, { dialog, liveChannel: projectRunning(p) });
   if (edit.preference?.name === 'dev') {
     if (!effects.live) localStorage.setItem(devPreferenceKeys(p)[0], edit.preference.value ? '1' : '0');
@@ -6310,6 +6337,7 @@ function connect() {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.
     if (s?.runEpoch && state.run?.capture?.epoch !== s.runEpoch) return;
     const wasUp = state.status?.pageFps != null;
+    const pacingChanged = s?.runEpoch && s.frameGovernor !== state.run?.status?.frameGovernor;
     state.status = s;
     if (s?.runEpoch) state.run = { ...state.run, status: s };
     // When the app began drawing steadily; a gap in frames starts the wait again.
@@ -6318,6 +6346,7 @@ function connect() {
     renderRun();
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s?.pageFps != null) { renderProjects(); renderDetail(); }
+    else if (pacingChanged) renderDetail();
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon(true));

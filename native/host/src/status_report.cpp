@@ -102,5 +102,9 @@ std::string statusJson(const HostStatus& s) {
   j += ",\"handState\":" + str(s.handState);
   j += ",\"hands\":" + std::to_string(s.handCount);
   j += ",\"clients\":" + std::to_string(s.clients);
+  if (s.frameGovernor.has_value()) {
+    j += std::string(",\"frameGovernor\":") + (*s.frameGovernor ? "true" : "false");
+    j += ",\"pageFpsCap\":" + std::to_string(s.pageFpsCap);
+  }
   return j + "}";
 }

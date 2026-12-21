@@ -1,4 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { once } from 'node:events';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { HostRunner } from '../src/host-runner.ts';
+import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { REPO } from '../src/env.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
@@ -31,4 +38,26 @@ test('isolated desktop job reaps abandoned descendants when a test fails', { ski
   catch (error: any) { assert.equal(error.code, 7); pid = Number(error.stdout.trim()); }
   assert.ok(pid > 0);
   assert.throws(() => process.kill(pid, 0), /ESRCH|no such process/);
+});
+
+// Live Adaptive FPS must work with the real Windows stdin handle, including a launch with timing disabled.
+test('managed desktop host confirms Adaptive FPS changes on the same process', { skip: !runner || !process.env.XRB_TEST_NATIVE_WORKSPACE, timeout: 45000 }, async t => {
+  await assertIsolatedWindowsDesktop();
+  const entry = await temporaryDirectory(t, { prefix: 'adaptive-fps' });
+  await fs.writeFile(path.join(entry, 'index.html'), '<title>Viewer</title>');
+  const { exe } = await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE!);
+  const host = new HostRunner();
+  try {
+    await host.start({ projectId: 'viewer', mode: 'built', projectDir: entry, entryDir: entry, hostExe: exe,
+      hostArgs: ['--display=desktop', '--platform=none', '--input=none', '--gpu=0', '--frame-governor=off', '--exit-after=30'] });
+    const signal = AbortSignal.timeout(20000);
+    while (host.state().status?.frameGovernor === undefined) await once(host, 'status', { signal });
+    const { capture, pid, status } = host.state();
+    assert.equal(status?.frameGovernor, false);
+    for (const enabled of [true, false, true]) {
+      const applied = await host.setFrameGovernor('viewer', capture!.epoch, enabled);
+      assert.deepEqual([host.state().pid, applied.frameGovernor, applied.pageFpsCap], [pid, enabled, 60]);
+      t.diagnostic(`Adaptive FPS ${enabled ? 'On' : 'Off'}: ${applied.pageFpsCap} fps limit, same desktop process`);
+    }
+  } finally { await host.stop(); }
 });
