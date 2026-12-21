@@ -96,47 +96,7 @@
   <!-- The panel's own confirm / prompt / message dialog (ask() in app.js). -->
   <dialog id="ask" class="xrb-dialog ask"></dialog>
 
-  <dialog id="studio" class="xrb-dialog">
-    <form method="dialog" class="studio">
-      <div class="studio-head xrb-dialog-header xrb-dialog-header-compact">
-        <h1 id="studio-title">Change icon</h1>
-        <button value="cancel" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close" data-app-icon="close"></button>
-      </div>
-      <div class="studio-grid">
-        <span class="label" id="studio-preview-label">Render preview</span>
-        <span class="label studio-thumb-label">Thumbnail preview</span>
-        <div class="studio-live" id="studio-live"><iframe id="studio-frame" title="Render preview"></iframe>
-          <canvas id="studio-image" class="studio-image" width="512" height="512" aria-label="The chosen image, framed for the icon" hidden></canvas>
-          <div id="studio-msg" class="studio-msg" hidden><span class="xrb-spinner xrb-spinner-accent" aria-hidden="true"></span><span class="text"></span>
-            <button type="button" id="studio-play" class="primary" hidden>Play here</button>
-            <button type="button" id="studio-pick" hidden>Choose PNG…</button><input type="file" id="studio-file" accept="image/png" hidden></div>
-        </div>
-        <div class="studio-side">
-          <div class="studio-thumb"><img id="studio-current" alt="Current icon on black"></div>
-          <div class="studio-actions">
-            <button type="button" id="studio-pause" class="studio-action xrb-tool-button" hidden aria-pressed="false">
-              <span class="pause-icon" data-app-icon="pause"></span>
-              <span class="play-icon" data-app-icon="play"></span>
-              <span class="studio-pause-label">Pause</span>
-            </button>
-            <button type="button" id="studio-take" class="studio-action xrb-tool-button" disabled>
-              <span data-app-icon="camera"></span>
-              Take
-            </button>
-            <button type="button" id="studio-reset" class="studio-action xrb-tool-button" hidden>
-              <span data-app-icon="reset"></span>
-              Reset
-            </button>
-            <button type="button" id="studio-clear" class="studio-action xrb-tool-button" hidden>
-              <span data-app-icon="trash"></span>
-              Delete
-            </button>
-          </div>
-          <p id="studio-hint" class="studio-hint xrb-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
-        </div>
-      </div>
-    </form>
-  </dialog>
+  <dialog id="studio" class="xrb-dialog"></dialog>
 
   <script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script>
   <script type="module" src="/app.js"></script>
