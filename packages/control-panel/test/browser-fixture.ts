@@ -15,13 +15,13 @@ interface BrowserSession {
 }
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(run: (browser: BrowserSession) => Promise<void>) {
+export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor }: { deviceScaleFactor?: number } = {}) {
   // No test context here: the run boundary owns the profile; it is still removed below once the browser has exited.
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const diagnosticsRoot = process.env.XRB_TEST_BROWSER_FAILURE_DIR;
   const firstPage = await serveFirstPage();
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url, logToStderr: Boolean(diagnosticsRoot) }), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url, logToStderr: Boolean(diagnosticsRoot), deviceScaleFactor }), { stdio: ['ignore', 'ignore', 'pipe'] });
   const trace = diagnosticsRoot ? observeBrowserFailure() : undefined;
   let navigation: BrowserNavigationState | undefined;
   let debugRequest: Parameters<typeof collectBrowserFailure>[1];

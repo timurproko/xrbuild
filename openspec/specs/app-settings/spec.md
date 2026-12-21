@@ -138,12 +138,16 @@ The App section SHALL display a labelled single-line input for each text setting
 
 ### Requirement: Bounded number settings can opt into a slider
 
-A number declaration SHALL accept optional `control: "slider"` and an optional plain-text `unit` suffix. The App section SHALL show the standard accessible slider with an adjacent formatted value when requested and the bounds define a usable range. The default control SHALL remain the number input; missing bounds SHALL NOT opt a field into a slider or bypass manifest validation. Values SHALL remain numbers.
+A number declaration SHALL accept optional `control: "slider"` and an optional plain-text `unit` suffix. The App section SHALL show the standard accessible slider beside the stepper when requested and the bounds define a usable range; the stepper alone SHALL show the number, and only a declared unit SHALL follow the slider. The default control SHALL remain the number input; missing bounds SHALL NOT opt a field into a slider or bypass manifest validation. Values SHALL remain numbers.
 
 #### Scenario: Volume slider with a unit
 - **WHEN** an app declares a 0–100 number setting with step 1, default 60, `control: "slider"` and `unit: "%"`
-- **THEN** the panel exposes a slider named by the setting's label, shows `60%` beside it, and reports the unit as part of its accessible current value
-- **AND** pointer and keyboard changes update the readout immediately, remain within bounds, and move in declared steps
+- **THEN** the panel exposes a slider named by the setting's label, shows `60` in the stepper and only `%` after the slider, and reports `60%` as the slider's accessible current value
+- **AND** pointer and keyboard changes update the stepper and accessible value immediately, remain within bounds, and move in declared steps
+
+#### Scenario: Slider without a unit
+- **WHEN** an app declares a slider number setting without a `unit`
+- **THEN** nothing follows the slider, and the slider takes the row's remaining width
 
 #### Scenario: Legacy or fixed number setting
 - **WHEN** a valid number declaration omits `control` or has no adjustable span
@@ -155,7 +159,7 @@ A number declaration SHALL accept optional `control: "slider"` and an optional p
 
 #### Scenario: Read-only app
 - **WHEN** a read-only app declares an App slider
-- **THEN** its slider and readout display the effective value without allowing edits
+- **THEN** its stepper and slider display the effective value without allowing edits
 
 ### Requirement: Apps group their settings into sections
 

@@ -279,9 +279,9 @@ Keep IDs stable and unique within the list (or within an enum's choices): start 
 letters, digits, `_` or `-`, up to 32 characters. Use at most 16 settings and 16 choices per enum, with plain
 labels of up to 80 characters. Numbers require finite `min`, `max` and positive `step`; values are aligned to steps from `min`.
 Number fields use steppers. When `control: "slider"` is set and there are at least two valid values within the
-bounds, a synchronized slider appears beside the stepper. An optional plain-text `unit` of up to 16 UTF-16 code units is appended to the slider readout without scaling the number. For example,
-`"unit": "%"` shows `60%` for the number `60`; use `"unit": " dB"` to include a space. Sliders support keyboard
-arrows, update their readout as they move, save committed edits while idle, and send temporary updates while running.
+bounds, a synchronized slider appears beside the stepper. The stepper shows the number; an optional plain-text `unit` of up to 16 UTF-16 code units is shown alone after the slider and appended to its accessible value, without scaling the number. For example,
+`"unit": "%"` shows `%` after the slider and reads `60%` for the number `60`; use `"unit": " dB"` to include a space. Sliders support keyboard
+arrows, update the stepper as they move, save committed edits while idle, and send temporary updates while running.
 Text is a single line and commits on blur or Enter. It preserves whitespace and punctuation; plain text can be empty.
 `maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
 HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective
