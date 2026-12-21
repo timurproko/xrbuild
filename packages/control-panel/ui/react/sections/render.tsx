@@ -8,7 +8,7 @@ function Render({ model }: SectionProps) {
   return (
     <div className="settings-grid">
       {selects.map(select => <SelectField key={select.name} {...select} />)}
-      {note && <p className="inf-muted render-note" role="status">{note}</p>}
+      {note && <p className="inf-muted render-note" role="status" style={{ gridColumn: '1 / -1', margin: 0 }}>{note}</p>}
       {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
     </div>
   );
