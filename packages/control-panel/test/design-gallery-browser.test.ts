@@ -362,18 +362,32 @@ test('Design system offers dependency cases on the normal page background with s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    // When all three steps are needed, manual Restart is offered in More.
-    await evaluate(`document.xrbStatusBar.set('update',{needed:true});document.xrbStatusBar.set('rebuild',{needed:true});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-menu="more"]').click()`);
     const visibleMaintenance = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
-    assert.deepEqual(await evaluate(visibleMaintenance), []);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]')].map(item=>item.textContent)`), ['Rebuild all', 'Restart']);
-    await evaluate(`document.querySelector('.xrb-status-more-menu [data-status-item="restart"]').click()`);
+    // Keep the injected maintenance state and the click in one browser turn; the real shell also polls that state.
+    const maintenance = await evaluate(`(() => {
+      document.xrbStatusBar.set('update', {needed:true});
+      document.xrbStatusBar.set('rebuild', {needed:true});
+      document.xrbStatusBar.set('restart', {needed:true, reason:'Panel code changed'});
+      document.querySelector('[data-status-menu="more"]').click();
+      const menu = document.querySelector('.xrb-status-more-menu');
+      const items = [...menu.querySelectorAll('[role=menuitem]:not([hidden])')];
+      const result = { inline: ${visibleMaintenance}, more: menu.hidden ? [] : items.map(item => item.textContent) };
+      items.find(item => item.textContent === 'Restart')?.click();
+      return result;
+    })()`);
+    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild all', 'Restart'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     // Once panel code is current, Rebuild alone is the next action even though Update is still needed.
-    await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(b=>b.textContent==='Close').click();document.xrbStatusBar.set('restart',{needed:false})`);
-    assert.deepEqual(await evaluate(visibleMaintenance), ['Rebuild']);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    const nextMaintenance = await evaluate(`(() => {
+      [...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(button => button.textContent === 'Close').click();
+      document.xrbStatusBar.set('restart', {needed:false});
+      document.xrbStatusBar.set('rebuild', {needed:true});
+      const visible = ${visibleMaintenance};
+      document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click();
+      return visible;
+    })()`);
+    assert.deepEqual(nextMaintenance, ['Rebuild']);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');
