@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { createPanelState } from './panel-state.js';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
 import { hideWorkflowCard, showBuilds, showWorkflowCard, workflowStore } from './react/workflow-card.tsx';
@@ -65,57 +66,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 const initialNavigationRequest = requestedNavigation(location.href);
 
-const state = {
-  projects: [],
-  // The list is drawn only after the panel answered once; until then the sidebar stays empty, never "0 projects".
-  projectsLoaded: false,
-  projectsLoadError: null,
-  projectProblems: [],
-  unregistered: [],
-  /** the workspace: { path, exists } */
-  workspace: null,
-  archived: [],
-  layout: { sections: [] },
-  view: localStorage.getItem('panel.view') === 'archive' ? 'archive' : 'projects',
-  search: null,  // null: search closed; a string: the query (over projects and the archive)
-  selected: localStorage.getItem('panel.selected'),
-  run: null,
-  status: null,
-  /** performance.now() when the current run began drawing steadily (null: not yet); the header meters wait on it. */
-  statsSince: null,
-  /** The jobs store, shared with the console (console.js), which loads it and applies live job events. */
-  jobs: new Map(),
-  publicationOverrides: new Map(),
-  savingPublication: new Map(),
-  // Publish/Update clicked: the button spins until its question opens, as reading the release list takes a moment.
-  preparingPublication: new Set(),
-  publicationJobViews: new Map(),
-  /** verified release results shown until the publisher's catalog converges (project \n publisher) */
-  releaseOverrides: new Map(),
-  /** a retained release chosen in Live version for inspection, not yet deployed (project \n publisher) */
-  releaseSelection: new Map(),
-  /** a release just deleted, hidden until the publisher's catalog drops it (project 
- publisher) */
-  deletedReleases: new Map(),
-  packageSetup: new Map(),
-  packageSetupChecks: new Map(),
-  packages: [],
-  monitors: [],
-  host: null,
-  /** GET /api/panel: whether this panel's own code changed after it started */
-  panel: null,
-  managedPlugins: [],
-  managedId: localStorage.getItem('panel.managedPlugin'),
-  pluginSort: localStorage.getItem('panel.pluginSort') === 'name' ? 'name' : 'type',
-  settingsReady: false,
-  settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
-  page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
-  dashboardScroll: 0,
-  fieldErrors: {},
-  queuedEmbed: null,
-  /** The Embed choice being saved ({ projectId, platform }): its pill spins and takes no other press until it is saved. */
-  embedSaving: null,
-};
+const state = createPanelState(initialNavigationRequest);
 
 // ---- API ----------------------------------------------------------------------------------
 
