@@ -76,7 +76,6 @@ const state = {
   /** The jobs store, shared with the console (console.js), which loads it and applies live job events. */
   jobs: new Map(),
   publicationOverrides: new Map(),
-  publicationEffects: new Map(),
   savingPublication: new Map(),
   // Publish/Update clicked: the button spins until its question opens, as reading the release list takes a moment.
   preparingPublication: new Set(),
@@ -2304,7 +2303,6 @@ function publisherDisplayName(item) {
   catch { return item.label ?? item.name; }
 }
 
-const PUBLICATION_EFFECT_MS = 180;
 const publicationKey = (projectId, publisher) => `${projectId}\n${publisher}`;
 function activePublicationJob(projectId) {
   return [...state.jobs.values()].filter((job) => job.kind === 'publication' && job.projectId === projectId
@@ -2324,10 +2322,6 @@ function effectivePublicationStatus(p, publisher, status) {
     return status;
   }
   return override.status;
-}
-function publicationEffect(p, publisher) {
-  const effect = state.publicationEffects.get(publicationKey(p.id, publisher));
-  return effect && effect.untilMs > Date.now() ? effect : null;
 }
 /** Accessible names of running publication operations; explicit so Update and Make live never read as Publish. */
 // Publish covers new versions (publish, update); making an existing version live again reads Activate.
@@ -2540,12 +2534,7 @@ function finishPublicationJob(job) {
   const status = { ...current, state: published ? 'published' : 'unpublished', selectedUrl: url,
     deployedUrl: published ? url : undefined, error: undefined };
   const override = { status, expiresMs: Date.now() + 5000 };
-  // Update and Make live change the live release, not the deployment: no reveal replay of the deployment UI.
-  const creates = job.operation === 'publish' || job.operation === 'unpublish';
-  const effect = creates ? { projectId: p.id, publisher, kind: published ? 'enter' : 'leave', url,
-    startedMs: Date.now(), untilMs: Date.now() + PUBLICATION_EFFECT_MS } : null;
   state.publicationOverrides.set(key, override);
-  if (effect) state.publicationEffects.set(key, effect);
   const result = job.result && typeof job.result === 'object' ? job.result : null;
   const releaseOverride = releasesOf(p) ? {
     liveReleaseId: published && typeof result?.releaseId === 'string' ? result.releaseId : null,
@@ -2555,10 +2544,6 @@ function finishPublicationJob(job) {
   if (releaseOverride) state.releaseOverrides.set(key, releaseOverride);
   renderProjects();
   if (selected()?.id === p.id) renderDetail(true);
-  setTimeout(() => {
-    if (state.publicationEffects.get(key) === effect) state.publicationEffects.delete(key);
-    if (selected()?.id === p.id) renderDetail(true);
-  }, PUBLICATION_EFFECT_MS);
   for (const delay of [350, 1000, 2000]) setTimeout(() => loadProjects().catch(report), delay);
   setTimeout(() => {
     if (state.publicationOverrides.get(key) === override) state.publicationOverrides.delete(key);
@@ -6370,7 +6355,7 @@ function connect() {
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
     void runSettings.reloadAll();
-    state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear(); state.publicationEffects.clear();
+    state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear();
     loadNavigation().catch(report);
     loadPlugins().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);

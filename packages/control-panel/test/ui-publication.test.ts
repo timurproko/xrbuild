@@ -21,9 +21,9 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /id="act-unpublish" class="nav-search-btn compact-icon"/, 'the published row no longer uses a trash action');
   assert.match(app, /j\.kind === 'publication' && \(j\.state === 'queued' \|\| j\.state === 'running'\)[\s\S]*renderDetail\(\)/, 'queued and running publication jobs refresh the selected Build surface');
   assert.match(app, /prev\?\.state === 'running' && j\.state === 'done'\) finishPublicationJob\(j\)/, 'successful publication completion applies immediate UI feedback');
-  assert.match(app, /publicationOverrides\.set\(key, override\)[\s\S]*publicationEffects\.set\(key, effect\)[\s\S]*renderDetail\(true\)/, 'the button and deployment list update before status polling');
+  assert.match(app, /publicationOverrides\.set\(key, override\)[\s\S]*renderDetail\(true\)/, 'the button and deployment list update before status polling');
   assert.match(app, /expiresMs: Date\.now\(\) \+ 5000/, 'optimistic publication state has a bounded lifetime');
-  assert.match(app, /kind: published \? 'enter' : 'leave'[\s\S]*for \(const delay of \[350, 1000, 2000\]\)/, 'publication feedback animates while status refresh catches up');
+  assert.match(app, /publicationOverrides\.set\(key, override\)[\s\S]*for \(const delay of \[350, 1000, 2000\]\)/, 'status refresh catches up with the optimistic publication state');
   assert.doesNotMatch(app, /showProgressDialog\('publication'/, 'publication jobs do not open a blocking progress dialog');
   assert.doesNotMatch(app, /name="publication\.enabled"/);
   assert.doesNotMatch(app, /publication is not enabled/);
@@ -106,7 +106,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /function publishedMark\(p\)[\s\S]*activePublicationJob\(p\.id\)[\s\S]*publicationJob\.state === 'queued' \? 'queued' : PUBLICATION_ACTIVITY\[publicationJob\.operation\][\s\S]*class="state neutral pub-mark"/, 'the project sidebar names queued and running publication work quietly, never as a running app');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
-  assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*state\.publicationEffects\.set\(key, effect\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
+  assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
   assert.match(app, /j\.kind === 'publication' && \(j\.state === 'queued' \|\| j\.state === 'running'\)[\s\S]*renderProjects\(\);/, 'queued-to-running publication events repaint the sidebar');
   assert.match(app, /prev\?\.state === 'running' && j\.state === 'failed'[\s\S]*publicationJobViews\.delete\(j\.projectId\)[\s\S]*renderProjects\(\);/, 'failed publication restores the prior sidebar state immediately');
   assert.match(app, /job\.state === 'done' && \(!status \|\| status\.state === 'ready' \|\| job\.result\?\.step\)\) \$\('#job-progress'\)\.close\(\)/, 'verified setup closes the dialog even after changing projects');

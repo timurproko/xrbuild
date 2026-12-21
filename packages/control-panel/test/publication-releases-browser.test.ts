@@ -222,7 +222,19 @@ ${url}`, 'every publish asks in the same sentence');
       await until(busyRow('act-make-live', 'Activate', 'Activating…'), 'Activate stays, disabled, with the spinner after it');
       assert.equal(await evaluate(`${liveBtn}.disabled`), true, 'Live version is locked while a version is activated');
       assert.equal(await liveText(), '0.5.0', 'Live version still shows the version being activated');
-      await until(`${liveExpr('0.5.0')} && !!document.querySelector('#act-update:not(:disabled)')`);
+      // Focus moved to Live version within a moment of the job's end stays there: only a change of saved state remakes the
+      // card's form, and the job's end has made its one redraw by then.
+      assert.equal(await evaluate(`new Promise((resolve) => {
+        const started = performance.now();
+        const tick = () => {
+          if (${liveExpr('0.5.0')} && document.querySelector('#act-update:not(:disabled)')) {
+            ${liveBtn}.focus();
+            setTimeout(() => resolve(document.activeElement === ${liveBtn}), 600);
+          } else if (performance.now() - started > 8000) resolve('the activation did not end');
+          else setTimeout(tick, 10);
+        };
+        tick();
+      })`), true, 'keyboard focus on Live version survives the end of the activation');
       assert.equal(store.activations, 1);
       assert.equal(store.publishes, 2, 'activation does not rebuild or republish');
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live]), [['0.5.1', false], ['0.5.0', true]]);
@@ -377,8 +389,8 @@ ${url}`, 'every publish asks in the same sentence');
       // A legacy (unversioned) deployment is labelled, never given an invented version, and offers Update.
       store.releases = []; store.live = null; store.requested = null; store.legacy = true;
       await show();
-      await until(`!!document.querySelector('#act-update:not(:disabled)')`);
-      assert.equal(await liveText(), 'Legacy (unversioned)');
+      // A reload during plugin discovery first shows the catalog read before it; the panel replaces it once discovery ends.
+      await until(`!!document.querySelector('#act-update:not(:disabled)') && ${liveExpr('Legacy (unversioned)')}`, 'a legacy deployment reads Legacy (unversioned)');
       assert.equal(await versionValue(), '1.2.0', 'the saved draft survives reload; legacy history suggests nothing of its own');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'a legacy deployment without history has no dropdown');
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8')).publication.id, manifest.publication.id, 'identity is untouched');
