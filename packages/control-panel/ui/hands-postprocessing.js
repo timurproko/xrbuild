@@ -1,6 +1,6 @@
 import { setFieldError, installNumberSteppers } from './design-system.js';
 import { drawPostprocessingForm, drawSettingFields } from './react/hands/postprocessing.tsx';
-import { isPanelUnavailable } from './navigation.js';
+import { isPanelUnavailable } from './panel-availability.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast } from './toast.js';

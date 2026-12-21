@@ -112,30 +112,76 @@ test('checked correction drives the same app/Hands pose and the existing raw che
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   const live = new LiveHands(handProfile(), 'a'.repeat(64)); panel.liveHands = live;
-  const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 2, layers: [{ key: { owner: 'workspace:example', id: 'clean' }, enabled: true, settings: null }] }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
-  assert.equal(descriptor.problem, undefined);
   onTeardown(t, async () => { await app.close(); live.close(); });
+  const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 2, layers: [{ key: { owner: 'workspace:example', id: 'clean' }, enabled: true, settings: null }] }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
+  assert.ok(descriptor?.layers[0]?.url, descriptor?.layers[0]?.problem ?? 'No checked correction artifact');
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-selector] option[value="workspace:example/clean"]')`);
     await evaluate(`{const select=document.querySelector('#hands-correction-root [data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
-    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root').dataset.dirty==='false' && !!document.querySelector('[data-show-choice="raw"]')`)) break; await sleep(30); }
+    await evaluate(`new Promise((resolve, reject) => {
+      const root = document.querySelector('#hands-correction-root');
+      const timer = setTimeout(() => {
+        observer.disconnect(); reject(Error('Correction choice did not settle with a raw comparison control'));
+      }, 3000);
+      const settle = () => {
+        if (root.dataset.saving !== 'false' || root.dataset.dirty !== 'false' || !document.querySelector('[data-show-choice="raw"]')) return;
+        observer.disconnect(); clearTimeout(timer); resolve();
+      };
+      const observer = new MutationObserver(settle);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-saving', 'data-dirty'] });
+      settle();
+    })`);
     const raw = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
-    const result = await evaluate(`(async()=>{
-      const {handsPage}=await import('/hands.js'), {HandCorrectionLoader}=await import('/sdk/hand-correction-loader.js'), {HandInput}=await import('/sdk/hands.js'), {HandFrameIngress}=await import('/sdk/hand-source.js');
-      const loader=new HandCorrectionLoader(location.origin), descriptor=${JSON.stringify(descriptor)}; await loader.load(descriptor); if(loader.problem)throw Error(loader.problem);
-      const input=new HandInput(), appIngress=new HandFrameIngress(input,'native'), profile={sizeFactor:.8,offsetMm:{x:10,y:0,z:0}};
-      appIngress.profile=(await import('/sdk/hand-profile.js')).handProfile(profile);appIngress.configureCorrectionLayers(loader.layers);
-      const view=handsPage.view;await view.setProfile(profile,{correction:descriptor});view.beginSession({epoch:'comparison',source:{owner:'core',id:'test'}});
-      const toggleRaw=()=>document.querySelector('[data-show-choice="raw"]').click();toggleRaw();
-      const frame=${JSON.stringify(raw)};
-      for(let seq=1;seq<=18;seq++){const at=performance.now();frame.seq=seq;frame.captureTimeMs=at;frame.hostTimeMs=at+1;view.pushFrame({epoch:'comparison',sequence:seq,frame,capturePageMs:at});appIngress.push('native',frame,at,appIngress.generation,{provider:'core/test',epoch:'comparison',sequence:seq});await new Promise(requestAnimationFrame);}
-      const pair=view.rawComparison, hands=structuredClone(view.currentHands), appHands=appIngress.sample(performance.now());
-      const state={status:view.correctionState.state,visible:view.rawComparisonVisible,pair:pair?structuredClone(pair):null,hands,appHands};
-      toggleRaw();await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
-      toggleRaw();window.comparisonFixture={view,appIngress,loader};return state;
+    const result = await evaluate(`(async () => {
+      const { handsPage } = await import('/hands.js');
+      const { HandCorrectionLoader } = await import('/sdk/hand-correction-loader.js');
+      const { HandInput } = await import('/sdk/hands.js');
+      const { HandFrameIngress } = await import('/sdk/hand-source.js');
+      const { handProfile } = await import('/sdk/hand-profile.js');
+      const loader = new HandCorrectionLoader(location.origin), descriptor = ${JSON.stringify(descriptor)};
+      await loader.load(descriptor);
+      if (loader.problem) throw Error(loader.problem);
+      const appIngress = new HandFrameIngress(new HandInput(), 'native');
+      const profile = { sizeFactor: .8, offsetMm: { x: 10, y: 0, z: 0 } };
+      appIngress.profile = handProfile(profile);
+      appIngress.configureCorrectionLayers(loader.layers);
+      const view = handsPage.view, epoch = 'comparison', provider = 'core/test';
+      if (!await view.setProfile(profile, { correction: descriptor })) throw Error('Hands did not apply the comparison profile');
+      if (!view.beginSession({ epoch, source: { owner: 'core', id: 'test' } })) throw Error('Hands did not start the comparison session');
+      const toggleRaw = () => document.querySelector('[data-show-choice="raw"]').click();
+      toggleRaw();
+      const frame = ${JSON.stringify(raw)};
+      let samplePageMs;
+      for (let sequence = 1; sequence <= 18; sequence++) {
+        const at = performance.now();
+        frame.seq = sequence; frame.captureTimeMs = at; frame.hostTimeMs = at + 1;
+        // Pose parity does not measure the 2 ms callback budget. Freeze the clock only during the two synchronous pushes;
+        // the runtime ingress tests exercise real bypass and latching with an explicit overrun.
+        performance.now = () => at;
+        try {
+          if (!view.pushFrame({ epoch, sequence, frame, capturePageMs: at })) throw Error('Hands rejected capture ' + sequence);
+          if (!appIngress.push('native', frame, at, appIngress.generation, { provider, epoch, sequence })) throw Error('App rejected capture ' + sequence);
+        } finally { delete performance.now; }
+        samplePageMs = await new Promise(requestAnimationFrame);
+      }
+      const state = {
+        handsCorrection: view.correctionState, appCorrection: appIngress.correctionState,
+        visible: view.rawComparisonVisible, pair: view.rawComparison,
+        hands: structuredClone(view.currentHands), appHands: appIngress.sample(samplePageMs),
+      };
+      toggleRaw();
+      await new Promise(requestAnimationFrame);
+      state.hidden = !view.rawComparisonVisible;
+      state.after = structuredClone(view.currentHands);
+      toggleRaw();
+      window.comparisonFixture = { view, appIngress, loader };
+      return state;
     })()`);
-    assert.equal(result.status, 'active'); assert.equal(result.visible, true); assert.equal(result.hidden, true);
+    assert.equal(result.handsCorrection.state, 'active', JSON.stringify(result.handsCorrection));
+    assert.equal(result.appCorrection.state, 'active', JSON.stringify(result.appCorrection));
+    assert.equal(result.visible, true);
+    assert.equal(result.hidden, true);
     const handsPose: number[][] = result.hands[0].keypoints, appPose: number[][] = result.appHands[0].keypoints;
     // The independently sampled poses can round differently below display precision. Use the same metre tolerance as the measured correction.
     const coordinateToleranceM = 1e-12;
@@ -150,7 +196,12 @@ test('checked correction drives the same app/Hands pose and the existing raw che
       }
     }
     assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
-    assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < coordinateToleranceM);
+    const fingertip = result.pair.hands[0];
+    const deltaM = fingertip.correctedAdjustedKeypoints[8][0] - fingertip.rawAdjustedKeypoints[8][0];
+    const shownDeltaM = result.hands[0].keypoints[8][0] - fingertip.rawAdjustedKeypoints[8][0];
+    assert.ok(Math.abs(deltaM - .012) < coordinateToleranceM, `Compared fingertip displacement: ${deltaM} m`);
+    assert.ok(Math.abs(shownDeltaM - .012) < coordinateToleranceM, `Displayed fingertip displacement: ${shownDeltaM} m`);
+    t.diagnostic(`Hands and app correction active; poses match; raw drawing visible then hidden; displayed fingertip displacement: ${shownDeltaM} m.`);
     await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
     assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);

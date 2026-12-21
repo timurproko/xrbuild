@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, serveFirstPage, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 import { collectBrowserFailure, observeBrowserFailure, type BrowserNavigationState } from './browser-failure-diagnostics.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -20,7 +20,8 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
   const diagnosticsRoot = process.env.XRB_TEST_BROWSER_FAILURE_DIR;
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { logToStderr: Boolean(diagnosticsRoot) }), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const firstPage = await serveFirstPage();
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, { initialUrl: firstPage.url, logToStderr: Boolean(diagnosticsRoot) }), { stdio: ['ignore', 'ignore', 'pipe'] });
   const trace = diagnosticsRoot ? observeBrowserFailure() : undefined;
   let navigation: BrowserNavigationState | undefined;
   let debugRequest: Parameters<typeof collectBrowserFailure>[1];
@@ -36,6 +37,11 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       stderr: () => stderr.toString('utf8'),
     });
     trace?.mark('debuggingPortMs');
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Browser startup failed: the launch tab did not request its first page within the startup deadline')), startup.remaining('first page request'));
+      firstPage.requested.then(() => { clearTimeout(timer); resolve(); });
+      exited.then(() => { clearTimeout(timer); reject(new Error(`Browser startup failed: exited before its first page request\nstderr (tail): ${stderr.toString('utf8')}`)); });
+    });
     trace?.mark('targetRequestedMs');
     const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
     trace?.mark('targetHeadersMs');
@@ -133,7 +139,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     throw error;
   } finally {
     trace?.close();
-    socket?.close(); processHandle.kill();
+    socket?.close(); processHandle.kill(); firstPage.close();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
     finally { if (timer) clearTimeout(timer); }

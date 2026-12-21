@@ -1,4 +1,7 @@
 // Test-process browser ownership and bounded startup; never retry a failed browser.
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 export const BROWSER_STARTUP_MS = 60000;
 export const BROWSER_STDERR_BYTES = 8192;
 
@@ -13,12 +16,33 @@ export function browserStartupBudget(options: { now?: () => number; timeoutMs?: 
   } });
 }
 
-export function browserArguments(profile: string, { logToStderr = false } = {}): string[] {
+export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false } = {}): string[] {
   return ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     // Like the native host, keep ownership on elevated Windows runners instead of
     // asking Explorer to relaunch the browser under a different token/process.
     '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    ...(logToStderr ? ['--enable-logging=stderr'] : []), 'about:blank'];
+    ...(logToStderr ? ['--enable-logging=stderr'] : []), initialUrl];
+}
+
+/**
+ * A page for the launch tab. A fresh profile's first page request waits for one-time network setup, mostly the cookie
+ * store; on loaded hosted Windows runners that wait has passed 10 s. Loading this page first spends it inside the
+ * startup deadline instead of the first test navigation's command limit.
+ */
+export async function serveFirstPage() {
+  let markRequested!: () => void;
+  const requested = new Promise<void>(resolve => { markRequested = resolve; });
+  const server = http.createServer((_request, response) => {
+    markRequested();
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    response.end('<!doctype html><title>Browser ready</title>');
+  });
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve()); });
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    requested,
+    close() { server.closeAllConnections(); server.close(); },
+  };
 }
 
 export async function waitForBrowserPort(options: {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -20,6 +21,10 @@ async function fixture(t: TestContext) {
   onTeardown(t, () => cleanup.stop());
   let tools: DesktopTools = { cmake: null, compiler: null, sdk: null, manager: path.join(root, 'synthetic-manager.exe') };
   const state = { libraries: false, runtime: false, code: 0, calls: 0, downloads: 0, boot: Date.now() - 100000, gate: null as Promise<void> | null, verified: true };
+  const installer = new EventEmitter();
+  const waitForInstaller = async (signal: AbortSignal) => {
+    if (state.calls === 0) await once(installer, 'started', { signal });
+  };
   const lines: string[] = [];
   const ctx: JobContext = { line: text => lines.push(text), async run() { assert.fail('No real process may run in setup tests'); } };
   const setup = new DesktopSetup(core, workspace, { storage, platform: 'win32', tools: async () => tools,
@@ -28,11 +33,12 @@ async function fixture(t: TestContext) {
     installLibraries: async context => { state.downloads++; context.line('synthetic pinned download'); state.libraries = true; },
     run: async (command, args, line) => {
       assert.equal(command, tools.manager); assert.deepEqual(args, desktopInstallerArgs());
-      state.calls++; line('synthetic installer progress'); await state.gate;
+      state.calls++; installer.emit('started');
+      line('synthetic installer progress'); await state.gate;
       if (state.verified && [0, 3010].includes(state.code)) tools = { ...tools, cmake: 'checked-cmake', compiler: 'checked-compiler', sdk: 'checked-sdk' };
       return state.code;
     }, bootTime: () => state.boot });
-  return { root, core, workspace, storage, setup, state, ctx, lines, cleanup, setTools: (next: DesktopTools) => { tools = next; } };
+  return { root, core, workspace, storage, setup, state, ctx, lines, cleanup, waitForInstaller, setTools: (next: DesktopTools) => { tools = next; } };
 }
 const install = async (f: Awaited<ReturnType<typeof fixture>>, action = 'toolchain') => f.setup.install(action, (await f.setup.check()).revision, true, f.ctx);
 
@@ -577,6 +583,8 @@ test('reload leaves installation running and explicit Rebuild resumes its existi
     await open(); await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
     await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+    // The progress dialog can open before the server enters the installer stub.
+    await f.waitForInstaller(t.signal);
     assert.equal(f.state.calls, 1);
     await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);

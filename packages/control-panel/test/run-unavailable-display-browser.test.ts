@@ -52,12 +52,13 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
   await fs.mkdir(repo); await fs.mkdir(path.join(project, 'dist'), { recursive: true }); await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Sample</title>');
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const port = await freePort(), panel = createServer({ repo, workspace, port }), core = panel.panel as any, client = runSettingsClient(panel.url);
-  const screen = (index: number, letter: string) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: !index, width: 100, height: 100, targetKey: letter.repeat(64) });
+  const screen = (index: number, letter: string) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: !index, width: 1920, height: 1080, targetKey: letter.repeat(64) });
   let screens = [screen(0, 'a'), screen(1, 'b')]; core.monitors = async () => screens; const writes: any[] = [], edit = core.runSettings.edit.bind(core.runSettings); core.runSettings.edit = (app: unknown, body: any) => { writes.push(body); return edit(app, body); };
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); onTeardown(t, async () => { core.runner.s.phase = 'idle'; await panel.close(); });
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.textContent`)}`); };
     const drop = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')`, label = `${drop}?.querySelector('.xrb-option-label')?.textContent`;
+    const start = `document.querySelector('#run-dock button:not([data-run-pause])')`;
     const choose = async (name: string) => { await evaluate(`${drop}.querySelector('.dropdown-btn').click()`); const option = `[...document.querySelectorAll('[role="option"]')].find(e=>e.offsetParent&&e.textContent.trim().startsWith('${name}'))`; await until(`!!${option}`); await evaluate(`${option}.click()`); };
     await navigate(panel.url, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
     // The listed handle goes stale: the screen behind "Screen 2" changed after the page listed it. The pick is refused and
@@ -65,8 +66,7 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     const shown = await client.view('sample');
     screens = [screen(0, 'a'), screen(1, 'c')];
     await choose('Screen 2');
-    for (let i = 0; i < 100 && !writes.length; i++) await sleep(30);
-    await sleep(300);
+    await until(`document.body.innerText.includes('The list of screens changed; refresh it and choose again')`);
     assert.equal(writes[0]?.action, 'monitor', 'the stale pick was sent and refused');
     const after = await client.view('sample');
     assert.equal(after.workingRevision, shown.workingRevision, 'the stale pick changed nothing');
@@ -80,21 +80,43 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     const { values } = await client.view('sample'), slot = values.general.monitor; assert.match(slot, /^slot:/);
     const presetId = await client.addPreset('sample', 'desktop', 'Right', values);
     await evaluate(`document.querySelector('#act-flat').click()`); for (let i = 0; i < 100 && (await client.view('sample')).values.general.perspective !== false; i++) await sleep(30);
-    assert.equal((await client.view('sample')).values.general.monitor, slot, 'Perspective off keeps the screen');
+    const projected = await client.view('sample');
+    assert.equal(projected.values.general.perspective, false, 'the projection edit was saved');
+    assert.equal(projected.values.general.monitor, slot, 'Perspective off keeps the screen');
 
-    // The screen is disconnected: another tab first, then Run.
-    screens = [screen(0, 'a')]; await navigate(`${panel.url}?gone`, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 2 (not available)'`);
+    // Deliver the real inventory after keyboard focus moves off the body, the startup path that preserves the detail card.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      if (!new URLSearchParams(location.search).has('gone')) return;
+      const fetchInventory = window.fetch;
+      window.fetch = async (input, options) => {
+        const response = await fetchInventory(input, options);
+        if (new URL(input, location.href).pathname === '/api/monitors' && !window.releaseMonitorInventory) {
+          await new Promise(resolve => { window.releaseMonitorInventory = resolve; });
+        }
+        return response;
+      };
+    })()` });
+    screens = [screen(0, 'a')];
+    await navigate(`${panel.url}?gone`, `!!${drop}`);
+    await until(`!!window.releaseMonitorInventory`);
+    const focused = `document.querySelector('#panel-menu-button')`;
+    assert.equal(await evaluate(`${focused}.focus(); document.activeElement === ${focused}`), true);
+    await evaluate('window.releaseMonitorInventory()');
+    await until(`${label}==='Screen 2 (not available)'`);
+    assert.equal(await evaluate(`document.activeElement === ${focused}`), true, 'the inventory update keeps keyboard focus');
+    await until(`${start}?.disabled===true`);
+    assert.match(await evaluate(`${start}.dataset.tooltip`), /^Screen 2 \(not available\): choose another one/, 'Start says why');
     await evaluate(`${drop}.querySelector('.dropdown-btn').click()`); assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.offsetParent&&e.textContent.includes('Screen 2'))`), false, 'it is not offered'); await evaluate(`document.body.click()`);
-    await until(`document.querySelector('#run-dock button:not([data-run-pause])')?.disabled===true`);
-    assert.match(await evaluate(`document.querySelector('#run-dock button:not([data-run-pause])').dataset.tooltip`), /^Screen 2 \(not available\): choose another one/, 'Start says why');
     const refused = await client.act('sample', 'run', { mode: 'built' }); assert.equal(refused.status, 409); assert.match(refused.json.error, /Screen 2 \(not available\)/);
-    await choose('Screen 1'); await until(`${label}==='Screen 1'`); for (let i = 0; i < 100 && (await client.view('sample')).values.general.monitor !== 'primary'; i++) await sleep(30);
+    await choose('Screen 1');
+    await until(`${label}==='Screen 1' && ${start}?.disabled===false && ${start}.dataset.tooltip==='Start'`);
+    for (let i = 0; i < 100 && (await client.view('sample')).values.general.monitor !== 'primary'; i++) await sleep(30);
     assert.equal((await client.view('sample')).values.general.monitor, 'primary');
     assert.equal((await client.presets('sample')).find((preset: any) => preset.id === presetId || preset.name === 'Right')!.values.general.monitor, slot, 'the preset still names its own screen');
 
     // The waiting page of a Browser run: empty until it is given the address, then it goes there.
     core.runner.s.phase = 'starting'; core.previewProjection = { route: '/preview/sample/', token: 'token-fixture', session: 'session-fixture', fullscreen: false, projection: 'perspective', projectId: 'sample', handPolicy: 'off' };
-    await navigate(`${panel.url}preview-hold.html?token=token-fixture&session=session-fixture`, `document.title==='XR Build Preview'`); await sleep(500);
+    await navigate(`${panel.url}preview-hold.html?token=token-fixture&session=session-fixture`, `performance.getEntriesByType('resource').some(entry => entry.name.includes('/api/preview/hold?') && entry.responseEnd > 0)`);
     assert.equal(await evaluate('location.pathname'), '/preview-hold.html'); assert.equal(await evaluate('document.body.innerText.trim()'), '');
     core.previewProjection.release = `${panel.url}preview/sample/?opened=1`; await until(`location.pathname==='/preview/sample/'`); core.previewProjection = null;
   });
