@@ -1,8 +1,6 @@
-// The panel's status bar along the bottom of every page. On the left, maintenance: Restart, Rebuild and Update, each in
-// its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
-// Show only the highest needed action: Restart for changed panel code or browser files, else Rebuild, else Update.
+// Maintenance priority is Restart, Rebuild, then Update. Restart is a fallback under More, not a status chip.
 // A failed Update does not change this order. A queued or running Update still blocks Restart and Rebuild.
-// More (three vertical dots) holds Rebuild all; Restart belongs only in the bar. On the right, Jobs, Logs and Debug
+// On the right, Jobs, Logs and Debug
 // open the console drawer on that tab.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
@@ -126,20 +124,26 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   bar.append(more);
   doc.body.append(moreMenu);
   for (const item of STATUS_ITEMS) {
-    const button = doc.createElement('button');
-    button.type = 'button'; button.className = 'xrb-status-item'; button.dataset.statusItem = item.id; button.dataset.needed = 'false';
-    const dot = doc.createElement('span'); dot.className = 'xrb-status-item-dot'; dot.setAttribute('aria-hidden', 'true');
-    const label = doc.createElement('span'); label.textContent = item.label;
-    button.append(dot, label);
+    const button = doc.createElement('button'), inMore = item.id === 'restart';
+    button.type = 'button'; button.dataset.statusItem = item.id; button.dataset.needed = 'false';
+    if (inMore) {
+      button.setAttribute('role', 'menuitem');
+      button.textContent = item.label;
+    } else {
+      button.className = 'xrb-status-item';
+      const dot = doc.createElement('span'); dot.className = 'xrb-status-item-dot'; dot.setAttribute('aria-hidden', 'true');
+      const label = doc.createElement('span'); label.textContent = item.label;
+      button.append(dot, label);
+    }
     button.dataset.tooltip = item.idle;
     button.addEventListener('click', () => {
-      if (button.hidden || button.getAttribute('aria-disabled') === 'true') return;
+      if (button.hidden || button.getAttribute('aria-disabled') === 'true' || (inMore && moreMenu.hidden)) return;
+      if (inMore) { closeMore(); more.focus(); }
       const run = current[item.id]; if (run) void Promise.resolve(run()).catch(() => {});
     });
     items.set(item.id, { button, item, needed: false, reason: '', blocked: '', forced: null });
-    bar.append(button);
+    (inMore ? moreMenu : bar).append(button);
   }
-  // While the panel restarts this takes the place of Restart; the page stays usable and no dialog opens (panel-away.js).
   const reloading = doc.createElement('span');
   reloading.className = 'xrb-status-item xrb-status-reloading'; reloading.dataset.statusReloading = ''; reloading.setAttribute('role', 'status');
   const spinner = doc.createElement('span'); spinner.className = 'xrb-status-reloading-spinner'; spinner.setAttribute('aria-hidden', 'true');

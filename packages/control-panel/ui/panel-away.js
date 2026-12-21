@@ -1,5 +1,5 @@
-// While the panel restarts, the page stays on screen and shows one status-bar label, "Reloading...", where
-// Restart was. Controls that send something to the panel wait: they show disabled with a tooltip, and nothing they would
+// While the panel restarts, the page stays on screen and shows one status-bar label, "Reloading...".
+// Controls that send something to the panel wait: they show disabled with a tooltip, and nothing they would
 // have sent is kept for later. Every restart path (Restart, Rebuild's restart, Update activation, a followed preparation
 // and the reloaded page's own handoff) goes through here so there is one picture and one rule.
 export const RELOADING_LABEL = 'Reloading...';

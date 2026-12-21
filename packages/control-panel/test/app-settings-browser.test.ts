@@ -42,7 +42,7 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual(await evaluate(`(() => { const app = document.querySelector('[data-settings-key="app"]'), parts = [...app.querySelectorAll('#app-sections > .settings-subgroup')];
       return { headings: [...app.querySelectorAll('h2')].map(h => h.textContent), parts: parts.map(g => [g.classList.contains('app-own-settings') ? 'own' : g.dataset.settingsLibrary, g.querySelector(':scope > h3')?.textContent ?? null, getComputedStyle(g).borderTopWidth]),
         own: !!parts[0]?.querySelector('[name="appSettings.palette"]'), theme: !!parts[1]?.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'), tabs: [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].filter(t => /ui kit|left|right/i.test(t.textContent)).length }; })()`),
-      { headings: ['Application'], parts: [['own', null, '0px'], ['bundled:ui-kit', 'UI Kit', '1px']], own: true, theme: true, tabs: 0 });
+      { headings: ['App'], parts: [['own', null, '0px'], ['bundled:ui-kit', 'UI Kit', '1px']], own: true, theme: true, tabs: 0 });
     assert.deepEqual(await evaluate(`(() => {
       const kit = document.querySelector('.app-settings-card .app-own-settings + .settings-subgroup');
       return [kit.getBoundingClientRect().top - kit.previousElementSibling.getBoundingClientRect().bottom, getComputedStyle(kit).paddingTop];

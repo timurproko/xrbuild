@@ -173,19 +173,15 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .version-field[aria-busy="true"] .version { padding-right: 34px; }
 .version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: 12px; bottom: 12px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
-/* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* When the card is narrow the options wrap together, keeping Dev server right-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: 8px; }
-/* The Platform tabs carry a field title like Display or Package title; the run options align with the tab row. */
 .platform-switch { gap: var(--xrb-space-field); }
 .platform-switch .platform-title { font-size: .78rem; color: var(--muted); font-weight: 500; }
 .platform-switch .state { justify-self: start; }
-/* Only Run pushes its options to the far edge. */
 .settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.settings-tools:has(#act-dev) { grid-column-end: -1; justify-self: end; }
+.settings-tools:has(:is(#act-dev, #act-embed)) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {
@@ -384,9 +380,9 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card[data-collapsed] #settings-sections > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
 /* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
    just left of the chevron, so no empty band is left above the section's first field. */
-.component-settings-card[data-collapsed] .component-settings-group > h2 { display: none; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
-.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.settings-owner-heading > [data-section-heading-action] { display: flex; margin-inline-start: auto; }
+.settings-owner-heading:has(> [data-section-heading-action]) > :is(.run-presets-menu, .run-presets, .card-collapse) { margin-left: 0; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
 .component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .xrb-icon-button { right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 2 * (28px + 8px)); }

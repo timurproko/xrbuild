@@ -1988,7 +1988,8 @@ async function openHandsAdjust(presetId, presetName) {
     const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
     const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
     const slot = dialog.querySelector('.hands-adjust-presets');
-    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onError: report, load: listed,
+    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', confirmDelete: true, onError: report, load: listed, waitForInitialLoad: true,
+      disabledReason: () => projectRunning(selected()) ? 'Locked while the app runs' : null,
       mutate: async (operation, args, state) => {
         const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
         if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
@@ -2008,7 +2009,6 @@ async function openHandsAdjust(presetId, presetName) {
       // Reset edits the values like any other edit, so it lands in Custom too.
       reset: async () => { if (document.xrbPanelRestarting) return; await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
     });
-    if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
   }
   // Each skeleton layer's colour is the Hands view's own preference, kept per browser as on the Hands page; the swatch sits in its card's header.
   for (const [slot, rootId] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
@@ -3559,8 +3559,10 @@ function mouseModel(p) {
     dot: style === 'ring' ? { on: dotOn } : null,
   };
 }
-/** Rendering choices; the runtime's ANTIALIAS_MODES and RENDER_SCALE (rendering-settings.ts) are the source, pinned by a test. */
+/** The full set follows the runtime; the list puts Off and Auto ahead of the mode-specific choices. */
 const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
+const antialiasOrder = mode => mode === 'off' ? 0 : mode === 'auto' ? 1 : 2;
+const ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antialiasOrder(a) - antialiasOrder(b));
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
@@ -3576,31 +3578,32 @@ function renderModel(p) {
   // What was chosen here, over the app's own: only that can be cleared again.
   const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
-  const { antialias, renderScale, ambientOcclusion } = values;
+  // An unreported field has a display default, not an app setting or an inferred quality preset.
+  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off' } = values;
   const match = matchingQuality(values);
   // A tuple can match without a complete preset being applied. Give that display-only state its own key so
   // picking the matching preset still changes the value and applies its profile as well as the three fields.
   const complete = intent.preset === match && Object.keys(intent).length === 1;
   const selectedQuality = match && !complete ? `~match:${match}` : match;
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
-  const choose = (label, key, value, choices, tooltip, defaultLabel = 'Not reported', disabledOptions = []) => {
+  const choose = (label, key, value, choices, tooltip, disabledOptions = []) => {
     const follow = key !== 'quality' && Object.hasOwn(chosen, key);
     const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
     return { label, ...selectModel(`rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {
         ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
-      }, defaultLabel, placeholder: key === 'quality' && matchLabel ? matchLabel : defaultLabel,
+      }, ...(key === 'quality' ? { defaultLabel: 'Custom', placeholder: matchLabel ?? 'Custom' } : {}),
       disabledOptions, raw: true, disabled: locked, title: title ?? tooltip,
     }) };
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
-    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.', 'Custom');
+    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.');
   const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
-  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
-  const specialScale = renderScale != null && !RENDER_SCALE_CHOICES.includes(renderScale);
+  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
+  const specialScale = !RENDER_SCALE_CHOICES.includes(renderScale);
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
-  const resolution = choose('Render scale', 'renderScale', renderScale == null ? '' : String(renderScale), scales,
-    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', 'Not reported', specialScale ? [String(renderScale)] : []);
+  const resolution = choose('Render scale', 'renderScale', String(renderScale), scales,
+    'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', specialScale ? [String(renderScale)] : []);
   return { selects: [quality, occlusion, aa, resolution] };
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;

@@ -54,8 +54,9 @@ imported once into the workspace; successful import removes the browser copy, an
 Other browsers connected to the same workspace see the same presets and selection.
 
 An app whose Run platform runs its hands has a **Hands** section in its Runtime card (Desktop, and Browser when the chosen
-tracker runs there; never Headset). Its gear opens the preset's Transform and Display adjustments; there is no second
-presets menu: the sliders icon in the Runtime header is the Run presets menu.
+tracker runs there; never Headset). Its gear opens the Hands adjustments dialog. The dialog's sliders icon is disabled while
+its presets first load. It then opens the Hands preset menu unless the app is running. The sliders icon in the Runtime
+header opens Run presets instead.
 Every app with that section has **Settings → Hands → Preset**. Its choices exactly match the names and
 order in the Hands preset menu, with no separate Default entry. The choice is disabled while that app runs. It is part
 of the app's Run settings, by the preset's id, and so of its Run presets. An app that never chose one shows and uses the first listed Hands preset,

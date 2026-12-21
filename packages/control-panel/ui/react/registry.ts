@@ -13,8 +13,8 @@ export interface SectionEntry {
   /** Whether the app shows the section, from the active Run platform's features and what the model holds. */
   when(features: string[], model: SettingsModel): boolean;
   Component: ComponentType<SectionProps>;
-  /** A heading drawn in place of the plain title (Hands' gear button). */
-  Heading?: ComponentType<SectionProps>;
+  /** An action that follows its section title between the card header and the section heading. */
+  HeadingAction?: ComponentType<SectionProps>;
   /** Extra classes of the section element beside `component-settings-group`. */
   className?: string;
 }

@@ -173,6 +173,16 @@ jobs:
       # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
+      - name: Maintenance status in Chrome
+        if: matrix.shard == 1 && env.XRB_TEST_BROWSER == ''
+        shell: pwsh
+        working-directory: packages/control-panel
+        run: |
+          $env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for maintenance status checks' }
+          node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/status-bar-browser.test.ts test/dev-panel-reload-browser.test.ts test/restart-browser.test.ts test/remote-updates-browser.test.ts test/console-browser.test.ts test/publication-shutdown.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/maintenance-status
       - name: Hands mesh viewport in Chrome
         if: matrix.shard == 4 && env.XRB_TEST_BROWSER == ''
         shell: pwsh
@@ -254,6 +264,7 @@ jobs:
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/reload-view-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/panel-reload
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
       - name: Project settings in Chrome
         shell: pwsh
         timeout-minutes: 3
@@ -264,6 +275,26 @@ jobs:
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/settings-save-browser.test.ts packages/control-panel/test/runtime-tab-reveal-browser.test.ts packages/control-panel/test/display-refresh-browser.test.ts packages/control-panel/test/console-debug-timeline.test.ts packages/control-panel/test/application-card-browser.test.ts packages/control-panel/test/desktop-run-presets-browser.test.ts packages/control-panel/test/run-unavailable-display-browser.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/project-settings-save
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+      - name: Hands Presets, Render and Build layout in Chrome
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $browser = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          if (-not (Test-Path $browser -PathType Leaf)) { throw 'Chrome is required for the menu checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preset-icons-browser.test.ts packages/control-panel/test/render-option-order-browser.test.ts packages/control-panel/test/render-settings-browser.test.ts packages/control-panel/test/build-platform-layout-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/panel-menus
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+      - name: Keep the settings, reload, Render and Build captures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: panel-ui-proof
+          path: ${{ runner.temp }}/panel-ui-proof/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Publisher default selection in Chrome
         shell: pwsh
         timeout-minutes: 3

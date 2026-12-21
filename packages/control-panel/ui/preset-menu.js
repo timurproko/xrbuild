@@ -15,7 +15,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * dialog on the list it opened with, even when a newer read arrives before it runs. `mutate` then gets that list, whose
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => escapeHtml(typeof label === 'function' ? label() : label);
@@ -38,9 +38,9 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!button.disabled) { button.setAttribute('aria-label', custom ? `${text}: custom values` : text); button.dataset.tooltip = custom ? 'Custom values' : text; }
   }
   // `disabledReason()` names why the whole menu is unavailable now (the Run menu while its app runs); read on every refresh.
-  let lockedReason = null;
+  let lockedReason = null, initialLoadPending = waitForInitialLoad;
   function syncLock() {
-    const reason = disabledReason() || null;
+    const reason = disabledReason() || (initialLoadPending ? 'Loading presets…' : null);
     if (reason === lockedReason) return;
     lockedReason = reason;
     if (reason) close();
@@ -100,27 +100,36 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       onError(error); state = await load().catch(() => state); sync(); render();
     } finally { busy = false; if (!disposed) button.disabled = !!lockedReason; }
   }
+  function finishInitialLoad() {
+    if (!initialLoadPending) return;
+    initialLoadPending = false;
+    syncLock();
+  }
+  function showReadError() {
+    menu.innerHTML = '<div role="status">Could not load presets.</div><button type="button" role="menuitem" data-preset-retry>Retry</button>';
+  }
   function refreshRead() {
     if(disposed||reading)return reading;
-    // A background re-read: the menu shows its own loading text, so the button does not spin.
     const sequence=++readSequence;
     const request=Promise.resolve().then(load).then(next=>{
       if(disposed||sequence!==readSequence)return;
-      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;sync();
+      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;finishInitialLoad();sync();
       if(!menu.hidden&&!editing&&!dragging&&!busy&&changed){const focused=doc.activeElement?.closest('[data-preset-id]')?.dataset.presetId;render();(focused?menu.querySelector(`[data-preset-id="${CSS.escape(focused)}"]`):menu.querySelector('[aria-checked="true"]'))?.focus();}
     }).catch(error=>{
-      if(disposed||sequence!==readSequence||menu.hidden)return;
-      onError(error);if(!state)menu.innerHTML='<div role="status">Could not load presets.</div><button type="button" role="menuitem" data-preset-retry>Retry</button>';
+      if(disposed||sequence!==readSequence)return;
+      finishInitialLoad(); // After a failed first read the menu must be reachable to retry.
+      if(menu.hidden)return;
+      onError(error);if(!state)showReadError();
       positionFloating(menu,placement());
     }).finally(()=>{if(reading===request)reading=null;});
     reading=request;return request;
   }
   function open() {
-    if (busy || disposed) return;
+    if (button.disabled || disposed) return;
     editing=null;menu.hidden=false;button.setAttribute('aria-expanded','true');
-    if(state)render();else menu.innerHTML='<div role="status">Loading presets…</div>';
+    if(state)render();else if(waitForInitialLoad)showReadError();else menu.innerHTML='<div role="status">Loading presets…</div>';
     positionFloating(menu,placement());(menu.querySelector('[aria-checked="true"]')??menu.querySelector('button'))?.focus();
-    void refreshRead();
+    if (state || !waitForInitialLoad) void refreshRead();
   }
   function keys(event, targetMenu) {
     if (event.target.matches('[data-preset-input]')) {
@@ -225,5 +234,5 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   doc.defaultView.addEventListener('resize', close, { signal });
   void refreshRead();
   syncLock();
-  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
+  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; finishInitialLoad(); sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
 }

@@ -1,7 +1,7 @@
-// Intent (one update to an app's settings cards): the Settings card is titled Runtime and its Render tab holds Adaptive FPS
-// (the frame-rate governor), saved where it always was; the App card is Application, with the app's own settings under
-// the app's settings and its sections (Sound), then UI Kit; folded first tabs name their cards, and controls retain their values.
+// The settings-card requests keep Adaptive FPS in Render and name the App card App in both expanded and compact views.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -15,11 +15,21 @@ const appSettings = [
 ];
 const appSettingSections = [{ label: 'Sound', settings: ['masterVolume', 'soundEffects', 'music'] }];
 
-test('Runtime and Application label their first tabs, omit first-section headings, and keep settings behavior', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('Runtime and App label their first tabs, omit first-section headings, and keep settings behavior', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { name: 'Sample', inputs: ['mouse', 'keyboard'], appSettings, appSettingSections } });
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const client = runSettingsClient(f.server.url);
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 914, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const capture = async (state: string) => {
+      const proof = process.env.XRB_PROOF_DIR;
+      if (!proof) return;
+      await evaluate(`(async () => { await document.fonts.ready; document.querySelector('.app-settings-card').scrollIntoView({ block: 'center' }); })()`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.mkdir(proof, { recursive: true });
+      await fs.writeFile(path.join(proof, `app-title-${state}.png`), Buffer.from(data, 'base64'));
+    };
     const until = async (expression: string, message: string) => {
       for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); }
       assert.fail(message);
@@ -32,7 +42,8 @@ test('Runtime and Application label their first tabs, omit first-section heading
 
     // Each switch's visible word beside it: the stylesheet shows the one for its position.
     const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.xrb-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
-    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Runtime', 'Application']);
+    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Runtime', 'App']);
+    await capture('expanded');
 
     // Adaptive FPS sits in Render under the rendering dropdowns, not in General, and saves the same Run value.
     assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').closest('[data-settings-section]').dataset.settingsSection, document.querySelector('#settings-run-frame-governor-label').textContent]`), ['render', 'Adaptive FPS']);
@@ -44,7 +55,7 @@ test('Runtime and Application label their first tabs, omit first-section heading
     assert.equal(await evaluate(word('#act-frameGovernor')), 'Off');
     assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera keeps its own label');
 
-    // Application: General, then Sound, then UI Kit, each under its heading while expanded.
+    // The title labels the first section; Sound and UI Kit need their own headings.
     const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3')?.textContent ?? null, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
     assert.deepEqual(await sections(), [[null, true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []]]);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
@@ -63,10 +74,10 @@ test('Runtime and Application label their first tabs, omit first-section heading
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`!document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`, 'Runtime expands');
 
-    // Folded, Application shows one section under its tab.
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
-    await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'Application folds');
+    await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'App folds');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['App', 'Sound', 'UI Kit']);
+    await capture('collapsed');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
     assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false]]);

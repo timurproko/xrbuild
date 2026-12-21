@@ -118,6 +118,9 @@ globalThis.__panelAssetVersion='new';
     assert.equal(after.instanceId, before.instanceId, 'the panel process did not restart');
     assert.equal(await evaluate(`document.querySelector('#example-text').value`), 'unsaved text');
     assert.equal(await evaluate(`sessionStorage.getItem('test-reload-label')`), 'Reloading...', 'the existing label was shown during the swap');
+    await until(evaluate, `document.querySelector('[data-status-reloading]').hidden`);
+    assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]')`), null, 'the reloaded page has no inline Restart badge');
+    t.diagnostic('A saved script reloaded the page behind Reloading... on the same panel process; no Restart badge followed.');
     assert.equal(panel.panel.jobs.list().length, 0, 'a page swap starts no job');
   });
 });
@@ -138,7 +141,7 @@ globalThis.__panelAssetVersion='dialog-new';
   });
 });
 
-test('a changed server source still lights Restart', browser, async t => {
+test('a changed server source offers manual Restart only under More', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-server');
   panel.panel.freshnessMaxAgeMs = 0;
   const source = path.join(path.dirname(ui), 'core', 'packages', 'control-panel', 'src', 'server.ts');
@@ -149,7 +152,11 @@ test('a changed server source still lights Restart', browser, async t => {
     const later = new Date(Date.now() + 2000);
     await fs.utimes(source, later, later);
     await evaluate(`document.xrbStatusBar.refresh()`);
-    await until(evaluate, `!document.querySelector('[data-status-item="restart"]').hidden && document.querySelector('[data-status-item="restart"]').dataset.tooltip === 'Panel code changed'`);
+    const action = `document.querySelector('.xrb-status-more-menu [data-status-item="restart"]')`;
+    await until(evaluate, `${action} && !${action}.hidden && ${action}.dataset.tooltip === 'Panel code changed'`);
+    assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]')`), null);
+    await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
+    assert.equal(await evaluate(`${action}.checkVisibility()`), true);
   });
 });
 

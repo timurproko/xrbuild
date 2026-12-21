@@ -55,7 +55,7 @@ test('a restart whose panel does not return in 30 s turns the label into the rea
     await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar`);
     await evaluate(`window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;const actualFetch=fetch;window.fetch=(url,init)=>{
       const route=new URL(url,location.href).pathname;
-      if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
+      if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1,restarting:true,restartPreparing:false}));
       if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
@@ -96,7 +96,7 @@ test('Restart clicked while the panel is being prepared outside the browser foll
     await evaluate(`window.__staleMarker=true`);
     await panel.prepare();
     // The open page still offers Restart (as the person saw), and the person clicks it.
-    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
     await sleep(600);
@@ -117,7 +117,7 @@ test('an open page whose server goes into preparation shows the progress by itse
     await panel.prepare();
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'Restart gives its place to the label while preparing');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'manual Restart is unavailable while Reloading shows');
     await panel.finish();
     await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
   });
@@ -198,7 +198,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     await evaluate(`window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;window.__sent=[];window.__clicks=0;
       document.querySelector('.action-button').addEventListener('click',()=>window.__clicks++);
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
-        if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
+        if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1,restarting:true,restartPreparing:false}));
         if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
         window.__sent.push(route);return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, labelShown);
