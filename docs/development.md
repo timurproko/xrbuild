@@ -249,6 +249,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   records Chrome's first test target and document response, matching loopback HTTP request and finish times, and a
   bounded Chrome stderr tail. Times are relative to browser launch. Request records omit queries, headers and bodies.
   The fixture does not retry the test or extend its deadlines.
+  A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
+  on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own
   `.git` and LFS hooks; credentials, installed packages and generated builds stay ignored in that repository.
 - `tools/add-to-start.vbs` - adds the ordinary "XR Build" user-workspace shortcut; `--repo` and `--user` can
