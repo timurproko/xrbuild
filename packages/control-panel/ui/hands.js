@@ -394,18 +394,24 @@ jointAxesBox = $('hands-constraints-root').querySelector('[data-joint-axes]');
 jointAxesBox.addEventListener('change', () => toggleDisplay('axes', jointAxesBox.checked));
 renderJointAxes();
 // Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
-let reloadGeneration = 0;
-async function reloadPreset(data = null) {
+let reloadGeneration = 0, latestReload = null;
+function reloadPreset(data = null) {
   const mine = ++reloadGeneration;
-  const next = data ?? await request('GET');
-  const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
-  const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
-  if (mine !== reloadGeneration || disposed) return;
-  correction.refresh(correctionData, { discard: true }); constraints.refresh(correctionData, { discard: true });
-  snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
-  renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
-  closeColorPopover(); refreshDrawing(next);
-  await applyViewProfile(next);
+  const reload = (async () => {
+    const next = data ?? await request('GET');
+    const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
+    const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
+    // A caller ending a preset switch must also wait for the newer reload that superseded its own.
+    if (mine !== reloadGeneration) return latestReload;
+    if (disposed) return;
+    correction.refresh(correctionData, { discard: true }); constraints.refresh(correctionData, { discard: true });
+    snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
+    renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
+    closeColorPopover(); refreshDrawing(next);
+    await applyViewProfile(next);
+  })();
+  latestReload = reload;
+  return reload;
 }
 async function resetPreset() {
   if (!adjustments?.presetReady || snapshot?.runtime || document.xrbPanelRestarting) return;
