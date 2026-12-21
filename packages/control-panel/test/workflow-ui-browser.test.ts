@@ -51,7 +51,9 @@ test('empty capability UI hides Publish/All and workflow switches retain the tit
     await fs.writeFile(path.join(workspace, 'plugins/settings-fixture/xrb-plugin.json'), JSON.stringify({ title: 'Settings fixture', type: 'input', version: '0.1.0', settings: [{ key: 'debug', label: 'Debug', type: 'boolean', default: false }] }));
     await navigate(`${panel.url}settings/?module=all`, `!!document.querySelector('[data-settings-filter="all"][aria-current="true"]')`);
     assert.equal(await evaluate(`document.querySelectorAll('[data-settings-filter]').length`), 3);
-    await panel.panel.loadInitialServices();
+    // The Settings visit can leave a plugin discovery running that reloads services for the new settings owner, and its
+    // reload replaces publishers whenever it ends. Wait for it, or run one now, before the fixture publisher goes in.
+    await panel.panel.synchronizePluginServices(true);
     panel.panel.publishers = { found: [publisher], problems: [] };
     const title = '#projects [data-id="sample"][aria-current="true"] .name';
     const tabs = '#detail [aria-label="Project workflow"]';
