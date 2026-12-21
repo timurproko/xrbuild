@@ -92,6 +92,8 @@ export interface SuspendedOverlays {
   /** The roots this call hid, which are exactly the ones `restore` shows again. */
   roots: ReadonlySet<Object3D>;
   restore: () => void;
+  /** Hides every drawn object of `scene` outside the hidden roots (see `showOnly`); returns the undo. */
+  showOnly: (scene: Object3D) => () => void;
 }
 
 function suspend(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground: Object3D | undefined, withOverlays: boolean): SuspendedOverlays {
@@ -120,7 +122,8 @@ function suspend(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreg
     hide(root);
   }
   // Scoped to the draws. Never overwrite an app's visibility, animation or modal state across frames.
-  return { roots: new Set(changed), restore: () => { for (const root of changed) root.visible = true; } };
+  const roots = new Set(changed);
+  return { roots, restore: () => { for (const root of changed) root.visible = true; }, showOnly: (scene) => showOnly(scene, roots) };
 }
 
 export function suspendAppUi(appLayers: Iterable<Object3D>, appModal: Object3D | null, foreground?: Object3D): () => void {

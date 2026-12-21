@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
@@ -473,7 +473,7 @@ export class Runtime {
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
     this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer);
     if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
-    this.view.upscale = this._rendering.upscale;
+    this.view.upscaledSize = this.upscaledSizeFor(this._rendering.upscale);
     markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
     this.handsObject.overScene = options.handsOverScene !== false;
     this.rebuildPasses();
@@ -1243,7 +1243,7 @@ export class Runtime {
       this.view.passes?.dispose(); this.view.passes = null;
     }
     if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildPasses();
-    this.view.upscale = next.upscale;
+    this.view.upscaledSize = this.upscaledSizeFor(next.upscale);
     if (next.upscale !== previous.upscale || next.antialias !== previous.antialias || next.samples !== previous.samples
       || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildScenePass();
     this.noteSceneSize();
@@ -1298,6 +1298,10 @@ export class Runtime {
   onRenderingChange(listener: (settings: RenderingSettings) => void): () => void {
     this.renderingListeners.add(listener);
     return () => { this.renderingListeners.delete(listener); };
+  }
+
+  private upscaledSizeFor(upscale: UpscaleMode): StereoRenderer['upscaledSize'] {
+    return upscale === 'off' ? null : (eye) => upscaledSceneSize(eye, upscale);
   }
 
   /**
