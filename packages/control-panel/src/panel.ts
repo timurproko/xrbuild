@@ -75,7 +75,7 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
-import { RemoteUpdates } from './remote-updates.ts';
+import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/run-resolver.js';
@@ -641,8 +641,16 @@ export class Panel {
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
-      hub.send('job', jobSummary(j));
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
+      if (finished && j.kind === 'update') {
+        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+          if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
+        }
+        // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
+        this.remoteUpdates.recordApplied(tips);
+      }
+      hub.send('job', jobSummary(j));
       if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });

@@ -9,6 +9,7 @@ import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, update
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
 import { compactUpdateResult } from './update-result.ts';
+import type { RemoteTip } from './remote-updates.ts';
 
 export interface GitResult { code: number; output: string }
 /** Runs `git <args>` in a folder; streamed lines go to onLine. Injectable so tests can stub `git lfs`. */
@@ -220,6 +221,7 @@ export interface RepoOutcome {
   retained?: string[];
   blockingFiles?: string[];
   recoveryBlock?: RecoveryBlock;
+  verifiedTip?: RemoteTip;
 }
 
 export interface UpdateResult {
@@ -307,6 +309,7 @@ export interface FastForwardResult {
   before: string;
   defaultBranch: string;
   fetched: true;
+  verifiedTip: RemoteTip;
   /** Where the repository was before this update, or before the unfinished update it resumes. */
   from: string;
   to: string;
@@ -376,6 +379,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const target = await checked(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], 'fetch');
   if (!/^[0-9a-f]{40,64}$/.test(target)) throw fail('fetch', 'Cannot read the fetched commit; inspect the checkout and retry Update.');
   fresh = true;
+  const checkedMs = Date.now();
 
   const defaultRef = `refs/heads/${defaultBranch}`;
   const readBranch = async () => {
@@ -525,7 +529,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const from = pending?.from || sourceStart;
   const count = await checked(['rev-list', '--count', `${from}..${to}`]);
   if (!/^\d+$/.test(count)) throw fail('check', 'Cannot read the update range; inspect Git history before retrying Update.');
-  return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, pending: !!pending, marker, retained };
+  const verifiedTip = { available: false, branch: defaultBranch, tip: target, checkedMs };
+  return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, verifiedTip, pending: !!pending, marker, retained };
 }
 
 export interface UpdateStatus { core: RepoStatus; workspace: RepoStatus }
@@ -676,7 +681,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       const moved = await fastForward(target.dir, ctx, { git, role: target.role, lfs: target.role === 'core' ? 'optional' : 'required',
         marker: target.role === 'core' ? CORE_MARKER : WORKSPACE_MARKER, workspaceData: target.roles.includes('workspace') });
       Object.assign(outcome, { state: moved.commits || moved.pending ? 'updated' : 'up-to-date', from: moved.before, to: moved.to,
-        updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch,
+        updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch, verifiedTip: moved.verifiedTip,
         pending: moved.pending || moved.before !== moved.to, marker: moved.marker, retained: moved.retained });
     } catch (e) {
       throwIfJobCancelled(ctx);

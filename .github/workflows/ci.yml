@@ -180,7 +180,7 @@ jobs:
         run: |
           $env:XRB_TEST_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           if (-not (Test-Path -LiteralPath $env:XRB_TEST_BROWSER -PathType Leaf)) { throw 'Chrome is required for maintenance status checks' }
-          node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/status-bar-browser.test.ts test/dev-panel-reload-browser.test.ts test/restart-browser.test.ts test/remote-updates-browser.test.ts test/console-browser.test.ts test/publication-shutdown.test.ts
+          node ../../tools/test-runner/run.mjs -- --test-concurrency=1 test/status-bar-browser.test.ts test/dev-panel-reload-browser.test.ts test/restart-browser.test.ts test/remote-updates-browser.test.ts test/update-offer-browser.test.ts test/console-browser.test.ts test/publication-shutdown.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/maintenance-status
       - name: Hands mesh viewport in Chrome

@@ -6,5 +6,5 @@
 
 ## 2. Keep the consumed Update offer hidden at Start
 
-- [ ] Reconcile the per-repository offer using verified explicit Update results and preserve the next genuinely new offer.
-- [ ] Cover Update followed by Start in the hosted maintenance Chrome lane with delayed or offline passive discovery and a later new commit.
+- [x] Reconcile the per-repository offer using verified explicit Update results and preserve the next genuinely new offer.
+- [x] Cover Update followed by Start in the hosted maintenance Chrome lane with delayed or offline passive discovery and a later new commit.
