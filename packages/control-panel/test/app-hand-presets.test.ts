@@ -126,10 +126,8 @@ test('the log names the tracker Hands', async () => {
   assert.match(consoleSource, /const debugSourceLabel = \(source\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
 });
 
-test('the Hands gear in an app Settings opens the preset Transform and Display adjustments in a dialog', async () => {
+test('the Hands dialog uses the shared editor with the app preset or its running copy', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  const section = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
-  assert.match(section, /<h2>Hands<\/h2>\s*<IconButton icon="settings" label="Adjust Hands" tooltip="Adjust Hands" data-hands-adjust=\{presetId\}/);
   assert.match(app, /async function openHandsAdjust\(presetId, presetName\)/);
   assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.

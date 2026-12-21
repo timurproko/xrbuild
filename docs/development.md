@@ -260,7 +260,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 
 ## App settings
 
-In `app.json`, declare the controls the panel should show in the **Application** card below **Runtime** on Run, Publish and Build. For example:
+In `app.json`, declare the controls the panel should show in the **App** card below **Runtime** on Run, Publish and Build. For example:
 
 ```json
 "appSettings": [
@@ -660,9 +660,9 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 ### Quiet restart
 
-No restart opens a dialog. Every path (status-bar Restart, the Restart needed prompt's Restart, Rebuild's restart when
+No restart opens a dialog. Every path (**More → Restart**, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading...**, in the left slot where Restart sits (`ui/panel-away.js`). During warm preparation the old
+**Reloading...**, beside More (`ui/panel-away.js`). During warm preparation the old
 panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
 readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
 30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
@@ -712,7 +712,7 @@ Rebuild uses a parent-bound native worker. It automatically recovers an unchange
 recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
 only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
-status bar explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
+More menu explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
 its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
 failures wrap their full summary.
 

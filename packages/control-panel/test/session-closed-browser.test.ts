@@ -133,7 +133,7 @@ test('Restart that reaches neither the panel nor a preparation shows Session clo
     };for(const id of ['rebuild','update'])document.xrbStatusBar.set(id,{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});
       const button=document.querySelector('[data-status-item="restart"]');
       const state={offered:!button.hidden,enabled:button.getAttribute('aria-disabled')!=='true'};
-      if(state.offered&&state.enabled)button.click();
+      if(state.offered&&state.enabled){document.querySelector('[data-status-menu="more"]').click();button.click();}
       __releaseMaintenance();return __lateMaintenance.then(()=>state);
     })()`);
     assert.deepEqual(action, { offered: true, enabled: true }, 'Restart is offered and enabled when activated');

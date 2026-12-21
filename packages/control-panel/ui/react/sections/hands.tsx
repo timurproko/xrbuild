@@ -18,14 +18,9 @@ function StatusChips({ model }: SectionProps) {
 }
 
 // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
-function HandsHeading({ model }: SectionProps) {
+function HandsAdjustAction({ model }: SectionProps) {
   const { presetId } = model.hands!;
-  return (
-    <div className="component-settings-heading">
-      <h2>Hands</h2>
-      <IconButton icon="settings" label="Adjust Hands" tooltip="Adjust Hands" data-hands-adjust={presetId} disabled={!presetId} />
-    </div>
-  );
+  return <IconButton icon="settings" label="Adjust Hands" tooltip="Adjust Hands" data-hands-adjust={presetId} disabled={!presetId} />;
 }
 
 function Hands(props: SectionProps) {
@@ -34,5 +29,5 @@ function Hands(props: SectionProps) {
 }
 
 registerSection({
-  key: 'hands', title: 'Hands', when: (features, model) => features.includes('hands') && !!model.hands, Component: Hands, Heading: HandsHeading,
+  key: 'hands', title: 'Hands', when: (features, model) => features.includes('hands') && !!model.hands, Component: Hands, HeadingAction: HandsAdjustAction,
 });

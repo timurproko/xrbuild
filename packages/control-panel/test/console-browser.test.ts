@@ -30,7 +30,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['more', 'restart', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
+      assert.deepEqual(await evaluate(items), ['more', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
       assert.ok(await evaluate(`(()=>{const r=document.querySelector('[data-console-item="debug"]').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return b.right-r.right<60&&r.left>b.left+b.width/2})()`), `${page}: console items sit at the right end`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, `${page}: closed until asked`);
@@ -100,28 +100,28 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.xrb-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
+    await until(`${items}.join()==='more,rebuild,update,log,debug,jobs'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,restart,rebuild,update,log,debug,jobs'`);
+      await until(`${items}.join()==='more,rebuild,update,log,debug,jobs'`);
       assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
-    // Install the status fixture before startup so an earlier live response cannot overwrite Restart.
+    // Install the status fixture before startup so an earlier live response cannot overwrite Rebuild.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
-      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};
+      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:false})):route==='/api/host'?Promise.resolve(Response.json({exists:true,outdated:true})):original(url,init)};
     }` });
     await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
     await evaluate(`document.xrbStatusBar.refresh()`);
-    await until(`document.querySelector('[data-status-item="restart"]').dataset.needed==='true'`);
+    await until(`document.querySelector('[data-status-item="rebuild"]').dataset.needed==='true'`);
     const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
-    const idle = await look('[data-status-item="restart"]');
-    const point = await evaluate(`(()=>{const r=document.querySelector('[data-status-item="restart"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    const idle = await look('[data-status-item="rebuild"]');
+    const point = await evaluate(`(()=>{const r=document.querySelector('[data-status-item="rebuild"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    const hovered = await look('[data-status-item="restart"]');
+    const hovered = await look('[data-status-item="rebuild"]');
     assert.notEqual(hovered, idle, 'a coloured item changes on hover');
     assert.doesNotMatch(hovered, /inset|px solid/, 'a soft fill in its own colour, never a ring');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-status-item="restart"]')).outlineStyle`), 'none');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-status-item="rebuild"]')).outlineStyle`), 'none');
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
   });
 });

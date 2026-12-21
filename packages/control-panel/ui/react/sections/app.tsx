@@ -40,7 +40,6 @@ function LibraryControl({ field }: { field: LibraryField }) {
   return field.kind === 'color' ? <ColorField label={field.label} name={field.name} value={field.value} error={field.error} /> : <SelectField {...field.select} />;
 }
 
-/** What every APPLICATION section carries: its place among the tabs, and the panel it is while the card is folded. */
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
 /**
@@ -56,12 +55,14 @@ function Controllers({ model, frame }: { model: SettingsModel; frame: SectionFra
 
 interface AppSection { key: string; title: string; draw(frame: SectionFrame): ReactNode }
 
+const APP_TITLE = 'App';
+
 /** A library's ID in an element ID and a tab's key: anything but letters, digits, `_` and `-` becomes `-`. */
 const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
 /**
- * The APPLICATION card, always present, under Runtime: the app's own settings (General, then each section its app.json
- * declares, such as Sound), then the settings of each library it exposes (UI Kit's Theme), then its controller mapping
+ * The App card, always present, under Runtime: the app's own settings, then each section its app.json
+ * declares (such as Sound), the settings of each library it exposes (UI Kit's Theme), and its controller mapping
  * where the platform has controllers. Expanded, every section shows under its heading; folded, one shows and their tabs sit
  * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
  * with none of them says so.
@@ -69,7 +70,7 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries, controllers } = model.app;
   const sections: AppSection[] = [];
-  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? 'App' : section.title, draw: frame => (
+  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: frame => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
       {index > 0 ? <h3 className="xrb-section-label">{section.title}</h3> : null}
       <div className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</div>
@@ -93,7 +94,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   return (
     <section className="card app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" data-collapsible="" data-collapsed={collapsed ? '' : undefined}>
       <div className="settings-owner-heading xrb-card-heading" data-collapse-heading="">
-        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>Application</h2>
+        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{APP_TITLE}</h2>
         {shown.length ? (
           <Tabs label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-" hidden={!collapsed}
             tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select} />

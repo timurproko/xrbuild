@@ -180,7 +180,7 @@ test('the status bar explains why Restart is unavailable until publication finis
       const restart = `document.querySelector('[data-status-item="restart"]')`;
       await navigate(`${panel.origin}/design`, `${restart} && !${restart}.hidden && document.xrbConsole?.jobs.get(${job.id})?.state === 'running'`);
       assert.deepEqual(await evaluate(`[${restart}.hidden, ${restart}.getAttribute('aria-disabled'), ${restart}.dataset.tooltip]`), [false, 'true', 'Publication in progress']);
-      await evaluate(`${restart}.click()`);
+      await evaluate(`document.querySelector('[data-status-menu="more"]').click();${restart}.click()`);
       assert.equal(await evaluate('!!document.xrbPanelRestarting'), false, 'the blocked click does not start reloading');
       letPublish.resolve();
       const result = await panel.panel.jobs.wait(job);
