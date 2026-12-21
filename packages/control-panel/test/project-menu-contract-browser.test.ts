@@ -24,5 +24,14 @@ test('project row menu exposes Rebuild and opens Favicon as a submenu', { skip: 
     await evaluate(`document.querySelector('#ctx-menu [data-act="favicon"]').click()`);
     await until(`!document.querySelector('#icon-menu').hidden`);
     assert.deepEqual(await evaluate(`[document.querySelector('#ctx-menu').hidden, document.querySelector('#ctx-menu [data-act="favicon"]').getAttribute('aria-expanded')]`), [false, 'true']);
+    const placement = await evaluate(`(() => {
+      const item = document.querySelector('#ctx-menu [data-act="favicon"]').getBoundingClientRect();
+      const menu = document.querySelector('#icon-menu').getBoundingClientRect();
+      return { gap: menu.left - item.right, top: menu.top - item.top };
+    })()`);
+    assert.ok(Math.abs(placement.gap - 4) < 1 && Math.abs(placement.top) < 1, 'the icon menu opens beside its Favicon item');
+    await evaluate(`document.querySelector('button.proj[data-id="plain"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await until(`!document.querySelector('#ctx-menu').hidden && document.querySelector('#ctx-menu').dataset.project === 'plain'`);
+    assert.equal(await evaluate(`document.querySelector('#ctx-menu [data-act="rebuild-app"]').hidden`), true, 'a project without a build script offers no Rebuild');
   });
 });
