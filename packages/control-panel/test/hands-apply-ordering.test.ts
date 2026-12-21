@@ -91,7 +91,7 @@ for (const ordering of ['before', 'after'] as const) for (const delivery of ['fa
       assert.equal(presetId, `run:${live.envelope.runId}`, 'the editor targets the managed run, not the idle profile');
       await withBrowser(async ({ send, navigate, evaluate }) => {
         await send('Page.addScriptToEvaluateOnNewDocument', { source: orderOwnNotification(ordering) });
-        await navigate(f.base + '/hands/', `document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
+        await navigate(f.base + '/hands/', `document.body?.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
         await until(evaluate, 'window.ownChange.connected()');
         await evaluate(commitX(25));
         await until(evaluate, settled);
