@@ -81,7 +81,7 @@ const statusBar = mountStatusBar(document, { origin: location.origin, actions: {
 const activity = statusBar.console;
 let pollingDiscovery = false, releaseForLegacyDiscovery;
 const legacyDiscovery = new Promise(resolve => { releaseForLegacyDiscovery = resolve; });
-const provisionalViews = new Set();
+const provisionalViews = state.provisionalViews;
 const pluginDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nextPluginDelay = ms => Math.min(ms * 2, 5000);
 
@@ -138,7 +138,7 @@ const settingsWriter = new SettingsWriter({
  * Each app's Run settings as the panel saves them: its Run platform, that platform's values and presets, and the receipt an
  * action presents (run-settings-state.js). Read for the selected app, and again whenever the panel says they changed.
  */
-const shownRunSettings = new Map();
+const shownRunSettings = state.shownRunSettings;
 discardRetiredRunChoices();
 const runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: (id) => {
   const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
@@ -186,7 +186,7 @@ const busyFields = new Set();
 const fieldBusy = (name) => (busyFields.has(name) ? ' aria-busy="true"' : '');
 
 /** The last failure shown per project, so repaints never re-raise the same toast. */
-const shownSaveErrors = new Map();
+const shownSaveErrors = state.shownSaveErrors;
 function renderSettingsStatus() {
   const p = selected();
   if (!p) return;
@@ -1601,7 +1601,7 @@ function savedRunValues(p, kind) {
  * at Stop is refused, not saved). Only the changed field is sent and merged over what the run uses. A refusal puts back
  * the value from before it, once, with the reason, unless a newer change of the same kind was sent since.
  */
-const runOverrideSeq = new Map(), runRenderWrites = new Map();
+const runOverrideSeq = state.runOverrideSeq, runRenderWrites = state.runRenderWrites;
 async function applyRunOverride(p, kind, changed) {
   const startedMs = state.run.startedMs, key = `${p.id}|${kind}`, seq = (runOverrideSeq.get(key) ?? 0) + 1;
   runOverrideSeq.set(key, seq);
@@ -1634,7 +1634,7 @@ async function applyRunOverride(p, kind, changed) {
  * After a reload, or on opening a running app, the page learns that run's temporary choices from the server, so the
  * controls show what the run uses and a later edit merges over them instead of undoing them.
  */
-const hydratingRuns = new Set();
+const hydratingRuns = state.hydratingRuns;
 async function hydrateRunOverrides() {
   const run = state.run, projectId = run?.projectId, startedMs = run?.startedMs;
   if (!projectId || run.phase === 'idle' || startedMs == null) return;
@@ -2015,7 +2015,7 @@ document.addEventListener('click', (event) => {
 
 const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
-const handPresetStatus = new Map();
+const handPresetStatus = state.handPresetStatus;
 function currentHandPresetBadge(id, projectId) {
   const value = handPresetStatus.get(id)?.value, run = state.run, live = value?.live;
   const matches = live && (run?.phase === 'running' || run?.phase === 'stopping') && run.projectId === projectId && run.handPresetId === id && run.capture?.epoch === live.runEpoch;

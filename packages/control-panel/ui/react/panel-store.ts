@@ -49,6 +49,13 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     statsSince: null,
     /** The jobs store, shared with the console (console.js), which loads it and applies live job events. */
     jobs: new Map(),
+    provisionalViews: new Set(),
+    shownRunSettings: new Map(),
+    shownSaveErrors: new Map(),
+    hydratingRuns: new Set(),
+    runOverrideSeq: new Map(),
+    runRenderWrites: new Map(),
+    handPresetStatus: new Map(),
     publicationOverrides: new Map(),
     publicationEffects: new Map(),
     savingPublication: new Map(),
