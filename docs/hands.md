@@ -206,8 +206,10 @@ Synthetic adapter/session tests are not physical driver/gesture/mesh acceptance.
 
 Default's source, adjustments, correction and mesh selection/settings stay in workspace `config/hands/profile.json`, unchanged
 by introducing presets. Named presets and the shared editor selection live in `config/hands/presets.json`.
-Saves are bounded, validated, revision-checked atomic replacements. A malformed preset store is reported, never
-automatically reset; Default remains usable. Provider calibration is never copied into a preset.
+Saves are bounded, validated, revision-checked atomic replacements. On Windows, if a reader briefly holds the
+profile open, the panel retries replacement after checking that the saved revision is still current. If replacement
+remains blocked, the last saved profile stays in place. A malformed preset store is reported, never automatically
+reset; Default remains usable. Provider calibration is never copied into a preset.
 The existing right-side component owns both standard direct-panel groups, independent immediate resets, committed-edit saves and revision/delivery handling;
 see [adjustment behaviour](hand-adjustments.md).
 Legacy pose CSV remains in `.xrb/hand-tracking/recordings/`; optional calibration/preferences remain in
