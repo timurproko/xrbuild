@@ -1,4 +1,6 @@
 // Opt-in real CEF/native-picker tests. No fake production host capability is enrolled.
+// Intent: openspec/specs/packaged-prerequisites/spec.md, the trusted-dialog requirement and its native-fixture
+// scenario "Picker and external help".
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -24,6 +26,10 @@ test('native trusted shared dialog, local picker, Done, owned close cancellation
     await fs.mkdir(path.join(root, 'runtime/prerequisites'), { recursive: true });
     for (const [file, text] of Object.entries(bundle.files)) await fs.writeFile(path.join(root, 'runtime/prerequisites', file), text);
     await fs.writeFile(path.join(root, 'input.zip'), 'neutral');
+    // Windows' legacy picker opens Documents instead of any folder inside its process's temporary directory, and a
+    // managed run points TEMP at the run root that also holds the harness's injected Downloads and Documents.
+    const harnessTemp = path.join(root, 'harness-temp');
+    await fs.mkdir(harnessTemp);
     const worker = await fs.readFile(process.env.XRB_TEST_PREREQUISITE_WORKER!);
     await fs.mkdir(path.join(root, 'runtime/hand-mesh/engine'), { recursive: true });
     await fs.writeFile(path.join(root, 'runtime/hand-mesh/engine/tool.exe'), worker);
@@ -38,7 +44,7 @@ test('native trusted shared dialog, local picker, Done, owned close cancellation
         : prerequisite;
       await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...declared, limits: { ...declared.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...declared, install: { ...declared.install, args: ['--convert-flood', ...declared.install.args.slice(1)] } } : ['cancelled', 'hidden', 'escape-running', 'window-close', 'quit'].includes(action) ? { ...declared, install: { ...declared.install, args: ['--convert-wait', ...declared.install.args.slice(1)] } } : declared, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
       const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
-        const child = spawn(executable!, [config], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, killSignal: 'SIGTERM' });
+        const child = spawn(executable!, [config], { env: { ...process.env, TEMP: harnessTemp, TMP: harnessTemp }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, killSignal: 'SIGTERM' });
         let output = '';
         child.stdout.on('data', b => { output += b; }); child.stderr.on('data', b => { output += b; });
         child.once('error', reject); child.once('exit', code => resolve({ code, output }));
