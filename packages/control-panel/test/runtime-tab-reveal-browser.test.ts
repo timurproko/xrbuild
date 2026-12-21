@@ -5,21 +5,31 @@ import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
-test('The Runtime title stays in place and the tabs reveal from left to right on collapse', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
-  const { server } = await componentSettingsFixture(t);
+// The settings request extends Runtime's existing fold reveal to Application without changing Runtime.
+test('Runtime and Application keep the leading label steady and share the collapse reveal', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server } = await componentSettingsFixture(t, { launcher: {
+    appSettings: [
+      { id: 'layout', label: 'Layout', type: 'enum', choices: [{ id: 'left', label: 'Left hand' }, { id: 'right', label: 'Right hand' }], default: 'left' },
+      { id: 'music', label: 'Music', type: 'toggle', default: true },
+    ],
+    appSettingSections: [{ label: 'Sound', settings: ['music'] }],
+  } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
     const motion = (value: string) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
     await motion('no-preference');
-    await navigate(`${server.url}?project=launcher`, `!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
-    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs #settings-tab-general').textContent.trim()`), 'Runtime', 'the camera and launch controls belong to the Runtime tab');
-    const result = await evaluate(`(async () => {
+    await navigate(`${server.url}?project=launcher`, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    const groups = [['settings', 'Runtime'], ['app', 'App']] as const;
+    const results = [];
+    for (const [key, label] of groups) {
+      const result = await evaluate(`(async () => {
       await document.fonts.ready;
-      const heading = document.querySelector('.component-settings-card .settings-owner-heading');
-      const toggle = heading.querySelector('[data-collapse="settings"]');
-      const strip = heading.querySelector('.settings-section-tabs');
-      const [runtime, mouse] = strip.querySelectorAll('[role="tab"]');
-      const render = strip.querySelector('[data-tab="render"]');
+      const toggle = document.querySelector('[data-collapse="${key}"]');
+      const heading = toggle.closest('[data-collapse-heading]');
+      const strip = heading.querySelector('[role="tablist"]');
+      const tabs = [...strip.querySelectorAll('[role="tab"]')];
+      const [first, next] = tabs, last = tabs.at(-1);
       heading.scrollIntoView({ block: 'center', behavior: 'instant' });
       const origin = label => {
         const range = new Range(); range.selectNodeContents(label);
@@ -28,35 +38,43 @@ test('The Runtime title stays in place and the tabs reveal from left to right on
       };
       const stacked = origin(heading.querySelector('h2'));
       toggle.click();
-      const folded = origin(runtime);
-      const animation = strip.getAnimations()[0];
-      if (!animation) return { stacked, folded, phases: [] };
+      const folded = origin(first);
+      const animation = strip.getAnimations().find(a => a.effect.getKeyframes().some(frame => frame.clipPath));
+      if (!animation) return { label: first.textContent.trim(), stacked, folded, phases: [] };
 
       // Sample actual hit regions at a fixed animation phase, independent of browser scheduling.
       animation.pause();
-      const duration = animation.effect.getTiming().duration;
+      const { duration, easing } = animation.effect.getTiming();
       const visible = tab => {
         const rect = tab.getBoundingClientRect();
         return tab.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
       };
       const phases = [0, 0.125, 0.25, 0.5, 0.75, 1].map(fraction => {
         animation.currentTime = fraction * duration;
-        return [runtime, mouse, render].map(visible);
+        return [first, next, last].map(visible);
       });
-      return { stacked, folded, phases };
+      toggle.click();
+      return { label: first.textContent.trim(), stacked, folded, phases, duration, easing, expanded: strip.hidden, cancelled: animation.playState === 'idle' };
     })()`);
-    assert.deepEqual(result.folded, result.stacked, 'Runtime text starts at the same pixel in either header');
-    assert.deepEqual(result.phases[0], [true, false, false], 'the Runtime label is already visible at the start');
-    assert.ok(result.phases.some(([runtime, mouse, render]: boolean[]) => runtime && mouse && !render), 'the left tab appears ahead of the right tab');
-    assert.deepEqual(result.phases.at(-1), [true, true, true], 'all tabs are visible at the end');
+      assert.equal(result.label, label);
+      assert.deepEqual(result.folded, result.stacked, `${label} text starts at the same pixel in either header`);
+      assert.deepEqual(result.phases[0], [true, false, false], `${label} is the only visible tab at the start`);
+      assert.ok(result.phases.some(([first, next, last]: boolean[]) => first && next && !last), `${label}: the left tab appears ahead of the right tab`);
+      assert.deepEqual(result.phases.at(-1), [true, true, true], `${label}: all tabs are visible at the end`);
+      assert.equal(result.expanded && result.cancelled, true, `${label}: expanding cancels the tab wipe`);
+      results.push({ duration: result.duration, easing: result.easing });
+    }
+    assert.deepEqual(results[1], results[0], 'the two reveals use the same timing');
 
     await motion('reduce');
-    assert.deepEqual(await evaluate(`(() => {
-      const toggle = document.querySelector('[data-collapse="settings"]');
-      toggle.click(); toggle.click();
-      const strip = document.querySelector('.settings-section-tabs');
-      return { shown: !strip.hidden && strip.getBoundingClientRect().width > 0, animations: strip.getAnimations().length };
-    })()`), { shown: true, animations: 0 }, 'reduced motion shows the tab row immediately');
+    for (const [key, label] of groups) {
+      assert.deepEqual(await evaluate(`(() => {
+        const toggle = document.querySelector('[data-collapse="${key}"]');
+        toggle.click();
+        const strip = toggle.closest('[data-collapse-heading]').querySelector('[role="tablist"]');
+        return { shown: !strip.hidden && strip.getBoundingClientRect().width > 0, animations: strip.getAnimations().length };
+      })()`), { shown: true, animations: 0 }, `${label}: reduced motion shows the tab row immediately`);
+    }
   });
 });
 

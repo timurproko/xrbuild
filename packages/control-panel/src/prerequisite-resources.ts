@@ -209,7 +209,8 @@ import { digest, plainPath } from './package-content.ts';
 // .xrb-presets-custom selector. Setup has no Runtime card.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
-  'design-system.css': ['ea6a13417337ad4fe4612c46d2c61b4a957cbb77fe1515bb4166332388800692', 1135, 'd116e3f64b993eb4c3fdd87b452e93d9b423a01531d880d78c4c19c07f626a92'],
+  // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
+  'design-system.css': ['a09852c964b58ee6457fdaed2c682abce50bc3ff781774589ab3512493057c20', 1145, '6d036a2b741c0674a1b33efe6805c68db61acc6eaa17d895dc4aee9c7a5e5259'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   'style.css': ['333a980275c2add7c1bec42ff81ab3fc7e65e02edde7859b03f008ac06128534', 91, '0d3392e2ad60bb4eff9dcfb004d9856b6f8192eeab0dac20b5f39dd0734f48b0'],

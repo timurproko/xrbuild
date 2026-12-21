@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { CollapseButton, ColorField, Field, Help, NumberInput, RangeInput, SelectField, Switch, Tabs, tip } from '../blocks.tsx';
+import { ColorField, Field, FoldingTabControls, Help, NumberInput, RangeInput, SelectField, Switch, tip } from '../blocks.tsx';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../types.ts';
 import type { AppControl, LibraryField } from '../types.ts';
@@ -95,11 +95,9 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     <section className="card app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" data-collapsible="" data-collapsed={collapsed ? '' : undefined}>
       <div className="settings-owner-heading xrb-card-heading" data-collapse-heading="">
         <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
-        {shown.length ? (
-          <Tabs label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-" hidden={!collapsed}
-            tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select} />
-        ) : null}
-        {shown.length ? <CollapseButton name="app" controls="app-sections" collapsed={collapsed} onToggle={toggle} label="application" /> : null}
+        <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
+          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
+          collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle} />
       </div>
       {shown.length ? (
         <div id="app-sections">
