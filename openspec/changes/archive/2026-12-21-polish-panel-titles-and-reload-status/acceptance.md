@@ -5,6 +5,8 @@ Verdict: accepted only when an authorized human directly merges the containing e
 The maintainer integration decision accepts these scenarios:
 - Expanding with Hands first puts Hands in the card title and labels Runtime above its own fields.
 - The status bar shows Reloading during the handoff but never shows a Restart badge. More offers manual Restart only when needed.
+- With a slow preset request, clicking the disabled Hands Presets icon opens nothing. Once the list arrives, the next click opens the loaded menu.
+- Opening Anti-aliasing shows Off, Auto, MSAA 2x, MSAA 4x, MSAA 8x, FXAA and SMAA, in that order. Ambient Occlusion stays Off, Half and Full.
 
 ```openspec-delivery
 {
@@ -18,11 +20,13 @@ The maintainer integration decision accepts these scenarios:
   "specBaseSha": "72f815227f1bed38f3b305dd4959b4db60a35518",
   "acceptanceScenarios": [
     "Expanding with Hands first puts Hands in the card title and labels Runtime above its own fields.",
-    "The status bar shows Reloading during the handoff but never shows a Restart badge. More offers manual Restart only when needed."
+    "The status bar shows Reloading during the handoff but never shows a Restart badge. More offers manual Restart only when needed.",
+    "With a slow preset request, clicking the disabled Hands Presets icon opens nothing. Once the list arrives, the next click opens the loaded menu.",
+    "Opening Anti-aliasing shows Off, Auto, MSAA 2x, MSAA 4x, MSAA 8x, FXAA and SMAA, in that order. Ambient Occlusion stays Off, Half and Full."
   ],
-  "archiveDigest": "fad304e2ea03b44454ccd66d46aaf7b4b254e378cd40d49bc79fcb4f4a46e364",
-  "specDigest": "edfede43d7d6bf3c2c267e90dfec52c55db7a29a40f5d390c293a3d9afa97d58",
-  "tasksDigest": "71461d991d8dbf9e0fc196ad01fafad11c70a920c62d3f1c84d3bc1b3a2ada88",
+  "archiveDigest": "6b37e4764c44add5cedfaab53eb115b2ef8a2eeeb5e661aed64c0f8c225679e3",
+  "specDigest": "dece857f1505c7dcafaddbcc6135702a610d6031125996c3a02874199982b5ee",
+  "tasksDigest": "b1df0d0a2b07908ded5ecca2f79d4641103abdbac90a9c17051e15eb999f95c0",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }

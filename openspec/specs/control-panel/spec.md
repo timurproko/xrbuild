@@ -3419,7 +3419,7 @@ it, about the size of the red dot beside Logs and centred on the same line, so t
 
 ### Requirement: Apps choose their rendering in Settings
 
-The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, High, or Custom state) and Ambient Occlusion (Off, Half, Full) in Render for non-headset apps. It SHALL preserve unset legacy defaults and explicit choices until changed, and carry the selected settings to runs, packages and publications. Run-scoped changes SHALL be temporary.
+The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, High, or Custom state) and Ambient Occlusion (Off, Half, Full) in Render for non-headset apps. It SHALL preserve unset legacy defaults and explicit choices until changed, and carry the selected settings to runs, packages and publications. The Anti-aliasing menu SHALL list Off first and Auto second, followed by MSAA 2x, MSAA 4x, MSAA 8x, FXAA and SMAA in that order. Run-scoped changes SHALL be temporary.
 
 #### Scenario: A choice reaches the next run
 
@@ -3454,6 +3454,12 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 
 - **WHEN** an idle save or live update submits an unknown quality or ambient occlusion value
 - **THEN** the panel reports the invalid field and keeps the existing choices
+
+#### Scenario: Off and Auto lead the Anti-aliasing list
+
+- **WHEN** a person opens Anti-aliasing in Render
+- **THEN** Off and Auto are the first two options without changing the current selection
+- **AND** Ambient Occlusion still offers Off, Half and Full
 
 ### Requirement: Rebuild refreshes a workspace app's core copies
 
