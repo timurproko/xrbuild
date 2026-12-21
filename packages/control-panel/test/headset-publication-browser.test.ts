@@ -157,6 +157,12 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint], [data-app-publication-hint]')`);
+      // The page shows the press before it saves the shared slot and then the build target. A save still running when the
+      // panel closes writes into the workspace while teardown removes it, so the test ends once the panel holds both.
+      const saved = async () => { const { manifest } = (await client.request('GET', '/api/projects/glasses')).json as any; return `${(await client.view('glasses')).platform} ${manifest.target ?? 'host'}:${manifest.platform ?? ''}`; };
+      let holds = '';
+      for (let i = 0; i < 100 && (holds = await saved()) !== 'desktop host:'; i++) await sleep(50);
+      assert.equal(holds, 'desktop host:', 'a press on Build saves Desktop as the slot and the build target');
     });
   }
 });
