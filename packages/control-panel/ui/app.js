@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { ago, gb, num } from './panel-format.js';
 import { panelStore } from './react/panel-store.ts';
 import { inReactRoot } from './react-root.js';
 import { hideSettingsCard, showSettingsCard } from './react/settings-card.tsx';
@@ -418,18 +419,6 @@ const action = (fn) => (...args) => fn(...args).catch(report);
 const updateRunDock = mountRunDock($('#run-dock'), { onRun: action(pressRunDock), onPause: action(pressPauseDock) });
 updateRunDock({ running: false, hidden: false, disabled: true, title: 'Start', paused: false, pauseEnabled: false });
 
-// ---- formatting ---------------------------------------------------------------------------
-
-function ago(ms) {
-  if (!ms) return 'never';
-  const s = (Date.now() - ms) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(ms).toLocaleString();
-}
-const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
-const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
 /**
  * App list icons: one image element per icon address, kept across list redraws (a tab switch, a search, a live update),
  * so an icon is fetched once and never blanks when the list is drawn again. Icons of the other tab load ahead. While
