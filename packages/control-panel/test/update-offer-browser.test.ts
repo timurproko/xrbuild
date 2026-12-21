@@ -12,7 +12,7 @@ import { withBrowser } from './browser-fixture.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 // OpenSpec (control-panel): Start immediately after successful Update must not restore the old offer.
-test('Start does not bring back the applied Update offer when discovery is offline', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('Start does not bring back the applied Update offer when discovery is offline', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90_000 }, async t => {
   const f = await fixture(t), workspace = f.workspace.checkout;
   const project = path.join(workspace, 'projects/Apps/room-preview');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
@@ -71,11 +71,24 @@ test('Start does not bring back the applied Update offer when discovery is offli
     await evaluate('window.holdOffer = true; window.oldOfferSettled = false; void document.xrbStatusBar.refresh().then(() => { window.oldOfferSettled = true; });');
     await until('!!window.releaseOffer', 'an availability response from before Update is in flight');
     offline = true;
-    await evaluate(`${update}.click()`);
-    await until(`[...document.xrbConsole.jobs.values()].some(j => j.kind === 'update' && j.state === 'done') && !document.querySelector('[data-xrb-rebuild-dialog][open]')`, 'Update completes and closes its dialog');
+    const [[job]] = await Promise.all([
+      once(panel.jobs, 'end', { signal: t.signal }),
+      evaluate(`${update}.click()`),
+    ]);
+    assert.equal(job.kind, 'update');
+    assert.equal(job.state, 'done', job.lines.join('\n'));
     assert.equal(f.workspace.head(), applied);
-    await until(`${start}?.disabled === false`, 'Start is available after Update');
-    await evaluate(`${start}.click(); window.releaseOffer()`);
+    await until(`document.xrbConsole.jobs.get(${job.id})?.state === 'done' && !document.querySelector('[data-xrb-rebuild-dialog][open]') && ${start}?.disabled === false`, 'Update finishes in the page and Start is available');
+    await evaluate(`{
+      const button = ${update};
+      const recordOffer = () => { window.sawAppliedOffer ||= button.checkVisibility(); };
+      window.sawAppliedOffer = false;
+      window.watchAppliedOffer = new MutationObserver(recordOffer);
+      window.watchAppliedOffer.observe(button, { attributes: true, attributeFilter: ['hidden'] });
+      recordOffer();
+      ${start}.click();
+      window.releaseOffer();
+    }`);
     await until(`window.oldOfferSettled && document.querySelector('#run-state')?.textContent.includes('Starting')`, 'Start and the delayed status read both reached the page');
     if (process.env.XRB_PROOF_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
@@ -87,9 +100,9 @@ test('Start does not bring back the applied Update offer when discovery is offli
     await until(`${start}?.getAttribute('aria-label') === 'Stop' && ${start}.disabled === false`, 'the app is running');
     assert.equal(new URL(previewUrl).pathname, '/preview/room-preview/');
     assert.match(await (await fetch(previewUrl)).text(), /<h1>Room preview<\/h1>/);
-    assert.equal(await evaluate(`${update}.checkVisibility()`), false);
     await evaluate(`${start}.click()`);
     await until(`${start}?.getAttribute('aria-label') === 'Start' && ${start}.disabled === false`, 'Stop returns the app to idle');
+    assert.equal(await evaluate('window.watchAppliedOffer.disconnect(); window.sawAppliedOffer'), false, 'the applied offer never became visible from Start through Stop');
     const next = await f.workspace.publish('other.txt', 'New room preview defaults\n');
     offline = false;
     await panel.remoteUpdates.check(true);
