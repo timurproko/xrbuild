@@ -11,7 +11,7 @@ test('New project shows progress on its confirmation while the request is pendin
   const workspace = await temporaryDirectory(t, { prefix: 'new-project-progress' });
   const existing = path.join(workspace, 'projects/unsorted/launcher');
   await fs.mkdir(existing, { recursive: true });
-  await fs.writeFile(path.join(existing, 'app.json'), JSON.stringify({ name: 'Launcher', kind: 'app', entry: '.' }));
+  await fs.writeFile(path.join(existing, 'xrb-project.json'), JSON.stringify({ name: 'Launcher', kind: 'app', entry: '.' }));
   await fs.writeFile(path.join(existing, 'index.html'), '<title>Launcher</title>');
   const repo = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort();
