@@ -182,3 +182,23 @@ export function CollapseButton({ name, controls, collapsed, onToggle, label }: {
   );
 }
 
+type FoldingTabControlsProps = Omit<Parameters<typeof Tabs>[0], 'hidden'> & {
+  collapseName: string;
+  collapseLabel: string;
+  collapsed: boolean;
+  onToggle(): void;
+  children?: ReactNode;
+};
+
+export function FoldingTabControls({ collapseName, collapseLabel, collapsed, onToggle, children, ...tabProps }: FoldingTabControlsProps) {
+  return (
+    <>
+      {tabProps.tabs.length ? <Tabs {...tabProps} hidden={!collapsed} /> : null}
+      {children}
+      {tabProps.tabs.length ? (
+        <CollapseButton name={collapseName} controls={tabProps.stripId} collapsed={collapsed} onToggle={onToggle} label={collapseLabel} />
+      ) : null}
+    </>
+  );
+}
+
