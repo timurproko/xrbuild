@@ -389,8 +389,8 @@ ${url}`, 'every publish asks in the same sentence');
       // A legacy (unversioned) deployment is labelled, never given an invented version, and offers Update.
       store.releases = []; store.live = null; store.requested = null; store.legacy = true;
       await show();
-      await until(`!!document.querySelector('#act-update:not(:disabled)')`);
-      assert.equal(await liveText(), 'Legacy (unversioned)');
+      // A reload during plugin discovery first shows the catalog read before it; the panel replaces it once discovery ends.
+      await until(`!!document.querySelector('#act-update:not(:disabled)') && ${liveExpr('Legacy (unversioned)')}`, 'a legacy deployment reads Legacy (unversioned)');
       assert.equal(await versionValue(), '1.2.0', 'the saved draft survives reload; legacy history suggests nothing of its own');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'a legacy deployment without history has no dropdown');
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8')).publication.id, manifest.publication.id, 'identity is untouched');
