@@ -181,6 +181,7 @@ jobs:
       - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
         working-directory: packages/control-panel
         env:
+          XRB_TEST_CONTROL_PANEL_STAGED_CHROME: '1'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
       - name: Hands mesh viewport in Chrome
         if: matrix.shard == 4 && env.XRB_TEST_BROWSER == ''

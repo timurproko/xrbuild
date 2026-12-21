@@ -238,7 +238,12 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
-  A shard fails before running tests if Chrome is missing instead of silently skipping browser cases.
+  A shard fails before running tests if Chrome is missing. During the staged rollout, the shard test step reports
+  explicit skips for these browser files under `packages/control-panel/test/`:
+  `hand-postprocessing-controls-browser.test.ts`, `run-unavailable-display-browser.test.ts`,
+  `log-follow-browser.test.ts`, and `sidebar-sections-browser.test.ts`. These four files still run in other Chrome
+  sessions when `XRB_TEST_BROWSER` is set and `XRB_TEST_CONTROL_PANEL_STAGED_CHROME` is unset. All four shard jobs
+  remain required; the temporary exceptions do not apply to the public-build job.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.

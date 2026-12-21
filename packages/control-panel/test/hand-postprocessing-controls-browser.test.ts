@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing, pictures } from './helpers/postprocessing-browser.ts';
-const skip = !process.env.XRB_TEST_BROWSER;
+import { stagedChromeSkip as skip } from './helpers/staged-chrome.ts';
 
 test('post-processing declared controls, paired numeric layout and preset reset to declared defaults', { skip, timeout: 60000 }, async () => {
   await withPostprocessing(async browser => {

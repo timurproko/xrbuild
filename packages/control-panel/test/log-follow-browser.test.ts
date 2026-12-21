@@ -5,8 +5,9 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { stagedChromeSkip } from './helpers/staged-chrome.ts';
 
-test('a job log shows every line, follows only at its end, and scrolled up offers an arrow back to the latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a job log shows every line, follows only at its end, and scrolled up offers an arrow back to the latest output', { skip: stagedChromeSkip, timeout: 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'log-follow' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
@@ -46,7 +47,7 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
     });
 });
 
-test('a job log filled while its card or the console is closed opens at its latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a job log filled while its card or the console is closed opens at its latest output', { skip: stagedChromeSkip, timeout: 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'log-open' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
