@@ -89,7 +89,14 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         if (mouse) await until(`document.querySelector('[name="cursor"]')?.value === 'system'`);
         await evaluate(`${showControl}; ${number}.focus(); ${number}.select()`);
         await send('Input.insertText', { text: partial });
-        if (mouse) await client.choose('launcher', { mouse: { cursor: 'ring', cursorScale: external } });
+        if (mouse) {
+          // The sidebar redraw does not tell us when the panel has consumed the separate portable Run update.
+          await evaluate(`window.runSettingsRefreshed = false; document.addEventListener('run-settings-shown', event => {
+            if (event.detail.id === 'launcher') window.runSettingsRefreshed = true;
+          })`);
+          await client.choose('launcher', { mouse: { cursor: 'ring', cursorScale: external } });
+          await until('window.runSettingsRefreshed');
+        }
         const p = await f.get();
         const appSettingValues = { volume: 80, balance: 75, music: false };
         const result = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, appSettingValues }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });

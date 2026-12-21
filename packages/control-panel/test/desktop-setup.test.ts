@@ -494,9 +494,12 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
   const f = await serverFixture(t);
   f.setTools({ cmake: null, compiler: null, sdk: null, manager: null });
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
-    await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
+    const openChecklist = async () => {
+      await evaluate(`${neededRebuild}.click()`);
+      await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
+    };
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    await openChecklist();
     assert.equal(await evaluate(`document.querySelector('.xrb-setup-step strong').textContent`), 'Core native libraries');
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-step="runtime"]')`), false);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-manual]')`), false);
@@ -518,14 +521,11 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
     assert.equal(await evaluate(`document.querySelector('.xrb-setup-step strong').textContent`), 'Core native libraries', 'completed installation remains at the top');
     const order = await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`);
     await evaluate(`document.querySelector('[data-desktop-close]').click()`);
-    // Let the closed run settle (as any real second click would) before Rebuild is pressed again in the status bar.
-    await evaluate(`new Promise(resolve=>setTimeout(resolve,0))`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
-    await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
+    await until(evaluate, `!document.querySelector('[data-desktop-setup]') && !!${neededRebuild}`);
+    await openChecklist();
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`), order);
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
-    await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    await openChecklist();
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`), order);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
     assert.match((await f.request('GET','/api/jobs')).data.jobs[0].lines.join('\n'), /synthetic pinned download/);
