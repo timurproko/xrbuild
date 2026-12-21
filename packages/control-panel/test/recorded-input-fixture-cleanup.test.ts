@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { finishRecordedInputFixture } from './recorded-input-fixture-cleanup.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { finishRecordedInputFixture, waitForFileRelease } from './recorded-input-fixture-cleanup.ts';
 
 test('streamed command rejection is reported only after later native/server cleanup runs', async () => {
   const server = http.createServer((_req, res) => res.end('fixture'));
@@ -24,4 +28,16 @@ test('independent cleanup failures cannot skip remaining resources or hide the f
     () => { throw first; }, () => { throw second; }, () => { closed = true; },
   ]), error => error instanceof AggregateError && error.errors[0] === first && error.errors[1] === second);
   assert.equal(closed, true);
+});
+// Regression: the real CEF lane's teardown removed its folder while a CEF helper process, outliving the host,
+// still held cache\chrome_debug.log, and the removal failed with EBUSY.
+test('CEF teardown waits for another process to release the debug log before the folder is removed', { skip: process.platform !== 'win32', timeout: 15_000 }, async t => {
+  const log = path.join(await temporaryDirectory(t, { prefix: 'cef-log' }), 'chrome_debug.log'); await fs.writeFile(log, '');
+  // A separate process holds the log without delete sharing, as Chromium's logging does, and closes it later.
+  const holder = spawn(process.execPath, ['-e', "const fs = require('fs'); const fd = fs.openSync(process.argv[1], fs.constants.O_RDWR | 0x10000000); process.stdout.write('held'); setTimeout(() => fs.closeSync(fd), 500);", log], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = once(holder, 'exit');
+  onTeardown(t, async () => { if (holder.exitCode === null && holder.signalCode === null) { holder.kill(); await exited; } });
+  await once(holder.stdout!, 'data');
+  await waitForFileRelease(log);
+  await assert.doesNotReject(fs.unlink(log), 'the log can be deleted once the wait resolves');
 });

@@ -20,7 +20,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { PanelExtensions } from '../src/panel-extensions.ts';
 import { randomUUID } from 'node:crypto';
-import { finishRecordedInputFixture } from './recorded-input-fixture-cleanup.ts';
+import { finishRecordedInputFixture, waitForFileRelease } from './recorded-input-fixture-cleanup.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const runtime = process.env.XRB_TEST_RECORDED_INPUT_HOST ?? process.env.XRB_TEST_PUBLISHED_HOST ?? (process.env.XRB_TEST_NATIVE_WORKSPACE ? (await resolvedHostPaths(REPO, process.env.XRB_TEST_NATIVE_WORKSPACE)).releaseDir : undefined);
 const enabled = process.platform === 'win32' && !!runtime;
@@ -101,6 +101,8 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
         const timer = setTimeout(() => child.kill(), 3000);
         try { await exited; } finally { clearTimeout(timer); }
       },
+      // However the host ended, its CEF helper processes may still hold the debug log the folder removal must delete.
+      () => waitForFileRelease(path.join(root, 'cache', 'chrome_debug.log')),
       async () => { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
       () => fs.writeFile(path.join(root, 'diagnostics.log'), output),
     ]);
