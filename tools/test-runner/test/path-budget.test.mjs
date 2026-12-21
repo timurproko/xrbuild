@@ -5,9 +5,9 @@ import path from 'node:path';
 import { FIXTURE_TAIL, MAX_SCRATCH_PARENT, VISIBLE_PATH_LIMIT, assertScratchPathBudget, fallbackScratchParent, repository } from '../scratch.mjs';
 
 // The measured limiting member: the longest real installed file of the pinned public embedded graph.
-const PINNED_PACKAGE = '@react-three+fiber@9.8.2_@types+react@19.2.14_react-dom@19.3.1_react@19.3.1__react@19.3.1_three@0.187.0';
+const PINNED_PACKAGE = '@react-three+fiber@9.8.2_@types+react@19.2.14_react-dom@19.3.1_react@19.3.1__react@19.3.1_three@0.188.0';
 const PINNED_LEAF = 'node_modules/@react-three/fiber/native/dist/react-three-fiber-native.cjs.prod.js';
-const SNAPSHOT = '@react-three/fiber@9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)';
+const SNAPSHOT = '@react-three/fiber@9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)';
 const RUN = '/r-000000'.length;
 const CAP = 50;
 /** pnpm shortens a virtual-store folder longer than the cap to its first (cap - 33) characters, `_` and a 32-hex hash. */

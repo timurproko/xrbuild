@@ -90,9 +90,9 @@ A runnable consumer can use `connectComponentSettings(metadata)` from the SDK an
 
 Managed native built/dev runs and browser built/dev previews read current values using their existing project/run or preview token/session/route identity. A small serial read polls once per second, only while subscribed, retains the last good values during a transient disconnect and stops on retired scope or teardown. A saved Theme edit updates the same Launcher mount and scene prop. Existing bundled-project idle/lease restrictions are unchanged: if normal settings cannot save while that project runs, stop, save and start again. Unmanaged standalone/published/packages have no live panel connection and use the saved snapshot compiled by their next build/package, or their declared defaults when no snapshot exists. No query theme selector or automatic device/service startup is added.
 
-## three.js r187 WebGL
+## three.js r188 WebGL
 
-Use `three` and `@types/three` 0.187.0 together and keep `three` in Vite's dedupe list for the app, runtime and Fiber/addons. Rebuild aligns the old exact pins in apps with a managed runtime copy; independent apps and custom ranges remain author-owned. New projects carry the unchanged starter font and upstream notice in `assets/fonts/`. Rebuild supplies that same asset before advancing old dependency pins; the runtime's Vite plugin resolves legacy starter imports without editing scene files.
+Use `three` 0.188.0 and `@types/three` 0.187.0 (0.188.0 types are not published yet; move `@types/three` to the same version once they are) and keep `three` in Vite's dedupe list for the app, runtime and Fiber/addons. Rebuild aligns the old exact pins (0.170.0 and 0.187.0) in apps with a managed runtime copy; independent apps and custom ranges remain author-owned. New projects carry the unchanged starter font and upstream notice in `assets/fonts/`. Rebuild supplies that same asset before advancing old dependency pins; the runtime's Vite plugin resolves legacy starter imports without editing scene files.
 
 For app-owned WebGL code, replace deprecated `RGBELoader` with `HDRLoader`, size `SMAAPass` through its composer, and migrate old PCF-soft shadows to `PCFShadowMap` with an app-specific radius and bias check. `RenderPipeline` replaces node `PostProcessing`, not WebGL's `EffectComposer`. No renderer backend switch is required.
 
