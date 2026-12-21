@@ -32,7 +32,12 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div class="dropdown" id="ring-dropdown" style="position:fixed;left:20px;bottom:20px;width:200px"><button type="button" class="dropdown-btn" aria-expanded="true">Option</button></div>')`);
       const hover = async (selector: string) => {
         const { x, y }: any = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(100);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await until(`document.querySelector(${JSON.stringify(selector)}).matches(':hover')`, `${selector} is hovered`);
+      };
+      const leave = async (selector: string) => {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+        await until(`!document.querySelector(${JSON.stringify(selector)}).matches(':hover')`, `${selector} is no longer hovered`);
       };
       const ring = (selector: string) => evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return [s.outlineStyle, s.borderTopColor, s.boxShadow !== 'none'].join(' '); })()`);
       const accent: string = await evaluate(`(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
@@ -42,27 +47,32 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).matches(':hover:focus')`), true, 'the field is focused and hovered');
       assert.equal(await ring(field), `none ${accent} true`, 'a focused, hovered field shows only its selection ring');
       await hover('#ring-dropdown .dropdown-btn');
-      assert.equal(await evaluate(`document.querySelector('#ring-dropdown .dropdown-btn').matches(':hover')`), true);
       assert.equal(await ring('#ring-dropdown .dropdown-btn'), `none ${accent} true`, 'an open, hovered dropdown shows only its selection ring');
       // The chosen platform answers hover with a lighter fill, as the selected app in the list does.
-      const chosen = '#detail .xrb-segmented > button[aria-pressed="true"]', fill = (selector: string) => evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor`);
+      const chosen = '#detail .xrb-segmented > button[aria-pressed="true"]';
+      // Buttons ease background-color over .12s, and Chrome reports a fill read mid-transition as an oklab blend of its
+      // two ends, so a fill counts only once the element has no background-color transition left.
+      const fill = async (selector: string) => {
+        const settled = `(e => e.getAnimations().some(a => a.transitionProperty === 'background-color') ? null : getComputedStyle(e).backgroundColor)(document.querySelector(${JSON.stringify(selector)}))`;
+        for (let i = 0; i < 100; i++) { const value = await evaluate(settled); if (value !== null) return value; await sleep(50); }
+        assert.fail(`${selector} did not finish its fill transition`);
+      };
       await until(`!!document.querySelector(${JSON.stringify(chosen)})`, 'a platform is chosen');
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(200);
+      await leave(chosen);
       const resting = await fill(chosen);
-      await hover(chosen); await sleep(200);
-      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(chosen)}).matches(':hover')`), true);
+      await hover(chosen);
       assert.notEqual(await fill(chosen), resting, 'a hovered chosen platform changes its fill');
       const project = '#projects .proj.selected';
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(200);
-      await hover(project); await sleep(200);
+      await leave(chosen);
+      await hover(project);
       assert.equal(await fill(chosen), resting);
       const selectedHover = await fill(project);
-      await hover(chosen); await sleep(200);
+      await hover(chosen);
       assert.equal(await fill(chosen), selectedHover, 'it takes the hover fill of the selected app');
       // A checked toggle pill (Embedded) takes the same hover fill.
       const embedded = '#detail label:has(> #act-embed:checked)';
       await until(`!!document.querySelector(${JSON.stringify(embedded)})`, 'Embedded is shown checked');
-      await hover(embedded); await sleep(200);
+      await hover(embedded);
       assert.equal(await fill(embedded), selectedHover, 'a hovered checked Embedded takes the hover fill of the selected app');
     });
   } finally { await server.close(); }
