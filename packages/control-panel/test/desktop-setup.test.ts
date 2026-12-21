@@ -346,9 +346,12 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-desktop-setup]').textContent`), /By clicking Install/);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-manual]')`), false, 'setup has no alternate manual flow');
     assert.equal(f.state.calls, 0, 'opening the checklist does not consent or install');
-    await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
-    await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
-    assert.equal(f.state.calls, 1); release();
+    try {
+      await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
+      await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+      await f.waitForInstaller(t.signal);
+      assert.equal(f.state.calls, 1);
+    } finally { release(); }
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open`);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-build]').disabled`), true);
     await evaluate(`document.querySelector('[data-desktop-install="native-deps"]').click()`);

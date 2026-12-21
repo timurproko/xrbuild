@@ -29,7 +29,7 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
   await fs.mkdir(config, { recursive: true });
   const defaults = Object.fromEntries(JSON.parse(await fs.readFile(path.join(root, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8')).config.map((f: { key: string; default: unknown }) => [f.key, f.default]));
   await fs.writeFile(path.join(config, 'config.json'), JSON.stringify({ ...defaults, localPort }));
-  // Production on too, unconfigured, so there is another publisher to switch to.
+  // Keep Production unconfigured so the journey never contacts a remote publisher.
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: [], settings: { 'publisher-webxr': { production: true } }, panelSettings: {} }));
   const port = await freePort();
   const startPanel = async () => {
@@ -52,12 +52,12 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
   assert.match(localPublisher.origin, /^http:\/\/127\.0\.0\.1:\d+$/, 'with no certificate it serves http on loopback');
     const live = `http://127.0.0.1:${localPort}/apps/sample/`;
     await withBrowser(async ({ evaluate, navigate }) => {
-      const until = async (condition: string | (() => Promise<boolean>), message: string) => {
+      const until = async (expression: string, message: string) => {
         for (let i = 0; i < 300; i++) {
-          if (await (typeof condition === 'string' ? evaluate(condition) : condition())) return;
+          if (await evaluate(expression)) return;
           await sleep(100);
         }
-        assert.fail(`${message}: ${await evaluate(`document.querySelector('#job-progress')?.innerText ?? ''`)}`);
+        assert.fail(`${message}: ${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`);
       };
       await navigate(panel.url, `!!document.querySelector('[data-id="sample"]') && !document.body.classList.contains('workspace-pending')`);
       await evaluate(`localStorage.setItem('panel.progressAutoclose', '0')`);
@@ -100,30 +100,25 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       assert.equal(restored.status, 200);
       assert.equal(await restored.text(), releasedHtml, 'the same published version is served again');
 
-      // Switching to another publisher and back shows no failure from anything earlier.
       const publisher = `document.querySelector('#build-settings [name="publication.publisher"]')`;
       const trigger = `${publisher}?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
-      const choosePublisher = async (name: string, label: string) => {
-        await until(`${trigger}?.matches(':enabled')`, 'the Publisher control accepts a choice');
-        // Choose from the open list in the same turn; a publication-status redraw can replace the form between calls.
-        assert.equal(await evaluate(`(() => {
-          ${trigger}.click();
-          const option = [...document.querySelectorAll('.dropdown-list [role="option"]:enabled')]
-            .find(option => option.textContent === ${JSON.stringify(label)});
-          option?.click();
-          return !!option;
-        })()`), true, `${label} is offered`);
-        await until(async () => {
-          const manifest = JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8'));
-          return manifest.publication.publisher === name;
-        }, `${name} is saved`);
-        await until(`${publisher}?.value === ${JSON.stringify(name)} && ${settled}`, `${name} is chosen and finishes checking`);
-      };
-      await choosePublisher('production-web', 'Production (not configured)');
-      assert.equal(await evaluate(`/Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'the other publisher shows no failure');
-      await choosePublisher('local-test', '127.0.0.1');
-      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'back on Localhost Publish is enabled');
-      assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'and no failure box');
+      await until(`${trigger}?.matches(':enabled')`, 'the Publisher control accepts a choice');
+      // A publication-status redraw can replace the form between browser calls.
+      assert.equal(await evaluate(`(() => {
+        ${trigger}.click();
+        const option = [...document.querySelectorAll('.dropdown-list [role="option"]:enabled')]
+          .find(option => option.textContent === 'Production (not configured)');
+        option?.click();
+        return !!option;
+      })()`), true, 'unconfigured Production is offered');
+      await until(`${publisher}?.value === 'local-test' && ${settled}
+        && [...document.querySelectorAll('#build-settings .publication-config .field-error')].some(error =>
+          error.checkVisibility() && error.textContent.includes('Configure production in Settings'))`,
+      'the Publisher field explains why Production was refused and restores Localhost');
+      const manifest = JSON.parse(await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8'));
+      assert.equal(manifest.publication.publisher, 'local-test', 'the refusal does not replace the live destination');
+      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'Localhost remains available');
+      assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed/.test(document.querySelector('#detail').textContent)`), false, 'the refusal does not make the running Localhost release look failed');
 
       // The published app, as the browser opens it.
       await navigate(live, `document.querySelector('#app')?.textContent === 'Sample app'`);

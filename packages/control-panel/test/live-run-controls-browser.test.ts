@@ -14,6 +14,8 @@ const SAMPLER = `window.__samples = []; (function tick() {
   window.__samples.push({ t: Math.round(performance.now()), flat: flat ? flat.checked : null, mode: flat?.nextElementSibling?.textContent, scale: scale ? scale.value : null, aa: aa ? aa.value : null });
   window.__sampling = requestAnimationFrame(tick); })();`;
 const transitions = (values: unknown[]) => values.filter((v, i) => i === 0 || v !== values[i - 1]);
+// Render display defaults apply to unset fields without storing overrides or selecting a quality preset.
+const renderDefaults = { scale: '1', antialias: 'off', occlusion: 'off' };
 
 test('items 27 and 31: live run controls change at once, never flick back, survive a reload and are temporary for the run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -101,8 +103,8 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { flat: boolean; mode: string; scale: string; aa: string }[];
       assert.ok(samples.every(s => s.mode === (s.flat ? 'Perspective' : 'Orthographic')), 'mode follows the switch on every frame, including pending live changes');
       assert.deepEqual(transitions(samples.map(s => s.flat)), [true, false], `Perspective goes off once and stays off (${JSON.stringify(transitions(samples.map(s => s.flat)))})`);
-      assert.deepEqual(transitions(samples.map(s => s.scale)), ['', '1.5'], 'Render scale changes once from its unset default');
-      assert.deepEqual(transitions(samples.map(s => s.aa)), ['', 'fxaa'], 'An unreported mode is not guessed before the first edit');
+      assert.deepEqual(transitions(samples.map(s => s.scale)), [renderDefaults.scale, '1.5'], 'Render scale changes once from the displayed 100%');
+      assert.deepEqual(transitions(samples.map(s => s.aa)), [renderDefaults.antialias, 'fxaa'], 'Anti-aliasing changes once from the displayed Off');
     } finally { clearInterval(ticker); }
     // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
     await pick();
@@ -124,8 +126,10 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     const idle = { ...run, phase: 'idle', projectId: null, startedMs: null, channelUrl: null };
     (server.panel.runner as any).s = idle; server.hub.send('run', idle);
     const preRun = `(() => { const flat = document.querySelector('input[data-run-param="flat"]'), scale = document.querySelector('[name="rendering.renderScale"]'), aa = document.querySelector('[name="rendering.antialias"]');
-      return !!flat && flat.checked === true && flat.nextElementSibling?.textContent === 'Perspective' && scale?.value === '' && aa?.value === ''
-        && document.querySelector('[name="rendering.quality"]')?.value === '' && document.querySelector('[name="rendering.ambientOcclusion"]')?.value === ''; })()`;
+      return !!flat && flat.checked === true && flat.nextElementSibling?.textContent === 'Perspective'
+        && scale?.value === ${JSON.stringify(renderDefaults.scale)} && aa?.value === ${JSON.stringify(renderDefaults.antialias)}
+        && document.querySelector('[name="rendering.quality"]')?.value === ''
+        && document.querySelector('[name="rendering.ambientOcclusion"]')?.value === ${JSON.stringify(renderDefaults.occlusion)}; })()`;
     await until(preRun, 'the controls return to their pre-run values when the run ends');
     await sleep(900);
     await pick();
