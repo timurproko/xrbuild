@@ -6,4 +6,4 @@
 - [x] 1.2 Regenerate the root and embedded lockfiles with frozen-lockfile installs in CI.
 - [x] 1.3 Make Rebuild advance legacy three pins to the runtime pin, and keep `@types/three` at its published version; cover it in core-copies tests.
 - [x] 1.4 Update the app-components note for r188.
-- [ ] 1.5 Run CI and the WebGL rendering browser tests; fix only what the update breaks.
+- [x] 1.5 Run CI and the WebGL rendering browser tests; fix only what the update breaks.
