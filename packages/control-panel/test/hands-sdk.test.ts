@@ -36,7 +36,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
       return response.text();
     };
     assert.match(await vendor('three.module.js'), /from '\.\/three\.core\.js'/);
-    assert.match(await vendor('three.core.js'), /const REVISION = '187'/);
+    assert.match(await vendor('three.core.js'), /const REVISION = '188'/);
     assert.match(await vendor('OrbitControls.js'), /from 'three'/);
     assert.equal((await fetch(base + '/vendor/three.webgpu.js')).status, 404);
     for (const name of ['/sdk/index.js', '/sdk/pointer.js', '/sdk/debug-overlay-live.js', '/sdk/component-settings-client.js', '/sdk/hands.ts', '/sdk/../../package.json']) assert.equal((await fetch(base + name)).status, 404, name);
