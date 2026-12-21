@@ -231,6 +231,10 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 
 /* Controls */
 button { --fill: var(--surface-2); --edge: color-mix(in srgb, var(--muted) 45%, var(--line)); --ink: var(--fg); --tint: var(--accent); --tint-edge: var(--accent); font: inherit; font-size: .9rem; font-weight: 500; color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: 6px; padding: 7px 14px; cursor: pointer; transition: background-color .12s, border-color .12s; }
+button { min-width: var(--action-button-w); }
+button:where(.small, .icon-btn, .xrb-log-jump, .xrb-product-menu, .panel-menu-button, .xrb-status-item, .xrb-filter-chip,
+  .xrb-swatch, .dropdown-btn, .xrb-tab, .tab, .activity-tab, [role="tab"], [role="menuitem"], .menu *,
+  .xrb-choice-list > *, .xrb-segmented > *, .xrb-controls-small *, .xrb-controls-compact *) { min-width: auto; }
 button:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
 button:active:not(:disabled, .icon-btn) { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
 button:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -818,7 +822,7 @@ button.xrb-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-lef
 button.xrb-dialog-close svg { display: block; }
 button.xrb-dialog-close:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
 button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.xrb-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.xrb-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .xrb-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .xrb-progress-status { display: flex; align-items: center; gap: 16px; }
 /* The text column may shrink, so a long message ellipsizes or wraps inside the dialog instead of widening it. */
