@@ -320,6 +320,17 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
   }
 }
 
+/**
+ * A selected setting value as the Hands section shows it before a run. A select stores a lower-case identifier
+ * ("tensorrt") while its option label spells the name for people ("TensorRT (experimental)"), so when the label,
+ * less its trailing note in parentheses, differs from the value only in case, the label's spelling shows. Only case is
+ * taken, so a label that words the value otherwise ("Version 2" for "v2") leaves the value.
+ */
+function selectedInUseValue(field: PluginSetting, value: SettingValue): string {
+  const text = String(value), label = field.options?.find(option => option.value === value)?.label.replace(/\s*\([^()]*\)$/, '');
+  return label !== undefined && label.toLowerCase() === text.toLowerCase() ? label : text;
+}
+
 export class Panel {
   readonly handSessions: HandSessions;
   readonly jobs = new JobRunner();
@@ -693,7 +704,7 @@ export class Panel {
       const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
       return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
         const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
-        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', String(values[field.key])), running: false };
+        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', selectedInUseValue(field, values[field.key])), running: false };
       });
     });
   }
