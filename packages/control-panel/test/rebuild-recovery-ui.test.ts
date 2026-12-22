@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { rebuildPresentation, updateFailureNotice } from '../ui/rebuild-dialog.js';
 import { updateRebuildChip } from '../ui/design-system.js';
+import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { withBrowser } from './browser-fixture.ts';
 import { appSource } from './app-source.ts';
 
@@ -27,17 +28,27 @@ test('a divergence after fetch shows reconciliation, not remote access advice', 
 });
 
 const recoveryFiles = async () => new Map(await Promise.all([
-  'rebuild-dialog.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'react-root.js',
+  'rebuild-dialog.js', 'console-views.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'react-root.js',
   'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css',
 ].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
 
+// The dialog's markup is a React module that imports React through the page's import map, so the page maps it and the
+// server serves the bundled React and the module sources beside the plain files.
+const recoveryServer = (files: Map<string, string>) => {
+  const uiDir = path.resolve(import.meta.dirname, '../ui');
+  const importMap = '<script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script>';
+  return createServer(async (req, res) => {
+    const name = req.url!.slice(1);
+    if (name.startsWith('vendor/') && await serveVendorModule(res, name.slice('vendor/'.length))) return;
+    if (name.startsWith('react/') && isUiModule(name)) return serveUiModule(res, uiDir, req.url!);
+    res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
+    res.end(!name ? `<html><head>${importMap}<link rel="stylesheet" href="/design-system.css"></head><body></body></html>` : files.get(name) ?? 'export async function desktopSetupBeforeRebuild(){return true;}');
+  });
+};
+
 test('shared progress offers Retry or Restart in place, preserving failed output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
   const files = await recoveryFiles();
-  const server = createServer((req, res) => {
-    const name = req.url!.slice(1);
-    res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
-    res.end(!name ? '<html><head><link rel="stylesheet" href="/design-system.css"></head><body></body></html>' : files.get(name) ?? 'export async function desktopSetupBeforeRebuild(){return true;}');
-  });
+  const server = recoveryServer(files);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
@@ -108,11 +119,7 @@ test('shared progress offers Retry or Restart in place, preserving failed output
 // Retry shows only for a failed or cancelled job, in every job dialog.
 test('job dialogs offer Retry only after a failure or cancel, never after a success', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
   const files = await recoveryFiles();
-  const server = createServer((req, res) => {
-    const name = req.url!.slice(1);
-    res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
-    res.end(!name ? '<html><head><link rel="stylesheet" href="/design-system.css"></head><body></body></html>' : files.get(name) ?? 'export async function desktopSetupBeforeRebuild(){return true;}');
-  });
+  const server = recoveryServer(files);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
