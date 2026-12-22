@@ -7,6 +7,7 @@
 #define XRB_PLUGIN_BUILD
 #include "xrb_plugin.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -24,6 +25,9 @@ typedef struct TestPlugin {
   int invalid_confidence, sporadic, mixed, nan_joint, stall, stall_recover, alternate_blocks, test_timeline;
   int move_eyes; /* "moveEyes": a display reports eye poses that change every poll, for freshness checks */
   int infer_ms, slow_for_ms; /* "inferMs": each result takes this long; "slowForMs": only for the first so many ms */
+  int page_frames; /* "pageFrames":true: the input sets page_frame_done and logs each call (ABI 1.4) */
+  volatile LONG page_live;
+  unsigned page_last;
   double started_ms;
   volatile LONG running;
   HANDLE thread;
@@ -53,6 +57,7 @@ static TestPlugin* make(const XrbHost* host, const char* config) {
   p->hang_stop = config && strstr(config, "\"hangStop\":true") != NULL;
   p->hang_destroy = config && strstr(config, "\"hangDestroy\":true") != NULL;
   p->test_hold = config && strstr(config, "\"testHold\":true") != NULL;
+  p->page_frames = config && strstr(config, "\"pageFrames\":true") != NULL;
   p->test_timeline = config && strstr(config, "\"testTimeline\":true") != NULL;
   p->invalid_confidence = config && strstr(config, "\"invalidConfidence\":true") != NULL;
   p->nan_joint = config && strstr(config, "\"nanJoint\":true") != NULL;
@@ -71,6 +76,7 @@ static const char* XRB_CALL last_error(void* self) { return ((TestPlugin*)self)-
 static void XRB_CALL stop(void* self) {
   TestPlugin* p = (TestPlugin*)self;
   if (p->hang_stop) Sleep(INFINITE);
+  InterlockedExchange(&p->page_live, 0);
   InterlockedExchange(&p->running, 0);
   if (p->thread) { WaitForSingleObject(p->thread, INFINITE); CloseHandle(p->thread); p->thread = NULL; }
 }
@@ -125,10 +131,25 @@ static DWORD WINAPI input_hold(void* self) {
   }
   return 0;
 }
+/* Real-host check of page_frame_done: every call is logged, so a host run's log shows the ids, statuses and delay
+ * (done minus submitted) the real presenter produced, and an out-of-order id or a call after stop() is an error line. */
+static void XRB_CALL page_frame_done(void* self, const XrbPageFrameDoneV1* e) {
+  TestPlugin* p = (TestPlugin*)self;
+  char text[160];
+  if (!p->page_live) { p->host->log(p->host->ctx, XRB_LOG_ERROR, "page_frame_done after stop"); return; }
+  if (e->size < sizeof(XrbPageFrameDoneV1) || e->frame_id != p->page_last + 1) {
+    snprintf(text, sizeof(text), "page_frame_done out of order: %u after %u", e->frame_id, p->page_last);
+    p->host->log(p->host->ctx, XRB_LOG_ERROR, text);
+  }
+  p->page_last = e->frame_id;
+  snprintf(text, sizeof(text), "page frame %u status %u delay %.2f ms", e->frame_id, e->status, e->done_ms - e->submitted_ms);
+  p->host->log(p->host->ctx, XRB_LOG_INFO, text);
+}
 static int32_t XRB_CALL input_start(void* self) {
   TestPlugin* p = (TestPlugin*)self;
   if (p->hang_start) Sleep(INFINITE);
   if (p->fail_start) return 1;
+  InterlockedExchange(&p->page_live, 1);
   if (p->test_hold || p->test_timeline || p->malformed || p->invalid_confidence || p->nan_joint) { InterlockedExchange(&p->running, 1); p->thread = CreateThread(NULL, 0, input_hold, p, 0, NULL); return p->thread ? 0 : 1; }
   XrbHand hand;
   XrbHandFrame frame;
@@ -149,9 +170,11 @@ static int32_t XRB_CALL input_start(void* self) {
   return 0;
 }
 static const XrbInputApi kInput = {sizeof(XrbInputApi), last_error, input_start, stop, destroy};
+static const XrbInputApi kInputTurn = {sizeof(XrbInputApi), last_error, input_start, stop, destroy, page_frame_done};
 XRB_EXPORT void* XRB_CALL app_input_create(const XrbHost* host, const char* config, const XrbInputApi** api) {
-  *api = &kInput;
-  return make(host, config);
+  TestPlugin* p = make(host, config);
+  *api = p && p->page_frames ? &kInputTurn : &kInput;
+  return p;
 }
 #endif
 

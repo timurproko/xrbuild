@@ -286,4 +286,6 @@ so `done_ms` is later than the copy finishing by up to that loop's gap. While a 
 A frame never reports before an older one. The call runs on the host's render thread, so a plugin returns quickly and only wakes its own
 thread. A plugin caps its own wait for the signal (at most one camera interval) and never blocks on it. The host makes no query while no running input sets the member, and a plugin built against ABI 1.0 to 1.3, whose table ends
 before the member, loads and runs unchanged. The `host-tests` page-frame tests cover the order, the
-100 ms limit, a failed query, overflow and the table size rule.
+100 ms limit, a failed query, overflow and the table size rule. A real-host check in `host-tests` runs `app-host.exe` with the test input
+(`--plugin.tinput.pageFrames=true`, software frames) and reads the ids, statuses and delays the presenter produced from its log, and that no call
+comes after the input stopped.

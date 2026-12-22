@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <thread>
 
 #include "app_icon.h"
 #include "debug_topics.h"
@@ -370,6 +371,68 @@ static void testPageFrameTurn() {
   in.self = nullptr;  // the handle owns nothing: no destroy call
   in.api = nullptr;
   EXPECT(XRB_ABI_MINOR == 4 && offsetof(XrbInputApi, page_frame_done) == offsetof(XrbInputApi, destroy) + sizeof(void*));
+}
+
+// The real host, page and presenter with the test input opted in to page_frame_done (XR2-339's review, real-host check): its
+// log shows the ids the presenter produced, in order, and no call after the input stopped. Software frames (--gpu=0), as the
+// portable-install smoke run uses: a CI runner has no GPU for the shared-texture path, so only the query after the software copy is observed.
+static std::string runHostCapture(const std::wstring& commandLine, DWORD timeoutMs, bool* ok) {
+  SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+  HANDLE readEnd = nullptr, writeEnd = nullptr;
+  *ok = false;
+  if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) return "";
+  SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdOutput = si.hStdError = writeEnd;
+  si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+  PROCESS_INFORMATION pi{};
+  std::wstring cmd = commandLine;
+  const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, testExeDir().c_str(), &si, &pi);
+  CloseHandle(writeEnd);
+  if (!started) { CloseHandle(readEnd); return ""; }
+  std::string out;
+  std::thread reader([&] {
+    char buf[4096];
+    DWORD n = 0;
+    while (ReadFile(readEnd, buf, sizeof(buf), &n, nullptr) && n) out.append(buf, n);
+  });
+  *ok = WaitForSingleObject(pi.hProcess, timeoutMs) == WAIT_OBJECT_0;
+  if (!*ok) TerminateProcess(pi.hProcess, 1);
+  reader.join();
+  CloseHandle(readEnd);
+  CloseHandle(pi.hProcess);
+  CloseHandle(pi.hThread);
+  return out;
+}
+
+static void testRealHostPageFrames() {
+  const std::wstring dir = testExeDir();
+  if (GetFileAttributesW((dir + L"\\app-host.exe").c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0)) {
+      std::fputs("Real-host page-frame check needs app-host.exe beside host-tests\n", stderr);
+      EXPECT(false);
+    } else std::puts("Real-host page-frame check skipped: no app-host.exe beside host-tests");
+    return;
+  }
+  bool exited = false;
+  const std::string log = runHostCapture(L"\"" + dir + L"\\app-host.exe\" --gpu=0 --window=640x480 --exit-after=5 --input=tinput --plugin-dir=\"" + dir +
+                                         L"\\test-plugins\" --plugin.tinput.pageFrames=true", 60000, &exited);
+  EXPECT(exited);
+  EXPECT(log.find("first page frame") != std::string::npos && log.find("shutting down") != std::string::npos);
+  unsigned expectedId = 1, done = 0;
+  for (size_t at = log.find("[tinput] page frame "); at != std::string::npos; at = log.find("[tinput] page frame ", at + 1)) {
+    unsigned id = 0, status = 99;
+    double delay = -1;
+    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms", &id, &status, &delay) != 3) { EXPECT(false); break; }
+    EXPECT(id == expectedId++);
+    EXPECT(delay >= 0);
+    done += status == XRB_PAGE_FRAME_DONE;
+  }
+  EXPECT(expectedId > 3 && done > 0);  // several frames of a painting page, the finished ones DONE
+  EXPECT(log.find("[tinput error]") == std::string::npos);  // no out-of-order id and no call after stop()
+  std::printf("real host page frames: %u reported, %u done\n", expectedId - 1, done);
 }
 
 // The plugin ABI header means the same layouts to a C plugin and to the C++ host.
@@ -1347,6 +1410,7 @@ int main(int argc, char** argv) {
   testShellPolicy();
   testPluginAbi();
   testPageFrameTurn();
+  testRealHostPageFrames();
   testChannelV2();
   testRecordReplay();
   testPluginCatalog();

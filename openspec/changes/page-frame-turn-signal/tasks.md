@@ -12,3 +12,4 @@
 
 - [x] 3.1 Test the order, the time limit, a failed query, overflow and the table size rule.
 - [x] 3.2 Describe the callback in the debug guide.
+- [x] 3.3 Run the real host with the test input opted in and check the ids, order and stop in its log.
