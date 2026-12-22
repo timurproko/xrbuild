@@ -5,7 +5,7 @@ export function requiredProblems(needs, event) {
   expect('readiness', 'success');
   if (needs.readiness?.outputs?.ready !== 'true') problems.push('candidate is not ready');
   for (const name of ['changes', 'names', 'openspec', 'public-build']) expect(name, 'success');
-  // control-panel is the four-shard matrix of the Node selection; GitHub reports one result for all its shards.
+  // control-panel is the shard matrix of the Node selection; GitHub reports one result for all its shards.
   for (const [name, output] of [['node', 'node'], ['control-panel', 'node'], ['embedded', 'embedded']]) {
     const selected = needs.changes?.outputs?.[output];
     if (!['true', 'false'].includes(selected)) problems.push(`${name} selection is missing`);

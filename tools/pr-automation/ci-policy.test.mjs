@@ -181,15 +181,21 @@ test('fast PR checks remain path-selected and the required check accepts only in
   }
 });
 
-test('control-panel runs as four independent shards of its own test command, outside the recursive run', () => {
+test('control-panel runs as independent shards of its own test command, one per matrix entry, outside the recursive run', () => {
   const shards = job('control-panel');
-  assert.match(shards, /^    name: Node tests \(control-panel \$\{\{ matrix\.shard \}\}\/4\)$/m);
-  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4\]$/m);
+  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n/m);
+  const matrix = shards.match(/^ {8}shard: \[([\d, ]+)\]$/m);
+  assert.ok(matrix, 'the shard matrix lists numbers');
+  const list = matrix[1].split(', ').map(Number);
+  // The count comes from the matrix, so the job name and command cannot name a different count and skip a shard.
+  const count = list.length;
+  assert.deepEqual(list, Array.from({ length: count }, (_, index) => index + 1), 'shards 1 to N, each once: a missing shard skips its files');
+  assert.ok(shards.split('\n').includes(`    name: Node tests (control-panel \${{ matrix.shard }}/${count})`), `job name shows ${count} shards`);
   const script = JSON.parse(readFileSync(new URL('../../packages/control-panel/package.json', import.meta.url), 'utf8')).scripts.test;
   // The package's own command plus the shard: Node splits the file list by index, so the shards run each file once.
   const [runner, files] = script.split(' "');
   assert.equal(runner, 'node ../../tools/test-runner/run.mjs -- --test-concurrency=2', 'same managed run and per-runner concurrency as the package script');
-  const sharded = `${runner} --test-shard=\${{ matrix.shard }}/4 "${files}`;
+  const sharded = `${runner} --test-shard=\${{ matrix.shard }}/${count} "${files}`;
   assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
   assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
