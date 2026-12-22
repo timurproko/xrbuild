@@ -1,13 +1,20 @@
 // Test-only adapter over the actual UI functions, without evaluating the app's startup code.
 import fs from 'node:fs/promises';
 import ts from 'typescript';
-import { renderField } from '../ui/design-system.js';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { appSource } from './app-source.ts';
+import { loadReactIn } from './helpers/react-markup.ts';
+
+const settingsEntry = `
+  import { renderToStaticMarkup } from 'react-dom/server';
+  import { SettingControl, SettingsForm } from './plugin-settings.tsx';
+  export const form = (plugin, scope, fields, values, divided) => renderToStaticMarkup(<SettingsForm plugin={plugin} scope={scope} fields={fields} values={values} divided={divided} ctx={{ choice: () => undefined, busy: () => null }} />);
+  export const control = (setting, value, disabled) => renderToStaticMarkup(<SettingControl setting={setting} value={value} disabled={disabled} />);
+`;
 
 export interface PluginSettingsHarnessOptions {
   plugin: Record<string, any>;
   request(method: string, url: string, body: Record<string, unknown>): Promise<unknown>;
-  fieldErrors?: Record<string, string>;
   loadManagedPlugins?(): Promise<unknown>;
   renderSettingsViews?(): void;
 }
@@ -32,23 +39,22 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
     if (assigned) return assigned;
     throw new Error(`Plugin settings testing adapter needs an update: missing UI declaration ${name}`);
   };
+  const directory = await temporaryDirectory(undefined, { prefix: 'plugin-settings' });
+  const markup = await loadReactIn<{ form(...args: unknown[]): string; control(...args: unknown[]): string }>(directory, settingsEntry);
   const status = { hidden: true, textContent: '', className: '' };
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const state = { managedPlugins: [options.plugin], fieldErrors: options.fieldErrors ?? {} };
-  const code = ['esc', 'optionLabel', 'busyFields', 'fieldBusy', 'field', 'configGroupFields', 'pluginSettingControl', 'pluginSettingsForm', 'savePluginSettings'].map(declaration).join('\n');
-  const ui = new Function('state', 'renderField', 'destinationRow', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', `${code}\nreturn { pluginSettingControl, pluginSettingsForm, savePluginSettings };`)(
-    state, renderField, () => { throw new Error('Configuration destinations are not plain plugin settings; test their config contract separately.'); }, options.request,
-    { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}),
-  ) as { pluginSettingControl(setting: Record<string, unknown>, value: unknown, disabled: boolean): string;
-    pluginSettingsForm(plugin: Record<string, any>, scope: string, fields: unknown[], values: object, divided: boolean): string;
-    savePluginSettings(form: unknown): Promise<void> };
+  const state = { managedPlugins: [options.plugin] };
+  const code = declaration('savePluginSettings');
+  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', `${code}\nreturn { savePluginSettings };`)(
+    state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}),
+  ) as { savePluginSettings(form: unknown): Promise<void> };
   return {
     render(scope: 'settings' | 'panelSettings' = 'settings', divided = false): string {
-      return ui.pluginSettingsForm(options.plugin, scope, options.plugin[scope] ?? [], options.plugin[scope === 'settings' ? 'values' : 'panelValues'] ?? {}, divided);
+      return markup.form(options.plugin, scope, options.plugin[scope] ?? [], options.plugin[scope === 'settings' ? 'values' : 'panelValues'] ?? {}, divided);
     },
-    renderControl(setting: Record<string, unknown>, value: unknown, disabled = false): string { return ui.pluginSettingControl(setting, value, disabled); },
+    renderControl(setting: Record<string, unknown>, value: unknown, disabled = false): string { return markup.control(setting, value, disabled); },
     save(form: unknown): Promise<void> { return ui.savePluginSettings(form); },
     status,
-    dispose(): void { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); },
+    dispose(): void { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); void fs.rm(directory, { recursive: true, force: true }); },
   };
 }

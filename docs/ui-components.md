@@ -139,6 +139,25 @@ action, add it to the model type, build it in the model builder that owns its ta
 `identityModels`) and draw it in the component. On the Platform row, Build aligns Embedded to the right like Dev server on Run. The Builds list has its own store (`showBuilds`), so a package arriving redraws only
 that list. The gallery case `react-workflow` (`ui/design-system/react-workflow.tsx`) shows each state.
 
+### The Plugins and Settings pages
+
+Apps, Plugins and Settings are drawn only by React. Each page's controller in `ui/apps/` (`plugin-manager.js` for the last two) loads
+data, saves and keeps the selection; it builds a plain model and publishes it with `showPluginList`, `showPluginDetail`,
+`showSettingsFilters` and `showSettingsContent` (`ui/react/plugins-page.tsx`, `ui/react/settings-page.tsx`). The sidebars of all three
+pages share `SidebarList`, `SidebarSection` and `SidebarItem` (`ui/react/sidebar-list.tsx`). The pure rules (ordering, issues,
+configuration groups, drafts, which plugins Settings lists) are in `ui/plugin-model.js`, which has no markup.
+
+- A plugin's settings card (`PluginSettingsCard` in `ui/react/plugin-settings.tsx`) draws the same markup on both pages. Forms carry
+  `data-plugin-settings` and `data-plugin-config`; the controller reads the forms by those attributes and saves through delegated
+  `change` and `input` listeners on `#plugin-detail` and `#settings-content`, so a redraw never needs new listeners.
+- Typed configuration that is not saved yet lives in `pluginConfigDrafts` (`ui/react/plugin-ui.ts`). Call `notifyPluginUi()` after
+  changing it or `settingsSaving`: the Not saved label and the Saving spinner follow it without a redraw.
+- A choice field's options are requested by the controller when it builds the model (`prepareChoices`), never while drawing. The
+  component reads what has arrived through `ctx.choice`.
+- Test a component by drawing it to markup: `loadReact` (`test/helpers/react-markup.ts`) bundles a TSX entry and returns its exports, so
+  a test can call `renderToStaticMarkup`. `publisherAccessHtml` (a string) remains only for the design gallery, which has no import
+  map; a test keeps it equal to the React `PublisherAccess` row.
+
 ### Add a Settings section
 
 1. Add its data to `SettingsModel` (`ui/react/types.ts`) and build it in `buildSettingsModel` in `ui/app.js` from the panel's state.

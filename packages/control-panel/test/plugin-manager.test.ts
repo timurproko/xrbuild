@@ -7,7 +7,7 @@ import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 import { hostSelection } from './host-selection.ts';
-import { appSource } from './app-source.ts';
+import { appSource, pluginPagesSourceSync } from './app-source.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });
@@ -224,5 +224,5 @@ test('the panel keeps what a run reported in use and shows it right after the se
   assert.match(panel, /reported \? \{ text: reported, running: true \} : \{ text: field\.inUse!\.text\.replace\('\{1\}', String\(values\[field\.key\]\)\), running: false \}/, 'the selected value shows before any run');
   assert.match(panel, /if \(s\.phase === 'idle' && this\.settingsInUse\.size\) \{\s*this\.settingsInUse\.clear\(\);/, 'what a run used ends with the run');
   assert.match(app, /on\('hands-in-use', \(data\) => \{/);
-  assert.match(app, /const after = setting\.inUseText \? `<span class="muted settings-in-use" data-setting-in-use>\$\{esc\(setting\.inUseText\)\}<\/span>` : undefined;\s*return field\(esc\(setting\.label\), setting\.key, value, \{ options, labels, disabled, hint: setting\.hint, after \}\)/);
+  assert.match(pluginPagesSourceSync(), /const after = setting\.inUseText \? <span className="muted settings-in-use" data-setting-in-use="">\{setting\.inUseText\}<\/span> : undefined;\s*return <SelectField label=\{setting\.label\} name=\{setting\.key\} value=\{value \?\? ''\} options=\{options\} labels=\{labels\} disabled=\{disabled\} hint=\{setting\.hint\} after=\{after\}/);
 });

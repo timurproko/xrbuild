@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig } from '../src/plugin-config.ts';
 import { pluginMeta, type PluginSetting } from '../src/plugin-manager.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { appSource } from './app-source.ts';
+import { pluginPagesSourceSync } from './app-source.ts';
 
 const fields: PluginSetting[] = [
   { key: 'configured', label: 'Configured', type: 'boolean', default: false },
@@ -89,7 +89,7 @@ test('config fields may be folded under Advanced; the flag is config-only and bo
   await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', advanced: true }]), /invalid advanced flag/);
   const kept = await metaWith(t, [{ key: 'ready', label: 'Ready', type: 'boolean', default: false, hidden: true }]);
   assert.equal(kept.config![0].hidden, true, 'a config field can be kept out of Settings');
-  const app = await appSource();
+  const app = pluginPagesSourceSync();
   assert.equal(app.split('.filter(setting => !setting.hidden && !debugShortcutField(plugin, setting))').length, 3, 'Settings never shows or saves a hidden field');
   const headset = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../../../embedded/plugins/platform-headset/xrb-plugin.json', import.meta.url), 'utf8'));
   assert.deepEqual(headset.config.map((f: { key: string; hidden?: boolean }) => [f.key, f.hidden]), [['toolchainConfigured', true], ['toolchainFile', true]], 'Headset setup writes its toolchain settings; Settings does not show them');

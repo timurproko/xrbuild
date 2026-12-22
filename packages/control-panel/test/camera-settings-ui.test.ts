@@ -87,12 +87,14 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);
 
-  assert.match(app, /const filters = new Set\(\[\.\.\.\(plugins\.length \? \['all'\] : \[\]\), 'control-panel', \.\.\.plugins\.map/);
+  const { settingsFilters } = await import('../ui/plugin-model.js');
+  assert.deepEqual([...settingsFilters([{ id: 'tracker', settings: [{}] }] as any[]).ids], ['all', 'control-panel', 'tracker'], 'All leads when a plugin has settings');
+  assert.deepEqual([...settingsFilters([]).ids], ['control-panel'], 'Apps alone when none has');
   assert.match(app, /\{ id: 'all', name: 'All', meta: 'settings'/);
   assert.match(app, /\{ id: 'control-panel', name: 'Apps', meta: 'core'/);
   assert.doesNotMatch(app, /state\.appSettings|app-preferences|\/api\/app-settings/);
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
-  assert.match(app, /data-plugin-settings/);
+  assert.match(await fs.readFile(path.resolve(ui, 'react/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
   assert.match(app, /panelSettings/);
   assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: 8px; \}/);
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
