@@ -153,6 +153,12 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
+    "file": "packages/control-panel/test/debug-overlay-widget-cursor-browser.test.ts",
+    "target": "packages/charts/src",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
     "file": "packages/control-panel/test/design-system.test.ts",
     "target": "../../../embedded/plugins/debug/browser/cards.mjs",
     "kind": "url",

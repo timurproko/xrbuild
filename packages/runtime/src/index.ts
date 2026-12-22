@@ -266,8 +266,12 @@ export class Runtime {
   private readonly appUiLayers = new Set<THREE.Object3D>();
   private readonly domUiLayers = new Map<HTMLElement, (() => void) | null>();
   private debugOverlay: DebugOverlay | null = null;
-  /** The cursor drawn over the debug overlay's toolbar, which is DOM above the canvas and its scene cursor. */
+  /** The cursor drawn over the debug overlay, which is DOM above the canvas and its scene cursor. */
   private debugOverlayCursor: ReturnType<typeof closeCursorOverlay> | null = null;
+  /** The real mouse is over the overlay's working toolbar, whose pointer events place debugOverlayCursor. */
+  private debugOverlayToolbarMouse = false;
+  /** The real mouse's last window position over the canvas; null once it leaves or a hand-derived pointer takes over. */
+  private canvasMouse: { x: number; y: number } | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
@@ -852,10 +856,40 @@ export class Runtime {
   /** The mouse over the debug overlay's toolbar leaves the canvas, whose scene cursor then hides: draw it above the toolbar. */
   private debugOverlayPointer(event: PointerEvent | null): void {
     const display = this.host?.display;
-    if (!event || !display || !this.realMouse(event) || typeof document === 'undefined') { this.debugOverlayCursor?.hide(); return; }
-    this.debugOverlayCursor ??= closeCursorOverlay(document, display);
-    this.debugOverlayCursor.sync({ x: event.clientX, y: event.clientY }, { style: this.effectiveCursorStyle, scale: this.cursorScale },
-      this.stereo && this.pointerSpansPanel ? 2 : 1);
+    this.debugOverlayToolbarMouse = !!event && !!display && this.realMouse(event) && typeof document !== 'undefined';
+    if (!event || !display || !this.debugOverlayToolbarMouse) { this.debugOverlayCursor?.hide(); return; }
+    const { point, eyes, view } = this.debugOverlayCursorPlace({ x: event.clientX, y: event.clientY });
+    (this.debugOverlayCursor ??= closeCursorOverlay(document, display)).sync(point, { style: this.effectiveCursorStyle, scale: this.cursorScale }, eyes, view);
+  }
+
+  /**
+   * The overlay's widgets pass the mouse through to the canvas, so the scene cursor draws behind them. In a frame whose
+   * scene cursor the overlay covers, hide it and draw the same cursor above the overlay, at the mouse's place in each eye
+   * and at screen depth like the overlay. Deciding after the scene cursor's update makes this cursor hide whenever that
+   * one does (idle, system style, mouse gone). Not while the close confirmation is open, which draws its own cursor.
+   */
+  private drawCursorOverDebugOverlay(closeConfirmation: boolean): void {
+    if (this.debugOverlayToolbarMouse) return;
+    const display = this.host?.display, mouse = this.canvasMouse;
+    if (!display || !mouse || !this.debugOverlay?.shown || !this.cursorObject.parent || !this.cursorObject.visible || closeConfirmation || this.closeModalOpen || typeof document === 'undefined') {
+      this.debugOverlayCursor?.hide(); return;
+    }
+    const cursor = this.debugOverlayCursor ??= closeCursorOverlay(document, display);
+    const { point, eyes, view } = this.debugOverlayCursorPlace(mouse), appearance = { style: this.effectiveCursorStyle, scale: this.cursorScale };
+    if (!this.debugOverlay.covers(cursor.boxes(point, appearance, eyes, view))) { cursor.hide(); return; }
+    this.cursorObject.visible = false;
+    cursor.sync(point, appearance, eyes, view);
+  }
+
+  /**
+   * Where the overlay cursor goes for the mouse at a window position: the panel point in window coordinates as if the
+   * window spanned the panel, the eyes to draw it in, and one eye's view of the panel (the canvas, which covers the window
+   * in 2D). Raw side-by-side mouse input stays in one eye half, which shows the whole panel.
+   */
+  private debugOverlayCursorPlace(mouse: { x: number; y: number }): { point: { x: number; y: number }; eyes: 1 | 2; view: { width: number; height: number } } {
+    const rect = this.renderer.domElement.getBoundingClientRect(), eyes = this.stereo ? 2 : 1, view = { width: rect.width / eyes, height: rect.height };
+    if (!this.stereo || this.pointerSpansPanel || !rect.width) return { point: mouse, eyes, view };
+    return { point: { x: rect.left + pointerEyePosition((mouse.x - rect.left) / rect.width, true, false).u * rect.width, y: mouse.y }, eyes, view };
   }
 
   private emitView(): void {
@@ -1044,6 +1078,8 @@ export class Runtime {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this.componentPointer.dispatch(type, ray, event, blocked, rect);
         if (type !== 'click' && type !== 'pointerleave' && this.realMouse(event)) { this.lastMouseRay = ray; this.mouseButtonChanges(type === 'pointercancel' ? 0 : event.buttons, ray, event, rect); }
+        if (type === 'pointerleave' || !this.realMouse(event)) this.canvasMouse = null;
+        else if (type !== 'click') this.canvasMouse = { x: event.clientX, y: event.clientY };
       },
     });
     // A button released (or the pointer cancelled) off the canvas never reaches it: hear that on the document while an
@@ -1162,6 +1198,7 @@ export class Runtime {
       this.cursorObject.update(foreground?.interaction ?? this.interaction, this.view.panel, eye, now,
         this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60, foreground ? undefined : ray => this.componentPointer.surfaceUnder(ray), !foreground);
     }
+    this.drawCursorOverDebugOverlay(!!foreground);
     this.handsObject.update(hands, this.view.panel);
     const l = this.currentEyes.left, r = this.currentEyes.right;
     if (!debugInputBlocked) {

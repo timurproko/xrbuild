@@ -26,7 +26,14 @@ export interface DebugOverlayConfig {
   charts: string;
   preset: { id?: string; name?: string; cards: DebugWidget[]; camera?: DebugCameraOptions; overlay?: { position: string; align?: string; opacity: number; size: string } };
 }
-export interface OverlayMount { rebuild(stereo: boolean): void; dispose(): void }
+/** A window rectangle, CSS pixels. */
+export interface OverlayBox { left: number; top: number; width: number; height: number }
+export interface OverlayMount {
+  rebuild(stereo: boolean): void;
+  /** Whether a part the overlay shows (a widget card, the toolbar or its open list) overlaps one of `boxes`. */
+  covers?(boxes: readonly OverlayBox[]): boolean;
+  dispose(): void;
+}
 export type DebugOverlayOptions = { position: string; align?: string; opacity: number; size: string };
 export interface DebugOverlayLiveControls { list(): Promise<{id:string;name:string}[]>; select(id:string): Promise<void>; dispose(): void }
 /** How the mouse reaches the overlay's toolbar in a stereo view. */
@@ -88,6 +95,10 @@ export class DebugOverlay {
     return pending;
   }
   setStereo(stereo: boolean): void { this.stereo = stereo; this.mount?.rebuild(stereo); }
+  /** The overlay is on screen: shown and mounted. */
+  get shown(): boolean { return this.visible && !!this.mount; }
+  /** Whether the shown overlay draws one of its parts over one of `boxes`; false while hidden. */
+  covers(boxes: readonly OverlayBox[]): boolean { return this.visible && !!this.mount?.covers?.(boxes); }
   dispose(): void { this.disposed = true; this.liveControls?.dispose(); void this.setVisible(false); }
 }
 

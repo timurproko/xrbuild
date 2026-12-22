@@ -1,4 +1,4 @@
-import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type DebugOverlayPointer } from './debug-overlay.ts';
+import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayBox, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type DebugOverlayPointer } from './debug-overlay.ts';
 
 const MIRRORED_STATES=['hover','active','focus-visible','focus-within','focus'] as const;
 const STATE_SELECTOR=/:(hover|active|focus-visible|focus-within|focus)(?![\w-])/g;
@@ -114,6 +114,17 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     }
     layout();
   };
+  // What each eye shows over the scene: its widget cards, cut off by their sheet, and its toolbar or the toolbar's copy
+  // with an open list. Not the invisible working toolbar, which reports the mouse over it itself.
+  const covers=(boxes:readonly OverlayBox[])=>sheets.some(sheet=>{
+    const eye=sheet.parentElement!,clip=eye.getBoundingClientRect(),cut=sheet.getBoundingClientRect();
+    return Array.from(eye.querySelectorAll<HTMLElement>('.app-debug-card,.app-debug-overlay-controls,.app-debug-overlay-controls [role=listbox]')).some(part=>{
+      const r=part.getBoundingClientRect(),inSheet=sheet.contains(part);
+      const left=Math.max(r.left,clip.left,inSheet?cut.left:-Infinity),right=Math.min(r.right,clip.right,inSheet?cut.right:Infinity);
+      const top=Math.max(r.top,clip.top,inSheet?cut.top:-Infinity),bottom=Math.min(r.bottom,clip.bottom,inSheet?cut.bottom:Infinity);
+      return left<right&&top<bottom&&boxes.some(box=>box.left<right&&box.left+box.width>left&&box.top<bottom&&box.top+box.height>top);
+    });
+  });
   const resize=new ResizeObserver(layout);resize.observe(root);rebuild(stereo);client.connect(channelUrl);
-  return{rebuild,dispose(){resize.disconnect();clear();client.close();host.remove();}};
+  return{rebuild,covers,dispose(){resize.disconnect();clear();client.close();host.remove();}};
 }
