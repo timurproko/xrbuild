@@ -63,7 +63,7 @@ export const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
-  $('#plugin-sort').setAttribute('aria-expanded', 'false');
+  $('#plugin-sort')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 

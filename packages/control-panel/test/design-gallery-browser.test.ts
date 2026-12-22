@@ -139,7 +139,7 @@ test('a Settings redraw from a new plugin inventory keeps keyboard focus on the 
     await navigate(`${f.url}settings/?module=control-panel`,`!!document.querySelector('#panel-appearance .dropdown-btn')`);
     await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(option=>option.textContent==='Dark').click()`);
-    await evaluate(`window.chosenThemeButton=document.querySelector('#panel-appearance .dropdown-btn')`);
+    await evaluate(`void(window.chosenThemeButton=document.querySelector('#panel-appearance .dropdown-btn'))`);
     // The page reads the inventory again on this event; it can only hear it once its event stream is open.
     for(let i=0;i<160&&!f.panel.hub.size;i++)await sleep(50);
     assert.ok(f.panel.hub.size>0,'the page listens for panel events');

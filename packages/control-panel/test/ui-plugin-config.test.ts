@@ -6,24 +6,27 @@ import { test } from 'node:test';
 import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from '../ui/publisher-account.js';
 import { appSource } from './app-source.ts';
 
+import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/plugin-model.js';
+import { loadReact } from './helpers/react-markup.ts';
+
 const source = (await appSource()).replace(/\r\n/g, '\n');
 const fn = (name: string) => { const start = source.indexOf(`${name}(`); assert.ok(start >= 0, name); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
-const constant = (name: string) => { const start = source.indexOf(`const ${name} =`); assert.ok(start >= 0, name); return source.slice(start, source.indexOf(';\n', start) + 2); };
-const esc = (value: unknown) => String(value ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const renderField = (label: string, control: string) => `<label>${label}${control}</label>`;
-const field = () => '<select></select>';
-const drafts = new Map<string, Record<string, unknown>>();
-const configSource = [constant('debugShortcutField'), fn('function shownConfigFields'), fn('function hasPluginSettings'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
-  fn('function configControlValue'), fn('function pluginSettingControl'), fn('function configControl'), fn('function configBody'),
-  fn('function destinationRow'), fn('function generalConfigBlock'), fn('function configForms'), fn('function pluginSettingsForm')].join('\n');
+
+type Context = { choice(plugin: unknown, setting: any): unknown; busy(publisher: string | undefined): string | null };
+type Markup = { render(plugin: unknown, ctx: Context): string; drafts: Map<string, Record<string, unknown>>; access(status: unknown): string };
+let loaded: Promise<Markup> | undefined;
+const entry = `
+  import { renderToStaticMarkup } from 'react-dom/server';
+  import { PluginSettingsCard } from './plugin-settings.tsx';
+  import { PublisherAccess } from './publisher-access.tsx';
+  export { pluginConfigDrafts as drafts } from './plugin-ui.ts';
+  export const render = (plugin, ctx) => renderToStaticMarkup(<PluginSettingsCard plugin={plugin} heading={null} ctx={ctx} onConfigSubmit={() => {}} />);
+  export const access = (status) => renderToStaticMarkup(<PublisherAccess status={status} busy={null} />);
+`;
 const busy = new Map<string, string>();
-const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', 'publisherAccessHtml', 'publisherAccessExplains', 'publisherBusy', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms, hasPluginSettings };`)(
-  esc, renderField, field, drafts, publisherAccessHtml, publisherAccessExplains, (name: string) => busy.get(name) ?? null) as {
-  hasPluginSettings(plugin: unknown): boolean;
-  pluginSettingsForm(plugin: unknown, scope: string, fields: unknown[], values: Record<string, unknown>): string;
-  generalConfigBlock(plugin: unknown): string;
-  configForms(plugin: unknown): string;
-};
+const noChoices = (): Context => ({ choice: () => undefined, busy: name => (name ? busy.get(name) : undefined) ?? null });
+const markup = (t: any) => (loaded ??= loadReact<Markup>(t, entry));
+const card = async (t: any, p: any, ctx: Context = noChoices()) => (await markup(t)).render(p, ctx);
 
 const settings = [
   { key: 'localhost', label: 'Localhost', type: 'boolean', default: true, hint: 'Test on this computer.' },
@@ -36,57 +39,57 @@ const config = [
   { key: 'productionTimeoutMs', label: 'Timeout', type: 'number', default: 10, shownWhen: 'production', advanced: true },
 ];
 const plugin = (extra: Record<string, unknown> = {}) => ({ id: 'w', enabled: true, settings, config, values: { localhost: true, production: true }, configValues: {}, ...extra });
-const card = (p: any) => ui.pluginSettingsForm(p, 'settings', p.settings, p.values) + ui.generalConfigBlock(p) + ui.configForms(p);
 
-test('each destination is one row with its name, description, status and switch', () => {
-  const html = card(plugin({ destinationStatus: { localhost: { configured: true }, production: { configured: false, problem: 'Configure production in Settings' } } }));
+test('each destination is one row with its name, description, status and switch', async t => {
+  const html = await card(t, plugin({ destinationStatus: { localhost: { configured: true }, production: { configured: false, problem: 'Configure production in Settings' } } }));
   assert.deepEqual([...html.matchAll(/data-destination="([^"]+)"/g)].map(m => m[1]), ['localhost', 'production']);
   assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="xrb-help">Test on this computer\.<\/span>/);
   assert.match(html, /<span class="state ok">ready<\/span>/);
-  assert.match(html, /<span class="state busy" title="Configure production in Settings">not configured<\/span>/);
-  assert.match(html, /<label class="xrb-switch"><input type="checkbox" role="switch" name="production" aria-label="Production" checked/);
-  assert.match(html, /<p class="xrb-help settings-destination-problem">Configure production in Settings<\/p>/);
+  assert.match(html, /<span class="state busy" data-xrb-tooltip-title="Configure production in Settings">not configured<\/span>/);
+  assert.match(html, /<label class="xrb-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
+  assert.match(html, /<p class="xrb-help settings-destination-problem">Configure production in Settings\.<\/p>/);
   assert.doesNotMatch(html, /xrb-tabs|<label class="toggle"><input type="checkbox" name="production"/, 'no tabs and no duplicate checkbox');
-  assert.match(html, /<section class="settings-destination " data-destination="localhost">/, 'the first section has no divider');
+  assert.match(html, /<section class="settings-destination" data-destination="localhost">/, 'the first section has no divider');
   assert.match(html, /<section class="settings-destination xrb-section-divider" data-destination="production">/, 'later sections use the shared divider, not a border');
 });
 
-test('a destination that is off shows only its row; its fields and form are not rendered', () => {
-  const html = card(plugin({ values: { localhost: true, production: false } }));
+test('a destination that is off shows only its row; its fields and form are not rendered', async t => {
+  const html = await card(t, plugin({ values: { localhost: true, production: false } }));
   assert.match(html, /<section class="settings-destination xrb-section-divider" data-destination="production">/);
   assert.doesNotMatch(html, /productionOrigin|plugin-config-w-production/);
-  assert.match(html, /id="plugin-config-w-localhost" data-plugin-config="w" data-config-group="localhost" hidden/);
+  assert.match(html, /<form id="plugin-config-w-localhost"[^>]*data-plugin-config="w"[^>]*data-config-group="localhost"[^>]*hidden=""/);
 });
 
-test('configuration fields belong to their destination form, with Advanced folded and a Save per row', () => {
-  const html = card(plugin({ configValues: { productionOrigin: 'https://site.example' } }));
-  assert.match(html, /form="plugin-config-w-production" name="productionOrigin" value="https:\/\/site\.example"/);
+test('configuration fields belong to their destination form, with Advanced folded and a Save per row', async t => {
+  const html = await card(t, plugin({ configValues: { productionOrigin: 'https://site.example' } }));
+  assert.match(html, /<input [^>]*name="productionOrigin"[^>]*value="https:\/\/site\.example"|<input [^>]*value="https:\/\/site\.example"[^>]*name="productionOrigin"/);
+  assert.match(html, /form="plugin-config-w-production"/);
   assert.match(html, /<details class="xrb-disclosure settings-config-advanced"><summary>Advanced<\/summary><div class="settings-card-fields">[^]*name="productionTimeoutMs"/);
   assert.doesNotMatch(html.slice(0, html.indexOf('<details')), /name="productionTimeoutMs"/, 'advanced fields stay folded');
-  assert.equal([...html.matchAll(/<button type="submit" form="plugin-config-w-(localhost|production)" class="action-button" >Save<\/button>/g)].length, 2);
-  assert.match(html, /id="plugin-config-w-production-error" data-config-error/);
+  assert.equal([...html.matchAll(/<button type="submit" form="plugin-config-w-(localhost|production)" class="action-button">Save<\/button>/g)].length, 2);
+  assert.match(html, /<p class="errors" id="plugin-config-w-production-error" data-config-error="" role="alert" hidden=""><\/p>/);
 });
 
-test('typed drafts survive a redraw', () => {
+test('typed drafts survive a redraw', async t => {
+  const { drafts } = await markup(t);
   drafts.set('w', { productionBranch: 'pages' });
-  assert.match(card(plugin({ configValues: { productionBranch: 'main' } })), /name="productionBranch" value="pages"/);
-  drafts.clear();
+  try { assert.match(await card(t, plugin({ configValues: { productionBranch: 'main' } })), /name="productionBranch"[^>]*value="pages"|value="pages"[^>]*name="productionBranch"/); }
+  finally { drafts.clear(); }
 });
 
-test('configuration not tied to a setting renders as its own block', () => {
-  const p = plugin({ settings: [], values: {}, config: [{ key: 'region', label: 'Region', type: 'text', default: '' }] });
-  const html = card(p);
-  assert.match(html, /<div class="settings-config">[^]*form="plugin-config-w-general" name="region"/);
-  assert.match(html, /id="plugin-config-w-general" data-plugin-config="w" data-config-group=""/);
+test('configuration not tied to a setting renders as its own block', async t => {
+  const html = await card(t, plugin({ settings: [], values: {}, config: [{ key: 'region', label: 'Region', type: 'text', default: '' }] }));
+  assert.match(html, /<div class="settings-config">[^]*form="plugin-config-w-general"[^]*name="region"|<div class="settings-config">[^]*name="region"[^]*form="plugin-config-w-general"/);
+  assert.match(html, /id="plugin-config-w-general"[^>]*data-plugin-config="w"[^>]*data-config-group=""/);
 });
 
-test('disabled plugins and unreadable files keep configuration read-only and say why', () => {
-  const disabled = card(plugin({ enabled: false }));
-  assert.match(disabled, /name="productionOrigin" value=""\s+disabled/);
-  assert.match(disabled, /<button type="submit" form="plugin-config-w-production" class="action-button" disabled>Save<\/button>/);
-  const broken = card(plugin({ configProblem: 'Invalid JSON in plugin config: <file>' }));
+test('disabled plugins and unreadable files keep configuration read-only and say why', async t => {
+  const disabled = await card(t, plugin({ enabled: false }));
+  assert.match(disabled, /<input [^>]*name="productionOrigin"[^>]*disabled=""|<input [^>]*disabled=""[^>]*name="productionOrigin"/);
+  assert.match(disabled, /<button type="submit" form="plugin-config-w-production" class="action-button" disabled="">Save<\/button>/);
+  const broken = await card(t, plugin({ configProblem: 'Invalid JSON in plugin config: <file>' }));
   assert.match(broken, /<p class="errors" role="alert">Invalid JSON in plugin config: &lt;file&gt;<\/p>/);
-  assert.match(broken, /class="action-button" disabled>Save/);
+  assert.match(broken, /class="action-button" disabled="">Save/);
 });
 
 class ApiError extends Error {
@@ -102,14 +105,14 @@ function form(values: Record<string, string | boolean>, group = 'production') {
 }
 function harness(api: (method: string, url: string, body?: any) => Promise<any>, extra: Record<string, unknown> = {}) {
   const p: any = { id: 'p', enabled: true, config, values: { localhost: true, production: true }, configValues: {}, configRevision: 'absent', ...extra };
-  const calls = { render: 0, projects: 0, plugins: 0 }, errors = new Map<string, { textContent: string; hidden: boolean }>();
-  const dirtyLabel = { hidden: false }, card = { dataset: { settingsOwner: p.id }, querySelector: (selector: string) => selector === '[data-settings-unsaved]' ? dirtyLabel : null };
-  const document = { querySelectorAll: (selector: string) => selector === '[data-settings-owner]' ? [card] : [], getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
+  const calls = { render: 0, projects: 0, plugins: 0, notified: 0 }, errors = new Map<string, { textContent: string; hidden: boolean }>();
+  const document = { getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
   const local = new Map<string, unknown>([['p', { productionOrigin: 'typed' }]]);
-  const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts',
-    `${[constant('debugShortcutField'), fn('function shownConfigFields'), constant('configDisabled'), fn('function configControlValue'), fn('function configIsDirty'), fn('function refreshConfigDirty'), fn('async function savePluginConfig')].join('\n')}\nreturn savePluginConfig;`)(
-    { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local) as (form: unknown) => Promise<void>;
-  return { plugin: p, calls, save, drafts: local, dirtyLabel, error: (id: string) => errors.get(`${id}-error`) };
+  const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts', 'shownConfigFields', 'configControlValue', 'configDisabled', 'notifyPluginUi',
+    `${fn('async function savePluginConfig')}\nreturn savePluginConfig;`)(
+    { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local,
+    shownConfigFields, configControlValue, configDisabled, () => { calls.notified++; }) as (form: unknown) => Promise<void>;
+  return { plugin: p, calls, save, drafts: local, dirty: () => configIsDirty(p, local.get('p') as Record<string, unknown>), error: (id: string) => errors.get(`${id}-error`) };
 }
 
 test('Save sends only that destination\'s fields, trimmed, with the loaded revision', async () => {
@@ -119,9 +122,10 @@ test('Save sends only that destination\'s fields, trimmed, with the loaded revis
   await h.save(f);
   assert.deepEqual(sent, [{ method: 'PUT', url: '/api/plugins/manage/p/config', body: { values: { productionOrigin: 'https://site.example', productionBranch: 'main', productionTimeoutMs: 20 }, revision: 'absent' } }]);
   assert.equal(h.plugin.configRevision, 'b'.repeat(64));
-  assert.deepEqual(h.calls, { render: 1, projects: 1, plugins: 1 }, 'the ready/not configured chip and publisher choices refresh');
+  assert.deepEqual({ ...h.calls, notified: 0 }, { render: 1, projects: 1, plugins: 1, notified: 0 }, 'the ready/not configured chip and publisher choices refresh');
   assert.equal(h.drafts.has('p'), false, 'a matching saved draft is cleared');
-  assert.equal(h.dirtyLabel.hidden, true, 'the real dirty-state helper hides the saved indicator');
+  assert.equal(h.dirty(), false, 'nothing is left unsaved');
+  assert.ok(h.calls.notified > 0, 'the Not saved label is told to follow the drafts');
   assert.ok(f.controls.every(item => !item.disabled));
 });
 
@@ -131,26 +135,27 @@ test('save preserves newer edits and unrelated destination drafts', async () => 
   h.drafts.set('p', retained);
   await h.save(form({ productionOrigin: 'https://submitted.example', productionBranch: 'main', productionTimeoutMs: '20' }));
   assert.deepEqual(h.drafts.get('p'), retained);
-  assert.equal(h.dirtyLabel.hidden, false, 'preserved edits remain Not saved');
+  assert.equal(h.dirty(), true, 'preserved edits remain Not saved');
 });
 
-test('qualified Debug shortcut configuration stays out of ordinary Settings fields', () => {
-  const html = card(plugin({ id: 'bundled:debug', settings: [], values: {}, config: [{ key: 'shortcut', label: 'Shortcut', type: 'text', default: 'Ctrl+KeyD' }] }));
+test('qualified Debug shortcut configuration stays out of ordinary Settings fields', async t => {
+  const html = await card(t, plugin({ id: 'bundled:debug', settings: [], values: {}, config: [{ key: 'shortcut', label: 'Shortcut', type: 'text', default: 'Ctrl+KeyD' }] }));
   assert.doesNotMatch(html, /name="shortcut"|plugin-config-bundled:debug/);
 });
 
 test('Settings sections require renderable controls, not hidden Debug shortcut metadata', () => {
   for (const id of ['debug', 'bundled:debug', 'workspace:debug']) {
-    assert.equal(ui.hasPluginSettings({ id, config: [{ key: 'shortcut' }] }), false);
+    assert.equal(hasPluginSettings({ id, config: [{ key: 'shortcut' }] }), false);
   }
-  assert.equal(ui.hasPluginSettings({ id: 'empty' }), false);
-  assert.equal(ui.hasPluginSettings({ id: 'conditional', config: [{ key: 'host', shownWhen: 'production' }], values: { production: false } }), false);
+  assert.equal(hasPluginSettings({ id: 'empty' }), false);
+  assert.equal(hasPluginSettings({ id: 'conditional', config: [{ key: 'host', shownWhen: 'production' }], values: { production: false } }), false);
   for (const controls of [{ settings: [{}] }, { panelSettings: [{}] }, { config: [{ key: 'host' }] }]) {
-    assert.equal(ui.hasPluginSettings({ id: 'configured', ...controls }), true);
+    assert.equal(hasPluginSettings({ id: 'configured', ...controls }), true);
   }
-  assert.equal(ui.hasPluginSettings({ id: 'bundled:debug', config: [{ key: 'shortcut' }, { key: 'host' }] }), true);
+  assert.equal(hasPluginSettings({ id: 'bundled:debug', config: [{ key: 'shortcut' }, { key: 'host' }] }), true);
   assert.match(fn('function renderManagedPlugins'), /const hasSettings = hasPluginSettings\(p\)/);
-  assert.match(fn('function renderGlobalSettings'), /!plugin\.problem && hasPluginSettings\(plugin\)/);
+  const listed = settingsFilters([{ id: 'broken', problem: 'x', settings: [{}] }, { id: 'empty' }, { id: 'configured', settings: [{}] }] as any[]).plugins.map((item: any) => item.id);
+  assert.deepEqual(listed, ['configured'], 'Settings lists plugins with something to set and no load problem');
 });
 
 test('the Localhost row saves only Localhost, so other destinations keep their stored values', async () => {
@@ -180,9 +185,8 @@ test('invalid values show inline and stale saves reload what is on disk', async 
 });
 
 test('switches save instantly, configuration fields only remember drafts, and a destination switch redraws', () => {
-  const render = fn('function renderGlobalSettings');
-  assert.match(render, /if \(event\.target\.form !== form\) return; \/\/ a configuration field inside a destination row/);
-  assert.match(render, /addEventListener\('input', rememberConfigDraft\)/);
+  assert.match(fn('async function onSettingsChange'), /event\.target\.form === form\) return whilePluginSaving[^\n]*\/\/ not a configuration field inside a destination row/);
+  assert.match(source, /host\.addEventListener\('input', rememberConfigDraft\)/);
   const save = fn('async function savePluginSettings');
   assert.match(save, /if \(plugin\.config\?\.some\(\(setting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
   assert.match(save, /if \(!control\.form \|\| control\.form === form\) control\.disabled = true/, 'configuration controls are left alone');
@@ -212,30 +216,30 @@ const azurePlugin = (status: Record<string, unknown>, extra: Record<string, unkn
   id: 'bundled:publisher-azure', settings: [{ key: 'azure', label: 'Azure', type: 'boolean', default: false }], values: { azure: true },
   config: [{ key: 'subscription', label: 'Subscription', type: 'text', default: '', shownWhen: 'azure' }], destinationStatus: { azure: status }, ...extra });
 
-test('a publisher with an account shows one account row with Sign in, Sign out or its problem', () => {
-  const out = card(azurePlugin(signedOut));
+test('a publisher with an account shows one account row with Sign in, Sign out or its problem', async t => {
+  const out = await card(t, azurePlugin(signedOut));
   assert.match(out, /data-publisher-access="azure" data-access-state="signedOut"/);
   assert.match(out, /<strong>Not signed in<\/strong>/);
   assert.match(out, /<button type="button" class="action-button" data-publisher-action="sign-in" data-publisher="azure"[^>]*>Sign in<\/button>/);
   assert.doesNotMatch(out, /settings-destination-problem/, 'the row already says what is missing');
   assert.ok(out.indexOf('data-publisher-access') < out.indexOf('name="subscription"'), 'the account row is above the fields');
-  const signedIn = card(azurePlugin({ configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } }));
-  assert.match(signedIn, /<strong>you@company\.example<\/strong><span class="xrb-help">Contoso<\/span>/);
+  const signedIn = await card(t, azurePlugin({ configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } }));
+  assert.match(signedIn, /<strong>you@company\.example<\/strong><span class="xrb-help">Contoso\.<\/span>/);
   assert.match(signedIn, /data-publisher-action="sign-out"[^>]*>Sign out<\/button>/);
-  const unavailable = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } }));
+  const unavailable = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } }));
   assert.match(unavailable, /Sign-in unavailable[^]*The Azure tool did not answer\./);
   assert.doesNotMatch(unavailable, /data-publisher-action=/, 'no Sign in while the account is unavailable');
   busy.set('azure', 'sign-in');
-  assert.match(card(azurePlugin(signedOut)), /data-publisher-action="sign-in" data-publisher="azure" aria-busy="true" disabled/, 'a running sign-in keeps its button busy');
+  assert.match(await card(t, azurePlugin(signedOut)), /data-publisher-action="sign-in"[^>]*aria-busy="true"[^>]*disabled=""|data-publisher-action="sign-in"[^>]*disabled=""[^>]*aria-busy="true"/, 'a running sign-in keeps its button busy');
   busy.clear();
 });
 
-test('a missing prerequisite shows Install with the Prerequisite chip, and a blocked one only the reason', () => {
-  const required = card(azurePlugin({ configured: false, problem: 'Install', publisher: 'azure', setup: { state: 'setup-required', reason: 'The Azure command-line tool is not installed.' } }));
+test('a missing prerequisite shows Install with the Prerequisite chip, and a blocked one only the reason', async t => {
+  const required = await card(t, azurePlugin({ configured: false, problem: 'Install', publisher: 'azure', setup: { state: 'setup-required', reason: 'The Azure command-line tool is not installed.' } }));
   assert.match(required, /<button type="button" class="xrb-setup-install" data-publisher-action="setup" data-publisher="azure"\s*><span>Install<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
   assert.match(required, /The Azure command-line tool is not installed\./);
   assert.doesNotMatch(required, /data-publisher-action="sign-in"/, 'Install replaces the account row');
-  const blocked = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
+  const blocked = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
   assert.match(blocked, /data-access-state="blocked"[^]*<span class="state busy">Prerequisite<\/span>[^]*No package manager on this computer\./);
   assert.doesNotMatch(blocked, /data-publisher-action/, 'no Install when it cannot be installed');
   assert.equal(publisherAccessHtml({ configured: true, publisher: 'plain' }), '', 'a publisher without account or setup gets no row');
@@ -264,51 +268,52 @@ test('the Publisher dropdown marks a destination that cannot publish yet with th
   assert.deepEqual(marks([{ name: 'local', configured: true }, { name: 'prod', configured: true }, { name: 'azure', configured: false }], { local: 'published', prod: 'unpublished' }), { local: 'ok', azure: 'warn' });
 });
 
-test('a choice field shows the plugin\'s options, flags a saved value no longer offered and waits for its dependency', async () => {
-  const cache = new Map<string, any>(), requests: any[] = [], drafts2 = new Map<string, any>();
-  const shown: any[] = [];
-  const fieldStub = (label: string, name: string, value: unknown, opts: any) => { shown.push({ label, name, value, ...opts }); return `<button type="button" class="dropdown-btn" name="${name}">`; };
-  const source = [constant('configDisabled'), fn('function configValueOf'), fn('function choiceDependencies'), fn('function choiceControl')].join('\n');
-  const choice = new Function('esc', 'field', 'pluginConfigDrafts', 'configChoiceCache', 'loadConfigChoices', `${source}\nreturn choiceControl;`)(
-    esc, fieldStub, drafts2, cache, (_plugin: unknown, setting: any, dependencies: unknown) => { requests.push([setting.key, dependencies]); }) as (plugin: unknown, setting: unknown, value: unknown) => string;
+test('a choice field shows the plugin\'s options, flags a saved value no longer offered and waits for its dependency', async t => {
   const fields = [{ key: 'subscription', label: 'Subscription', type: 'choice' }, { key: 'storage', label: 'Storage account', type: 'choice', dependsOn: ['subscription'] }];
-  const p = { id: 'bundled:publisher-azure', enabled: true, config: fields, configValues: { subscription: 's1', storage: 'gone' } };
-  // First draw asks the plugin and shows Loading…
-  choice(p, fields[1], 'gone');
-  assert.deepEqual(requests, [['storage', { subscription: 's1' }]]);
-  assert.equal(shown.at(-1).busyLabel, 'Loading…');
+  const p = { id: 'bundled:publisher-azure', enabled: true, settings: [], values: {}, config: fields, configValues: { subscription: 's1', storage: 'gone' } };
+  const { drafts } = await markup(t);
+  const draw = (entry: unknown) => card(t, p, { ...noChoices(), choice: (_plugin, setting) => setting.key === 'storage' ? entry : undefined });
+  const storage = (html: string) => html.slice(html.indexOf('Storage account'));
+  // First draw: the plugin has not answered yet.
+  const loading = storage(await draw({ loading: true, options: [], problem: '' }));
+  assert.match(loading, /Loading…/);
   // Loaded: the offered options plus the saved value, flagged.
-  cache.set('bundled:publisher-azure\0storage\0{"subscription":"s1"}', { loading: false, options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }], problem: '' });
-  const html = choice(p, fields[1], 'gone');
-  assert.deepEqual(shown.at(-1).options, ['xrdemoapps', 'gone']);
-  assert.equal(shown.at(-1).labels.gone, 'gone (not offered)');
-  assert.equal(shown.at(-1).optionDetails.xrdemoapps, 'West Europe');
-  assert.match(shown.at(-1).hint, /no longer offered/);
-  assert.match(html, /aria-invalid="true" data-choice-stale/);
-  // A changed dependency is a new request; the plugin's problem becomes the hint and the field stays empty.
-  drafts2.set(p.id, { subscription: 's2' });
-  cache.set('bundled:publisher-azure\0storage\0{"subscription":"s2"}', { loading: false, options: [], problem: 'No storage accounts in this subscription.' });
-  choice(p, fields[1], '');
-  assert.deepEqual(shown.at(-1).options, []);
-  assert.equal(shown.at(-1).hint, 'No storage accounts in this subscription.');
-  assert.equal(shown.at(-1).disabled, true);
-  // Without its dependency the field waits and says what to choose first.
-  drafts2.set(p.id, { subscription: '' });
-  choice(p, fields[1], '');
-  assert.equal(shown.at(-1).hint, 'Choose Subscription first.');
-  assert.equal(requests.length, 1, 'nothing is requested without the dependency');
-  const remember = fn('function rememberConfigDraft');
-  assert.match(remember, /item\.type === 'choice' && item\.dependsOn\?\.includes\(setting\.key\)/, 'a committed dependency change reloads its dependents');
+  const loaded = storage(await draw({ loading: false, options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }], problem: '' }));
+  assert.match(loaded, /gone \(not offered\)/);
+  assert.match(loaded, /West Europe/);
+  assert.match(loaded, /no longer offered/);
+  assert.match(loaded, /<button[^>]*aria-invalid="true"[^>]*data-choice-stale=""|<button[^>]*data-choice-stale=""[^>]*aria-invalid="true"/);
+  // A changed dependency has its own answer: the plugin's problem becomes the hint and the field stays empty.
+  drafts.set(p.id, { subscription: 's2', storage: '' });
+  try {
+    const empty = storage(await draw({ loading: false, options: [], problem: 'No storage accounts in this subscription.' }));
+    assert.match(empty, /No storage accounts in this subscription\./);
+    assert.doesNotMatch(empty, /data-choice-stale/);
+    // Without its dependency the field waits and says what to choose first.
+    drafts.set(p.id, { subscription: '' });
+    assert.match(storage(await draw(undefined)), /Choose Subscription first\./);
+  } finally { drafts.clear(); }
+  assert.match(fn('function rememberConfigDraft'), /item\.type === 'choice' && item\.dependsOn\?\.includes\(setting\.key\)/, 'a committed dependency change reloads its dependents');
   assert.match(fn('async function loadConfigChoices'), /if \(value && !configChoiceCache\.get\(cacheKey\)\.options\.some\(\(option\) => option\.value === value\)\) \{\n\s+pluginConfigDrafts\.set\(plugin\.id, \{ \.\.\.pluginConfigDrafts\.get\(plugin\.id\), \[setting\.key\]: '' \}\);/, 'and clears a value no longer offered');
 });
 
-test('a setup step after sign-in keeps the account row and names its action; a ready destination shows its site address', () => {
-  const hosting = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' },
+test('a setup step after sign-in keeps the account row and names its action; a ready destination shows its site address', async t => {
+  const hosting = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' },
     setup: { state: 'setup-required', reason: 'Static website hosting is off for xrdemoapps.', action: 'Enable website hosting' } }));
   assert.ok(hosting.indexOf('data-access-state="signedIn"') >= 0 && hosting.indexOf('data-access-state="signedIn"') < hosting.indexOf('data-access-state="setup-required"'), 'account row above the step');
   assert.match(hosting, /data-publisher-action="setup" data-publisher="azure"\s*><span>Enable website hosting<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
-  const toolMissing = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure command-line tool is not installed.' }, setup: { state: 'setup-required', reason: 'Install it.' } }));
+  const toolMissing = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure command-line tool is not installed.' }, setup: { state: 'setup-required', reason: 'Install it.' } }));
   assert.doesNotMatch(toolMissing, /Sign-in unavailable/, 'a missing tool replaces the account row');
-  const ready = card(azurePlugin({ configured: true, origin: 'https://xrdemoapps.z6.web.core.windows.net', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' } }));
+  const ready = await card(t, azurePlugin({ configured: true, origin: 'https://xrdemoapps.z6.web.core.windows.net', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' } }));
   assert.match(ready, /<span class="settings-account-label">Site address<\/span><div class="settings-account-who"><span class="settings-account-text">https:\/\/xrdemoapps\.z6\.web\.core\.windows\.net<\/span>/);
+});
+
+test('the React sign-in row draws what the design gallery\'s string row draws', async t => {
+  const { access } = await markup(t);
+  const normal = (html: string) => html.replace(/="" /g, ' ').replace(/="">/g, '>').replace(/>\s+</g, '><').replace(/\s+>/g, '>').replace(/ \/>/g, '>').replace(/\.<\/span>/g, '</span>').replace(/ (disabled|aria-busy="true")/g, '').trim();
+  for (const status of [signedOut, { configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } },
+    { configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } },
+    { configured: false, problem: 'x', publisher: 'azure', setup: { state: 'setup-required', reason: 'Install it.', action: 'Install' } }]) {
+    assert.equal(normal(access(status)), normal(publisherAccessHtml(status)));
+  }
 });

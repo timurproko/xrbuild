@@ -5,9 +5,11 @@ import type { SidebarModel } from './sidebar-shell.tsx';
 import type { HeaderRatesModel } from './header-rates.tsx';
 import type { RunDockModel } from './run-dock.tsx';
 import type { DragMarks } from './drag-marks.ts';
+import type { PluginDetailModel, PluginListModel, PluginSortMenuModel } from './plugins-page.tsx';
+import type { SettingsContentModel, SettingsFiltersModel } from './settings-page.tsx';
 import type { IconMenuModel, ProjectToolsModel, VersionMenuModel } from './page-menus.tsx';
 
-type Models = { dragMarks: DragMarks; settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel; versionMenu: VersionMenuModel };
+type Models = { dragMarks: DragMarks; settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel; versionMenu: VersionMenuModel; pluginList: PluginListModel; pluginSortMenu: PluginSortMenuModel; pluginDetail: PluginDetailModel; settingsFilters: SettingsFiltersModel; settingsContent: SettingsContentModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
 
 const snapshots: Snapshots = {
@@ -21,6 +23,11 @@ const snapshots: Snapshots = {
   projectTools: { model: null, epoch: 0 },
   iconMenu: { model: null, epoch: 0 },
   versionMenu: { model: null, epoch: 0 },
+  pluginList: { model: null, epoch: 0 },
+  pluginSortMenu: { model: null, epoch: 0 },
+  pluginDetail: { model: null, epoch: 0 },
+  settingsFilters: { model: null, epoch: 0 },
+  settingsContent: { model: null, epoch: 0 },
 };
 const listeners = new Set<() => void>();
 
@@ -134,4 +141,9 @@ export const panelStore = {
   projectTools: slice('projectTools'),
   iconMenu: slice('iconMenu'),
   versionMenu: slice('versionMenu'),
+  pluginList: slice('pluginList'),
+  pluginSortMenu: slice('pluginSortMenu'),
+  pluginDetail: slice('pluginDetail'),
+  settingsFilters: slice('settingsFilters'),
+  settingsContent: slice('settingsContent'),
 };

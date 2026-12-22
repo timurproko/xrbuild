@@ -14,3 +14,7 @@ export const appSource = async () => join(await Promise.all(urls.map(url => read
 const withoutImports = (text: string) => text.replace(/^import\b[^;]*?from\s+['"][^'"]+['"];[ \t]*\r?\n/gm, '');
 /** The same script with its import statements removed, for tests that evaluate slices of it as a function body. */
 export const appCode = async () => withoutImports(await appSource());
+
+const pluginPageFiles = ['plugin-model.js', 'react/plugins-page.tsx', 'react/settings-page.tsx', 'react/plugin-settings.tsx', 'react/publisher-access.tsx'];
+/** The Plugins and Settings pages' components and rules, for tests that read what they draw. Their controller is in the page script above. */
+export const pluginPagesSourceSync = () => join(pluginPageFiles.map(file => readFileSync(new URL(`../ui/${file}`, import.meta.url), 'utf8')));
