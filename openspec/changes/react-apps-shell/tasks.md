@@ -11,17 +11,17 @@
 - [x] Handle inventory tabs and search input, including Escape and Enter, in React.
 - [x] Handle project selection, context menus and project creation actions in React.
 - [ ] Move the remaining project list states and interactions to React, preserving their DOM contracts.
-- [ ] Verify list, search, archive, reorder and recovery in Chrome.
+- [x] Verify list, search, archive, reorder and recovery in Chrome.
 
 ## 2. Header
 
-- [ ] Move run and FPS docks to React and verify their interactions.
+- [x] Move run and FPS docks to React and verify their interactions.
 
 ## 3. Menus
 
-- [ ] Move Apps page menus to React and verify their interactions.
+- [x] Move Apps page menus to React and verify their interactions.
 
 ## 4. Dialogs and bootstrap
 
-- [ ] Move Apps dialogs to React and preserve imperative extension slots.
-- [ ] Consolidate panel state, reduce app.js to bootstrap, and verify focused flows.
+- [x] Move Apps dialogs to React and preserve imperative extension slots.
+- [x] Consolidate panel state, reduce app.js to bootstrap, and verify focused flows.
