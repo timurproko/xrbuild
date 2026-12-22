@@ -27,7 +27,6 @@ import { RUN_SLOTS, applicableValues, deliveryChoice, projectPortableValues, run
 import { runPlatformChoice, surfacePlatformChoice } from '../platform-state.js';
 import { emptySaveState, enqueueEdits, overlayManifest } from '../settings-save-state.js';
 import { createPlatformAdapters } from '../platform-adapters.js';
-import { shared } from './core.js';
 import { allProjects, componentsPending, loadProjects, pluginsView } from './loading.js';
 import { $, esc, projectUrl, state } from './core.js';
 import { action, api, ask, busyFields, fieldBusy, report, runSettings, settingsWriter, withRunReceipt } from './api.js';
@@ -995,9 +994,9 @@ export async function startPublicationJob(p, operation, body) {
     const shown = state.publicationJobViews.get(p.id);
     if (shown && shown !== view && shown.jobId === job.id) shown.releaseId ??= view.releaseId;
     // Publish and Update follow their job in the job dialog until it ends: never a silent return to the form.
-    if (operation === 'publish' || operation === 'update') shared.publishRetryOperation = operation;
+    if (operation === 'publish' || operation === 'update') state.publishRetryOperation = operation;
     if ((operation === 'publish' || operation === 'update') && !$('#job-progress').open) showProgressDialog('publish', job);
-    else if ($('#job-progress').open && progressKind === 'publish' && shared.progressJobId === null) { shared.progressJobId = job.id; renderProgressDialog(); }
+    else if ($('#job-progress').open && progressKind === 'publish' && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
     // SSE can finish a fast operation before its HTTP start response arrives.
     const streamed = state.jobs.get(job.id);
     const accepted = ['done', 'failed', 'cancelled'].includes(streamed?.state) || (streamed?.state === 'running' && job.state === 'queued') ? streamed : job;

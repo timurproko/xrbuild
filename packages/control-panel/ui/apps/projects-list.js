@@ -1,7 +1,6 @@
 // Apps page script: projects-list.
 import { hideSidebarShell, showSidebarShell } from '../react/sidebar-shell.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from '../react/sidebar-recovery.tsx';
-import { shared } from './core.js';
 import { activePublicationJob, effectivePublicationStatus, projectRunning, refreshPackageSetup, selected } from './detail.js';
 import { $, state } from './core.js';
 import { allProjects, emptyUserProjectWorkspace, loadProjects, newProject, setView } from './loading.js';
@@ -134,7 +133,7 @@ export function renderProjects(forceRename = false) {
     return {
       id: p.id, kind: m?.kind ?? 'app', selected: p.id === state.selected, draggable: !searching,
       icon: iconSrc(p), name: m?.name ?? p.id, meta: !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '',
-      nameEdit: shared.projectNameEdit?.id === p.id ? shared.projectNameEdit.edit : undefined,
+      nameEdit: state.projectNameEdit?.id === p.id ? state.projectNameEdit.edit : undefined,
       pill, publication: m ? publishedMark(p) : null,
     };
   };
@@ -171,7 +170,7 @@ export function renderProjects(forceRename = false) {
     const unsorted = editable.filter((p) => !placed.has(p.id));
     if (unsorted.length) secs.push({ name: 'Unsorted', index: -1, items: unsorted });
     // The layout already excludes orphan folders. Saved empty sections are drop targets.
-    body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item), nameEdit: shared.sectionNameEdit?.index === s.index ? shared.sectionNameEdit.edit : undefined })), unregistered: state.unregistered };
+    body = { kind: 'sections', sections: secs.map((s) => ({ name: s.name, index: s.index, rows: s.items.map(item), nameEdit: state.sectionNameEdit?.index === s.index ? state.sectionNameEdit.edit : undefined })), unregistered: state.unregistered };
     add = 'new-project';
   }
   const empty = emptyUserProjectWorkspace();

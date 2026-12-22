@@ -8,7 +8,6 @@ import { toast } from '../toast.js';
 import { installShortcutCapture } from '../shortcut.js';
 import { publisherAccessExplains, publisherAccessHtml } from '../publisher-account.js';
 import { pageLoading } from '../page-loading.js';
-import { shared } from './core.js';
 import { $, esc, projectUrl, state } from './core.js';
 import { action, api, ask } from './api.js';
 import { loadHost, loadPlugins, loadProjects, syncEmptyProjectUi } from './loading.js';
@@ -82,13 +81,13 @@ export async function installPackageStep(p, step, accepted = false) {
   let job;
   try { job = await api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }); }
   catch (error) {
-    shared.progressError = error.message; renderProgressDialog();
+    state.progressError = error.message; renderProgressDialog();
     while ($('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
     return refreshPackageSetup(p);
   }
   state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
   // Closed while starting: the job still runs and the checklist returns when it ends (its progress stays in Jobs).
-  if ($('#job-progress').open && progressKind === 'setup' && shared.progressJobId === null) { shared.progressJobId = job.id; renderProgressDialog(); }
+  if ($('#job-progress').open && progressKind === 'setup' && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
   const settled = () => ['done', 'failed', 'cancelled'].includes(state.jobs.get(job.id)?.state);
   while (!settled() || $('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
   return refreshPackageSetup(p);
@@ -335,7 +334,7 @@ async function runPublisherAction(pluginId, kind, publisher, button = null) {
     // A setup step that is not an installation (for example "Enable website hosting") names itself.
     const label = kind === 'setup' ? button?.textContent.trim() : null;
     const words = label && label !== 'Install' ? { running: label, done: 'Done', failed: `${label} failed`, message: `${label}…`, success: 'Done. You can publish here now.' } : PUBLISHER_JOB_TEXT[kind];
-    shared.progressPublisher = { ...words, retry: () => runPublisherAction(pluginId, kind, publisher, null) };
+    state.progressPublisher = { ...words, retry: () => runPublisherAction(pluginId, kind, publisher, null) };
     showProgressDialog('publisher', job);
     renderSettingsViews();
   } finally { if (button?.isConnected) button.disabled = false; }

@@ -3,7 +3,6 @@ import { gb, num } from '../panel-format.js';
 import { showHeaderRates } from '../react/header-rates.tsx';
 import { headerRateText } from '../header-rates.js';
 import { showBuilds } from '../react/workflow-card.tsx';
-import { shared } from './core.js';
 import { action, activity, api, ask, report, runSettings } from './api.js';
 import { selected } from './detail.js';
 import { allProjects, loadPackages } from './loading.js';
@@ -31,7 +30,7 @@ let statsSettleTimer = 0;
 export function renderStatsDock(running) {
   const dock = $('#stats-dock');
   // Always shown beside the run control; without a run its rates read – instead of disappearing.
-  dock.hidden = !shared.runDockVisible;
+  dock.hidden = !state.runDockVisible;
   if (dock.hidden) return;
   // Until the run has really started (steady frames for STATS_SETTLE_MS) both rates read –; Hz also waits for hand
   // tracking to run. Failed hand states still show at once.

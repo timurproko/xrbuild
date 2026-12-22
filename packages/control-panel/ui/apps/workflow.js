@@ -9,7 +9,6 @@ import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '.
 import { packageEmbedded, withPackageEmbed } from '../package-embed.js';
 import { runGroupValues } from '../run-settings-state.js';
 import { versionFieldProblem } from '../package-version.js';
-import { shared } from './core.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
 import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
@@ -748,7 +747,7 @@ workflowActions = {
   openTools: (button) => openProjectTools(button, workflowCtx.p),
   wirePlatform: (group) => {
     wirePlatformDrag(group); syncPlatformSlotWidths();
-    if (!shared.platformWidthWatch) { shared.platformWidthWatch = watchPairedPlatformSlotWidths(syncPlatformSlotWidths); addEventListener('pagehide', () => shared.platformWidthWatch?.(), { once: true }); }
+    if (!state.platformWidthWatch) { state.platformWidthWatch = watchPairedPlatformSlotWidths(syncPlatformSlotWidths); addEventListener('pagehide', () => state.platformWidthWatch?.(), { once: true }); }
   },
   wireForm: (form) => {
     // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
@@ -808,11 +807,11 @@ workflowActions = {
       const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }));
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
-      if ($('#job-progress').open && shared.progressJobId === null) { shared.progressJobId = job.id; renderProgressDialog(); }
+      if ($('#job-progress').open && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
     } catch (error) {
       if (error instanceof ApiError && error.data?.details?.needsSetup) { $('#job-progress').close(); await refreshPackageSetup(p); return; }
       // Shown in the open dialog (with Retry), not as a second popup.
-      if ($('#job-progress').open && shared.progressJobId === null) { shared.progressError = error.message; renderProgressDialog(); return; }
+      if ($('#job-progress').open && state.progressJobId === null) { state.progressError = error.message; renderProgressDialog(); return; }
       throw error;
     } finally { state.buildPressing = null; refreshWorkflow(); }
   }),

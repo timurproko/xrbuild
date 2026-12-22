@@ -1,7 +1,6 @@
 // Apps page script: sections.
 import { ApiError } from '../panel-api-error.js';
 import { toast } from '../toast.js';
-import { shared } from './core.js';
 import { $, state } from './core.js';
 import { inventoryDragId, renderProjects } from './projects-list.js';
 import { action, api, ask } from './api.js';
@@ -60,9 +59,9 @@ function editName(container, index, value) {
     const reference = container.querySelector('.sec-name');
     const font = getComputedStyle(reference);
     state.renaming = true;  // live updates must not re-render the list meanwhile
-    shared.sectionNameEdit = { index, edit: { value, label: 'Section name', anchorLeft: reference.getBoundingClientRect().left,
+    state.sectionNameEdit = { index, edit: { value, label: 'Section name', anchorLeft: reference.getBoundingClientRect().left,
       fontSize: font.fontSize, fontFamily: font.fontFamily, lineHeight: font.lineHeight, letterSpacing: font.letterSpacing,
-      onFinish: (save, name) => { state.renaming = false; shared.sectionNameEdit = null; resolve(save ? name || null : null); } } };
+      onFinish: (save, name) => { state.renaming = false; state.sectionNameEdit = null; resolve(save ? name || null : null); } } };
     renderProjects(true);
   });
 }

@@ -102,6 +102,15 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     queuedEmbed: null,
     /** The Embed choice being saved ({ projectId, platform }): its pill spins and takes no other press until it is saved. */
     embedSaving: null,
+    /** Name edits, watchers and publish-progress fields that several parts of the Apps page assign. */
+    projectNameEdit: null as { id: string; edit: any } | null,
+    sectionNameEdit: null as { index: number; edit: any } | null,
+    platformWidthWatch: null as any,
+    runDockVisible: false,
+    progressJobId: null as string | null,
+    progressError: null as any,
+    publishRetryOperation: 'publish',
+    progressPublisher: null as string | null,
   };
 }
 

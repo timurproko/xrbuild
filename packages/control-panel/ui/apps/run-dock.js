@@ -1,6 +1,5 @@
 // Apps page script: run-dock.
 import { platformChoiceOf } from '../platform-choice.js';
-import { shared } from './core.js';
 import { $, state } from './core.js';
 import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
@@ -18,7 +17,7 @@ import { renderRun } from './host-run.js';
 export function syncRunDock(p) {
   const dock = $('#run-dock');
   if (!p) {
-    shared.runDockVisible = false;
+    state.runDockVisible = false;
     dock.hidden = true;
     renderStatsDock(null);
     return;
@@ -44,7 +43,7 @@ export function syncRunDock(p) {
   updateRunDock({ running, hidden: !running && !runnable, title,
     disabled: pending || (!running && (busy || !runnable || !available || unsupported || !!blocker)),
     paused: !!state.run?.paused, pauseEnabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
-  shared.runDockVisible = true;
+  state.runDockVisible = true;
   dock.hidden = false;
   renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null);
 }

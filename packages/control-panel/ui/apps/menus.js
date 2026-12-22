@@ -4,7 +4,6 @@ import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountSectionMenu, up
 import { createVersionMenu } from '../version-menu.js';
 import { versionFieldProblem } from '../package-version.js';
 import { menuKeyboard } from '../navigation.js';
-import { shared } from './core.js';
 import { $, projectUrl, state } from './core.js';
 import { action, api, ask, report } from './api.js';
 import { allProjects, duplicateProject, loadMonitors, loadProjects } from './loading.js';
@@ -156,7 +155,7 @@ function startRename(id) {
   const finish = async (save, name) => {
     if (!save) {
       state.renaming = false;
-      shared.projectNameEdit = null;
+      state.projectNameEdit = null;
       renderProjects();
       document.querySelector(`.proj[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
       return;
@@ -171,11 +170,11 @@ function startRename(id) {
       report(e);
     } finally {
       state.renaming = false;
-      shared.projectNameEdit = null;
+      state.projectNameEdit = null;
       await loadProjects();
     }
   };
-  shared.projectNameEdit = { id, edit: { value: p.manifest.name, label: 'Project name', anchorLeft: nameEl.getBoundingClientRect().left, height,
+  state.projectNameEdit = { id, edit: { value: p.manifest.name, label: 'Project name', anchorLeft: nameEl.getBoundingClientRect().left, height,
     fontSize: font.fontSize, fontFamily: font.fontFamily, lineHeight: font.lineHeight, letterSpacing: font.letterSpacing,
     onFinish: (save, name) => void finish(save, name) } };
   renderProjects(true);

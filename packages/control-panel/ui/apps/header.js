@@ -4,7 +4,6 @@ import { activityText, displayJobLines, failureSummary, progressText, queuedJobT
 import { setProgressTitle } from '../design-system.js';
 import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../rebuild-dialog.js';
 import { followLog, installJobLogCopy, readJobLog } from '../job-log.js';
-import { shared } from './core.js';
 import { $, state } from './core.js';
 import { renderHost, renderPanelFreshness } from './host-run.js';
 import { closeMenu, placeMenu } from './menus.js';
@@ -46,11 +45,11 @@ export async function finishPackageSetup(job) {
     if (finishedSetups.size > 30) finishedSetups.delete(finishedSetups.keys().next().value);
   }
   const status = await check;
-  if (progressKind !== 'setup' || shared.progressJobId !== job.id || !$('#job-progress').open) return;
+  if (progressKind !== 'setup' || state.progressJobId !== job.id || !$('#job-progress').open) return;
   // A single checklist step (result.step) succeeds on its own; the checklist it returns to shows what is still missing.
   if (job.state === 'done' && (!status || status.state === 'ready' || job.result?.step)) $('#job-progress').close();
   else if (job.state === 'done') {
-    shared.progressError = status.reason ?? 'Package tools are not ready after setup.';
+    state.progressError = status.reason ?? 'Package tools are not ready after setup.';
     renderProgressDialog();
   }
 }
@@ -71,14 +70,14 @@ function renderPublishProgress(job, running, failed) {
   const queued = queuedJobText(job), version = job?.result?.version ?? null, url = publishedAddress(job);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
-  $('#job-progress-message').textContent = shared.progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
+  $('#job-progress-message').textContent = state.progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
     : failed ? failureSummary(job?.error, 'See job output below.')
       // An address ends the message with no full stop after it, as in a question: copying it takes no punctuation.
       : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : '.'}`);
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   const output = followLog($('#job-progress-output'));
-  if ($('#job-progress-output').dataset.job !== String(shared.progressJobId)) { $('#job-progress-output').dataset.job = String(shared.progressJobId); output.toEnd(); }
-  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : shared.progressError || 'Waiting for output…');
+  if ($('#job-progress-output').dataset.job !== String(state.progressJobId)) { $('#job-progress-output').dataset.job = String(state.progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : state.progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = true;
   $('#job-progress-retry').hidden = running || !failed;
   const cancel = $('#job-progress-cancel');
@@ -92,14 +91,14 @@ function renderPublishProgress(job, running, failed) {
 }
 
 function renderPublisherProgress(job, running, failed) {
-  const text = shared.progressPublisher ?? PUBLISHER_JOB_TEXT['sign-in'], queued = queuedJobText(job);
+  const text = state.progressPublisher ?? PUBLISHER_JOB_TEXT['sign-in'], queued = queuedJobText(job);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? text.running : failed ? text.failed : text.done, null);
-  $('#job-progress-message').textContent = shared.progressError || queued || (running ? text.message : failed ? failureSummary(job?.error, 'See job output below.') : text.success);
+  $('#job-progress-message').textContent = state.progressError || queued || (running ? text.message : failed ? failureSummary(job?.error, 'See job output below.') : text.success);
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   const output = followLog($('#job-progress-output'));
-  if ($('#job-progress-output').dataset.job !== String(shared.progressJobId)) { $('#job-progress-output').dataset.job = String(shared.progressJobId); output.toEnd(); }
-  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : shared.progressError || 'Waiting for output…');
+  if ($('#job-progress-output').dataset.job !== String(state.progressJobId)) { $('#job-progress-output').dataset.job = String(state.progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : state.progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = true;
   $('#job-progress-retry').hidden = running || !failed;
   const cancel = $('#job-progress-cancel');
@@ -113,9 +112,9 @@ function renderPublisherProgress(job, running, failed) {
 export function renderProgressDialog() {
   const dialog = $('#job-progress');
   if (!dialog.open) return;
-  const job = state.jobs.get(shared.progressJobId);
-  const running = !shared.progressError && (!job || job.state === 'running' || job.state === 'queued');
-  const failed = !!shared.progressError || job?.state === 'failed';
+  const job = state.jobs.get(state.progressJobId);
+  const running = !state.progressError && (!job || job.state === 'running' || job.state === 'queued');
+  const failed = !!state.progressError || job?.state === 'failed';
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
@@ -127,7 +126,7 @@ export function renderProgressDialog() {
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
-  $('#job-progress-message').textContent = shared.progressError || queued || (running
+  $('#job-progress-message').textContent = state.progressError || queued || (running
     // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
     ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
     // A failure shows its short summary; the full error is the log's FAILED line.
@@ -137,9 +136,9 @@ export function renderProgressDialog() {
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
   const output = followLog($('#job-progress-output'));
-  if ($('#job-progress-output').dataset.job !== String(shared.progressJobId)) { $('#job-progress-output').dataset.job = String(shared.progressJobId); output.toEnd(); }
+  if ($('#job-progress-output').dataset.job !== String(state.progressJobId)) { $('#job-progress-output').dataset.job = String(state.progressJobId); output.toEnd(); }
   // Each activity's progress lines show under one header line without their `<phase>: <activity>` prefix; the stored log keeps it.
-  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : shared.progressError || 'Waiting for output…');
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : state.progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
@@ -159,8 +158,8 @@ export function renderProgressDialog() {
 
 export function showProgressDialog(kind, job) {
   progressKind = kind;
-  shared.progressJobId = job?.id ?? null;
-  shared.progressError = null;
+  state.progressJobId = job?.id ?? null;
+  state.progressError = null;
   if (job && !state.jobs.has(job.id)) state.jobs.set(job.id, job);
   $('#job-progress-actions').classList.toggle('is-building', kind !== 'setup' && (!job || job.state === 'running' || job.state === 'queued'));
   $('#job-progress').showModal();
@@ -229,7 +228,7 @@ $('#panel-menu-button').addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp'
 finishedSetups = new Map();
 
 // Copy takes the full stored lines, phase prefixes included.
-installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(shared.progressJobId), state.jobs.get(shared.progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
+installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(state.progressJobId), state.jobs.get(state.progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 
 $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
 
@@ -238,7 +237,7 @@ $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setI
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
 
 $('#job-progress-cancel').addEventListener('click', action(async () => {
-  const job = state.jobs.get(shared.progressJobId);
+  const job = state.jobs.get(state.progressJobId);
   if (!job?.cancellable) return;
   $('#job-progress-cancel').disabled = true;
   await api('POST', `/api/jobs/${job.id}/cancel`, {});
@@ -247,17 +246,17 @@ $('#job-progress-cancel').addEventListener('click', action(async () => {
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 
 $('#job-progress-retry').addEventListener('click', () => {
-  const job = state.jobs.get(shared.progressJobId), kind = progressKind;
+  const job = state.jobs.get(state.progressJobId), kind = progressKind;
   $('#job-progress').close();
   if (job?.projectId === selected()?.id) {
     const p = selected();
     if (kind === 'source') void startSourceExport(p).catch(report);
     // The publish again, as its button does (with the same version question), not a click on a button that may be busy.
-    else if (kind === 'publish') void publishFromPage(p, shared.publishRetryOperation).catch(report);
+    else if (kind === 'publish') void publishFromPage(p, state.publishRetryOperation).catch(report);
     else if (kind !== 'publisher') $('#act-package-setup, #act-package')?.click();
   }
   // A publisher's Install or Sign in is not a project's job: Retry repeats it from Settings.
-  if (kind === 'publisher') void shared.progressPublisher?.retry?.().catch(report);
+  if (kind === 'publisher') void state.progressPublisher?.retry?.().catch(report);
 });
 
 $('#job-progress-x').addEventListener('click', () => $('#job-progress').close());

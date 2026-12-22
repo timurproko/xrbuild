@@ -17,18 +17,6 @@ export const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURICo
 export let initialNavigationRequest;
 export let state;
 
-/** Panel fields assigned from more than one module of the Apps page. */
-export const shared = {
-  projectNameEdit: null,
-  sectionNameEdit: null,
-  platformWidthWatch: null,
-  runDockVisible: false,
-  progressJobId: null,
-  progressError: null,
-  publishRetryOperation: 'publish',
-  progressPublisher: null,
-};
-
 export function init() {
 
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
