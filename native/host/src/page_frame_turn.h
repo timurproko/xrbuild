@@ -1,7 +1,7 @@
 #pragma once
 // Which page frames' GPU work is done, for the input plugins' page_frame_done callback (ABI 1.4). The presenter queues one
 // frame per GPU copy and asks the GPU about the oldest one; this class owns the order and the time limit, so a stuck query
-// ends in a TIMED_OUT report instead of holding the tracker. CEF- and device-free: tests drive it with a stand-in probe.
+// ends in a TIMED_OUT report at the first poll after the limit. Polls come from the main loop, so a plugin still caps its own wait. CEF- and device-free: tests drive it with a stand-in probe.
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -10,7 +10,7 @@
 
 namespace pageturn {
 
-// A tracker waits for this signal; past it, the GPU is as good as stuck and the tracker goes on without the turn.
+// A frame still unfinished at the first poll this long after it was queued is reported TIMED_OUT.
 inline constexpr double kTimeLimitMs = 100;
 // Frames the host tracks at once. A newer frame beyond this reports the oldest as LOST.
 inline constexpr size_t kCapacity = 16;

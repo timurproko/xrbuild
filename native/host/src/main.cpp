@@ -871,6 +871,7 @@ int main() {
       auto receipt = rawObserver.receipt(); receipt["sources"] = sel.inputs;
       printf("@rawhands %s\n", receipt.dump().c_str()); fflush(stdout);
     }
+    std::vector<providers::Input*> turnInputs;  // owned by `inputs`, which outlives the presenter's callback
     for (size_t i = 0; i < sel.inputs.size(); ++i) {
       const std::string name = sel.inputs[i];
       auto source = std::make_unique<providers::Sink>(sink);
@@ -962,13 +963,13 @@ int main() {
       }
       inputSinks.push_back(std::move(source));
       inputs.push_back(std::move(provider));
-      providers::startInput(*inputs.back(), *inputSinks.back());
+      if (providers::startInput(*inputs.back(), *inputSinks.back()) && providers::hasPageFrameDone(*inputs.back()))
+        turnInputs.push_back(inputs.back().get());
     }
-    // Only inputs that ask for the page frame signal cost the host a GPU query.
-    if (std::any_of(inputs.begin(), inputs.end(), [](const auto& in) { return providers::hasPageFrameDone(*in); }))
-      presenter.setPageFrameDone([&inputs](const XrbPageFrameDoneV1& event) {
-        for (auto& in : inputs)
-          if (providers::hasPageFrameDone(*in)) in->api->page_frame_done(in->self, &event);
+    // Only running inputs that ask for the page frame signal cost the host a GPU query.
+    if (!turnInputs.empty())
+      presenter.setPageFrameDone([turnInputs](const XrbPageFrameDoneV1& event) {
+        for (auto* in : turnInputs) in->api->page_frame_done(in->self, &event);
       });
 
     // ---- platform: the station runtime announces the app; stop/exit from the station ends it

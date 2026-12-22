@@ -157,7 +157,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
   found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
   packaged app starts with.
-- `native/plugin-sdk` - the C ABI header plugins build against (ABI 1.4; the optional page-frame signal is described in [debug.md](debug.md#telling-a-tracker-when-a-page-frames-gpu-work-is-done)).
+- `native/plugin-sdk` - the C ABI header plugins build against (ABI 1.4; the optional page-frame signal is described in [debug.md](debug.md#telling-a-tracker-when-a-page-frames-copy-is-done)).
 - `packages/runtime` - `@app/runtime`, standalone neutral SDK, React and UI subpath entries. New apps vendor it as an ordinary local dependency; managed embedded snapshots receive the same checked package. No app source aliases or core path variable are needed. The host exposes `__APP_HOST__` and its deprecated bridge alias.
 - `packages/sdk` - deprecated `@xr-build/sdk` core compatibility exports, JS SDK for three.js apps (`createXrb()`: stereo rig, hand input, pointer emulation;
   without a host, a WebXR headset session with the headset's hands and a virtual panel, `src/webxr.ts`).
