@@ -1,0 +1,69 @@
+# pc-checks Specification
+
+## Purpose
+
+Defines the one script used for every check that needs the PC with the 3D display, hand tracker and cameras: how a check is chosen and run, and the log it leaves beside the script.
+
+## Requirements
+
+### Requirement: One script offers every PC check
+
+`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices.
+
+#### Scenario: Check picked by number with an option
+
+- **WHEN** a person runs `pc-checks.cmd 2 --app Launcher`
+- **THEN** the delay check runs with the app named `Launcher`
+
+#### Scenario: Unknown check
+
+- **WHEN** a person types `9` at the menu
+- **THEN** the script names the checks 1 to 4 and asks again, running nothing
+
+#### Scenario: Option that does not fit the check
+
+- **WHEN** a person runs `pc-checks.cmd hands --render 60 --tracking 30 --step 10`
+- **THEN** the script refuses, saying those options belong to the sync check
+
+### Requirement: A check runs the app through the control panel
+
+A check that runs an app SHALL find the control panel on `XRB_PANEL_PORT` or its usual ports, opening XR Build when none answers unless `--port` names one. Without `--app` it SHALL run the app the panel is running, else the one it ran last, else ask. It SHALL change no saved settings, name each step and say when to move a hand.
+
+#### Scenario: App from the panel
+
+- **GIVEN** XR Build ran an app earlier and runs none now
+- **WHEN** the person starts the hands check without `--app`
+- **THEN** the check runs that app with its saved Run settings and logs which app ran and why
+
+#### Scenario: Sync switched for one run only
+
+- **WHEN** the sync check switches Sync render with tracking on, then off
+- **THEN** it switches it for that run only and the app's saved setting is unchanged
+
+### Requirement: Each run leaves one log beside the script
+
+Each run SHALL write `pc-check-<check>-<YYYY-MM-DD-HHMMSS>.txt` in the script's folder, or in `--out`, line by line as it runs. The log SHALL name the computer, Node.js, panel, workspace, app and core commit, then the steps, results, samples, panel lines and the run's `host.log`. Git SHALL ignore files named `pc-check-*` in that folder.
+
+#### Scenario: Stopped check still leaves its log
+
+- **WHEN** a check cannot reach the panel on the port it was given
+- **THEN** the script exits with code 1 and its log ends saying why the check stopped and to send the log
+
+#### Scenario: Logs do not block Update
+
+- **WHEN** a check has written a log, a hand timeline export and a recording folder beside the script
+- **THEN** Git reports none of them as untracked
+
+### Requirement: The record check makes a recording for the hand benchmark
+
+The record check SHALL close any app the panel runs and run the workspace's `pnpm bench:hands record` into a folder named after its log. During it the script SHALL prompt a still hand, slow moves and fast moves of half a metre per second or more, one third of the time each. Afterwards it SHALL log the folder's size and that the recording stays on the PC.
+
+#### Scenario: Prompts across a 20-second recording
+
+- **WHEN** a 20-second recording runs
+- **THEN** the script asks for a still hand from 0 s, slow moves from 7 s and fast moves from 14 s
+
+#### Scenario: Workspace without the recorder
+
+- **WHEN** the panel's workspace has no `bench:hands` command
+- **THEN** the check stops before opening the cameras and its log says why

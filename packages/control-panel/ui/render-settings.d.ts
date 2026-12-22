@@ -5,9 +5,9 @@ export interface RenderEdit extends RenderingPatch { preset?: QualityPreset | nu
 export interface RenderManifest { rendering?: RenderingChoice; renderingPreset?: QualityPreset; renderingDefaults?: RenderingChoice }
 export interface RenderBaseline { authored: RenderingChoice; legacyScale?: number; upscale?: UpscaleReport; eyeWidth?: EyeWidthReport }
 export const RENDER_FIELDS: readonly (keyof RenderingChoice)[];
-export const UPSCALE_FIELDS: readonly ('upscale' | 'upscaler' | 'eyeWidth')[];
+export const UPSCALE_FIELDS: readonly ('upscale' | 'upscaler')[];
 export const UPSCALE_DEFAULTS: Readonly<{ upscale: 'off'; upscaler: 'linear'; eyeWidth: 'full' }>;
-export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<Omit<RenderingChoice, 'upscale' | 'upscaler' | 'eyeWidth'>>>>>;
+export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<Omit<RenderingChoice, 'upscale' | 'upscaler'>>>>>;
 export function renderIntent(manifest?: RenderManifest): RenderIntent;
 export function withRenderIntent<T extends RenderManifest>(manifest: T, intent: RenderIntent): T;
 export function renderForRuntime(manifest?: RenderManifest, intent?: RenderIntent): RenderingChoice;

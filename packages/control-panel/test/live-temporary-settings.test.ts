@@ -82,7 +82,7 @@ test('Render and cursor changes during a run are temporary for that run: never s
   assert.equal((await put('app-rendering', { antialias: 'msaa-2' })).status, 200);
   assert.equal((await file()).rendering, undefined, 'choosing the inherited AA removes the override');
   assert.equal((await put('app-rendering', { preset: 'high' })).status, 200);
-  assert.deepEqual(server.panel.appRendering(await project()), { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 });
+  assert.deepEqual(server.panel.appRendering(await project()), { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'full' });
   assert.equal((await put('app-rendering', { preset: null })).status, 200);
   assert.equal((await file()).renderingPreset, undefined);
   // A project may explicitly author Auto to override an app-side FXAA fallback. Unrelated patches must preserve it.

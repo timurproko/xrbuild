@@ -1,12 +1,13 @@
 // Saved intent is sparse; only delivery expands a complete preset into runtime choices.
-export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale'];
-/** Render choices the Low, Medium and High presets leave alone; their defaults are Off, Linear and Full. */
-export const UPSCALE_FIELDS = ['upscale', 'upscaler', 'eyeWidth'];
+export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale', 'eyeWidth'];
+/** Render choices the Low, Medium and High presets leave alone (the captain's choice on Upscale); their defaults are Off and Linear. */
+export const UPSCALE_FIELDS = ['upscale', 'upscaler'];
+/** Defaults of the fields a preset may leave unset; Eye width is a preset field whose default is Full. */
 export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear', eyeWidth: 'full' });
 export const RENDER_RECIPES = Object.freeze({
-  low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 }),
-  medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 }),
-  high: Object.freeze({ quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 }),
+  low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'off', renderScale: .75, eyeWidth: 'panel' }),
+  medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'panel' }),
+  high: Object.freeze({ quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'full' }),
 });
 
 export const renderIntent = (manifest = {}) => ({ ...manifest.rendering, ...(manifest.renderingPreset ? { preset: manifest.renderingPreset } : {}) });
@@ -39,6 +40,7 @@ export function renderValues(manifest, intent, report) {
     antialias: values.antialias ?? 'auto',
     ambientOcclusion: values.ambientOcclusion ?? profile?.ambientOcclusion ?? 'off',
     renderScale: values.renderScale ?? profile?.renderScale ?? report.legacyScale ?? 1,
+    eyeWidth: values.eyeWidth ?? profile?.eyeWidth ?? 'full',
   };
 }
 

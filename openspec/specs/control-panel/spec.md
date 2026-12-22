@@ -4856,7 +4856,7 @@ The Render, fps and Tracking, fps steppers SHALL each carry a tooltip. Render's 
 
 ### Requirement: Apps choose Eye width in Render
 
-Render SHALL show Eye width (Full or Panel) after Render scale for non-Headset apps. It SHALL be saved with the app's other Render choices, accepted in Run presets, carried into packaged apps as `app-eye-width`, applied live during a run and stored as an override only while it differs from Full. The Low, Medium and High presets SHALL leave it alone.
+Render SHALL show Eye width (Full or Panel) after Render scale for non-Headset apps. It SHALL be saved with the app's other Render choices, accepted in Run presets, carried into packaged apps as `app-eye-width`, applied live during a run and stored as an override only while it differs from Full. The Low, Medium and High presets SHALL set it (Panel, Panel and Full).
 
 #### Scenario: Eye width is saved like the other Render choices
 
@@ -4885,3 +4885,17 @@ Render SHALL show Eye width (Full or Panel) after Render scale for non-Headset a
 
 - **WHEN** a run reports an eye width with a missing, zero or extra field, or an edit names a mode other than Full or Panel
 - **THEN** the panel refuses it
+
+### Requirement: Quality presets are performance tiers
+The Quality presets SHALL apply these complete values: Low sets Eye width Panel, Render scale 75%, Anti-aliasing Off and Ambient Occlusion Off; Medium sets Panel, 100%, MSAA 2x and Half; High sets Full, 100%, MSAA 2x and Full. They SHALL leave Upscale, Upscaler and Adaptive FPS alone, as well as the hand tracking settings.
+
+#### Scenario: Selecting a tier
+- **WHEN** the user selects Low in Quality
+- **THEN** Eye width, Render scale, Anti-aliasing and Ambient Occlusion show Panel, 75%, Off and Off while Upscale stays as it was
+
+### Requirement: Quality explains its tiers
+The Quality tooltip SHALL name each tier's pixel count per frame on a 3840 x 2160 3D display (Low 4.7, Medium 8.3, High 16.6 million). An app saved with a preset SHALL show a one-time notice that the preset's values changed.
+
+#### Scenario: Saved preset notice
+- **WHEN** the user first opens an app saved with a preset after the tiers changed
+- **THEN** a notice says its Quality values changed and does not return for that app
