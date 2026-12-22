@@ -22,7 +22,7 @@
 .hands-number-row > .field-error { grid-column: 1 / -1; grid-row: 2; }
 /* Every tab's content starts the same distance below the tab bar. */
 #hands-adjustments-root, #hands-setup, #hands-post-panel { padding-top: 0; }
-.hands-adjustment-tabs { flex: none; margin-bottom: var(--xrb-space-4); } /* + the sidebar's 12px gap: var(--xrb-space-16) to the content, as in every tabbed card */
+.hands-adjustment-tabs { flex: none; margin-bottom: var(--xrb-space-4); } /* + the sidebar's 12px gap: 16px to the content, as in every tabbed card */
 /* Four tabs and the reset gear fit the narrow panel: compact tab gap, gear pushed to the end without a spacer gap. */
 .hands-adjustment-tabs { gap: var(--xrb-space-20); }
 /* Preset menu presentation is shared with Debug in the design system. */
@@ -212,7 +212,7 @@
 .hands-mesh-setup .hands-mesh-setup-file-row > button svg { width: 16px; height: 16px; }
 .hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-install], .hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-cancel] { justify-content: center; }
 .hands-mesh-setup .hands-mesh-setup-label-line { align-items: baseline; }
-.hands-mesh-setup [data-setup-help] { cursor: pointer; text-decoration: underline; }
+.hands-mesh-setup [data-setup-help] { color: var(--xrb-interactive); text-underline-offset: 2px; cursor: pointer; text-decoration: underline; }
 .hands-mesh-setup .hands-mesh-setup-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Layer on/off sits in the card's top-right corner; an off layer dims its settings. */
 .hands-mesh-layer-switch { margin: 0; gap: 0; }
@@ -240,5 +240,5 @@
 /* While the view shows in its own window on another display, the viewer says where it went (styled like "No jobs yet."). */
 .hands-viewport[data-view-away]::before { content: "View disabled."; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--xrb-space-12) var(--xrb-space-16); text-align: center; color: color-mix(in srgb, var(--xrb-text-secondary) 62%, transparent); font-size: var(--xrb-font-size-md); line-height: var(--xrb-line-height-snug); }
 
-/* Hands header rule moved from the design system. */
+/* The run control on the Hands header wraps the page's session actions without adding a box. */
 .xrb-run-control > .hands-session-actions { display: contents; }

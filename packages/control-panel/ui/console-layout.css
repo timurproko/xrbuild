@@ -22,7 +22,7 @@ body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }
 
-/* Console drawer rules moved from the design system: they name the console's own ids and classes. */
+/* These rules name the console body's own ids and classes; this sheet loads last, so they win over the shared .empty-note. */
 /* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
    fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
 body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
@@ -44,3 +44,7 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 /* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
 .run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 #run-debug-profile { display: flex; justify-content: center; min-width: 0; }
+/* Empty states are plain muted text in the middle of the drawer body, with no box around them. */
+.xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }

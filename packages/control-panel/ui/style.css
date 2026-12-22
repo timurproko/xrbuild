@@ -289,7 +289,7 @@ dialog.ask .log { max-height: 200px; }
 #projects .sec-head .xrb-name-editor { height: 1lh; }
 #projects .sec-head input { height: auto; text-transform: inherit; padding-block: var(--xrb-space-4); }
 /* Leave room above the first or sticky heading so the scrollport doesn't clip the field. */
-#projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: var(--xrb-space-6); }
+#projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: 5px; }
 /* Measure the constrained card independently of the unpinned layout, which scrolls with the page. */
 .project-sidebar-cap { position: absolute; inset: 0 auto auto 0; width: 0; height: var(--xrb-sidebar-cap); visibility: hidden; pointer-events: none; }
 #projects[data-project-footer-inline] { position: relative; top: auto; max-height: none; overflow: visible; }
@@ -502,9 +502,7 @@ dialog.ask .log { max-height: 200px; }
 #ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: var(--xrb-space-8); }
 #ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 
-/* Settings and Apps rules moved from the design system: they name those pages' own classes. */
+/* These rules name the Settings and Apps pages' own classes. */
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12) var(--xrb-space-16); }
 .settings-grid > label, .settings-grid .dropdown { min-width: 0; }
 .empty-note.app-error { color: var(--xrb-error); background: var(--xrb-error-subtle); border-color: var(--xrb-error); }
-.xrb-controller-half:not(.settings-grid) { grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); }
-.xrb-controller-half:not(.settings-grid)[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }

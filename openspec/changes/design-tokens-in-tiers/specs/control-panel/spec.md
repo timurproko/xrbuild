@@ -7,11 +7,11 @@
 #### Scenario: A theme remaps semantic tokens only
 
 - **WHEN** the dark theme is applied
-- **THEN** only semantic tokens differ from the light mapping, and every old name resolves to the value of its semantic token
+- **THEN** only semantic tokens differ from the light mapping, every old name resolves to the value it had before, and rules read no palette colour directly
 
 ### Requirement: Panel stylesheets use tokens
 
-The panel stylesheets and the shared height transition SHALL use tokens, not literal colours, radii, shadows, z-indexes, durations or font sizes. Rules that name one page or feature SHALL live in that page's stylesheet, not in `design-system.css`.
+The panel stylesheets and the shared height transition SHALL use tokens, not literal colours, radii, shadows, z-indexes, durations or font sizes. Rules that name one page's own ids or classes SHALL live in that page's stylesheet; shared chrome such as the panel menu, status bar and console drawer, and components used by several pages, stay in `design-system.css`.
 
 #### Scenario: A literal is added to a panel stylesheet
 

@@ -223,18 +223,18 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['9bab89027c39a71162d8cac13bd874d804f7de641274e15209a8b55f39c54a02', 2613, '97ccc02b764c8424caf49e9baa82bc774bd71c85198f6f6368cb5ab59f7f261b'],
+  'design-system.css': ['4cb3e60f472fe6da30132e8e57b54581a2aa538c038bc797d1c9303195d56151', 2611, '894a3416b708c4223c113b79884b9b9ff2c407ee9b070a6e5d6246087ab8ae09'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
   // No marker is added or removed (still 91, same order); setup has no App card.
   // Render's Adaptive FPS section lays its three steppers in one row (.governor-steppers, .governor-stepper). The one added
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
-  'style.css': ['05a1ec44c6aea7f9a15178d3b83483494f4ca8313980114333d530ef8d8fd3a6', 386, '4326c5028c7dafcc045a8b7ab413428e896bd3d7051864121daacbae480e3439'],
+  'style.css': ['87572fd90dcbbb164d6cfc6524add9208f9f6fe6c2e5b83870595d97bdd1f06d', 381, '7982475d2844d3c166c7492bf605f99833d404bf2ddd9e1f61fdafa9df28f063'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['38a991d3041d313cae0690fc07d2fdde974f00d6492330cd2d73f4b8228e0969', 163, '0a3f839e1ca96a529fde03aaa3e4d2dbbc593c08b6d5cfbc0804d2e5b0df2647'],
+  'hands.css': ['dbb7fea6fade7a478a8637a439d6fcf5a15abe20fc5395aa888048f0ff334482', 164, '30a517d595480b82fab322e7199379c31e7c56f8fb8a1975882059e921603728'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

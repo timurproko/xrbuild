@@ -8,8 +8,8 @@
    2. Semantic tokens: what a value is for (surface, text, border, interactive, focus, selection, disabled, success, warning,
       error, info), mapped from primitives once per theme (light, dark and System). A new theme changes only that mapping.
    3. Component tokens: sizes and offsets that belong to one component and that no semantic token expresses.
-   Rules read semantic and component tokens, never primitives and never literal colours, radii, shadows, z-indexes, durations
-   or font sizes. The pre-token names (--bg, --surface, --fg, --accent...) stay as aliases of the semantic tokens for plain
+   Rules read semantic and component tokens and the primitive scales (space, type, radius, opacity, motion, layers), never
+   palette colours and never literal colours, radii, shadows, z-indexes, durations or font sizes. The pre-token names (--bg, --surface, --fg, --accent...) stay as aliases of the semantic tokens for plain
    scripts and plugins. */
 
 /* ===== Tier 1: primitive tokens ===== */
@@ -29,7 +29,7 @@
   --xrb-palette-teal-300: #5fd3c4; --xrb-palette-teal-700: #12808a;
   --xrb-alpha-black-12: rgb(0 0 0 / .12); --xrb-alpha-black-25: rgb(0 0 0 / .25); --xrb-alpha-black-30: rgb(0 0 0 / .3); --xrb-alpha-black-35: rgb(0 0 0 / .35);
   --xrb-alpha-black-45: rgb(0 0 0 / .45); --xrb-alpha-black-55: rgb(0 0 0 / .55); --xrb-alpha-ink-35: rgb(20 28 40 / .35);
-  --xrb-gradient-hue: var(--xrb-gradient-hue);
+  --xrb-gradient-hue: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 
   /* Spacing scale, named by pixels. */
   --xrb-space-1: 1px; --xrb-space-2: 2px; --xrb-space-4: 4px; --xrb-space-6: 6px; --xrb-space-8: 8px; --xrb-space-10: 10px; --xrb-space-12: 12px;
@@ -815,7 +815,7 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-setup-label { font-size: var(--xrb-font-size-md); }
 .xrb-setup-state { display: flex; flex-direction: column; align-items: flex-end; gap: var(--xrb-space-8); }
 .xrb-setup-step .xrb-help { margin: 0; overflow-wrap: anywhere; }
-.xrb-setup-step a, .xrb-setup-group a, .hands-mesh-setup [data-setup-help] { color: var(--xrb-interactive); text-underline-offset: 2px; }
+.xrb-setup-step a, .xrb-setup-group a { color: var(--xrb-interactive); text-underline-offset: 2px; }
 .xrb-setup-group, .xrb-setup-card { padding: var(--xrb-space-16); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); }
 .xrb-setup-card { display: block; }
 .xrb-setup-card > .xrb-setup-group-header { margin-bottom: 0; }
@@ -1108,10 +1108,6 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled
 .xrb-console .xrb-console-debug-card[hidden] { display: none; }
 /* Toolbar controls share one 28px height: the Debug profile dropdown and the Clear (X) and Hide (chevron) icon buttons. */
 .xrb-console .xrb-tab-toolbar-end button.xrb-console-clear { margin-left: 0; }
-/* Empty states are plain muted text in the middle of the drawer body, with no box around them. */
-.xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
-.xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
-.xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
 /* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--xrb-duration-fast); }
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
@@ -1135,6 +1131,8 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled
 .xrb-controller-map { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-section); }
 .xrb-controller-half { display: grid; grid-template-areas: "label label" "callouts figure"; align-items: start; min-width: 0; }
 .xrb-controller-half > .xrb-section-label { grid-area: label; margin: 0; }
+.xrb-controller-half:not(.settings-grid) { grid-template-columns: minmax(180px, 240px) minmax(140px, 1fr); column-gap: var(--xrb-space-section); row-gap: var(--xrb-space-stack); }
+.xrb-controller-half:not(.settings-grid)[data-hand="right"] { grid-template-columns: minmax(140px, 1fr) minmax(180px, 240px); grid-template-areas: "label label" "figure callouts"; }
 .xrb-controller-half[data-hand="right"] > .xrb-section-label { text-align: right; }
 .xrb-controller-callouts { grid-area: callouts; display: grid; gap: var(--xrb-space-10); min-width: 0; }
 .xrb-controller-figure { grid-area: figure; display: flex; justify-content: center; min-width: 0; padding-top: var(--xrb-space-section); }
