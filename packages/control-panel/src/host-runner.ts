@@ -372,6 +372,11 @@ function httpReady(url: string): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Bounds the Windows PowerShell that posts WM_CLOSE. On one CPU core shared with 24 busy threads, PowerShell's bare start
+// took 6-7 s and this script 8-10 s. The taskkill fallback cannot close a hidden window, so a shorter bound turns a
+// slow graceful close into the Stop grace period and a forced end.
+const CLOSE_WINDOWS_TIMEOUT_MS = 15_000;
+
 /** Post WM_CLOSE to this PID's top-level windows, including hidden diagnostic presenters. */
 async function closeWindows(pid: number): Promise<boolean> {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -396,7 +401,7 @@ public static class OwnedWindows {
 '@
 [OwnedWindows]::Close(${pid})`;
   return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
-    { windowsHide: true, timeout: 5000 }, (error, stdout) => resolve(!error && Number(stdout.trim()) > 0)));
+    { windowsHide: true, timeout: CLOSE_WINDOWS_TIMEOUT_MS }, (error, stdout) => resolve(!error && Number(stdout.trim()) > 0)));
 }
 
 /** Graceful closure includes hidden windows; the established taskkill path remains the fallback. */
