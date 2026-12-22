@@ -25,7 +25,7 @@ Opening the Debug page starts nothing and writes nothing.
 
 ## Cards
 
-Widget headers show only their titles, without repeated source-group subtitles such as Performance. FPS uses matching Render, fps and Tracking, fps headline blocks with labels above one-decimal values; average and low FPS keep the same precision. Frame and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
+Widget headers show only their titles, without repeated source-group subtitles such as Performance. FPS uses matching Render, fps and Tracking, fps headline blocks with labels above one-decimal values; average and low FPS keep the same precision. FPS and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
 page's library still groups available cards by source. Open that page from the app menu to edit presets.
 
 | Card | Source | Shows |
@@ -92,7 +92,7 @@ The shared Start/Stop buttons retain a visible background and border when idle, 
 
 Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
 
-The built-in **Performance** preset shows Frame, Renderer, Session and Machine, **Cameras** the camera images and **System** the System card.
+The built-in **Performance** preset shows FPS, Renderer, Session and Machine, **Cameras** the camera images and **System** the System card.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
 applies the current built-ins.
 
