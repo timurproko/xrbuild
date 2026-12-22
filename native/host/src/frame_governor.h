@@ -112,7 +112,9 @@ class Governor {
     s.last = now;
   }
 
-  bool tick(double now, Change* out) {
+  // hold: the host is trying a gentler fix (frames that follow tracking passes), so no new cut starts; a trial already
+  // running still ends.
+  bool tick(double now, Change* out, bool hold = false) {
     std::lock_guard lock(mutex_);
     if (!enabled() || now < nextSample_) return false;
     nextSample_ = now + 200;
@@ -161,7 +163,7 @@ class Governor {
       retryLowerAt_ = 0;
     }
 
-    if (slow && now >= retryLowerAt_ && freshPage(now)) {
+    if (slow && !hold && now >= retryLowerAt_ && freshPage(now)) {
       // A limit above what the app already draws frees no render time. Skip it,
       // and leave a page already at the bottom of the ladder alone.
       int target = (std::max)(level_ + 1, nextLower_);

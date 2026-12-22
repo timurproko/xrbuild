@@ -198,8 +198,26 @@ limit before trying a different one. A page already at the Render target or slow
 
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
-without inference restores 60 fps. The presenter still runs every vsync. See **Debug → Session → Page rate limit** and
+without inference restores 60 fps. See **Debug → Session → Page rate limit** and
 **Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
+
+### Page frames in step with tracking
+
+A host that starts with the switch on also drives the page's frames itself (external begin frames), and its swap chain
+wakes the main loop on a frame-latency wait instead of blocking in Present. Browser frames are fixed at browser creation,
+so a switch turned on after launch changes the limits only; a switch turned off later leaves the host driving frames at
+the page limit. With the switch off at launch the page keeps the browser's own 60 Hz timer.
+
+The host issues frames on a clock at the page limit. When a live tracker (a pass within 250 ms) stays below the
+**Tracking target** while busy for a second, it instead starts one page frame per tracking pass, no closer than the page
+limit allows and never later than the **Render target** allows, so a frame and a tracking pass stop overlapping on the GPU.
+It keeps that only if tracking gains at least 3 Hz within three seconds, then retries after a backoff of 6 seconds that
+doubles to 60. Tracking at 58 Hz or more for five seconds returns it to the clock. While it waits to follow, the governor
+holds new cuts. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
+page frames issued per second, tracking passes per second and mean pass time; `[host] page painted` gives the painted
+rate. The clock does not wait for display slots, so a display slower than the page limit does not halve the page, and the
+host asks Windows for 1 ms timer resolution while it drives frames. If frames still overlap passes because of the browser's
+frame latency, the tracker would have to wait for the frame to finish, which is a tracker change.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
 and the **Tracking target**, **Render target** (both 20 to 60) and **Rate step** (5 to 15) steppers of its **Adaptive FPS** section,

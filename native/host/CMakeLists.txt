@@ -66,7 +66,7 @@ target_include_directories(app-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${T
 add_dependencies(app-host libcef_dll_wrapper)
 target_link_libraries(app-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
-  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh userenv comdlg32)
+  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh userenv comdlg32 winmm)
 add_dependencies(app-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor mesh-supervisor)
 # GUI subsystem (entry still main()): a console exe opens a terminal window for itself and for
 # every CEF sub-process (same exe) when a station agent starts it. Logs go to the log file.
