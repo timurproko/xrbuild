@@ -215,8 +215,9 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     if (!sized) fit();
     if (sized) {
       renderer.render(scene, camera); axes.render(renderer, camera);
-      // Started after the view's first frame, so its own shaders compile first.
-      handsCompiled ??= compileHandVisuals(renderer, scene, camera);
+      // Only a hand session draws hands, so a page that never starts one never pays for their shaders. Started after a
+      // drawn frame, so the view's own shaders compile first.
+      if (stream.active) handsCompiled ??= compileHandVisuals(renderer, scene, camera);
     }
     ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
@@ -243,7 +244,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (descriptor) { meshDescriptor = descriptor; meshClient = new HandMeshClient(descriptor); }
       return !!descriptor;
     },
-    /** Settles once the hand shaders and reflection map are compiled; null before the view's first frame. */
+    /** Settles once the hand shaders and reflection map are compiled; null until the view has drawn a frame in a hand session. */
     get handsCompiled() { return handsCompiled; },
     get rawComparison() { return rawComparison; },
     get rawComparisonVisible() { return rawVisual.visible; },
