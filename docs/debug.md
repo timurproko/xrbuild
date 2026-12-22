@@ -188,16 +188,30 @@ Existing packages remain unchanged until rebuilt.
 
 A camera tracker and the page can compete for the same GPU. **Sync render with tracking** starts with a 60 fps page limit.
 The host checks each running provider that reports inference timing (`hand_timing_v1`) separately, not the fastest
-input shown in the header. Tracking at or above the tracking target, the **Tracking, fps** stepper (default 45 fps), is green, even if inference takes more than 10 ms. Slow visuals,
+input shown in the header. Tracking at or above the tracking target, the **Tracking, fps** stepper (default 45 fps), is green, even if inference takes more than 10 ms.
+A target above 58 counts as reached at 58 fps: a tracker beside a drawing page gives 55 to 59.5 fps even when the camera gives 60,
+so a higher target would keep the pressure on for good. Slow visuals,
 a missing tracker, a single dip or a low-rate camera with short inference do not trigger a cut.
 
+The two main steppers are not one 60 fps budget. **Render, fps** is the lowest page rate Sync may cut to, a hard floor.
+**Tracking, fps** is the tracking fps below which Sync acts. The page clock and the cameras each run at up to 60 fps and share the GPU.
+
+### Baseline and cuts
+
+The host keeps a baseline for each input: the tracking fps it gave with the page at the full 60 fps limit and frames on the clock,
+which is what Sync off gives. It reads the baseline over a clean 3 second window (full limit, no cut or trial settling, frames on the
+clock) and keeps it while a cut or following changes things. A new cut waits for the first baseline, so the first cut comes about three
+seconds after tracking starts.
+
 For sustained tracking below the target (at least two results and half a second of inference in a one-second window,
-held for a second), the host tries lower limits from 60 fps down by the **Rate step** (default 15 fps, so 45, 30), down to the
-render target, the **Render** stepper (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
+held for a second), the host tries lower limits from 60 fps down by the **Rate step, fps** (default 15 fps, so 45, 30), down to the
+render target, the **Render, fps** stepper (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
 and so on: each cut gives up fewer frames, and reaching a low render target takes more trials. It skips limits that cannot slow the measured
-page. It compares fresh timing windows: a move into green, a gain of at least 3 Hz, or a substantial reduction in
-95th-percentile publication gap or pose age at comparable rates can justify a cut. Otherwise it restores the prior
-limit before trying a different one. A page already at the render target or slower gets no further cut.
+page. A cut is judged on the 3 seconds after the page has had one second to settle at the new limit, a window that no following trial
+overlaps. The host keeps it only if tracking gains (a move into green, a gain of at least 3 fps, or a substantial reduction in
+95th-percentile publication gap or pose age at comparable rates) and that window ends no lower than the baseline, less 1 fps for
+whole-result counting. Otherwise it restores the prior limit before trying a different one. Plain harm in the first seconds ends a trial
+sooner. A page already at the render target or slower gets no further cut.
 
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
@@ -211,12 +225,19 @@ wakes the main loop on a frame-latency wait instead of blocking in Present. Brow
 so a switch turned on after launch changes the limits only; a switch turned off later leaves the host driving frames at
 the page limit. With the switch off at launch, or with no hand input, the page keeps the browser's own 60 Hz timer and the host blocks in Present as before. Each input is judged on its own, as the governor judges it: the slowest starved input is the one followed.
 
-The host issues frames on a clock at the page limit. When a live tracker (a pass within 250 ms) stays below the
-tracking target while busy for a second, it instead starts one page frame per tracking pass, no closer than the page
-limit allows and never later than the render target allows, so a frame and a tracking pass stop overlapping on the GPU.
-It keeps that only if tracking gains at least 3 Hz within three seconds, then retries after a backoff of 6 seconds that
-doubles to 60. Tracking at 58 Hz or more for five seconds returns it to the clock, and the next probe waits 30 seconds.
-The governor holds new cuts while the host waits to follow and through the first 3.5 seconds of following. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
+The host issues frames on a clock at the page limit. Following is guarded: it is tried only after the input has run on the clock for
+3 seconds (the reading the trial is judged against), the governor has had one more second to cut the page rate first, and no cut is being
+judged. When a live tracker (a pass within 250 ms) stays below the tracking target while busy for 1.5 seconds, the host starts one page
+frame per tracking pass, no closer than the page limit allows and never later than the render target allows. That frame starts when the pass's
+hand frame is published, so it draws that pose, not at the pass's timing event before it; a pass that publishes no hand frame still gets its
+frame 8 ms after its timing event.
+
+Following is a trial too. It is judged on the 3 seconds after it starts, and the host keeps it only if tracking beats the clock's reading
+by 3 fps (or reaches the target) and does not end below the baseline, less 1 fps. Otherwise it returns to the clock and retries
+after a backoff of 6 seconds that doubles to 60. A kept mode is checked against the clock every 15 seconds: frames go back to the clock for 3.5 seconds, long
+enough for the governor to read a new baseline, and following resumes only if it still beats that reading. Tracking at 58 fps or more for five seconds also returns it to the clock, and the next
+probe waits 30 seconds. The governor holds new cuts only while the first window of a following trial, or a clock check, is judged; waiting to
+follow holds nothing, and the pacer does not follow while a cut is judged. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
 page frames issued per second, tracking passes per second and mean pass time; `[host] page painted` gives the painted
 rate. The clock does not wait for display slots, so a display slower than the page limit does not halve the page, and the
 host asks Windows for 1 ms timer resolution while it drives frames. The browser's own frame rate setting is twice the page limit while the
@@ -228,10 +249,15 @@ frame latency, the tracker would have to wait for the frame to finish, which is 
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
 and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **Adaptive FPS** section,
-which move in steps of 5, as `frameGovernorMinFps`, `frameGovernorTargetHz` and `frameGovernorStepFps` beside it; the host also
+which move in steps of 5, as `frameGovernorMinFps`, `frameGovernorTargetHz` and `frameGovernorStepFps` beside it (the key keeps its name; its
+value is tracking fps); the host also
 reads them at the config's top level, where a packaged app keeps them.
 `--frame-governor=off` or `"frameGovernor": false` in the config file also disables pacing. Off requests no timing
 for the governor; opt-in hand timeline capture is unaffected.
+
+The governor and pacer tests run without the browser: `frame-governor-tests` (CEF-free) or `host-tests frame-governor`. They include a proxy
+tracker that starts its next pass at once when it ends late and sends its timing event before the hand frame, like a camera hand tracker plugin,
+on a GPU shared with page frames. With it, Sync on matches or beats Sync off, and Render 45 with Tracking 60 settles at 50 or 45 fps.
 
 While a desktop app runs, use the same switch to compare **On → Off → On** in one scene. Off restores the normal
 60 fps limit, not a guaranteed frame rate. On starts fresh timing windows. Frames of an app launched with the switch on
