@@ -16,7 +16,7 @@ export type HeadsetInput = 'hand' | 'controller';
 /** `perspective: true` is the perspective view: the inverse of the older `flat`. */
 export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[]; fullscreen?: boolean; perspective?: boolean }
 /** The desktop host's own switch, whether the page frame rate may drop while camera tracking falls behind, and its sliders. */
-export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number }
+export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
 /** Hand ray and Controller models stay saved whatever the inputs are. */
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }

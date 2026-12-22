@@ -41,13 +41,13 @@ export interface DebugModel {
   closeButton: boolean;
 }
 
-/** One of Sync render with tracking's sliders; `attributes` binds a live change to the run that drew it. */
-export interface GovernorSliderModel {
+/** One of Sync render with tracking's steppers; `attributes` binds a live change to the run that drew it. */
+export interface GovernorStepperModel {
   name: string; label: string; unit: string; min: number; max: number; step: number; value: number;
   disabled: boolean; tooltip: string; attributes: Attrs;
 }
-/** `switches`: the Run declaration's switches placed in Render (Sync render with tracking), under the dropdowns; `sliders`: its sliders. */
-export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; sliders?: GovernorSliderModel[] }
+/** `switches`: the Run declaration's other switches placed in Render, under the dropdowns; `syncRender`: Sync render with tracking's switch and steppers. */
+export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; syncRender?: { toggle: RunSwitchModel; steppers: GovernorStepperModel[] } | null }
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }

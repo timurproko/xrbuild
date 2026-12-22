@@ -162,7 +162,7 @@ function wireWorkflowDom() {
       placeMenu($('#display-menu'), e.clientX, e.clientY);
     });
   }
-  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range], #detail [data-governor-range]').forEach(wireNumberSlider);
+  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range]').forEach(wireNumberSlider);
   wireComponentSettings($('#component-settings'));
 }
 
@@ -505,7 +505,7 @@ export async function saveSettings(p, form, changedName, field = null) {
   }
   const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
   if (tuning) {
-    // A desktop Run value, saved like the switch above the sliders; during a run it reaches that run only.
+    // A desktop Run value, saved like the switch above the steppers; during a run it reaches that run only.
     const value = governorTuningPosition(tuning, Number.parseFloat(get(changedName)));
     if (value === undefined) return;
     if (projectRunning(p)) return setGovernorTuningLive(p, field, tuning.key, value);

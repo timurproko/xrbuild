@@ -1,4 +1,6 @@
-export type GovernorTuningKey = 'frameGovernorMinFps' | 'frameGovernorTargetHz';
+export type GovernorTuningKey = 'frameGovernorMinFps' | 'frameGovernorTargetHz' | 'frameGovernorStepFps';
+/** Every stepper's value: what a live change sends the running host. */
+export type GovernorTuning = Record<GovernorTuningKey, number>;
 export interface GovernorTuningSetting {
   readonly key: GovernorTuningKey;
   readonly label: string;

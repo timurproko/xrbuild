@@ -55,7 +55,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await persisted(undefined);
     await pick('quality', 'Medium');
     await persisted({ preset: 'medium' });
-    assert.equal(await evaluate(`document.querySelector('.rendering-settings-group').querySelectorAll('button:not(.dropdown-btn)').length`), 0, 'only Render dropdowns, no separate reset');
+    assert.equal(await evaluate(`document.querySelector('.rendering-settings-group').querySelectorAll('button:not(.dropdown-btn, [data-number-step])').length`), 0, 'only Render dropdowns and steppers, no separate reset');
     await resetDefaults();
     await pick('ambientOcclusion', 'Off');
     await expect(['Custom', 'Off', 'MSAA 2x', '100%']);

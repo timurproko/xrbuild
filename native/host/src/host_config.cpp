@@ -146,6 +146,7 @@ framegov::Tuning frameGovernorTuning(const nlohmann::json& file) {
     if (!object) continue;
     read(*object, "frameGovernorMinFps", &tuning.floorFps);
     read(*object, "frameGovernorTargetHz", &tuning.targetHz);
+    read(*object, "frameGovernorStepFps", &tuning.stepFps);
   }
   return framegov::clamped(tuning);
 }

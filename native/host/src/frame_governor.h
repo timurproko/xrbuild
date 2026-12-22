@@ -13,19 +13,22 @@
 
 namespace framegov {
 
-inline constexpr int kLadder[] = {60, 45, 30, 20};
-// Tuning bounds and defaults. The panel's Render sliders offer this range in 5-unit steps and start from these defaults.
+inline constexpr int kTopFps = 60;
+// Tuning bounds and defaults. The panel's Render steppers offer this range in 5-unit steps and start from these defaults.
 inline constexpr int kMinFloorFps = 20, kMaxFloorFps = 60, kDefaultFloorFps = 30;
 inline constexpr int kMinTargetHz = 20, kMaxTargetHz = 60, kDefaultTargetHz = 45;
+inline constexpr int kMinStepFps = 5, kMaxStepFps = 15, kDefaultStepFps = 15;
 
 // floorFps: the lowest page limit the governor may set. targetHz: the tracking rate below which busy inference counts as
-// pressure; a higher target keeps tracking ready at more cost to the page rate.
+// pressure; a higher target keeps tracking ready at more cost to the page rate. stepFps: how far each cut lowers the page
+// limit; the default 15 gives the original 60, 45, 30, 20 rungs.
 struct Tuning {
-  int floorFps = kDefaultFloorFps, targetHz = kDefaultTargetHz;
+  int floorFps = kDefaultFloorFps, targetHz = kDefaultTargetHz, stepFps = kDefaultStepFps;
   bool operator==(const Tuning&) const = default;
 };
 inline Tuning clamped(Tuning t) {
-  return {(std::clamp)(t.floorFps, kMinFloorFps, kMaxFloorFps), (std::clamp)(t.targetHz, kMinTargetHz, kMaxTargetHz)};
+  return {(std::clamp)(t.floorFps, kMinFloorFps, kMaxFloorFps), (std::clamp)(t.targetHz, kMinTargetHz, kMaxTargetHz),
+          (std::clamp)(t.stepFps, kMinStepFps, kMaxStepFps)};
 }
 
 struct Change {
@@ -65,7 +68,7 @@ class Governor {
     restart();
   }
 
-  // A new floor or target starts again from the full rate with fresh timing, as switching the governor on does.
+  // A new floor, target or step starts again from the full rate with fresh timing, as switching the governor on does.
   void setTuning(Tuning value) {
     std::lock_guard lock(mutex_);
     value = clamped(value);
@@ -190,11 +193,11 @@ class Governor {
   double green() const { return tuning_.targetHz; }
   bool pressure(const Timing& t) const { return t.hz < green() && t.busy >= 0.5; }
   int levels() const { return static_cast<int>(ladder_.size()); }
-  // The fixed rungs above the floor, then the floor itself: a 45 fps floor gives 60, 45; a 40 fps floor 60, 45, 40.
+  // Rungs from 60 fps down by the step while above the floor, then the floor itself: step 15 with a 40 fps floor gives
+  // 60, 45, 40; step 5 with a 45 fps floor gives 60, 55, 50, 45.
   void ladder() {
     ladder_.clear();
-    for (const int fps : kLadder)
-      if (fps > tuning_.floorFps) ladder_.push_back(fps);
+    for (int fps = kTopFps; fps > tuning_.floorFps; fps -= tuning_.stepFps) ladder_.push_back(fps);
     ladder_.push_back(tuning_.floorFps);
   }
   // Provider status is edge-triggered and may not be repeated after a live change.

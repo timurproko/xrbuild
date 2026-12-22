@@ -79,7 +79,7 @@ import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/run-resolver.js';
-import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/frame-governor-tuning.js';
+import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/frame-governor-tuning.js';
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
@@ -4429,14 +4429,14 @@ ${target.identity.slug}`;
         sendJson(res, 200, this.runner.state());
         return true;
       case 'POST run/frame-governor': {
-        // Either the switch (`enabled`) or every slider's value (`tuning`), for the run that drew the control.
+        // Either the switch (`enabled`) or every stepper's value (`tuning`), for the run that drew the control.
         const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown; tuning?: Record<string, unknown> }>(req);
         const tuning = body?.tuning && typeof body.tuning === 'object' && !Array.isArray(body.tuning)
           && Object.keys(body.tuning).length === GOVERNOR_TUNING.length && GOVERNOR_TUNING.every(setting => isGovernorTuning(setting, body.tuning![setting.key]))
-          ? body.tuning as { frameGovernorMinFps: number; frameGovernorTargetHz: number } : null;
+          ? body.tuning as GovernorTuning : null;
         if (typeof body?.projectId !== 'string' || typeof body.runEpoch !== 'string' || (typeof body.enabled === 'boolean') === (body.tuning !== undefined)
           || (body.tuning !== undefined && !tuning))
-          throw new HttpError(400, 'Sync render with tracking needs the running project, run epoch and a boolean or every slider value');
+          throw new HttpError(400, 'Sync render with tracking needs the running project, run epoch and a boolean or every stepper value');
         try { sendJson(res, 200, tuning ? await this.runner.setFrameGovernorTuning(body.projectId, body.runEpoch, tuning) : await this.runner.setFrameGovernor(body.projectId, body.runEpoch, body.enabled as boolean)); }
         catch (error) { throw new HttpError(409, (error as Error).message); }
         return true;

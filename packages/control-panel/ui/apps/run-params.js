@@ -571,7 +571,6 @@ export function currentNumberValue(number) {
   if (!p?.manifest) return;
   const live = runOverrides(p);
   if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
-  if (GOVERNOR_TUNING.some(setting => setting.key === number.name)) return governorSliderModels(p).find(s => s.name === number.name)?.value;
   const id = number.name.slice('appSettings.'.length);
   return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
 }
@@ -607,7 +606,7 @@ export function syncNumberSlider(number, value = number.value) {
   if (!slider) return;
   slider.value = value;
   if (slider.hasAttribute('data-cursor-scale-range')) return showCursorPreviewScale(slider.valueAsNumber);
-  const unit = slider.dataset.appSettingRange ?? (slider.dataset.governorRange && ` ${slider.dataset.governorRange}`);
+  const unit = slider.dataset.appSettingRange;
   if (unit) slider.setAttribute('aria-valuetext', `${slider.value}${unit}`);
 }
 
@@ -747,26 +746,31 @@ function generalModel(rp, { renderShown = true } = {}) {
   return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
 }
 
-/** The Run declaration's switches placed in the RENDER section (Sync render with tracking), under its dropdowns. */
+/**
+ * The Run declaration's switches placed in the RENDER section, under its dropdowns. Sync render with tracking takes its
+ * own cell with its steppers under it.
+ */
 function renderSwitchModels(rp) {
   const view = projectRunView(rp);
-  if (!view) return [];
+  if (!view) return { switches: [], syncRender: null };
   const core = view.entry.runPlatform.startsWith('core:');
-  return runParameterFields(rp, view).filter(f => f.group === 'render').map(f => runSwitchModel(f, core));
+  const fields = runParameterFields(rp, view).filter(f => f.group === 'render'), governor = fields.find(f => f.id === 'frameGovernor');
+  return { switches: fields.filter(f => f !== governor).map(f => runSwitchModel(f, core)),
+    syncRender: governor ? { toggle: runSwitchModel(governor, core), steppers: governorStepperModels(rp) } : null };
 }
 
 /**
- * Sync render with tracking's sliders under its switch, for a desktop app: the saved values, or while the app runs the
+ * Sync render with tracking's steppers under its switch, for a desktop app: the saved values, or while the app runs the
  * values that run uses. They follow the switch: off, or locked as it is, they are disabled too.
  */
-function governorSliderModels(rp) {
+function governorStepperModels(rp) {
   const view = projectRunView(rp);
   if (view?.entry.runPlatform !== 'core:desktop') return [];
   const governor = runParameterFields(rp, view).find(f => f.id === 'frameGovernor');
   if (!governor) return [];
   const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
   // A host that does not report the values cannot take them live either.
-  const liveReady = typeof status?.frameGovernorMinFps === 'number';
+  const liveReady = GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number');
   const saved = (rp.runShown ? runSettings.view(rp.id)?.values.general : null) ?? {};
   const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
   const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
@@ -778,10 +782,12 @@ function governorSliderModels(rp) {
   }));
 }
 
-/** A slider moved during a run: that run takes every slider's value, and the saved ones stay as they are. */
+/** A stepper changed during a run: that run takes every stepper's value, and the saved ones stay as they are. */
 export async function setGovernorTuningLive(p, input, key, value) {
   const runEpoch = input?.dataset.governorRun, status = state.run?.status;
-  if (!runEpoch || runEpoch !== state.run?.capture?.epoch || typeof status?.frameGovernorMinFps !== 'number' || pendingGovernor) { renderDetail(true); return; }
+  if (!runEpoch || runEpoch !== state.run?.capture?.epoch || !GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number') || pendingGovernor) {
+    renderDetail(true); return;
+  }
   const tuning = { ...Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, status[setting.key]])), [key]: value };
   const request = pendingGovernor = { projectId: p.id, runEpoch, tuning };
   renderDetail(true);
@@ -807,7 +813,7 @@ function buildSettingsModel(p, rp) {
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
     general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
-    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, switches: renderSwitchModels(rp), sliders: governorSliderModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }
 

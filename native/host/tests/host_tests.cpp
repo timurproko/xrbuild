@@ -215,8 +215,24 @@ static void testFrameGovernor() {
     eager.run(4, [](int cap, double) { return cap == 60 ? Plant{50, 13.5} : Plant{62, 10}; });
     EXPECT(!eager.changes.empty() && eager.changes[0].second.toFps == 45 && eager.governor.fps() == 45);
   }
-  // A new floor or target applies at once from the full rate with fresh timing; the same values again change nothing,
-  // and values outside the sliders' range are held to it.
+  // The rate step is how gently it cuts: with a 5 fps step a tracker gaining 5 Hz per cut walks 60, 55, 50 to the 45 fps
+  // floor, where the default 15 fps step goes straight from 60 to 45.
+  {
+    const auto smooth = [](int cap, double) { return Plant{87.0 - cap, 20}; };
+    GovernorRun gentle;
+    gentle.governor.setTuning({45, 45, 5});
+    gentle.run(12, smooth);
+    EXPECT(gentle.changes.size() == 3 && gentle.governor.fps() == 45);
+    if (gentle.changes.size() == 3) {
+      EXPECT(gentle.changes[0].second.toFps == 55 && gentle.changes[1].second.toFps == 50 && gentle.changes[2].second.toFps == 45);
+    }
+    GovernorRun coarse;
+    coarse.governor.setTuning({45, 45});
+    coarse.run(12, smooth);
+    EXPECT(coarse.changes.size() == 1 && coarse.changes[0].second.toFps == 45);
+  }
+  // A new floor, target or step applies at once from the full rate with fresh timing; the same values again change
+  // nothing, and values outside the steppers' range are held to it.
   {
     GovernorRun r;
     r.governor.setTuning({20, 45});
@@ -226,8 +242,10 @@ static void testFrameGovernor() {
     EXPECT(r.governor.fps() == 20);
     r.governor.setTuning({45, 45});
     EXPECT(r.governor.fps() == 60 && r.governor.describe() == "60 fps, no tracker");
-    r.governor.setTuning({5, 99});
-    EXPECT(r.governor.tuning() == (framegov::Tuning{20, 60}));
+    r.governor.setTuning({5, 99, 1});
+    EXPECT(r.governor.tuning() == (framegov::Tuning{20, 60, 5}));
+    r.governor.setTuning({5, 99, 40});
+    EXPECT(r.governor.tuning() == (framegov::Tuning{20, 60, 15}));
   }
   // Live comparison must restore the full limit and forget pressure without needing a new provider start event.
   {
@@ -323,10 +341,13 @@ static void testFrameGovernorSwitch() {
   EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", true}}, off) == false);
   EXPECT(hostcfg::frameGovernorEnabled(nlohmann::json{{"frameGovernor", false}}, on) == true);
 
-  // The Run settings' floor and target reach the governor from the desktop block, a package's from the top level.
+  // The Run settings' floor, target and step reach the governor from the desktop block, a package's from the top level.
   using framegov::Tuning;
-  EXPECT(hostcfg::frameGovernorTuning(none) == (Tuning{30, 45}));
+  EXPECT(hostcfg::frameGovernorTuning(none) == (Tuning{30, 45, 15}));
   EXPECT(hostcfg::frameGovernorTuning(nlohmann::json{{"frameGovernorMinFps", 45}, {"frameGovernorTargetHz", 35}}) == (Tuning{45, 35}));
+  EXPECT(hostcfg::frameGovernorTuning(nlohmann::json::parse(
+      R"({"frameGovernorStepFps":10,"plugins":{"desktop":{"frameGovernorStepFps":5}}})")) == (Tuning{30, 45, 5}));
+  EXPECT(hostcfg::frameGovernorTuning(nlohmann::json{{"frameGovernorStepFps", 1e30}}) == (Tuning{30, 45, 15}));
   EXPECT(hostcfg::frameGovernorTuning(nlohmann::json::parse(
       R"({"frameGovernorMinFps":25,"plugins":{"desktop":{"frameGovernorMinFps":50,"frameGovernorTargetHz":55}}})")) == (Tuning{50, 55}));
   EXPECT(hostcfg::frameGovernorTuning(nlohmann::json{{"frameGovernorMinFps", "45"}, {"frameGovernorTargetHz", 44.6}}) == (Tuning{30, 45}));
@@ -506,9 +527,9 @@ static void testStatusReport() {
   s.stereo = true;
   EXPECT(statusJson(s) == "{\"uptimeS\":3.2,\"session\":true,\"stereo\":true,\"pageFps\":60.0,\"frameMs\":16.60,\"latencyMs\":null,\"eyeW\":1920,\"eyeH\":1080,"
                           "\"pageAgeMs\":120,\"handsHz\":55.4,\"handState\":\"run\\\"ning\",\"hands\":2,\"clients\":1}");
-  // The panel's live switch and sliders confirm a change from these keys.
-  s.frameGovernor = true, s.pageFpsCap = 45, s.frameGovernorMinFps = 30, s.frameGovernorTargetHz = 45;
-  EXPECT(statusJson(s).ends_with(",\"clients\":1,\"frameGovernor\":true,\"pageFpsCap\":45,\"frameGovernorMinFps\":30,\"frameGovernorTargetHz\":45}"));
+  // The panel's live switch and steppers confirm a change from these keys.
+  s.frameGovernor = true, s.pageFpsCap = 45, s.frameGovernorMinFps = 30, s.frameGovernorTargetHz = 45, s.frameGovernorStepFps = 5;
+  EXPECT(statusJson(s).ends_with(",\"clients\":1,\"frameGovernor\":true,\"pageFpsCap\":45,\"frameGovernorMinFps\":30,\"frameGovernorTargetHz\":45,\"frameGovernorStepFps\":5}"));
 }
 
 // The plugin ABI header means the same layouts to a C plugin and to the C++ host.

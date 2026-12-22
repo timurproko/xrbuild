@@ -35,8 +35,9 @@ bool loadFile(const std::wstring& path, nlohmann::json* out, std::string* error)
 // Whether the page frame-rate governor runs: --frame-governor= wins, else a false `frameGovernor` in the desktop
 // plugin block (the Run setting) or at the top of the config file turns it off; the default is on.
 bool frameGovernorEnabled(const nlohmann::json& file, const HostArgs& args);
-// The governor's floor and tracking target: `frameGovernorMinFps` and `frameGovernorTargetHz` in the desktop plugin block
-// (the Run settings) win over the same keys at the top of the config file (a package); out-of-range values are clamped.
+// The governor's floor, tracking target and rate step: `frameGovernorMinFps`, `frameGovernorTargetHz` and
+// `frameGovernorStepFps` in the desktop plugin block (the Run settings) win over the same keys at the top of the config
+// file (a package); out-of-range values are clamped.
 framegov::Tuning frameGovernorTuning(const nlohmann::json& file);
 
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args);

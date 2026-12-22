@@ -1,34 +1,45 @@
-import { Field, NumberInput, RangeInput, SelectField, tip } from '../blocks.tsx';
+import { Field, NumberInput, SelectField, tip } from '../blocks.tsx';
 import { registerSection, type SectionProps } from '../registry.ts';
-import type { GovernorSliderModel } from '../types.ts';
+import type { GovernorStepperModel, RenderModel } from '../types.ts';
 import { RunSwitch } from './general.tsx';
 
-/** A Sync render with tracking slider: the number is the form field and the slider mirrors it (wireNumberSlider). */
-function GovernorSlider({ s, first }: { s: GovernorSliderModel; first: boolean }) {
-  const labelId = `settings-${s.name}-label`, bounds = { min: s.min, max: s.max, step: s.step };
-  // The first slider starts a row of its own, so both sit side by side under the switch.
+/** A Sync render with tracking stepper: the number is the form field, with its unit in the label. */
+function GovernorStepper({ s }: { s: GovernorStepperModel }) {
+  const labelId = `settings-${s.name}-label`;
   return (
-    <div className="governor-slider" style={first ? { gridColumnStart: 1 } : undefined}>
-      <Field as="div" label={<span id={labelId} data-tooltip={s.tooltip}>{s.label}</span>}>
-        <span className="app-setting-range-row" {...tip(s.tooltip)}>
-          <NumberInput label={s.label} name={s.name} id={`settings-${s.name}`} aria-labelledby={labelId} {...bounds} defaultValue={s.value} required disabled={s.disabled} {...s.attributes} />
-          <RangeInput data-governor-range={s.unit} aria-label={`${s.label} slider`} aria-valuetext={`${s.value} ${s.unit}`} {...bounds} defaultValue={s.value} disabled={s.disabled} />
-          <span data-app-setting-value="" aria-hidden="true">{s.unit}</span>
-        </span>
-      </Field>
-    </div>
+    <Field as="div" label={<span id={labelId} data-tooltip={s.tooltip}>{`${s.label}, ${s.unit}`}</span>}>
+      <span className="governor-stepper" {...tip(s.tooltip)}>
+        <NumberInput label={s.label} name={s.name} id={`settings-${s.name}`} aria-labelledby={labelId} min={s.min} max={s.max} step={s.step}
+          defaultValue={s.value} required disabled={s.disabled} {...s.attributes} />
+      </span>
+    </Field>
+  );
+}
+
+/** Adaptive FPS: the Sync render with tracking switch, then its three steppers in one row beside it. */
+function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']>) {
+  return (
+    <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
+      <h3 className="xrb-section-label" id="settings-adaptive-fps-label">Adaptive FPS</h3>
+      <div className="settings-grid">
+        <RunSwitch f={toggle} />
+        {steppers.length ? <div className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</div> : null}
+      </div>
+    </section>
   );
 }
 
 /** Saved Render choices; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch. */
 function Render({ model }: SectionProps) {
-  const { selects, switches = [], sliders = [] } = model.render!;
+  const { selects, switches = [], syncRender } = model.render!;
   return (
-    <div className="settings-grid">
-      {selects.map(select => <SelectField key={select.name} {...select} />)}
-      {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
-      {sliders.map((s, i) => <GovernorSlider key={s.name} s={s} first={i === 0} />)}
-    </div>
+    <>
+      <div className="settings-grid">
+        {selects.map(select => <SelectField key={select.name} {...select} />)}
+        {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
+      </div>
+      {syncRender ? <AdaptiveFps {...syncRender} /> : null}
+    </>
   );
 }
 

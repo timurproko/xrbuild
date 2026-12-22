@@ -5,6 +5,7 @@ import { installLogFollowing } from '../job-log.js';
 import { LiveComponentEdits } from '../live-component-edits.js';
 import { toast, closeToast } from '../toast.js';
 import { patchRenderIntent, renderIntent } from '../render-settings.js';
+import { GOVERNOR_TUNING } from '../frame-governor-tuning.js';
 import { onControllerMappingsLoaded, setControllerMappingUsage } from '../controller-mapping.js';
 import { runGroupValues } from '../run-settings-state.js';
 import { logicalInputNames } from '../provider-choice.js';
@@ -235,11 +236,12 @@ export async function hydrateRunOverrides() {
 }
 
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
-// The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
+// The app's cursor (Cursor, Dot, Scale), Render settings and Sync render with tracking's steppers stay editable too: during
+// a run they change that run only.
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$/;
 
-const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|frameGovernorMinFps$|frameGovernorTargetHz$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
 
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
@@ -263,7 +265,7 @@ export function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.')) continue;
+    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');

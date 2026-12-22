@@ -89,12 +89,12 @@ test('a saved Sync render with tracking off survives packaging with a non-deskto
   assert.equal('frameGovernor' in pack({ desktop: { frameGovernor: true } }), false);
   assert.equal('frameGovernor' in pack({}), false);
 });
-// Intent: the owner's lowest render rate and tracking target follow a packaged app whatever display it is built with.
-test('saved Sync render with tracking slider values survive packaging with a non-desktop display', () => {
+// Intent: the owner's render target, tracking target and rate step follow a packaged app whatever display it is built with.
+test('saved Sync render with tracking stepper values survive packaging with a non-desktop display', () => {
   const stereo = { input: 'mouse', inputs: ['mouse'], display: 'stereo-panel', platform: 'stereo-panel' };
   const pack = (plugins: object) => portableHostConfig({ plugins: ['stereo-panel'], selection: stereo, config: { ...stereo, plugins } } as any) as Record<string, any>;
-  const tuned = pack({ desktop: { frameGovernorMinFps: 45, frameGovernorTargetHz: 35 } });
-  assert.deepEqual([tuned.frameGovernorMinFps, tuned.frameGovernorTargetHz], [45, 35]);
-  const bad = pack({ desktop: { frameGovernorMinFps: 47, frameGovernorTargetHz: '35' } });
-  assert.equal('frameGovernorMinFps' in bad || 'frameGovernorTargetHz' in bad, false, 'values the sliders cannot hold stay out');
+  const tuned = pack({ desktop: { frameGovernorMinFps: 45, frameGovernorTargetHz: 35, frameGovernorStepFps: 5 } });
+  assert.deepEqual([tuned.frameGovernorMinFps, tuned.frameGovernorTargetHz, tuned.frameGovernorStepFps], [45, 35, 5]);
+  const bad = pack({ desktop: { frameGovernorMinFps: 47, frameGovernorTargetHz: '35', frameGovernorStepFps: 7 } });
+  assert.equal('frameGovernorMinFps' in bad || 'frameGovernorTargetHz' in bad || 'frameGovernorStepFps' in bad, false, 'values the steppers cannot hold stay out');
 });
