@@ -49,6 +49,8 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     projectsLoaded: false,
     projectsLoadError: null,
     projectProblems: [],
+    /** The publication statuses the list was read at; the event stream hands it back (live-events.js connect). */
+    publicationStatusRevision: null,
     unregistered: [],
     workspace: null,
     archived: [],
