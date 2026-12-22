@@ -19,7 +19,7 @@ const skip = !exe ? 'Set XRB_TEST_NATIVE_WORKSPACE or XRB_DELIVERED_INPUT_FIXTUR
 // One real fixture process: production renderer/client/transport and the ordinary authenticated broker.
 async function launch(t: TestContext, frameHtml = '<iframe name="fixture-child" src="child.html"></iframe>') {
   const home = await temporaryDirectory(t, { prefix: 'case' }), app = path.join(home, 'app'); await fs.mkdir(app);
-  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});window.frameCount=0;(function f(){window.frameCount++;requestAnimationFrame(f)})();document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
+  const html = '<!doctype html><meta charset="utf-8"><textarea id="edit"></textarea><script>if(window===top)document.getElementById("edit").focus();document.addEventListener("contextmenu",e=>e.preventDefault());document.addEventListener("beforeinput",e=>{if(window.blockEdit)e.preventDefault()});window.frameCount=0;(function f(){window.frameCount++;requestAnimationFrame(f)})();if(window===top)new PerformanceObserver((l,o)=>{o.disconnect();console.log("fixture:presented")}).observe({type:"paint",buffered:true});document.addEventListener("compositionstart",()=>{if(window.forgeOnStart){window.forgeOnStart=false;document.getElementById("edit").dispatchEvent(new CompositionEvent("compositionend",{data:"",bubbles:true}))}});</script>';
   await fs.writeFile(path.join(app, 'index.html'), html + frameHtml);
   for (const file of ['child.html', 'foreign.html']) await fs.writeFile(path.join(app, file), html);
   // Served as application/zip: a main-frame navigation to it starts (OnBeforeBrowse) but never commits a document.
@@ -42,12 +42,16 @@ async function launch(t: TestContext, frameHtml = '<iframe name="fixture-child" 
   };
   const frames = async () => { const mark = output.length; send('frames'); return Number(await wait(() => /fixture:frames:(\d+)/.exec(output.slice(mark))?.[1], 'No frame count: ' + output)); };
   const running = async () => { const before = await frames(); await new Promise(r => setTimeout(r, 300)); return (await frames()) > before; };
-  return { api, send, trace, finish, controls, producer, frames, running, get channelUrl() { return channelUrl; }, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; } };
+  return { api, send, trace, finish, controls, producer, frames, running, get channelUrl() { return channelUrl; }, get output() { return output; }, get loaded() { return loaded; }, get ended() { return ended; }, get presented() { return output.includes('fixture:presented'); } };
 }
+// The source registers when the page's scripts start, before its first frame. Until that frame is presented, Chromium
+// drops key and button input to the new document (paint holding), so a case acts only on a page a person could already
+// see. Every fixture page paints its textarea, so its first-paint entry always arrives.
+const ready = (f: Awaited<ReturnType<typeof launch>>) => wait(() => f.loaded > 0 && !!f.channelUrl && f.presented && f.api.sources().sources[0]?.available && f.api.sources().sources[0], 'No presented source: ' + f.output);
 test('real native document registers, delivers typing and fences document replacement', { skip }, async t => {
   const f = await launch(t), { api, send, trace } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const source = api.sources().sources[0]; assert.equal(source.runEpoch, 'native-run'); assert.equal(source.captureReady, true); assert.deepEqual(source.control, { supported: true, paused: false, known: true, revision: 0, commandId: null, appliedSequence: null }); assert.equal(source.focused, true);
     assert.equal(api.sources().sources.length, 1); send('forged'); await wait(() => f.output.includes('@forged-done'), 'No wrong-frame receipt'); assert.equal(api.sources().sources[0].sourceId, source.sourceId);
     const handle = api.observe(source);
@@ -134,7 +138,7 @@ test('real native document registers, delivers typing and fences document replac
 test('escaped text past the envelope retires the source explicitly instead of going silent', { skip }, async t => {
   const f = await launch(t), { api, send } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const handle = api.observe(api.sources().sources[0]);
     // 64000 quotation marks stay within the text bound but escape past the event envelope.
     send('escaped');
@@ -157,7 +161,7 @@ async function readUntil(handle: ReturnType<DeliveredAppInputV1['observe']>, wha
 test('a late native IME end settles its own commit first and a stale end cannot settle a forged one', { skip }, async t => {
   const f = await launch(t), { api, send } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
     // A stale unconsumed native cancel ('') plus a page-forged end on the next trusted start cannot settle it.
     send('stale-end'); send('forge-on-start'); await wait(() => f.output.includes('fixture:forge-armed'), 'Forge not armed');
@@ -178,7 +182,7 @@ test('a late native IME end settles its own commit first and a stale end cannot 
 test('a capture-loss cancel never precedes a down delayed past the deadline: the source faults instead', { skip }, async t => {
   const f = await launch(t), { api, send } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const handle = api.observe(api.sources().sources[0]);
     send('capture-lost-late'); await new Promise(r => setTimeout(r, 400)); send('late-down');
     const seen = await readUntil(handle, 'capture-order fault', seen => seen.some(e => e.kind === 'terminal'), () => f.output);
@@ -194,7 +198,7 @@ test('the document frame hook applies Pause/Resume with in-band frontiers, fence
   const settle = () => new Promise(r => setTimeout(r, 300));
   const result = (commandId: string, phase?: string) => wait(() => controls.find(c => c.commandId === commandId && (!phase || c.phase === phase)), `No ${commandId} result: ` + JSON.stringify(controls));
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const source = api.sources().sources[0], handle = api.observe(source), authority = appliedPauseAuthority(f.producer.bootstrap.token);
     // A real edge goes through the producer (intent first); fenced probes are crafted directly and must change nothing.
     const command = (commandId: string, revision: number, paused: boolean, extra?: object) => {
@@ -243,7 +247,7 @@ test('authenticated panel fixture: HostRunner applies both edges through the hos
   const frames = async () => { const mark = f.output.length; send('frames'); return Number(await wait(() => /fixture:frames:(\d+)/.exec(f.output.slice(mark))?.[1], 'No frame count: ' + f.output)); };
   const settle = () => new Promise(r => setTimeout(r, 300));
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const runner: any = new HostRunner(async () => [], async () => {});
     runner.set({ projectId: 'fixture', phase: 'running', startedMs: 1, channelUrl: f.channelUrl, paused: false, capture: { epoch: 'native-run', enabledKinds: ['mouse', 'keyboard'], changedAtMs: performance.now() } });
     runner.adoptAppliedPause(f.producer);
@@ -274,7 +278,7 @@ function runnerFor(f: Awaited<ReturnType<typeof launch>>) {
 test('control outlives observation: an edge held past five seconds still gets a receipt and later edges work', { skip }, async t => {
   const f = await launch(t);
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    await ready(f);
     const runner = runnerFor(f); assert.equal(await f.running(), true);
     // The first command is held in transit past the producer's five-second deadline, then delivered for real.
     const held = (url: string, type: any, value: any, match: any) => type === 108 && value.revision === 1 ? sleep(5500).then(() => exchangeAppliedPause(url, type, value, match)) : exchangeAppliedPause(url, type, value, match);
@@ -291,7 +295,7 @@ test('control outlives observation: an edge held past five seconds still gets a 
 test('control outlives observation: after any retirement Pause and then Resume are both applied and confirmed', { skip }, async t => {
   const f = await launch(t);
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    await ready(f);
     const runner = runnerFor(f);
     assert.equal(await outcome(runner.setPaused(true)), 'resolved'); await sleep(300); assert.equal(await outcome(runner.setPaused(false)), 'resolved'); await sleep(300);
     f.producer.close('invalid-input'); await sleep(300);
@@ -304,7 +308,7 @@ test('control outlives observation: after any retirement Pause and then Resume a
 test('an app page on the host channel sees no Pause results and cannot apply an edge', { skip }, async t => {
   const f = await launch(t);
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    await ready(f);
     const runner = runnerFor(f), source = f.api.sources().sources[0];
     // The page joins the same channel first, so it would see broadcast and retained results alike.
     const page = new WebSocket(f.channelUrl); page.binaryType = 'arraybuffer'; const seen: Uint8Array[] = [];
@@ -326,7 +330,7 @@ test('an app page on the host channel sees no Pause results and cannot apply an 
 test('a retired source still commands the current document: before the first command and after a navigation', { skip }, async t => {
   const f = await launch(t);
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    await ready(f);
     const runner = runnerFor(f); f.producer.close('invalid-input'); await sleep(300);
     assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false); assert.equal(runner.state().paused, true);
     // Navigation while paused: the new document's hook starts paused; the runner learns it from the host, not observation.
@@ -349,7 +353,7 @@ for (const [name, change] of urlChanges) {
   test(`paused, then ${name}: Resume still applies to the same document`, { skip }, async t => {
     const f = await launch(t, page);
     try {
-      await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+      await ready(f);
       const runner = runnerFor(f);
       assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false);
       await changeUrl(f);
@@ -362,7 +366,7 @@ for (const [name, change] of urlChanges) {
   test(`not paused, then ${name}: Pause and Resume apply, and a later navigation still replaces the document`, { skip }, async t => {
     const f = await launch(t, page);
     try {
-      await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+      await ready(f);
       const runner = runnerFor(f);
       await changeUrl(f); assert.equal(await f.running(), true);
       assert.equal(await outcome(runner.setPaused(true)), 'resolved'); assert.equal(await f.running(), false); assert.equal(runner.state().paused, true);
@@ -378,7 +382,7 @@ for (const [name, change] of urlChanges) {
 test('an immediate opposite edge after a confirmed one is accepted, repeatedly', { skip }, async t => {
   const f = await launch(t);
   try {
-    await wait(() => f.loaded > 0 && f.channelUrl && f.api.sources().sources[0]?.available, 'No source: ' + f.output);
+    await ready(f);
     const runner = runnerFor(f), results: string[] = [];
     for (let i = 0; i < 5; i++) { results.push(await outcome(runner.setPaused(true))); results.push(await outcome(runner.setPaused(false))); }
     assert.deepEqual(results, Array(10).fill('resolved'));
@@ -389,7 +393,7 @@ for (const route of ['replay-press', 'replay-press-devtools'])
   test(`replay and observation in one document (${route}): replayed presses count, so a capture-loss cancel still never precedes its down`, { skip }, async t => {
     const f = await launch(t), { api, send } = f;
     try {
-      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+      await ready(f);
       const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
       send(route); const replayed = await readUntil(handle, 'replayed release', s => s.some(e => e.kind === 'publication' && (e as any).data.type === 'up'), () => f.output);
       assert.deepEqual(kinds(replayed).filter(k => k === 'down' || k === 'up'), ['down', 'up'], 'Replayed trusted presses are published as delivered input');
@@ -418,7 +422,7 @@ for (const [name, html] of [
   test(`a down delivered after the capture-loss deadline over ${name} faults the source, never following its cancel`, { skip }, async t => {
     const f = await launch(t, html), { api, send } = f;
     try {
-      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output); await new Promise(r => setTimeout(r, 300));
+      await ready(f);
       const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
       // A delivered press with a capture loss: the cancel follows its down, as over any element of this document.
       send('capture-lost'); const first = kinds(await readUntil(handle, 'cancel', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output));
@@ -434,7 +438,7 @@ for (const [name, html] of [
 test('a capture loss after a press inside a genuine child frame faults the source instead of publishing a cancel', { skip }, async t => {
   const f = await launch(t, `<iframe name="fixture-child" src="child.html" style="${fill}"></iframe>`), { api, send } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output); await new Promise(r => setTimeout(r, 300));
+    await ready(f);
     const handle = api.observe(api.sources().sources[0]); const kinds = (s: (Seen | DeliveredEvent)[]) => s.map(e => e.kind === 'publication' ? (e as any).data.type : 'terminal:' + (e as any).reason);
     send('capture-lost'); const seen = kinds(await readUntil(handle, 'capture-order fault', s => s.some(e => e.kind === 'terminal' || e.kind === 'publication' && (e as any).data.type === 'cancel'), () => f.output));
     assert.ok(!seen.includes('down'), 'The press went to the child frame: ' + JSON.stringify(seen));
@@ -444,7 +448,7 @@ test('a capture loss after a press inside a genuine child frame faults the sourc
 test('a native composition start arriving after its DOM start: a stale end plus a forged end cannot settle the composition', { skip }, async t => {
   const f = await launch(t), { api, send } = f;
   try {
-    await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+    await ready(f);
     const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
     // One whole composition, so the latest native composition has ended; then a stale native cancel lingers.
     send('ime'); await readUntil(handle, 'first commit', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit'), () => f.output);
@@ -468,7 +472,7 @@ for (const orphan of [true, false])
   test(`a late native start after ${orphan ? 'an orphan native composition' : 'a refocus (control)'}: a stale end plus a forged end cannot settle the composition`, { skip }, async t => {
     const f = await launch(t, blurring), { api, send } = f;
     try {
-      await wait(() => f.loaded > 0 && api.sources().sources[0]?.available && api.sources().sources[0], 'No real source registered: ' + f.output);
+      await ready(f);
       const handle = api.observe(api.sources().sources[0]), texts = (seen: Seen[]) => seen.filter(e => e.kind === 'publication' && e.data.type === 'text');
       send('ime'); await readUntil(handle, 'first commit', seen => seen.some(e => e.kind === 'publication' && e.data.type === 'text' && e.data.phase === 'commit'), () => f.output);
       send('block'); await wait(() => f.output.includes('fixture:blocked'), 'Not blocked'); await new Promise(r => setTimeout(r, 100));
