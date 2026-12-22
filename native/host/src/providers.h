@@ -85,6 +85,9 @@ bool createDisplay(const std::string& name, plugins::Catalog& catalog, const std
 bool createPlatform(const std::string& name, plugins::Catalog& catalog, const std::string& configJson, Sink* sink, Platform* out,
                     std::string* error);
 
+// ABI 1.4: the input's table carries page_frame_done and sets it. A 1.3 plugin's shorter table never has it.
+bool hasPageFrameDone(const Input& input);
+
 // Starts the input. A failure never stops the app: the sink gets a FAILED status with the
 // provider's message, and false is returned (the app runs without hands).
 bool startInput(Input& input, Sink& sink);

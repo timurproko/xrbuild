@@ -964,6 +964,12 @@ int main() {
       inputs.push_back(std::move(provider));
       providers::startInput(*inputs.back(), *inputSinks.back());
     }
+    // Only inputs that ask for the page frame signal cost the host a GPU query.
+    if (std::any_of(inputs.begin(), inputs.end(), [](const auto& in) { return providers::hasPageFrameDone(*in); }))
+      presenter.setPageFrameDone([&inputs](const XrbPageFrameDoneV1& event) {
+        for (auto& in : inputs)
+          if (providers::hasPageFrameDone(*in)) in->api->page_frame_done(in->self, &event);
+      });
 
     // ---- platform: the station runtime announces the app; stop/exit from the station ends it
     // cleanly (back to 2D). Without a station (local runs) the app simply runs standalone.
@@ -1022,6 +1028,7 @@ int main() {
       }
       presenter.pumpMessages();
       CefDoMessageLoopWork();
+      presenter.pollPageFrames();
       prerequisiteDialog.pump();
       // CreateBrowser is asynchronous. Do not consume the optional prompt until
       // the owning application browser exists; providers keep running meanwhile.
@@ -1225,6 +1232,7 @@ int main() {
         presenter.presentBlack();
       }
     }
+    presenter.setPageFrameDone(nullptr);  // no page_frame_done after stop()
     for (auto& input : inputs) if (*input) input->api->stop(input->self);  // releases every input device
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);

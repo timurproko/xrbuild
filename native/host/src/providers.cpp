@@ -74,6 +74,12 @@ int32_t XRB_CALL Bridge::debugWatched(void* ctx, const char* topic) {
 }
 
 template <class Api>
+static constexpr size_t requiredApiSize() {
+  if constexpr (std::is_same_v<Api, XrbInputApi>) return offsetof(XrbInputApi, page_frame_done);  // ABI 1.4 added it
+  else return sizeof(Api);
+}
+
+template <class Api>
 static bool create(int role, const std::string& name, plugins::Catalog& catalog, const std::string& configJson, Sink* sink,
                    Handle<Api>* out, std::string* error) {
   out->reset();
@@ -109,11 +115,12 @@ static bool create(int role, const std::string& name, plugins::Catalog& catalog,
     out->bridge.reset();
     return false;
   }
-  if (api->size < sizeof(Api) || !api->destroy) {
+  // A table written before an appended member (an older minor ABI) is shorter than this host's struct and still valid.
+  if (api->size < requiredApiSize<Api>() || !api->destroy) {
     *error = std::string(plugins::roleName(role)) + " provider " + name + " has an incomplete function table";
     // A truncated table cannot safely expose its destroy field. The rejected plugin is trusted code,
     // not a memory sandbox; a session process contains its allocation until process exit.
-    if (api->size >= sizeof(Api) && api->destroy) api->destroy(self);
+    if (api->size >= requiredApiSize<Api>() && api->destroy) api->destroy(self);
     out->bridge.reset();
     return false;
   }
@@ -139,6 +146,11 @@ bool createDisplay(const std::string& name, plugins::Catalog& catalog, const std
 bool createPlatform(const std::string& name, plugins::Catalog& catalog, const std::string& configJson, Sink* sink, Platform* out,
                     std::string* error) {
   return create(XRB_ROLE_PLATFORM, name, catalog, configJson, sink, out, error);
+}
+
+bool hasPageFrameDone(const Input& input) {
+  return input && input.api->size >= offsetof(XrbInputApi, page_frame_done) + sizeof(input.api->page_frame_done) &&
+         input.api->page_frame_done != nullptr;
 }
 
 bool startInput(Input& input, Sink& sink) {
