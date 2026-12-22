@@ -14,7 +14,7 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
   assert.fail(reason);
 }
 
-async function activationFixture(t: TestContext) {
+async function activationFixture(t: TestContext, { coreAdvances = true } = {}) {
   let close = async () => {};
   onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
@@ -56,7 +56,7 @@ async function activationFixture(t: TestContext) {
   const url = original.url;
   const request = async (route: string, body?: object) => fetch(new URL(route, url), body ? { method: 'POST', headers: {
     origin: new URL(url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  await f.core.publish();
+  if (coreAdvances) await f.core.publish();
   git(f.workspace.checkout, 'commit', '--allow-empty', '-qm', 'unpublished');
   const start = async (run?: number) => {
     // Admit the session between Update finishing and activation, preserving the existing build/run exclusion.
@@ -317,6 +317,46 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
       /switch safely to main tracking origin\/main, then retry Update/);
     assert.equal(f.oldRestarts(), 1);
     assert.deepEqual(f.stopped, mode === 'app run' ? [77] : []);
+    assert.deepEqual(workspace(), before);
+  });
+});
+
+// Reported defect: with nothing new to apply and the workspace kept on its branch, every Update opened "Update needs
+// attention", and its Retry ran the same Update into the same dialog again until the page was reloaded.
+test('Updating again with the workspace kept on its branch never opens the attention dialog or offers Retry', options, async t => {
+  const f = await activationFixture(t, { coreAdvances: false }), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/local-settings');
+  await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
+  const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+  const before = workspace();
+  const progress = `document.querySelector('[data-xrb-rebuild-dialog][open]')`;
+  const updateEnd = () => new Promise<{ state: string; result: { state: string } }>(resolve => {
+    const ended = (job: { kind: string; state: string; result?: unknown }) => {
+      if (job.kind !== 'update') return;
+      f.original.panel.jobs.off('end', ended);
+      resolve(job as never);
+    };
+    f.original.panel.jobs.on('end', ended);
+  });
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await evaluate(`window.errorDialogs = 0;
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) window.errorDialogs++; })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    for (const round of [1, 2, 3]) {
+      const updated = updateEnd();
+      await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+      const job = await updated;
+      assert.equal(job.state, 'done', `Update ${round} succeeded`);
+      assert.equal(job.result.state, 'up-to-date');
+      await until(() => evaluate(`!!${progress}?.querySelector('[data-xrb-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
+      assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
+      await until(() => evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), `Update ${round} leaves the notice`);
+      await evaluate(`${progress}.querySelector('[data-xrb-rebuild-close]').click()`);
+      await until(() => evaluate(`!${progress}`), `Update ${round} closes`);
+    }
+    assert.equal(await evaluate('window.errorDialogs'), 0, 'no attention dialog opened');
+    assert.equal(f.oldRestarts(), 0, 'nothing changed, so nothing restarts');
     assert.deepEqual(workspace(), before);
   });
 });

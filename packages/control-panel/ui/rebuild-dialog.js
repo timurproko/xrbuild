@@ -112,14 +112,32 @@ const KEPT_REASONS = {
   'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
 };
 
-/** A failed Update's visible summary and complete diagnostic block. Never reconstruct paths from the short title/log tail. */
-export function updateFailureNotice(job, error = '') {
-  const result = job?.result, repos = result?.repositories ?? [];
-  const conflict = repos.find(repo => repo.blockingFiles?.length), refused = repos.find(repo => repo.state === 'failed' && !repo.recoveryBlock);
+function updateProblems(result) {
+  const repos = result?.repositories ?? [];
   // A workspace kept on its branch defers its plugin build by design; only an older panel fails an Update for it alone.
   const kept = repos.find(repo => repo.state === 'failed' && repo.recoveryBlock);
-  const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)
-    && !(kept && step.id === 'workspace-build' && step.state === 'deferred')) ?? [];
+  return {
+    kept,
+    conflict: repos.find(repo => repo.blockingFiles?.length),
+    refused: repos.find(repo => repo.state === 'failed' && !repo.recoveryBlock),
+    pending: result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)
+      && !(kept && step.id === 'workspace-build' && step.state === 'deferred')) ?? [],
+  };
+}
+
+/**
+ * Whether Retry can help a failed Update. Retry runs the same Update again, which keeps the workspace on its branch
+ * again: offered for that alone, every press would reopen this same dialog.
+ */
+export function updateRetryHelps(job, error = '') {
+  const { kept, conflict, refused, pending } = updateProblems(job?.result);
+  return !!error || !kept || !!conflict || !!refused || pending.length > 0;
+}
+
+/** A failed Update's visible summary and complete diagnostic block. Never reconstruct paths from the short title/log tail. */
+export function updateFailureNotice(job, error = '') {
+  const result = job?.result;
+  const { kept, conflict, refused, pending } = updateProblems(result);
   const where = refused ? repoLabel(refused).toLowerCase().replace('/', ' and ') : '';
   const summary = {
     fetch: `Could not fetch the ${where}. Check remote access, then retry.`,
@@ -325,7 +343,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
         const wasOpen = dialog.open;
         this.close({ restart: false });
-        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry, retryProgress: dialog,
+        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: updateRetryHelps(job, error) ? recovery.retry : undefined, retryProgress: dialog,
           retryProgressOwner: () => owner, restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
         return { ...presentation, sharedError: true };
       }
