@@ -506,9 +506,9 @@ test('overlay keeps sparse Camera widgets to one block and widened widgets to tw
 });
 
 // Intent, as requested: switching presets in the app fades the old cards out and the new ones in under the same toolbar, the
-// shortcut fades the whole overlay in and out, and Opacity fades the cards, the Camera image area among them, while the
-// toolbar stays solid; with reduced motion each is a cut.
-test('in-app preset switches and the shortcut fade the overlay, Opacity fades the cards but not the toolbar and whitens their text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+// shortcut fades the whole overlay in and out, and Opacity fades the toolbar like the cards, the Camera image area among
+// them, while the toolbar's dropdowns and number field stay solid; with reduced motion each is a cut.
+test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar but not its dropdowns and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
   const server=await fixture(t);
   const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
   const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
@@ -535,12 +535,15 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades th
     await evaluate(`Promise.all(__shadow().getAnimations().map(animation=>animation.finished))`);
     await evaluate(`{const r=__shadow().querySelector('input[type=range]');r.value='.32';r.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const surfaces=await evaluate(`[getComputedStyle(__shadow().querySelector('[role=toolbar]')).backgroundColor,getComputedStyle(__shadow().querySelector('.app-debug-card')).backgroundColor]`);
-    assert.deepEqual(surfaces,['rgb(22, 28, 37)','rgba(22, 28, 37, 0.32)'],'Opacity sets the cards\' background and leaves the toolbar\'s solid');
+    assert.deepEqual(surfaces,['rgba(22, 28, 37, 0.32)','rgba(22, 28, 37, 0.32)'],'Opacity sets the toolbar\'s background as it sets the cards\'');
+    // The overlay's field surface token is #1d2531.
+    const fields=await evaluate(`[...new Set(Array.from(__shadow().querySelectorAll('[role=toolbar] .app-select-button, [aria-label="Overlay opacity percent"]'),field=>getComputedStyle(field).backgroundColor))]`);
+    assert.deepEqual(fields,['rgb(29, 37, 49)'],'the dropdowns and the number field keep their solid background');
     const toolbar=await evaluate(`globalThis.__toolbar=__shadow().querySelector('[role=toolbar]');__shadow().querySelector('[aria-label="Overlay preset"]').click();new Promise(resolve=>setTimeout(resolve,50)).then(()=>{__shadow().querySelector('[role=option][data-value="system"]').click();return __moves();})`);
     assert.deepEqual(toolbar,[{target:'FPS',from:null,to:'0'},{target:'Renderer',from:null,to:'0'},{target:'Session',from:null,to:'0'}],'choosing System fades the Performance cards out');
     const switched=await evaluate(`new Promise(resolve=>{const wait=()=>__shadow().querySelector('.app-debug-card-title')?.textContent==='System'?resolve(__moves()):requestAnimationFrame(wait);wait();})`);
     assert.deepEqual(switched,[{target:'System',from:'0',to:'1'}],'then fades the System card in');
-    assert.deepEqual(await evaluate(`[__toolbar===__shadow().querySelector('[role=toolbar]'),__shadow().querySelector('[aria-label="Overlay preset"] span').textContent,getComputedStyle(__toolbar).backgroundColor]`),[true,'System','rgb(22, 28, 37)'],'the toolbar stays, solid, through the switch');
+    assert.deepEqual(await evaluate(`[__toolbar===__shadow().querySelector('[role=toolbar]'),__shadow().querySelector('[aria-label="Overlay preset"] span').textContent,getComputedStyle(__toolbar).backgroundColor]`),[true,'System','rgba(22, 28, 37, 0.32)'],'the toolbar and its Opacity stay through the switch');
     // Intent, as requested: at Opacity 0 every text the overlay draws is white, so it reads over the scene without a grey
     // label beside a lighter value. The stylesheet's label grey is #97a2b3 and its text #e3e8ef; at 25% they are halfway to white.
     const textColors=(opacity:string)=>evaluate(`(()=>{const r=__shadow().querySelector('input[type=range]');r.value='${opacity}';r.dispatchEvent(new Event('input',{bubbles:true}));

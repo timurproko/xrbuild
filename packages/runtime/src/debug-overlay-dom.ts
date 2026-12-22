@@ -36,7 +36,7 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
 .app-debug-overlay .app-debug-image-empty{color:var(--image-muted)}
 .app-debug-overlay-controls,.app-debug-overlay-controls *{pointer-events:auto!important;user-select:auto}
 .app-debug-overlay-controls[data-mirror],.app-debug-overlay-controls[data-mirror] *{pointer-events:none!important}
-.app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
+.app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--overlay-border);border-radius:8px;background:var(--overlay-surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
 .app-debug-overlay-controls label{display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--muted)}
 .app-debug-overlay-controls .app-control-field>span{color:var(--muted)}
 .app-debug-overlay-controls input[type=range]{width:120px}

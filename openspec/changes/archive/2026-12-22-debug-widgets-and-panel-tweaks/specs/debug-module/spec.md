@@ -1,10 +1,3 @@
-## REMOVED Requirements
-
-### Requirement: Overlay Opacity covers the toolbar and keeps text readable
-
-**Reason**: Opacity no longer fades the toolbar; the toolbar stays solid while the widgets fade.
-**Migration**: The widgets' Opacity and readable text are now under Overlay Opacity covers the widgets and keeps text readable.
-
 ## MODIFIED Requirements
 
 ### Requirement: Core publishes frame, session and camera topics
@@ -63,15 +56,13 @@ Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL
 - **WHEN** the FPS widget shows its average, 1% low, frame time, render time and hand latency
 - **THEN** each reading is its own row with its label on the left and its value on the right, and labels and values use the Session widget's row text size
 
-## ADDED Requirements
+### Requirement: Overlay Opacity covers the toolbar and keeps text readable
 
-### Requirement: Overlay Opacity covers the widgets and keeps text readable
+The overlay's Opacity SHALL set the background and outline of the toolbar and the widget cards, and a Camera widget's image area with no stream, while the toolbar's dropdowns and number field keep their solid background. Below 50 percent the overlay's text and label colors SHALL move toward white as Opacity falls, reaching white and fully shown at 0, so text stays readable over the scene. Values colored by their state, such as a good, warning or bad frame rate, SHALL keep their color.
 
-The overlay's Opacity SHALL set the widget cards' background and outline, including a Camera widget's image area with no stream, and SHALL leave the toolbar solid. Below 50 percent the overlay's text and label colors SHALL move toward white as Opacity falls, reaching white and fully shown at 0, so text stays readable over the scene. Values colored by their state, such as a good, warning or bad frame rate, SHALL keep their color.
-
-#### Scenario: Widgets follow Opacity and the toolbar stays solid
+#### Scenario: Toolbar follows Opacity
 - **WHEN** a person sets the running overlay's Opacity to 32 percent
-- **THEN** the cards' background and a Camera widget's empty image area are as translucent as that, and the toolbar's background stays solid
+- **THEN** the toolbar's background, the cards' background and a Camera widget's empty image area are as translucent as that, and the toolbar's dropdowns and number field stay solid
 
 #### Scenario: Opacity 0
 - **WHEN** a person sets the running overlay's Opacity to 0

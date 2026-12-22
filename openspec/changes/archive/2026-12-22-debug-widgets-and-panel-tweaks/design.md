@@ -6,13 +6,13 @@ The header badges on Apps and Hands read their idle text from `IDLE_RATE` in `he
 
 ## Goals / Non-Goals
 
-**Goals:** Keep the toolbar solid while widgets follow Opacity. Leave no widget text grey or dimmed at Opacity 0. Lay out the FPS readings like the Session widget's rows. Show -- for every missing number. Draw the Custom dot the same on every page. Put Reloading... where the maintenance item it replaces was. Spell a selected backend on the Hands chip as its option does.
+**Goals:** Let a Camera widget's empty image area follow Opacity like the toolbar and the cards. Leave no widget text grey or dimmed at Opacity 0. Lay out the FPS readings like the Session widget's rows. Show -- for every missing number. Draw the Custom dot the same on every page. Put Reloading... where the maintenance item it replaces was. Spell a selected backend on the Hands chip as its option does.
 
 **Non-goals:** Change the overlay's text whitening above 0 or for the toolbar's text. Change state colors. Change the Debug page's own widget colors at full Opacity.
 
 ## Decisions
 
-- **The toolbar goes back to the panel's solid surface and line tokens.** Only cards read `--overlay-surface` and `--overlay-border`.
+- **The toolbar keeps reading `--overlay-surface` and `--overlay-border` like the cards,** so it fades with them, while its dropdowns and number field keep the solid field surface they draw.
 - **The Camera image area takes `--overlay-image`,** the library's image black at the overlay's Opacity, and its label and note colors take `--image-fg` and `--image-muted`, whitened like `--fg` and `--muted`. Outside the overlay the library's own colors stay.
 - **A waiting widget's dim follows the whitening.** Dimmed white text over the scene reads as grey, so the overlay sets `--app-debug-dim` from 0.45 at half Opacity up to 1 at 0. The library falls back to 0.45 where the variable is unset, so the Debug page is unchanged.
 - **FPS readings reuse the Session widget's record list** (`dl.app-debug-record`), so their size and alignment follow Session's by construction. The group labels drop their smaller size and extra fade.
