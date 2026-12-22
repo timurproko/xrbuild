@@ -30,9 +30,12 @@ test('General keeps half columns and a following switches line; busy ends at wri
     const inert = { topFields: [], generalFirst: 'general', display: true, legacy: [], presets: 1, inHeader: true };
     assert.deepEqual(await structure(), inert, 'Run: inert structure');
     const desktop = await evaluate(`document.querySelector('#component-settings [name="display"]').closest('.dropdown').getBoundingClientRect().width`);
-    await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-    await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')`);
-    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>v.platform==='headset')`); await sleep(200);
+    // The Headset fields show while the platform is still being saved, and an edit made then waits for that save before it shows.
+    // So the edits below wait for the page's own read of its Run settings after the platform write. run-settings-shown fires only
+    // when the page's saved view changes; listening from the click on, its first one is that read's answer, however late the
+    // panel sends it. Polling the panel from the page instead would queue that read behind the poll in Chrome's cache.
+    await evaluate(`window.__headsetViewRead=false;document.addEventListener('run-settings-shown',e=>{if(e.detail.id==='launcher')window.__headsetViewRead=true;});document.querySelector('[data-choice="webxr:headset"]').click()`);
+    await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')&&window.__headsetViewRead`);
     assert.deepEqual(await structure(), { ...inert, display: false }, 'Headset: inert structure');
     const geometry = () => evaluate(`(()=>{const root=document.querySelector('#component-settings'),input=root.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),model=root.querySelector('[name="headsetControllerModels"]')?.closest('.dropdown').getBoundingClientRect(),ray=root.querySelector('[data-headset-input="handRay"]')?.closest('.xrb-field-label').getBoundingClientRect(),grid=root.querySelector('.runtime-settings').getBoundingClientRect();return {width:input.width,x:input.left-grid.left,model:!!model,modelWidth:model?.width,ray:!!ray,rayX:ray?ray.left-input.left:null,rayTop:ray?.top,inputBottom:input.bottom,rayWidth:ray?.width};})()`);
     let rayTop: number | null = null;
