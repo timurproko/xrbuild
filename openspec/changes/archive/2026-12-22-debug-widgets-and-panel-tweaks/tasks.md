@@ -19,7 +19,11 @@
 
 - [x] 5.1 Center the status bar's reload spinner on the maintenance item's dot and start its label where the item's did.
 
-## 6. Tests and documents
+## 6. Hands chip spelling
 
-- [x] 6.1 Cover the solid toolbar, the Camera image area, white text at 0, the FPS rows, the Custom dot and the Reloading place in browser tests.
-- [x] 6.2 Update the Debug, Hands and design system guides.
+- [x] 6.1 Before a run, show a selected value on the Hands chip in its option label's spelling when they differ only in case.
+
+## 7. Tests and documents
+
+- [x] 7.1 Cover the solid toolbar, the Camera image area, white text at 0, the FPS rows, the Custom dot and the Reloading place in browser tests, and the Hands chip through the panel's plugins answer.
+- [x] 7.2 Update the Debug, Hands and design system guides.
