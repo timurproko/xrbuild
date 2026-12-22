@@ -129,8 +129,8 @@ test('a stored rendering choice is validated, carried as launch parameters and s
 
 test('Quality supplies defaults, while explicit Off and 100% survive every settings boundary', () => {
   const high = resolveRendering({ quality: 'high' });
-  assert.deepEqual(high.qualityProfile, { shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1.25, ambientOcclusion: 'full' });
-  assert.equal(high.renderScale, 1.25);
+  assert.deepEqual(high.qualityProfile, { shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'full', eyeWidth: 'full' });
+  assert.equal(high.renderScale, 1);
   assert.equal(high.ambientOcclusion, 'full');
   assert.equal(resolveRendering({ quality: 'low' }).qualityProfile?.bloomAllowed, false);
   assert.equal(resolveRendering({ quality: 'invalid' }, { quality: 'medium' }).ambientOcclusion, 'half');
@@ -262,7 +262,7 @@ test('the runtime reports the run settings and applies the render scale; an expl
     const preset = createApp(renderer(), { runtime: { pointer: false, resolutionScale: 0.8, rendering: { passes: false } }, autoStart: false });
     const updates: Array<[number, string]> = [];
     preset.runtime.onRenderingChange(s => updates.push([s.renderScale, s.ambientOcclusion]));
-    assert.equal(preset.runtime.rendering.renderScale, 1.25);
+    assert.equal(preset.runtime.rendering.renderScale, 1);
     preset.runtime.setRendering({ quality: 'medium', ambientOcclusion: undefined });
     preset.runtime.setRendering({ renderScale: 1, ambientOcclusion: 'off' });
     preset.runtime.setRendering({ quality: 'low' });
@@ -328,7 +328,9 @@ test('Eye width validates, travels as a launch parameter and is stamped into bui
   assert.match(renderingDocument('<html><head></head></html>', choice), /__APP_RENDERING__=\{"eyeWidth":"panel"\}/);
   assert.deepEqual(patchRendering({ eyeWidth: 'panel' }, { eyeWidth: null }), {});
   assert.equal(resolveRendering().eyeWidth, 'full', 'Full is the default');
-  assert.equal(resolveRendering({ quality: 'low' }).eyeWidth, 'full', 'a preset leaves Eye width alone');
+  assert.equal(resolveRendering({ quality: 'low' }).eyeWidth, 'panel', 'Low draws Panel width');
+  assert.equal(resolveRendering({ quality: 'high' }).eyeWidth, 'full');
+  assert.equal(resolveRendering({ quality: 'low' }, { eyeWidth: 'full' }).eyeWidth, 'full', 'an explicit Eye width beats the preset');
   assert.equal(resolveRendering({ eyeWidth: 'panel' }).eyeWidth, 'panel');
 });
 

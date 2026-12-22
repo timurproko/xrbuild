@@ -1,0 +1,6 @@
+{
+  "name": "@xr-build/pc-checks", "version": "0.0.0", "private": true, "type": "module",
+  "description": "One script for checks on the PC with the 3D display, hand tracker and cameras; see docs/pc-checks.md",
+  "scripts": { "test": "node ../test-runner/run.mjs --" },
+  "devDependencies": { "@xr-build/test-runner": "workspace:*" }
+}

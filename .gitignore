@@ -34,3 +34,5 @@ cuda_log.txt
 # test project outputs (hand recordings)
 tests/*/out/
 native/**/build.old/
+# PC check logs, hand timeline exports and camera recordings, written beside tools/pc-checks/pc-checks.cmd
+/tools/pc-checks/pc-check-*
