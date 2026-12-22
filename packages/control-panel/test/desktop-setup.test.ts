@@ -267,9 +267,9 @@ const injectSetupNetworkFaults = async (evaluate: (expression: string) => Promis
 for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interrupted job reads without repeating installation or retaining a false failure`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
     await injectSetupNetworkFaults(evaluate);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`window.__setupNetwork.dropJobs=${droppedReads};document.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && !!document.querySelector('[data-desktop-step="native-deps"] .state.ok') && document.querySelector('[data-desktop-error]').hidden`);
@@ -287,9 +287,9 @@ for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interr
 test('browser bounds persistent read retries and explains unknown status without claiming installation failed', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
     await injectSetupNetworkFaults(evaluate);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`window.__setupNetwork.dropJobs=Infinity;document.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && document.querySelector('[data-desktop-error]').textContent.includes('Connection lost.')`);
@@ -310,9 +310,9 @@ test('browser bounds persistent read retries and explains unknown status without
 test('browser never repeats an installation POST after its accepted response is lost', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
     await injectSetupNetworkFaults(evaluate);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`window.__setupNetwork.losePostResponse=true;document.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && document.querySelector('[data-desktop-error]').textContent.includes('Setup may have started')`);
@@ -374,8 +374,8 @@ test('browser grouped build tools provide one direct-install button without a pa
   let calls = 0;
   f.setup.deps.installToolchain = async ctx => { calls++; ctx.line('synthetic signed bootstrapper'); f.setTools({cmake:'checked',compiler:'checked',sdk:'checked',manager:null,directInstaller:true}); return 0; };
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`document.querySelectorAll('[data-desktop-group="toolchain"] [data-desktop-install]').length`), 1);
     assert.equal(await evaluate(`document.querySelectorAll('.xrb-setup-checks [data-desktop-install]').length`), 0);
@@ -453,7 +453,7 @@ test('browser restart keeps required badges without a redundant red restart noti
 test('browser Refresh stays disabled as Checking... through competing renders and restores after success or failure', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
   const f=await serverFixture(t);
   await withBrowser(async({navigate,evaluate})=>{
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
     await evaluate(`window.__refresh={armed:false,count:0,fail:false};const originalRefreshFetch=window.fetch.bind(window);let initialJobs=true;
       window.fetch=async(input,options)=>{
         const route=new URL(input,location.href).pathname;
@@ -464,7 +464,7 @@ test('browser Refresh stays disabled as Checking... through competing renders an
         }
         return originalRefreshFetch(input,options);
       }`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!window.__refresh.releaseJobs&&!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`window.__refresh.armed=true;document.querySelector('[data-desktop-refresh]').click()`);
     await until(evaluate, `window.__refresh.count===1`);
@@ -556,8 +556,8 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
 test('browser setup failure retains output and retry guidance without automatic retries', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await serverFixture(t); f.state.code = 5;
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && document.querySelector('[data-desktop-error]').textContent.includes('code 5')`);
@@ -570,8 +570,8 @@ test('browser setup failure retains output and retry guidance without automatic 
     await evaluate(`document.querySelector('[data-desktop-refresh]').click()`);
     await sleep(100); assert.equal(f.state.calls, 1);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-build]').disabled`), true);
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]')?.open && document.querySelector('[data-desktop-error]').textContent.includes('code 5')`);
     assert.equal(f.state.calls, 1);
   });
@@ -581,15 +581,15 @@ test('reload leaves installation running and explicit Rebuild resumes its existi
   const f = await serverFixture(t); f.state.libraries = true;
   let release!: () => void; f.state.gate = new Promise<void>(resolve => { release = resolve; });
   await withBrowser(async ({navigate,evaluate}) => {
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
-    const open = () => evaluate(`document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
+    const open = () => evaluate(`${neededRebuild}.click()`);
     await open(); await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
     await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
     // The progress dialog can open before the server enters the installer stub.
     await f.waitForInstaller(t.signal);
     assert.equal(f.state.calls, 1);
-    await navigate(f.server.url, `!!document.querySelector('#panel-menu-button')`);
+    await navigate(f.server.url, `!!${neededRebuild}`);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
     await open(); await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
     assert.equal(f.state.calls, 1); release();
