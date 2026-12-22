@@ -8,7 +8,7 @@ import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, 
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
-import { compactUpdateResult } from './update-result.ts';
+import { compactUpdateResult, keptOnBranch, unfinishedSteps } from './update-result.ts';
 import type { RemoteTip } from './remote-updates.ts';
 
 export interface GitResult { code: number; output: string }
@@ -748,7 +748,8 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
   if (!pendingActivation && !workspaceRepo?.pending && steps.some(step => step.id === 'workspace-build' && ['unchanged', 'completed'].includes(step.state)))
     for (const receipt of retries) await removeActivation(receipt);
   const componentsPending = steps.some(step => step.id === 'components' && ['failed', 'deferred'].includes(step.state));
-  const buildError = steps.filter(step => ['failed', 'deferred'].includes(step.state))
+  const followUp = steps.filter(step => ['failed', 'deferred'].includes(step.state));
+  const buildError = unfinishedSteps(repositories, steps)
     .map(step => `${step.label}: ${step.state} — ${redactRemote(step.reason ?? 'retry Update')}`).join('; ') || null;
   const restartKey = async (dir: string) => JSON.stringify([activation?.instanceId ?? null, await canonicalPath(dir)]);
   for (const repo of repositories) {
@@ -763,7 +764,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
   if (retries.length && loadedCore && core?.to && core.state !== 'failed' && loadedCore !== core.to)
     restartNeeded.add(await restartKey(core.dir));
   const restartRequired = (await Promise.all(targets.map(target => restartKey(target.dir)))).some(key => restartNeeded.has(key));
-  const failed = !!buildError || repositories.some(repo => repo.state === 'failed');
+  const failed = !!buildError || repositories.some(repo => repo.state === 'failed' && !keptOnBranch(repo));
   const activationLine = restartRequired
     ? activation && !failed ? 'Restart required: the panel will restart when idle.'
       : 'Restart required: restart the panel to load the updated code; Update did not restart the panel.'
@@ -776,7 +777,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       ? `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
   });
   const setupSummary = `Core dependencies: ${coreDependencies}.`;
-  const buildSummary = buildError ? `Follow-up: ${steps.map(step => `${step.label} ${step.state}`).join('; ')}.`
+  const buildSummary = followUp.length ? `Follow-up: ${steps.map(step => `${step.label} ${step.state}`).join('; ')}.`
     : `Rebuilt: ${rebuilt.length ? rebuilt.join(', ') : 'nothing'}.`;
   const presentation = compactUpdateResult(repositories, steps, restartRequired);
   const result: UpdateResult = { state: failed ? 'failed' : pendingActivation ? 'pending-activation' : repositories.some(repo => repo.state === 'updated') ? 'updated' : 'up-to-date',

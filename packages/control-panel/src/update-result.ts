@@ -8,9 +8,21 @@ const oneLine = (text: string, max = 220) => {
 };
 export const updateRepoLabel = (repo: RepoOutcome) => repo.roles.map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 
+/** A workspace Update left on its branch to keep uncommitted work or unmerged commits: a notice, not a failed Update. */
+export const keptOnBranch = (repo: RepoOutcome) => repo.state === 'failed' && !!repo.recoveryBlock;
+
+/**
+ * Follow-up that failed or was deferred, apart from the workspace plugin build a kept workspace defers: that workspace
+ * is still on its own branch, so its plugins wait for a later Update instead of failing this one.
+ */
+export function unfinishedSteps(repositories: RepoOutcome[], steps: FollowupStep[]) {
+  const kept = repositories.some(keptOnBranch);
+  return steps.filter(step => step.state === 'failed' || step.state === 'deferred' && !(kept && step.id === 'workspace-build'));
+}
+
 export function compactUpdateResult(repositories: RepoOutcome[], steps: FollowupStep[], restartRequired: boolean) {
-  const refused = repositories.filter(repo => repo.state === 'failed');
-  const pending = steps.filter(step => step.state === 'failed' || step.state === 'deferred');
+  const refused = repositories.filter(repo => repo.state === 'failed' && !keptOnBranch(repo));
+  const pending = unfinishedSteps(repositories, steps);
   const changed = repositories.some(repo => repo.state === 'updated');
   let title = restartRequired ? 'Updated, restart needed' : changed ? 'Updated' : 'Already up to date';
   if (refused.length) {

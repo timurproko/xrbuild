@@ -14,7 +14,7 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
   assert.fail(reason);
 }
 
-async function activationFixture(t: TestContext) {
+async function activationFixture(t: TestContext, { coreAdvances = true } = {}) {
   let close = async () => {};
   onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
@@ -23,7 +23,8 @@ async function activationFixture(t: TestContext) {
   const make = () => {
     const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
     server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
-    server.panel.desktopSetup = { isBusy: async () => false } as never;
+    // The page's Update reads the desktop setup checklist first; a ready one lets it start.
+    server.panel.desktopSetup = { isBusy: async () => false, check: async () => ({ canBuild: true }) } as never;
     server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
       rebuild: async (_pluginsOnly, _ctx, scope) => { builds.push(scope!); return []; } };
     server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
@@ -55,7 +56,7 @@ async function activationFixture(t: TestContext) {
   const url = original.url;
   const request = async (route: string, body?: object) => fetch(new URL(route, url), body ? { method: 'POST', headers: {
     origin: new URL(url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  await f.core.publish();
+  if (coreAdvances) await f.core.publish();
   git(f.workspace.checkout, 'commit', '--allow-empty', '-qm', 'unpublished');
   const start = async (run?: number) => {
     // Admit the session between Update finishing and activation, preserving the existing build/run exclusion.
@@ -68,7 +69,7 @@ async function activationFixture(t: TestContext) {
     assert.equal((end.result as { state: string }).state, 'pending-activation');
     return f.calls.filter(call => call.args[0] === 'fetch').length;
   };
-  return { ...f, url, original, builds, posts, stopped, request, replace, start, oldRestarts: () => oldRestarts,
+  return { ...f, url, original, builds, posts, stopped, request, replace, start, setRun, oldRestarts: () => oldRestarts,
     replacementRestarts: () => replacementRestarts, replacement: () => replacement };
 }
 
@@ -274,6 +275,89 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
       assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
     }
+  });
+});
+
+// Reported defect: every Update that kept the workspace on its branch ended in "Update needs attention" with Restart.
+// It now restarts like any core Update (after the app run, if one is going) and leaves a dismissible notice and a Logs line.
+for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the workspace on its branch restarts by itself and leaves a notice: ${mode}`, options, async t => {
+  const f = await activationFixture(t), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/local-settings');
+  await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
+  const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+  const before = workspace();
+  const kept = `document.querySelector('[data-toast-id="update-notice"]')`;
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+    await evaluate(`window.__updateOldDocument = true; ${olderFiles};
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
+    const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
+    await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    // The Update's own Git work can outlast until's bound on a busy computer; only the restart that follows it is bounded.
+    assert.equal((await updated).state, 'done');
+    if (mode === 'app run') {
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed') && !!${kept}`), 'both notices while the app runs');
+      assert.equal(f.oldRestarts(), 0, 'the panel waits for the app run');
+      const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
+    }
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar && !!${kept}`), 'the reloaded page shows the notice');
+    assert.equal(await evaluate(`${kept}.dataset.tone`), 'warn');
+    assert.match(await evaluate(`${kept}.textContent`),
+      /Workspace stayed on its branch.*Branch feature\/local-settings has uncommitted changes and was left in place\. Workspace plugins were not rebuilt\..*Details/);
+    assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace stayed on its branch')`), 'Logs lists the notice');
+    await evaluate(`Array.from(${kept}.querySelectorAll('button')).find(b => b.textContent === 'Details').click()`);
+    await until(() => evaluate(`!!document.querySelector('[data-xrb-error-dialog][open]')`), 'Details opens');
+    assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`),
+      /switch safely to main tracking origin\/main, then retry Update/);
+    assert.equal(f.oldRestarts(), 1);
+    assert.deepEqual(f.stopped, mode === 'app run' ? [77] : []);
+    assert.deepEqual(workspace(), before);
+  });
+});
+
+// Reported defect: with nothing new to apply and the workspace kept on its branch, every Update opened "Update needs
+// attention", and its Retry ran the same Update into the same dialog again until the page was reloaded.
+test('Updating again with the workspace kept on its branch never opens the attention dialog or offers Retry', options, async t => {
+  const f = await activationFixture(t, { coreAdvances: false }), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/local-settings');
+  await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
+  const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+  const before = workspace();
+  const progress = `document.querySelector('[data-xrb-rebuild-dialog][open]')`;
+  const updateEnd = () => new Promise<{ state: string; result: { state: string } }>(resolve => {
+    const ended = (job: { kind: string; state: string; result?: unknown }) => {
+      if (job.kind !== 'update') return;
+      f.original.panel.jobs.off('end', ended);
+      resolve(job as never);
+    };
+    f.original.panel.jobs.on('end', ended);
+  });
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await evaluate(`window.errorDialogs = 0;
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) window.errorDialogs++; })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    for (const round of [1, 2, 3]) {
+      const updated = updateEnd();
+      await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+      const job = await updated;
+      assert.equal(job.state, 'done', `Update ${round} succeeded`);
+      assert.equal(job.result.state, 'up-to-date');
+      await until(() => evaluate(`!!${progress}?.querySelector('[data-xrb-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
+      assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
+      await until(() => evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), `Update ${round} leaves the notice`);
+      await evaluate(`${progress}.querySelector('[data-xrb-rebuild-close]').click()`);
+      await until(() => evaluate(`!${progress}`), `Update ${round} closes`);
+    }
+    assert.equal(await evaluate('window.errorDialogs'), 0, 'no attention dialog opened');
+    assert.equal(f.oldRestarts(), 0, 'nothing changed, so nothing restarts');
+    assert.deepEqual(workspace(), before);
   });
 });
 

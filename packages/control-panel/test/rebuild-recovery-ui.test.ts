@@ -28,7 +28,7 @@ test('a divergence after fetch shows reconciliation, not remote access advice', 
 });
 
 const recoveryFiles = async () => new Map(await Promise.all([
-  'rebuild-dialog.js', 'console-views.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'react-root.js',
+  'rebuild-dialog.js', 'update-notice.js', 'console-views.js', 'error-dialog.js', 'error-dialog.css', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'react-root.js',
   'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css',
 ].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
 
@@ -111,6 +111,51 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), true);
       assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Close',primary:true}], 'success ends with one primary Close');
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true, 'successful rebuild output keeps Copy');
+    });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+// Reported defect: an Update that failed only because it kept the workspace on its branch offered Retry, which ran the
+// same Update into the same dialog until the page was reloaded. The kept workspace below is an older panel's real
+// result for a topic branch with an untracked file and nothing new upstream (core and workspace unchanged).
+const keptWorkspace = { role: 'workspace', roles: ['workspace'], state: 'failed', step: 'check', recoveryBlock: 'uncommitted-work',
+  from: '715c1e322dfe3e9e804d3a4c8ec1bf5bd727eec1', to: '715c1e322dfe3e9e804d3a4c8ec1bf5bd727eec1',
+  error: 'Check: Workspace: Branch feature/local-settings has uncommitted changes and was left in place; preserve local work, switch safely to main tracking origin/main, then retry Update.' };
+const currentCore = { role: 'core', roles: ['core'], state: 'up-to-date', from: '6a49669309d8219d4ae1f0e29744a0fd66655060', to: '6a49669309d8219d4ae1f0e29744a0fd66655060' };
+
+test('an Update that failed only by keeping the workspace on its branch offers no Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+  const files = await recoveryFiles();
+  const server = recoveryServer(files);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await withBrowser(async browser => {
+      await browser.navigate(origin, 'document.body');
+      await browser.evaluate(`(async()=>{
+        const {rebuildProgressDialog}=await import('/rebuild-dialog.js');
+        window.progress=rebuildProgressDialog();
+        progress.setRecovery({retry:()=>{},restart:()=>{}});
+      })()`);
+      const actions = async (id: number, result: object) => browser.evaluate(`(async () => {
+        progress.show(${JSON.stringify({ id, kind: 'update', state: 'failed', error: 'Update needs attention', lines: [], result })});
+        const dialog = document.querySelector('[data-xrb-error-dialog][open]');
+        const shown = [dialog.querySelector('[data-error-title]').textContent, ...[...dialog.querySelectorAll('.xrb-dialog-actions button:not([hidden])')].map(button => button.textContent)];
+        // The next failure opens only once this dialog's close event has released it.
+        const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+        dialog.querySelector('[data-error-close]').click();
+        await closed;
+        return shown;
+      })()`) as Promise<string[]>;
+      assert.deepEqual(await actions(1, { state: 'failed', restartRequired: false, repositories: [currentCore, keptWorkspace],
+        steps: [{ id: 'components', label: 'Application components', state: 'completed' }] }),
+      ['Update needs attention', 'Close'], 'nothing new and the workspace kept: Close only');
+      const core = { ...currentCore, state: 'updated', to: '0dc2a9d33efec8ebb62769afdfbd52f648238a97' };
+      assert.deepEqual(await actions(2, { state: 'failed', restartRequired: true, repositories: [core, keptWorkspace],
+        steps: [{ id: 'workspace-build', label: 'Workspace plugins', state: 'deferred', reason: 'workspace source needs attention' }] }),
+      ['Update needs attention', 'Close', 'Restart'], 'updated core waits for Restart; the kept workspace adds no Retry');
+      const unreachable = { ...currentCore, state: 'failed', step: 'fetch', error: 'Fetch: Core: authentication failed' };
+      assert.deepEqual(await actions(3, { state: 'failed', restartRequired: false, repositories: [unreachable, keptWorkspace], steps: [] }),
+        ['Update needs attention', 'Close', 'Retry'], 'a core fetch failure beside it can still be retried');
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
