@@ -93,10 +93,10 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
     assert.equal(await evaluate('window.__currentC.signal.aborted'), true);
     assert.equal(await evaluate('window.__targetChip.classList.contains("xrb-extension-recording")'), false);
     // A generic mounted contribution uses only the supplied session/request/notice APIs.
-    await evaluate(`window.__fetch=window.fetch;window.__hostFetches=0;window.__hostErrors=0;window.__hostSuccesses=0;window.__hostMode='offline';
+    await evaluate(`window.__fetch=window.fetch;window.__hostFetches=0;window.__hostFetchTimes=[];window.__hostErrors=0;window.__hostSuccesses=0;window.__hostMode='offline';
       window.fetch=async(input,init)=>{
         if(new URL(input,location.href).pathname.endsWith('/panel-extensions/workspace%3Aexample/state')){
-          window.__hostFetches++;
+          window.__hostFetches++;window.__hostFetchTimes.push(performance.now());
           if(window.__hostMode==='offline')throw new TypeError('Failed to fetch');
           if(window.__hostMode==='preparing')return new Response(JSON.stringify({error:'The panel is still being prepared'}),{status:404});
           if(window.__hostMode==='failed')return new Response(JSON.stringify({error:'Example operation failed'}),{status:409});
@@ -113,8 +113,14 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=example-poll]")'), false, `${flag}: even direct plugin notifications are quiet`);
     }
     await evaluate('document.xrbSessionClosed=false;document.xrbPanelRestarting=false');
-    await sleep(550);
-    assert.ok(await evaluate('window.__hostFetches>0&&window.__hostFetches<=2'), 'shared polling backs off network failures');
+    for (let i=0;i<150&&!await evaluate('window.__hostFetchTimes.length>=3');i++) await sleep(40);
+    const fetchTimes: number[] = await evaluate('window.__hostFetchTimes.slice(0,3)');
+    assert.equal(fetchTimes.length, 3, 'shared polling resumes once the panel reopens');
+    // Gaps are timed in the page, not by a sleep here: on a loaded runner this process can stall for over a second
+    // while the page keeps polling, and a stall only lengthens the gaps. After each network failure the 100 ms
+    // interval doubles. performance.now() is coarsened, so a gap may read slightly under its timer's delay.
+    const [first, second, third] = fetchTimes, slack = 5;
+    assert.ok(second - first >= 200 - slack && third - second >= 400 - slack, `shared polling backs off network failures: gaps ${Math.round(second - first)} ms and ${Math.round(third - second)} ms`);
     await evaluate(`(async()=>{await window.__extensionHost.request('state').catch(error=>window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:error.message,tone:'err'}));window.__hostMode='preparing'})()`);
     await sleep(900);
     assert.equal(await evaluate('window.__hostErrors'), 0);
