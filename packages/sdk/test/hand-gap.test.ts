@@ -177,7 +177,7 @@ test('a hand missing from the newest pose keeps a look-ahead that fades out over
   assert.equal(after.metres, 0);
 });
 
-test('a pinch starts once its distance held for 12 ms of capture time, at tracking 30, 60 and 120 fps alike', () => {
+test('a pinch starts once its distance held for 8 ms of capture time, at tracking 30, 60 and 120 fps alike', () => {
   const startedAfter = (fps: number) => {
     const input = new HandInput({ smoothing: false });
     let startedAt = -1;
@@ -192,6 +192,6 @@ test('a pinch starts once its distance held for 12 ms of capture time, at tracki
   };
   for (const fps of [30, 60, 120]) {
     const { delay, interval } = startedAfter(fps);
-    assert.ok(delay >= 12 && delay < 12 + interval, `${fps} fps: ${delay.toFixed(1)} ms`);
+    assert.ok(delay >= 8 && delay < 8 + interval, `${fps} fps: ${delay.toFixed(1)} ms`);
   }
 });

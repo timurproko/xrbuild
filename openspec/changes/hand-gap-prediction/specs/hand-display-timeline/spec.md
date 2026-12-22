@@ -27,4 +27,4 @@ A hand missing from the newest pose SHALL keep a look-ahead that fades out over 
 #### Scenario: One tracking fps against another
 
 - **WHEN** a pinch distance stays past its threshold at tracking 30, 60 or 120 fps
-- **THEN** the pinch starts after the same 12 ms of capture time, not after the same number of poses
+- **THEN** the pinch starts after the same 8 ms of capture time, not after the same number of poses

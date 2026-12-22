@@ -8,6 +8,9 @@ import { wantsAutoEnter, XR_JOINTS, type XrMode } from '../src/webxr.ts';
 import { HAND_RAY } from '../src/xr-hand-rays.ts';
 import { Button } from '../src/ui/button.ts';
 import { Slider } from '../src/ui/slider.ts';
+import { advanceFrame, installFrameClock } from './frame-clock.ts';
+
+installFrameClock();
 
 const g = globalThis as Record<string, unknown>;
 g.innerWidth ??= 1280;
@@ -261,7 +264,7 @@ async function controllerSession(options: ConstructorParameters<typeof Runtime>[
   const session = renderer.xr.getSession()!;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   const controls: { update(dt: number): void }[] = [];
-  const frame = () => { runtime.render(scene, camera); for (const c of controls) c.update(1 / 60); };
+  const frame = () => { advanceFrame(); runtime.render(scene, camera); for (const c of controls) c.update(1 / 60); };
   frame();  // anchors the virtual panel
   const panel = (runtime as unknown as { view: { panel: { toWorld: THREE.Matrix4 } } }).view.panel;
   /** Puts a control (metres, facing the viewer) at a panel point and attaches it to the runtime's interaction. */

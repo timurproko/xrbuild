@@ -228,10 +228,10 @@ in the project's `app.json`) and add them to `test/data/`.
 | `rigid` | `true` | filter and predict the palm as one rigid frame and the joints relative to it, so the skeleton keeps its shape on fast moves (needs `'window'` velocity); `false` = each coordinate on its own |
 | `velocityCutoffHz`, `predictionMinSpeed` | `8`, `0.05` | prediction velocity filter; no prediction below 5 cm/s, full above 10 |
 | `pinchEnterM`, `pinchExitM` | `0.0275`, `0.0325` | pinch hysteresis |
-| `pinchEnterMs`, `pinchExitMs` | `12`, `12` | time (ms) the distance stays past a threshold, counted from the first tracking pose past it, so it is the same at any tracking fps |
+| `pinchEnterMs`, `pinchExitMs` | `8`, `8` | time (ms) the distance stays past a threshold, counted from the first tracking pose past it, so it is the same at any tracking fps |
 | `nativePinch` | `false` | also count the provider's pinch flag (when declared) |
 | `grabEnterCurl`, `grabExitCurl` | `0.45`, `0.55` | keypoint grab hysteresis, in hand lengths (provisional: the rig recordings have no fists yet) |
-| `grabEnterMs`, `grabExitMs` | `12`, `12` | time (ms) the curl stays past a threshold, as for the pinch |
+| `grabEnterMs`, `grabExitMs` | `8`, `8` | time (ms) the curl stays past a threshold, as for the pinch |
 | `nativeGrab` | `true` | use the provider's grab when it declares one |
 | `graceMs` | `400` | dropout bridging (a tracker may need ~200 ms to re-acquire after one empty frame) |
 

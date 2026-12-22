@@ -30,7 +30,7 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 - **Interpolate**: the hand is drawn one tracker interval late, blended between the last two poses. The newest pose is held when the next is late.
 - A hand missing from the newest pose (coasting) keeps its look-ahead and fades it out over one tracker interval, instead of stopping at once.
 - Timers count time, so they behave the same at any tracking fps: velocity restarts after 100 ms without a pose, pinch and grab
-  start or end after the distance or curl has stayed past its threshold for 12 ms of capture time, and the Smoothing layer's
+  start or end after the distance or curl has stayed past its threshold for 8 ms of capture time, and the Smoothing layer's
   joint gate lets a consistent joint recover after 30 ms.
 
 Hand mesh plugins read only the final filtered skeleton, so they follow whichever of these is active without knowing about it.

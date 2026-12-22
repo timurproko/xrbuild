@@ -84,14 +84,14 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   graceMs: 400,
   pinchEnterM: 0.0275,
   pinchExitM: 0.0325,
-  pinchEnterMs: 12,
-  pinchExitMs: 12,
+  pinchEnterMs: 8,
+  pinchExitMs: 8,
   pinchOpenM: 0.08,
   nativePinch: false,
   grabEnterCurl: 0.45,
   grabExitCurl: 0.55,
-  grabEnterMs: 12,
-  grabExitMs: 12,
+  grabEnterMs: 8,
+  grabExitMs: 8,
   nativeGrab: true,
 };
 
@@ -416,7 +416,8 @@ export class HandInput {
       }
       if (observe && t.observation) {
         const coasting = t.lastSeen < this.newestCapture;
-        const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && displayPageMs > t.captureTime
+        const faded = coasting && displayPageMs >= this.newestArrival + this.newestInterval;
+        const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && displayPageMs > t.captureTime && !faded
           && (this.opts.gaps === 'interpolate' ? !coasting && t.previousSmoothed !== null : true);
         observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.filtered || (usesVelocity && t.observation.velocityHistory));
       }
