@@ -1982,11 +1982,15 @@ On Windows, development startup and in-place Restart SHALL spawn serving childre
 
 ### Requirement: Shared idle header-rate widgets
 
-Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle render and tracking fps values SHALL read -- with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
+Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle render and tracking fps values SHALL read -- in the fps label's color, with identical chip dimensions, padding, gap and font properties. Live rates SHALL read in whole numbers. Hands SHALL not depend on viewer readiness to mount it. Thresholds, tooltips and rate visibility SHALL keep their semantics. Pages without header rates SHALL not gain them.
 
 #### Scenario: Idle Apps and Hands
 - **WHEN** both pages are idle under the same viewport and theme
-- **THEN** their corresponding render and tracking chips, both in fps with their icons, have exactly equal computed styling and sizes, identical value markup and -- placeholders
+- **THEN** their corresponding render and tracking chips, both in fps with their icons, have exactly equal computed styling and sizes, identical value markup and -- placeholders in the fps label's color
+
+#### Scenario: Whole-number rates
+- **WHEN** a running app renders at 59.94 fps while hands track at 28.2 fps
+- **THEN** the header reads 60 fps and 28 fps
 
 #### Scenario: Live rates update
 - **WHEN** current rates change without changing the displayed rate set
