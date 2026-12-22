@@ -42,6 +42,14 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       const ring = (selector: string) => evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return [s.outlineStyle, s.borderTopColor, s.boxShadow !== 'none'].join(' '); })()`);
       const accent: string = await evaluate(`(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
       const field = '#detail input:is([type="text"], :not([type]))';
+      // A fresh panel redraws the project once its plugin scan ends and the page re-reads the project. A field focused
+      // before that redraw can lose focus to it, so the focus waits until the scan is over and the page has gone quiet.
+      for (let quiet = 0, seen = -1, i = 0; quiet < 20; i++) {
+        assert.ok(i < 400, 'the panel finished its startup reads');
+        const count: number = await evaluate(`performance.getEntriesByType('resource').filter(r => new RegExp('/api/(projects|plugins)(?!/discovery)').test(r.name)).length`);
+        quiet = server.panel.pluginDiscoveryRunning() || count !== seen ? 0 : quiet + 1; seen = count;
+        await sleep(50);
+      }
       await evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
       await hover(field);
       assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).matches(':hover:focus')`), true, 'the field is focused and hovered');
