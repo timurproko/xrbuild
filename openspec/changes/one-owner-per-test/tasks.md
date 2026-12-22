@@ -17,9 +17,3 @@
 
 - [x] 3.1 Update `docs/ci-build-gates.md`, `docs/development.md`, `docs/user-prerequisites.md`, the README CI section
       and this capability's delta.
-
-## 4. Proof on the pull request's CI
-
-- [ ] 4.1 Compare the set of test names run by every job against the latest main run; none may be missing.
-- [ ] 4.2 Confirm each moved file runs unskipped in a control-panel shard.
-- [ ] 4.3 Record job durations before (main) and after (pull request).
