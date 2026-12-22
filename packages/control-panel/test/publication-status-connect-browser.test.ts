@@ -26,13 +26,13 @@ test('a publication status announced before the Apps page connects its event str
   const server = createServer({ repo, workspace, port });
   onTeardown(t, () => server.close());
 
-  const url = 'https://example.test/apps/sample/';
+  const url = 'https://example.test/apps/sample/', publishedMs = Date.now() - 60_000;
   let published = false, held: Promise<void> | null = null, heldReads = 0;
   server.panel.publishers = { found: [{ dir: workspace, publisher: {
     name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => {
       if (held) { heldReads++; await held; }
-      return published ? { state: 'published', selectedUrl: url, deployedUrl: url, deployedSlug: 'sample', publishedMs: Date.now() - 60_000 } : { state: 'unpublished', selectedUrl: url };
+      return published ? { state: 'published', selectedUrl: url, deployedUrl: url, deployedSlug: 'sample', publishedMs } : { state: 'unpublished', selectedUrl: url };
     },
     publish: async () => ({}), unpublish: async () => ({}),
   } }], problems: [] } as any;
