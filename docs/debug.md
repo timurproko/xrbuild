@@ -187,16 +187,16 @@ Existing packages remain unchanged until rebuilt.
 
 A camera tracker and the page can compete for the same GPU. **Sync render with tracking** starts with a 60 fps page limit.
 The host checks each running provider that reports inference timing (`hand_timing_v1`) separately, not the fastest
-input shown in the header. Tracking at or above the **Tracking target** (default 45 Hz) is green, even if inference takes more than 10 ms. Slow visuals,
+input shown in the header. Tracking at or above the tracking target, the **Tracking** stepper (default 45 Hz), is green, even if inference takes more than 10 ms. Slow visuals,
 a missing tracker, a single dip or a low-rate camera with short inference do not trigger a cut.
 
 For sustained tracking below the target (at least two results and half a second of inference in a one-second window,
 held for a second), the host tries lower limits from 60 fps down by the **Rate step** (default 15 fps, so 45, 30), down to the
-**Render target** (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
-and so on: each cut gives up fewer frames, and reaching a low Render target takes more trials. It skips limits that cannot slow the measured
+render target, the **Render** stepper (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
+and so on: each cut gives up fewer frames, and reaching a low render target takes more trials. It skips limits that cannot slow the measured
 page. It compares fresh timing windows: a move into green, a gain of at least 3 Hz, or a substantial reduction in
 95th-percentile publication gap or pose age at comparable rates can justify a cut. Otherwise it restores the prior
-limit before trying a different one. A page already at the Render target or slower gets no further cut.
+limit before trying a different one. A page already at the render target or slower gets no further cut.
 
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
@@ -204,8 +204,8 @@ without inference restores 60 fps. The presenter still runs every vsync. See **D
 **Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
-and the **Tracking target**, **Render target** (both 20 to 60) and **Rate step** (5 to 15) steppers of its **Adaptive FPS** section,
-which move in steps of 5, as `frameGovernorTargetHz`, `frameGovernorMinFps` and `frameGovernorStepFps` beside it; the host also
+and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **Adaptive FPS** section,
+which move in steps of 5, as `frameGovernorMinFps`, `frameGovernorTargetHz` and `frameGovernorStepFps` beside it; the host also
 reads them at the config's top level, where a packaged app keeps them.
 `--frame-governor=off` or `"frameGovernor": false` in the config file also disables pacing. Off requests no timing
 for the governor; opt-in hand timeline capture is unaffected.
