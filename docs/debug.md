@@ -233,8 +233,8 @@ frame 8 ms after its timing event.
 
 Following is a trial too. It is judged on the 3 seconds after it starts, and the host keeps it only if tracking beats the clock's reading
 by 3 fps (or reaches the target) and does not end below the baseline, less 1 fps. Otherwise it returns to the clock and retries
-after a backoff of 6 seconds that doubles to 60. A kept mode is checked against the clock every 15 seconds: frames go back to the clock for 3 seconds
-and following resumes only if it still beats that reading. Tracking at 58 fps or more for five seconds also returns it to the clock, and the next
+after a backoff of 6 seconds that doubles to 60. A kept mode is checked against the clock every 15 seconds: frames go back to the clock for 3.5 seconds, long
+enough for the governor to read a new baseline, and following resumes only if it still beats that reading. Tracking at 58 fps or more for five seconds also returns it to the clock, and the next
 probe waits 30 seconds. The governor holds new cuts only while the first window of a following trial, or a clock check, is judged; waiting to
 follow holds nothing, and the pacer does not follow while a cut is judged. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
 page frames issued per second, tracking passes per second and mean pass time; `[host] page painted` gives the painted
@@ -255,7 +255,7 @@ reads them at the config's top level, where a packaged app keeps them.
 for the governor; opt-in hand timeline capture is unaffected.
 
 The governor and pacer tests run without the browser: `frame-governor-tests` (CEF-free) or `host-tests frame-governor`. They include a proxy
-tracker that starts its next pass at once when it ends late and sends its timing event before the hand frame, like dot's `hand_tracker.cpp`,
+tracker that starts its next pass at once when it ends late and sends its timing event before the hand frame, like a camera hand tracker plugin,
 on a GPU shared with page frames. With it, Sync on matches or beats Sync off, and Render 45 with Tracking 60 settles at 50 or 45 fps.
 
 While a desktop app runs, use the same switch to compare **On → Off → On** in one scene. Off restores the normal

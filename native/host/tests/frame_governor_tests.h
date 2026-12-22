@@ -29,7 +29,7 @@ inline int g_governorFailures = 0;
 struct GovernorRun {
   framegov::Governor governor;
   double now = 0, pageCapacity = 60;
-  bool pageSeen = true, running = true, hold = false;
+  bool pageSeen = true, running = true, hold = false, following = false;
   std::map<uint32_t, double> next;
   std::vector<std::pair<double, framegov::Change>> changes;
   // plant(source, cap, now) gives that input's {rate, inference ms} under the current page rate; rate 0: no results.
@@ -50,7 +50,7 @@ struct GovernorRun {
         }
       }
       framegov::Change c;
-      if (governor.tick(now, &c, framegov::Pacing{false, hold})) changes.push_back({now, c});
+      if (governor.tick(now, &c, framegov::Pacing{following, hold})) changes.push_back({now, c});
     }
   }
   template <class Plant> void run(double seconds, Plant plant) {
@@ -257,6 +257,19 @@ static void testFrameGovernor() {
     healthy.runSources(20, 2, [](uint32_t id, int, double) { return id == 0 ? Plant{59.0, 8.0} : Plant{30.0, 8.0}; });
     GOV_EXPECT(healthy.changes.empty());
   }
+  // Headroom must be continuous: a 2.5 s dropout (shorter than the 3 s idle release) in the middle of a hold restarts it.
+  {
+    GovernorRun r;
+    r.run(8, [](int cap, double) { return cap == 60 ? Plant{27, 30} : Plant{59, 8}; });
+    GOV_EXPECT(r.governor.fps() == 45);
+    const size_t n = r.changes.size();
+    r.run(1, [](int, double) { return Plant{59.0, 8.0}; });
+    r.run(2.5, [](int, double) { return Plant{0.0, 0.0}; });
+    r.run(1.2, [](int, double) { return Plant{59.0, 8.0}; });
+    GOV_EXPECT(r.changes.size() == n);  // The hold cannot span a dropout.
+    r.run(2.5, [](int, double) { return Plant{59.0, 8.0}; });
+    GOV_EXPECT(r.changes.size() == n + 1 && r.governor.fps() == 60);
+  }
   // A cut is judged on a window that must be continuous: a 2.5 s dropout (shorter than the 3 s idle release) inside it ends
   // the cut as no benefit, and healthy tracking afterwards starts no new one.
   {
@@ -312,7 +325,7 @@ struct PacerRun {
         publishAt = 1e18;
       }
       const bool stalled = stallEvery > 0 && std::fmod(now, stallEvery) < stallMs;
-      if (baseline >= 0) pacer.setBaseline(0, baseline);
+      if (baseline >= 0) pacer.setBaselines({{0, baseline}});
       limits.cutTrial = now >= cutTrialFrom && now < cutTrialTo;
       if (!stalled && std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now);
       if (pacer.following() && followingFrom < 0) followingFrom = now;
@@ -524,7 +537,7 @@ static void testGovernorHold() {
 
 
 // ---- Sync on against Sync off, on a proxy of the 4K rig. One GPU serves page frames and tracking passes in the order they
-// are submitted. The tracker is like dot's hand_tracker.cpp: a pass is three model runs on the GPU with CPU steps between them;
+// are submitted. The tracker is like a camera hand tracker plugin: a pass is three model runs on the GPU with CPU steps between them;
 // it sends its timing event when the last one ends, and the hand frame follows a moment later; it takes the newest camera frame
 // and starts its next pass at once when a frame arrived during the pass, which is every pass that ends late. At most two page
 // frames wait for the GPU, as with the browser's frame latency.
@@ -602,7 +615,7 @@ struct SyncRig {
     }
     framegov::Change c;
     if (governor.tick(now, &c, framegov::Pacing{pacer.following(), pacer.holdsCuts()})) changes.push_back({now, c});
-    for (const auto& [id, fps] : governor.baselines()) pacer.setBaseline(id, fps);
+    pacer.setBaselines(governor.baselines());
     framepace::Limits limits{governor.fps(), tuning.floorFps, tuning.targetHz, governor.judging()};
     if (framesQueued < 2 && pacer.due(now, true, limits)) startFrame();
   }
@@ -615,10 +628,10 @@ struct SyncRig {
   bool chunkDone = false;
 };
 
-// ---- Sync on never leaves tracking below Sync off (XR2-332, part sync-never-worse).
+// ---- Sync on never leaves tracking below Sync off
 static void testSyncNeverWorse() {
   using Plant = std::pair<double, double>;
-  // The captain's 4K case: Render 45, Tracking 60, Rate step 10. With a drawing page tracking never reaches 60, so the page
+  // A 4K case: Render 45, Tracking 60, Rate step 10. With a drawing page tracking never reaches 60, so the page
   // settles at 50 or 45 fps, where tracking gains, never below the Render floor.
   {
     SyncRig off(false), on(true);
@@ -708,6 +721,25 @@ static void testGovernorBaseline() {
     kept.run(11, plant(39.5));
     GOV_EXPECT(kept.changes.size() == 1 && kept.governor.fps() == 45);
   }
+  // A live tuning change clears the baselines while following is kept. The pacer's clock probe is long enough for the governor
+  // to read a new one, so the first cut is not locked out until following fails.
+  {
+    const auto plant = [](int, double) { return std::pair<double, double>{33, 30}; };
+    const auto probe = [&](double ms) {
+      GovernorRun r;
+      r.run(4, plant);
+      r.governor.setTuning({45, 60, 15});
+      r.following = true;
+      r.run(10, plant);
+      GOV_EXPECT(!r.governor.baseline(0).has_value());
+      r.following = false;
+      r.hold = true;
+      r.run(ms / 1000, plant);
+      return r.governor.baseline(0).has_value();
+    };
+    GOV_EXPECT(probe(framepace::kJudgeMs + framepace::kBaselineSampleMs));
+    GOV_EXPECT(!probe(framepace::kJudgeMs));
+  }
   // The pacer holds a clock reading of its own and the baseline from the governor: a following mode that ends below it is
   // undone even when it beats the clock.
   {
@@ -761,7 +793,8 @@ static void testFollowingGuard() {
     GOV_EXPECT(r.followingStarts.size() >= 3 && r.followingEnds.size() >= 2);
     if (r.followingStarts.size() >= 3 && r.followingEnds.size() >= 2) {
       GOV_EXPECT(r.followingEnds[0] - r.followingStarts[0] >= 15000 && r.followingEnds[0] - r.followingStarts[0] < 19000);
-      GOV_EXPECT(r.followingStarts[1] - r.followingEnds[0] >= 3000 && r.followingStarts[1] - r.followingEnds[0] < 3600);
+      // The clock reading outlasts the governor's 200 ms sampling, so the governor can read a clean 3 s baseline in it.
+      GOV_EXPECT(r.followingStarts[1] - r.followingEnds[0] >= framepace::kJudgeMs + framepace::kBaselineSampleMs && r.followingStarts[1] - r.followingEnds[0] < 4100);
     }
   }
   {  // Following ends when a recheck shows it no longer beats the clock: the tracker's fps no longer depends on the frames.

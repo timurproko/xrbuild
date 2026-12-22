@@ -90,7 +90,7 @@ The host SHALL take a render target (`frameGovernorMinFps`, 20 to 60, default 30
 
 ### Requirement: Page frames start in step with tracking passes
 
-A host that starts with Sync render with tracking on and a hand input selected SHALL issue the page's frames itself, on a clock at the page limit. While a live input has stayed below the tracking target while busy for 1.5 s, and the clock has run 3 s with the governor having had its first chance to cut, it SHALL instead start one frame per hand frame published, no closer than the page limit, and the governor SHALL hold new cuts during the first following window.
+A host with Sync render with tracking on and a hand input SHALL issue the page's frames itself, on a clock at the page limit. Once a live input (a pass within 250 ms) has been busy below the tracking target for 1.5 s, the clock has run 3 s and the governor has had its first chance to cut, it SHALL start one frame per published hand frame, no closer than the page limit and no later than the render target allows. The governor SHALL hold cuts in the first window.
 
 #### Scenario: Starved tracker
 - **WHEN** a busy tracker runs at 33 fps below a 45 fps target, the page limit is 60 fps and the governor has made no cut
@@ -110,7 +110,7 @@ A host that starts with Sync render with tracking on and a hand input selected S
 
 ### Requirement: Following a tracker is a trial
 
-The host SHALL judge one frame per hand frame over 3 s and keep it only with a 3 fps gain over the clock or 58 fps, and never below the baseline. Otherwise it SHALL return to the clock and retry after a backoff of 6 seconds doubling to 60. It SHALL recheck a kept mode against the clock every 15 s. With the switch off at launch, or with no tracker, the page SHALL keep its previous pacing. The host log SHALL give page frames, tracking passes and mean pass time every five seconds.
+The host SHALL judge one frame per hand frame over 3 s and keep it only with a 3 fps gain over the clock or at the tracking target (58 fps at most), never below the baseline. Otherwise it SHALL return to the clock and retry after a backoff of 6 seconds doubling to 60. It SHALL recheck a kept mode against the clock every 15 s and return to the clock after five seconds at 58 fps or more. The host log SHALL give page frames, passes and mean pass time every five seconds.
 
 #### Scenario: No gain
 - **WHEN** one frame per hand frame leaves a 33 fps tracker under 36 fps after three seconds
@@ -119,6 +119,10 @@ The host SHALL judge one frame per hand frame over 3 s and keep it only with a 3
 #### Scenario: Following below the baseline
 - **WHEN** one frame per hand frame gives 3 fps more than the clock but ends 2 fps below the baseline
 - **THEN** the host returns to the clock
+
+#### Scenario: Switch off at launch or no tracker
+- **WHEN** the host starts with the switch off, or with no tracker
+- **THEN** the page keeps its previous pacing
 
 #### Scenario: Recheck of a kept mode
 - **WHEN** following has been kept for 15 s

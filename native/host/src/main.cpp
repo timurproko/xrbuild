@@ -1109,7 +1109,7 @@ int main() {
         framegov::Change change;
         const double tickAt = channel::hostTimeMs();
         const bool moved = governor.enabled() && governor.tick(tickAt, &change, framegov::Pacing{externalFrames && pacer.following(), externalFrames && pacer.holdsCuts()});
-        if (externalFrames) for (const auto& [id, fps] : governor.baselines()) pacer.setBaseline(id, fps);
+        if (externalFrames) pacer.setBaselines(governor.baselines());
         if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = pageLimitFps;
         const int target = governor.enabled() ? governor.fps() : pageLimitFps;
         if (target != appliedFps) {

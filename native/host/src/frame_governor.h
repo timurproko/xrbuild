@@ -14,7 +14,7 @@
 namespace framegov {
 
 inline constexpr int kTopFps = 60;
-// A tracker beside a drawing page gives 55 to 59.5 fps even when the camera gives 60 (lab, XR2-313). A Tracking target above
+// A tracker beside a drawing page gives 55 to 59.5 fps even when the camera gives 60 (a lab measurement). A Tracking target above
 // this counts as reached at this rate, or pressure would never end.
 inline constexpr int kReachedFps = 58;
 // A cut is judged on a window this long, once the page has been at its new limit for kSettleMs.

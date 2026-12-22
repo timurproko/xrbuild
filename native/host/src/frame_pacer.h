@@ -31,7 +31,8 @@ inline constexpr double kStarvedMs = 1500;    // starved this long before follow
 inline constexpr double kCutFirstMs = 1000;   // the governor's chance to cut the page rate before following starts
 inline constexpr double kTrialMs = kJudgeMs;  // following is judged on this long a window
 inline constexpr double kGainFps = 3;         // and must beat the clock's reading by this much, or reach the target
-inline constexpr double kSlackFps = 1;        // or the tracking fps the page at the full limit gave, less this
+inline constexpr double kSlackFps = 1;        // following never ends below the tracking fps the page at the full limit gave, less this
+inline constexpr double kBaselineSampleMs = 500;  // the clock probe outlasts the governor's 200 ms sampling, so it can re-read its baseline
 inline constexpr double kRecheckMs = 15000;   // a kept following mode is measured against the clock again this often
 inline constexpr double kBusyShare = 0.5;     // tracker busy at least this share of the time counts as starved when slow
 inline constexpr double kFullFps = 58;        // tracking this fast for kFullMs: try the clock again, and the lowest "reached"
@@ -98,11 +99,11 @@ class Pacer {
     }
   }
 
-  // The tracking fps input `source` gave with the page at the full limit and frames on the clock (the governor's baseline).
-  // Following that ends below it is undone.
-  void setBaseline(uint32_t source, double fps) {
+  // The tracking fps each input gave with the page at the full limit and frames on the clock (the governor's baselines).
+  // Following that ends below it is undone. Replaced as a whole, so a baseline the governor dropped is dropped here too.
+  void setBaselines(std::map<uint32_t, double> baselines) {
     std::lock_guard lock(mutex_);
-    baseline_[source] = fps;
+    baseline_ = std::move(baselines);
   }
 
   // The main loop: whether a page frame starts now. `tracked` is false when the switch is off, which paces frames on the
@@ -277,7 +278,7 @@ class Pacer {
       // Following has kept tracking better for a while. Frames go back to the clock for the time of one judged window, and
       // frames follow passes again only if that reading shows it still beats the clock.
       leave(now);
-      probeUntil_ = now + kJudgeMs;
+      probeUntil_ = now + kJudgeMs + kBaselineSampleMs;
       recheck_ = true;
       return;
     }

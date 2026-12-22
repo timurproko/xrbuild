@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GOVERNOR_TUNING } from '../ui/frame-governor-tuning.js';
 
-// Intent: the Render, fps and Tracking, fps steppers say plainly what they do (XR2-332): Render is the lowest page rate Sync may
+// Intent: the Render, fps and Tracking, fps steppers say plainly what they do: Render is the lowest page rate Sync may
 // cut to, Tracking is the tracking fps below which Sync acts, and the two are not one 60 fps budget.
 test('the Render and Tracking tooltips state what each setting is and that they share no 60 fps budget', () => {
   const tooltip = (key: string) => GOVERNOR_TUNING.find(setting => setting.key === key)!.tooltip;
