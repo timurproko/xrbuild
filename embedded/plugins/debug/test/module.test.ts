@@ -382,6 +382,8 @@ test('FPS card shows the host session tracking rate beside the page fps, whichev
   const session = (values: any) => client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values });
   session({ handState: 'running', handsHz: 44.96 });
   assert.deepEqual(stats()[1], ['Tracking, fps', '45.0', 'app-debug-good'], 'green from 45');
+  session({ handState: 'running', handsHz: 44.4 });
+  assert.deepEqual(stats()[1], ['Tracking, fps', '44.4', 'app-debug-warn'], 'amber just below 45');
   session({ handState: 'running', handsHz: 17.04 });
   assert.deepEqual(stats()[1], ['Tracking, fps', '17.0', 'app-debug-warn'], 'amber below 45, never red');
   session({ handState: 'off', handsHz: 0 });

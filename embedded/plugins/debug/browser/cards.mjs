@@ -297,7 +297,8 @@ export function createCards(charts) {
     const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms']];
     const showTracking = () => {
       if (!parts) return;
-      const hz = tracking && tracking.handState === 'running' && finite(tracking.handsHz) ? tracking.handsHz : null;
+      // Coloured by the one-decimal value shown, so 44.96 reads 45.0 in green rather than amber.
+      const hz = tracking && tracking.handState === 'running' && finite(tracking.handsHz) ? Math.round(tracking.handsHz * 10) / 10 : null;
       parts.tracking.textContent = hz === null ? '–' : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
