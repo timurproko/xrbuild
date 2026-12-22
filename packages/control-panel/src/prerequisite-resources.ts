@@ -217,14 +217,18 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['c7c4a691dbe49d4c17d6a2e68dc52e298c0c3962cc6658810d318c51f2136e5c', 1145, '6049b9511fa076a42cf8faac27a4832dac00d76c8de716660726b8025773eab6'],
+  // A presets button's Custom dot takes the accent on every page: one color in one rule. The same 1145 markers in the same
+  // order, shifted; no visible text, imports or URLs. Setup has no presets button.
+  'design-system.css': ['779548224402064e5ed0b01e78f5519e52fe2e16c80d55619e421938340ddcc5', 1145, 'e9b63ba38d9b49844011bc75c81ee3c2f776f06a86290cdf73709c61ac48e39b'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
   // No marker is added or removed (still 91, same order); setup has no App card.
   // Render's Adaptive FPS section lays its three steppers in one row (.governor-steppers, .governor-stepper). The one added
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
-  'style.css': ['1d97b32e22ef01cd9fe331d554f0fdd1cb99842f57c1114da5efe127c554b649', 92, '22ac1c1717ca06e8974ced07379a6bf7a32719bac803bd411b64daa42e9afb7f'],
+  // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
+  // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
+  'style.css': ['a64056a226ea571e4a5507ef60bf807e74cc4199d1f44a12bf3d516e034b30d4', 91, 'eb06603308e7f09c569c196735248bfdc60d5899d765101e1d2388ba47e9cf95'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

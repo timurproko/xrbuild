@@ -466,7 +466,7 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 /* Custom (the values in use match no preset) is checked like a selected preset; with nothing to drag, its label starts where Save preset… does. */
 .xrb-preset-menu [data-preset-custom] { cursor: default; }
 [data-presets-button].xrb-presets-custom { position: relative; }
-[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 dialog.xrb-preset-save { width: min(420px, calc(100vw - 32px)); }
 dialog.xrb-preset-save [data-preset-save-name-field][hidden] { display: none; }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }

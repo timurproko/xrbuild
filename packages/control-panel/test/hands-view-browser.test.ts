@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { IDLE_RATE } from '../ui/header-rates.js';
 
 test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-view' });
@@ -21,7 +22,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     assert.equal(await evaluate(`document.title`), 'XR Build · Hands');
     assert.equal(await evaluate(`!!document.querySelector('canvas')`), true);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
-    assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–');
+    assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), IDLE_RATE);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#hands-panel [role="tab"]')].map(tab=>tab.textContent)`), ['Setup', 'Transform', 'Display', 'Layers'], 'only the side panel tabs exist (Logs live in the console)');
     assert.equal(await evaluate(`!!document.querySelector('#hands-recording-actions')`), false);
     await evaluate(`document.querySelector('#hands-view-reset').click()`); await sleep(100);

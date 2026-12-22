@@ -1,0 +1,21 @@
+## 1. Opacity covers the widgets only
+
+- [x] 1.1 Draw the overlay toolbar with the solid surface and line, and the Camera widget's empty image area with the overlay's Opacity.
+- [x] 1.2 Whiten the Camera widget's labels and lift a waiting widget's dim as the overlay's text whitens, so nothing is grey or dimmed at 0.
+
+## 2. FPS readings
+
+- [x] 2.1 Lay out the FPS widget's average, 1% low, frame time, render time and hand latency as Session-style rows at the same text size.
+
+## 3. Missing numbers
+
+- [x] 3.1 Show -- for every missing number in the widgets, the meters and the header badges.
+
+## 4. Custom dot
+
+- [x] 4.1 Draw the presets icon's Custom dot in the accent from the one shared rule on every page.
+
+## 5. Tests and documents
+
+- [x] 5.1 Cover the solid toolbar, the Camera image area, white text at 0, the FPS rows and the Custom dot in browser tests.
+- [x] 5.2 Update the Debug, Hands and design system guides.

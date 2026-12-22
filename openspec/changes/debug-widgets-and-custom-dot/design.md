@@ -1,0 +1,20 @@
+## Context
+
+The overlay (`debug-overlay-dom.ts`) draws its toolbar and widget cards in a shadow root and sets CSS variables on the overlay root from Opacity: `--overlay-surface` and `--overlay-border` for backgrounds, and `--fg` and `--muted` moving toward white below half Opacity. The cards library (`cards.mjs`) is shared by the panel's Debug page and the overlay. It draws the Camera image area in its own fixed colors and dims a widget with no readings to 45 percent.
+
+The header badges on Apps and Hands read their idle text from `IDLE_RATE` in `header-rates.js`; the charts' meter has its own fallback. The presets icon's Custom dot is one rule in `design-system.css`, drawn in the muted grey, which the Apps Runtime card overrode with the accent in `style.css`.
+
+## Goals / Non-Goals
+
+**Goals:** Keep the toolbar solid while widgets follow Opacity. Leave no widget text grey or dimmed at Opacity 0. Lay out the FPS readings like the Session widget's rows. Show -- for every missing number. Draw the Custom dot the same on every page.
+
+**Non-goals:** Change the overlay's text whitening above 0 or for the toolbar's text. Change state colors. Change the Debug page's own widget colors at full Opacity.
+
+## Decisions
+
+- **The toolbar goes back to the panel's solid surface and line tokens.** Only cards read `--overlay-surface` and `--overlay-border`.
+- **The Camera image area takes `--overlay-image`,** the library's image black at the overlay's Opacity, and its label and note colors take `--image-fg` and `--image-muted`, whitened like `--fg` and `--muted`. Outside the overlay the library's own colors stay.
+- **A waiting widget's dim follows the whitening.** Dimmed white text over the scene reads as grey, so the overlay sets `--app-debug-dim` from 0.45 at half Opacity up to 1 at 0. The library falls back to 0.45 where the variable is unset, so the Debug page is unchanged.
+- **FPS readings reuse the Session widget's record list** (`dl.app-debug-record`), so their size and alignment follow Session's by construction. The group labels drop their smaller size and extra fade.
+- **One no-value string per owner.** The cards library's `NO_VALUE`, the meter's fallback and `IDLE_RATE` all read `--`; tests derive from the owners.
+- **The Custom dot rule uses the accent in `design-system.css`,** and the Runtime card's override goes, so every page draws it from one rule.

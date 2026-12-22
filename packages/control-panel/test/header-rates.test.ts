@@ -18,8 +18,9 @@ const measure = `(()=>(${visibleRates}).map(c=>{
   return {text:value.textContent,codePoints:[...value.textContent].map(c=>c.codePointAt(0)),tag:value.tagName,unit:unit.textContent,width:r.width,height:r.height,padding:s.padding,gap:s.gap,borderRadius:s.borderRadius,font:font(s),valueFont:font(v),unitFont:font(u)};
 }))()`;
 
-test('all header rate formatting uses the Apps en dash, while live numeric precision is preserved', () => {
-  assert.equal(IDLE_RATE, '–');
+test('all header rate formatting shows -- with no rate, while live numeric precision is preserved', () => {
+  // Intent, as requested: with no rate the header badges read --, like every number the debug widgets do not have.
+  assert.equal(IDLE_RATE, '--');
   for (const value of [null, undefined, NaN, Infinity]) assert.equal(headerRateText(value), IDLE_RATE);
   assert.equal(headerRateText(59.94), '59.9');
   assert.equal(headerRateText(89.8, 0), '90');
@@ -44,7 +45,7 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const hands = await evaluate(measure);
       assert.deepEqual(hands, apps, `${theme}: exact computed equality, not approximate styling`);
-      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [['–', [0x2013], 'B', 'fps'], ['–', [0x2013], 'B', 'fps']]);
+      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [[IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps'], [IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps']]);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('header .stats-dock .stat')].map(c=>[c.querySelector('.stat-icon svg')?.getAttribute('viewBox'),getComputedStyle(c.querySelector('.stat-icon')).color===getComputedStyle(c.querySelector('small')).color])`), [['0 0 16 16', true], ['0 0 16 16', true]], 'both badges carry an icon in the unit grey');
       assert.deepEqual(await evaluate(`import('/header-rates.js').then(({mountHeaderRates})=>{const dock=document.querySelector('#hands-stats'),before=[...dock.children];mountHeaderRates(dock);return before.map((c,i)=>c===dock.children[i]);})`), [true, true], 'ordinary updates preserve chip nodes and hover state');
     }

@@ -1,7 +1,7 @@
 import { iconSvg } from './design-system.js';
 
 // One header-rate widget for Apps and Hands, including markup, idle glyph and the existing shared stats-dock CSS.
-export const IDLE_RATE = '–';
+export const IDLE_RATE = '--';
 export const headerRateText = (value, digits = 1) => value == null || !Number.isFinite(Number(value)) ? IDLE_RATE : Number(value).toFixed(digits);
 
 export function mountHeaderRates(dock, { hands = true, valueIds = {}, tooltips = {} } = {}) {
