@@ -14,7 +14,7 @@ import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
 import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
-import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, runSettings, settingsWriter, withRunReceipt } from './api.js';
+import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, runSettings, settingsWriter, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
 import { installPackageStep, openPackagerSettings } from './plugin-manager.js';
@@ -247,6 +247,27 @@ function hideWorkflow() {
 
 
 /**
+ * The Rebuild needed notice of a Publish or Build that waits for a rebuild. It comes only once the status bar shows
+ * Rebuild, never before it: the page can learn that a rebuild is needed before it tells the bar, so the notice waits for
+ * the bar to say it shows Rebuild (status-bar.js). A rebuild or update in progress already answers the notice: it stays
+ * hidden until that job ends.
+ */
+function syncRebuildToast(p, lockedByRebuild) {
+  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
+  else if (lockedByRebuild && !state.rebuildToastShown) {
+    if (!statusBar.shows('rebuild')) return;
+    state.rebuildToastShown = true;
+    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
+  } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+}
+
+document.addEventListener('xrb-status-shown', () => {
+  const p = selected();
+  syncRebuildToast(p, !!p?.manifest && workflowLock(p, projectSurface(p)) === 'rebuild');
+});
+
+
+/**
  * Draws the selected app's view. A redraw from the state (`force`) makes the forms' controls again; any other redraw
  * updates the card where it stands, so a value being typed, the focused control and the tools button keep their place.
  * `animate` eases the card from the height it has now to its new one.
@@ -287,13 +308,7 @@ export function renderDetail(force = false, { animate = false } = {}) {
   const surface = m ? projectSurface(p) : 'display';
   if (m) localStorage.setItem(surfaceKey(), surface);
   workflowGeneralError = null;
-  const lockedByRebuild = m && workflowLock(p, surface) === 'rebuild';
-  // A rebuild or update in progress already answers the notice: it stays hidden until that job ends.
-  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
-  else if (lockedByRebuild && !state.rebuildToastShown) {
-    state.rebuildToastShown = true;
-    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
-  } else if (m && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+  syncRebuildToast(p, m && workflowLock(p, surface) === 'rebuild');
   workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
   if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
   // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.
