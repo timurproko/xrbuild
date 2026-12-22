@@ -31,7 +31,7 @@ import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
 export { assetUrl, APP_ASSETS_FOLDER } from './assets.ts';
-import { RendererTopic } from './debug-renderer.ts';
+import { RendererTopic, webgpuTopicInfo, type WebGPUInfoLike } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
 import { nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
@@ -470,7 +470,8 @@ export class Runtime {
     this.renderingChoice = selectRendering(launchRendering, this.authoredRendering);
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
-    // A WebGPURenderer multisamples in the renderer itself; the WebGL post-processing passes (AA filters, ambient occlusion, Upscale) do not run on it.
+    // A WebGPURenderer has no WebGL post-processing passes (AA filters, ambient occlusion, Upscale); it is created with
+    // multisampling only for Anti-aliasing Auto in 2D (createAppRenderer), whatever the Anti-aliasing choice says.
     this.drawPasses = options.rendering?.passes !== false && !this.icon && !isWebGPURenderer(renderer);
     this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer as THREE.WebGLRenderer);
     if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
@@ -514,7 +515,8 @@ export class Runtime {
       const size = new THREE.Vector2();
       const topic = new RendererTopic(this.channel, {
         hostNow: () => host.hostNow(),
-        info: () => renderer.info,
+        info: () => isWebGPURenderer(renderer) ? webgpuTopicInfo(renderer.info as unknown as WebGPUInfoLike) : renderer.info,
+        frameTotals: isWebGPURenderer(renderer),
         backend: () => rendererBackend(renderer) === 'webgpu' ? 'WebGPU' : 'WebGL 2',
         // One eye of the drawing buffer: half of it side by side.
         eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
@@ -1335,7 +1337,7 @@ export class Runtime {
     }, (error) => { console.warn('Upscale unavailable; drawing at full size.', error); if (!this.disposed) this.reportUpscale('unused'); });
   }
 
-  /** The renderer already multisamples the canvas: the context's own antialiasing, or always on a WebGPURenderer. */
+  /** The renderer already multisamples the canvas: the context's own antialiasing. Never read on a WebGPURenderer, which runs no passes. */
   private contextMultisamples(): boolean {
     return isWebGPURenderer(this.renderer) ? true : this.renderer.getContextAttributes?.()?.antialias ?? false;
   }
@@ -1512,7 +1514,7 @@ export class Runtime {
       const stage = new IconStage(object);
       // Own the stage while its assets load, so disposal can release it immediately.
       this.iconStage = stage;
-      return stage.ready.then(() => {
+      return Promise.all([stage.ready, this.ready]).then(() => {
         if (this.disposed) return;
         // Shown at once: the icon studio may already hold the app's frames (paused preview).
         stage.draw(this.renderer);
@@ -1523,6 +1525,7 @@ export class Runtime {
 
   /** One square frame of the scene without its background, fog and hands, or of the 3D icon when the app has one. */
   private renderIcon(scene: THREE.Scene, camera: AppCamera): void {
+    if (!this.rendererReady) return; // a WebGPURenderer draws nothing before init() has finished
     if (this.iconStagePending) {
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.clear();
@@ -1957,7 +1960,7 @@ export function createApp(options: CreateAppOptions): Promise<AppRuntime>;
 export function createApp(first: AppRenderer | CreateAppOptions, options: AppOptions = {}): AppRuntime | Promise<AppRuntime> {
   if ((first as AppRenderer).domElement) return new AppRuntime(first as AppRenderer, options);
   const { renderer: kind, container, ...rest } = first as CreateAppOptions;
-  return createAppRenderer({ renderer: kind, rendering: rest.runtime?.rendering, xr: !!rest.runtime?.xr }).then((renderer) => {
+  return createAppRenderer({ renderer: kind, rendering: rest.runtime?.rendering }).then((renderer) => {
     container?.appendChild(renderer.domElement);
     return new AppRuntime(renderer, rest);
   });

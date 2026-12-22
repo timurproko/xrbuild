@@ -134,8 +134,10 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
   const size = () => ({ ...app.runtime.viewSize(), top: 0, left: 0 });
   const ready = (async () => {
     if (deferred) {
-      attach(await createAppRenderer({ renderer: options.renderer, rendering: options.runtime?.rendering, xr: !!options.runtime?.xr }));
-      if (retired) return;
+      const made = await createAppRenderer({ renderer: options.renderer, rendering: options.runtime?.rendering });
+      // Disposed while the renderer started: nothing is attached, so its GPU resources are released here.
+      if (retired) { made.dispose(); return; }
+      try { attach(made); } catch (error) { made.dispose(); throw error; }
     }
     // No frame is drawn before a WebGPURenderer has finished init().
     if (!app.runtime.isRendererReady) await app.ready;
@@ -183,7 +185,7 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
     if (disposal) return disposal;
     retired = true;
     retire();
-    app.stop();
+    app?.stop();
     offFrame();
     disposal = (async () => {
       await ready.catch(noop);

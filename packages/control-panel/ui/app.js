@@ -3626,7 +3626,7 @@ function renderModel(p) {
     'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
   // Read when the app starts, so it is chosen while the app is stopped. Apps that draw with WebGL ignore it.
   const backendSelect = choose('Backend', 'backend', backend, BACKEND_CHOICES,
-    'For apps that draw with WebGPU: Auto uses WebGPU where the computer has it, WebGL 2 forces three.js\'s WebGL 2 backend. Applies at the next launch; headsets always use WebGL 2.');
+    'For apps that draw with WebGPU: Auto uses WebGPU where the computer has it, WebGL 2 forces three.js\'s WebGL 2 backend. Applies at the next launch; a headset browser always uses WebGL 2.');
   return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType, backendSelect], ...(unused ? { note: webgpu ? 'Anti-aliasing, Ambient Occlusion and Upscale are not used on WebGPU yet' : 'Not used by this app' } : {}) };
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;

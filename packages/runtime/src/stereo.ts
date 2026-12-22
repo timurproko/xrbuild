@@ -8,7 +8,7 @@ import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';
 import { activeLayers, clearLayerDepth, drawWithLayers } from './draw-layers.ts';
-import { isWebGPURenderer, type AppRenderer } from './renderer-choice.ts';
+import { isWebGPURenderer, rendererBackend, type AppRenderer } from './renderer-choice.ts';
 
 /** Viewer position used before the tracker reports one, and for the head camera (panel frame, metres). */
 export const NOMINAL_EYE: Vec3 = [0, 0, 0.6];
@@ -223,10 +223,13 @@ export class StereoRenderer {
   /** One eye into the current viewport: through the anti-aliasing passes when the app chose some. */
   private draw(scene: THREE.Scene, camera: THREE.Camera, foreground?: (camera: THREE.Camera) => void): void {
     const r = this.renderer;
-    const layers = activeLayers(isWebGPURenderer(r) ? this.builtInLayers?.() : undefined);
+    // Hands and cursor draw as layers on WebGPU, and on WebGL whenever an app layer is active: they must stay above it.
+    const appLayers = activeLayers();
+    const layers = appLayers.length || isWebGPURenderer(r) ? activeLayers(this.builtInLayers?.()) : appLayers;
     const autoClear = r.autoClear;
-    // A WebGPU clear covers the whole canvas whatever the scissor says, so only the first eye clears; the canvas holds one background colour.
-    if (this.keepColour && isWebGPURenderer(r)) r.autoClear = false;
+    // The WebGPU backend clears the whole canvas whatever the scissor says, so only the first eye clears; the WebGL 2 backend
+    // scissors its clears like WebGLRenderer, so there each eye clears its own half.
+    if (this.keepColour && rendererBackend(r) === 'webgpu') r.autoClear = false;
     try {
       drawWithLayers(r, scene, camera, layers, () => {
         if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);

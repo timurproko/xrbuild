@@ -84,10 +84,10 @@ app that never chose keeps rendering exactly as before.
   on demand) instead of `WebGLRenderer`; every other app keeps `WebGLRenderer`. `await app.ready` (`mount.ready` for
   `mountApp`) before using the app: the first frame waits for `renderer.init()`. The renderer is WebGPU where the browser
   has it, else three's own WebGL 2 backend. **Backend** (Runtime -> Render; `app-backend=auto|webgl`) picks Auto or the
-  WebGL 2 backend at the next launch and is carried by Run presets; an app with `runtime.xr` always asks for WebGL 2.
+  WebGL 2 backend at the next launch and is carried by Run presets; a headset browser (no PC host, an immersive session on offer) always asks for WebGL 2.
   `app-renderer=webgpu` forces WebGPU for a partly ported app. Each run prints
   `[render] renderer webgpu, backend webgpu|webgl2, adapter <name>`. Until the Kit UI and pass ports land, a WebGPU app has
-  no Kit frost, and Anti-aliasing (the renderer multisamples 4x), Ambient Occlusion and Upscale are not used.
+  no Kit frost (the close dialog skips its frost capture), and Anti-aliasing (the renderer multisamples only with Anti-aliasing Auto in 2D), Ambient Occlusion and Upscale are not used.
   Over-scene objects are **draw layers**: `addDrawLayer(root, order)` draws `root` (which stays in your scene) after the
   scene, lower `order` first, with depth cleared before each layer, on both renderers. On WebGPU the runtime draws hands
   (order 100) and the cursor (200) this way; code that cleared depth inside `onBeforeRender` must use a layer there.

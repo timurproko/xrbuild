@@ -231,14 +231,27 @@ export class SceneCloseConfirmation {
     // The frost samples the finished eye with a raw WebGL copy; a WebGPURenderer skips it until the Kit glass is ported.
     if (!isWebGPURenderer(renderer) && (renderer as Partial<THREE.WebGLRenderer>).copyFramebufferToTexture) this.frost.capture(renderer);
     const count = this.scene.children.length, clear = renderer.autoClear;
-    this.scene.children.push(...lights, ...input); // Draw with the app's lighting and cursor, without reparenting them.
+    const dialog = this.scene.children.slice();
+    // A WebGPURenderer cannot clear depth inside one draw, so there the dialog draws first and the hands and cursor follow as
+    // their own draw after a depth clear; a WebGLRenderer draws them with the dialog and they clear depth themselves.
+    const split = isWebGPURenderer(renderer);
+    const visible = dialog.map(o => o.visible);
+    this.scene.children.push(...lights, ...(split ? [] : input)); // Draw with the app's lighting and cursor, without reparenting them.
     try {
       renderer.autoClear = false;
       // Between two draws, not inside one, so it works on both renderers.
-      if (isWebGPURenderer(renderer) || (renderer as THREE.WebGLRenderer).state?.buffers) clearLayerDepth(renderer);
+      if (split || (renderer as THREE.WebGLRenderer).state?.buffers) clearLayerDepth(renderer);
       renderer.render(this.scene, camera);
+      if (split) {
+        this.scene.children.length = count;
+        this.scene.children.push(...lights, ...input);
+        dialog.forEach(o => { o.visible = false; });
+        clearLayerDepth(renderer);
+        renderer.render(this.scene, camera);
+      }
     } finally {
       this.scene.children.length = count;
+      dialog.forEach((o, i) => { o.visible = visible[i]; });
       renderer.autoClear = clear;
     }
   }

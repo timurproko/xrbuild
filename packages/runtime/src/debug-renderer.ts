@@ -38,7 +38,24 @@ export interface RendererInfoLike {
   programs?: ArrayLike<unknown> | null;
 }
 
+/** A WebGPURenderer's `info.render`: `calls` counts render() calls since the start; draw calls and triangles are of the current frame. */
+export interface WebGPUInfoLike {
+  autoReset: boolean;
+  render: { drawCalls: number; triangles: number };
+  memory: { geometries: number; textures: number };
+}
+
+/**
+ * The topic's view of a WebGPURenderer's info: its frame totals, which the renderer restarts at the first render() of each
+ * frame, so `frameTotals` is set and the topic takes the latest value of the frame instead of adding passes up.
+ */
+export const webgpuTopicInfo = (info: WebGPUInfoLike): RendererInfoLike => ({
+  autoReset: info.autoReset, render: { calls: info.render.drawCalls, triangles: info.render.triangles }, memory: info.memory,
+});
+
 export interface RendererTopicOptions {
+  /** the renderer's counters are totals of the current frame (WebGPURenderer), not of one render() call */
+  frameTotals?: boolean;
   /** host clock (the `t` of every data message) */
   hostNow: () => number;
   /** the renderer's `info` */
@@ -80,7 +97,7 @@ export class RendererTopic {
 
   /** Just before one render() call: the baseline the pass is measured from (after any reset the app did). */
   beforePass(): void {
-    if (!this.watched) return;
+    if (!this.watched || this.options.frameTotals) return;
     const info = this.options.info();
     if (info.autoReset) {
       this.baseCalls = this.baseTriangles = -1;
@@ -95,6 +112,7 @@ export class RendererTopic {
     if (!this.watched) return;
     const info = this.options.info();
     const calls = info.render.calls, triangles = info.render.triangles;
+    if (this.options.frameTotals) { this.calls = calls; this.triangles = triangles; return; }
     // With automatic reset the counters restarted at this render() call. Without it, the growth since beforePass();
     // with no baseline, or counters below it (reset during the pass), the whole value is this pass.
     const grew = (value: number, base: number) => !info.autoReset && base >= 0 && value >= base ? value - base : value;
