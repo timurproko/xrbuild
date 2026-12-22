@@ -196,3 +196,16 @@ test('view messages: the host tells the current view, the page asks for a switch
   socket().close();
   assert.equal(ch.sendSetView(true), false, 'nothing to send to while disconnected');
 });
+
+// Intent: the host tells the page how wide each eye is shown, so Eye width Panel knows where the host squeezes.
+test('view messages carry the shown eye width when the host sends it, and omit it from older hosts', () => {
+  const view = decodeMessage(viewMessage(true, true, 3840, 2160, 2, 1920));
+  assert.ok(view && 'switchable' in view);
+  assert.deepEqual([view.width, view.shownWidth], [3840, 1920]);
+  const older = decodeMessage(viewMessage(true, true, 3840, 2160, 3));
+  assert.ok(older && 'switchable' in older);
+  assert.equal(older.shownWidth, undefined);
+  const unsaid = decodeMessage(viewMessage(true, true, 3840, 2160, 4, 0));
+  assert.ok(unsaid && 'switchable' in unsaid);
+  assert.equal(unsaid.shownWidth, undefined, 'zero means the host does not say');
+});

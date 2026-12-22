@@ -136,3 +136,9 @@ test('Run presets accept Upscale and Upscaler and refuse values the runtime woul
   for (const bad of [{ upscale: '60' }, { upscale: 50 }, { upscale: 'app' }, { upscale: null }, { upscaler: 'temporal' }, { upscaler: null }]) refused('browser', { render: bad });
   refused('headset', { render: { upscale: '50' } });
 });
+
+// Intent: a Run preset's render group stores Eye width like the other Render fields.
+test('Run presets accept Eye width and refuse values the runtime would refuse', () => {
+  for (const eyeWidth of ['full', 'panel']) assert.deepEqual(parsePortableRunValues('browser', { render: { eyeWidth } }), { render: { eyeWidth } });
+  for (const bad of [{ eyeWidth: 'half' }, { eyeWidth: 1 }, { eyeWidth: null }]) refused('browser', { render: bad });
+});

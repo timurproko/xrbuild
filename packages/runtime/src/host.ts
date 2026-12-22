@@ -65,7 +65,8 @@ export interface HostInfo {
   /** the display has a switchable session: the view can switch between 2D and 3D while the app runs (absent in older hosts) */
   switchable?: boolean;
   display: DisplayInfo;
-  eye: { width: number; height: number };
+  /** `shownWidth`: one eye's width the window shows, in page pixels (below `width` where the host squeezes each eye); absent on older hosts. */
+  eye: { width: number; height: number; shownWidth?: number };
   channel: { url: string };
   /** station runtime at start (absent in older hosts); live parameters: Runtime.platform */
   platform?: { name: string; params: Record<string, unknown> };

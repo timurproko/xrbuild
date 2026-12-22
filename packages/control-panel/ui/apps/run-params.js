@@ -485,6 +485,8 @@ const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '5
 
 const UPSCALER_CHOICES = [['linear', 'Linear']];
 
+const EYE_WIDTH_CHOICES = [['full', 'Full'], ['panel', 'Panel']];
+
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
@@ -504,7 +506,7 @@ function renderModel(p) {
   const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
-  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear' } = values;
+  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear', eyeWidth = 'full' } = values;
   const match = matchingQuality(values);
   // A tuple can match without a complete preset being applied. Give that display-only state its own key so
   // picking the matching preset still changes the value and applies its profile as well as the three fields.
@@ -536,7 +538,12 @@ function renderModel(p) {
     'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
   const upscaleType = choose('Upscaler', 'upscaler', upscaler, UPSCALER_CHOICES,
     'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
-  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType] };
+  // A run says whether its window shows each eye narrower than the page draws it. Without a run the display is unknown, so both choices stay.
+  const squeezed = live ? live.renderingBaseline?.eyeWidth && live.renderingBaseline.eyeWidth.shown < live.renderingBaseline.eyeWidth.page : true;
+  const eyeWidths = squeezed ? choose('Eye width', 'eyeWidth', eyeWidth, EYE_WIDTH_CHOICES,
+    'Full draws each eye at the page\'s whole width. Panel draws it at the width the display shows, which costs less GPU; edges lose the smoothing the display\'s squeeze gave.')
+    : choose('Eye width', 'eyeWidth', 'full', EYE_WIDTH_CHOICES.slice(0, 1), 'This display shows each eye at the width the page draws it, so there is one value.', [], true);
+  return { selects: [quality, occlusion, aa, resolution, eyeWidths, upscaling, upscaleType] };
 }
 
 export const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
