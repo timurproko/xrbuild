@@ -4,7 +4,7 @@
 
 ### Requirement: Apps render with their chosen quality
 
-The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusion choices to supported browser, desktop and 3D display runs and report them through `runtime.rendering`. An unset preset SHALL preserve authored lighting. An explicit ambient occlusion or render scale choice SHALL take precedence over a preset default. An app on WebGPU draws without the WebGL post-processing passes, so it SHALL not apply anti-aliasing filters, ambient occlusion or Upscale yet and the runtime SHALL report them as not used; it multisamples only when its renderer was created with Anti-aliasing Auto in 2D.
+The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusion choices to supported browser, desktop and 3D display runs and report them through `runtime.rendering`. An unset preset SHALL preserve authored lighting. An explicit ambient occlusion or render scale choice SHALL take precedence over a preset default.
 
 #### Scenario: MSAA is applied per eye
 
@@ -33,10 +33,17 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 
 - **WHEN** an app on WebGPURenderer runs with MSAA, ambient occlusion or Upscale chosen
 - **THEN** the eye is drawn directly and the baseline report says they are not used
+- **AND** it multisamples only when its renderer was created with Anti-aliasing Auto in 2D
 
 ### Requirement: Apps choose how large their 3D scene is drawn
 
-The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size. An app on WebGPU that does not apply Upscale itself SHALL report Upscale as unused and its scene size SHALL equal the eye size.
+The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
+
+#### Scenario: A WebGPU app does not apply Upscale itself
+
+- **GIVEN** an app on WebGPURenderer that does not declare `upscale: 'app'`
+- **WHEN** it runs with Upscale 50%
+- **THEN** the report says Upscale is unused and the scene size equals the eye size
 
 #### Scenario: Apps read the scene size
 
