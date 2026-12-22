@@ -234,7 +234,14 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // host_config.cpp reads them from the host config, main.cpp from its launch pipe, and status_report.cpp reports them.
 // Prerequisite consumers, setup resources, dependency pins, build recipe and admission checks are unchanged. Before this
 // change the producer fingerprint was e2996469520da210e2eb5bb874e15ea833e46228f0ef3fd2886e429912c80e99.
-export const REVIEWED_PREREQUISITE_PRODUCER = '69fba75b02145a9cea25f37793620a8621fc912b3b58a13fd5e490251a991ee6';
+// Reviewed for host-driven page frames: frame_pacer.h is new and decides when the host starts a page frame, on its clock or
+// after a tracking pass. main.cpp enables external begin frames only when Sync render with tracking is on at launch with a
+// hand input, and waits on the swap chain's frame slot or a tracker wake; presenter.h/.cpp make that swap chain waitable;
+// frame_governor.h holds new frame-rate cuts during a trial; CMakeLists.txt links winmm; host_tests.cpp tests the pacer.
+// The loop still pumps the prerequisite dialog on every pass. Its capability, consumers, audited setup resources, dependency
+// pins, build recipe and admission checks are unchanged. Restoring these seven inputs alone reproduces the previous
+// producer fingerprint 69fba75b02145a9cea25f37793620a8621fc912b3b58a13fd5e490251a991ee6.
+export const REVIEWED_PREREQUISITE_PRODUCER = '13d08a9a64b394d305fa4f5354af9926787dc36ce4b23bc75f2d395c0806d8e5';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
