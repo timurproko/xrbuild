@@ -86,7 +86,7 @@ running must be stopped explicitly; Debug never replaces or stops it. Pending ac
 Opening Debug never launches anything. Leaving Debug or hiding its browser tab stops the graph-preview session, including pending preparation, without stopping ordinary app runs. The explicit first Start may prepare an outdated native host only, through
 the normal job dialog, without building apps or refreshing unrelated service caches.
 
-Fresh apps have the in-app overlay off. Which layouts an app shows and whether the overlay shows in it are saved by the panel, not by the browser, so every browser and the next Run and Build use them. See [Per-app layouts](#per-app-layouts).
+Fresh apps have the in-app overlay off. Which presets an app shows and whether the overlay shows in it are saved by the panel, not by the browser, so every browser and the next Run and Build use them. See [Per-app presets](#per-app-presets).
 
 The shared Start/Stop buttons retain a visible background and border when idle, with distinct hover and keyboard-focus states.
 
@@ -96,24 +96,25 @@ The built-in **Performance** preset shows Frame, Renderer, Session and Machine, 
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
 applies the current built-ins.
 
-## Per-app layouts
+## Per-app presets
 
-An app's Run settings name the Debug presets its overlay shows (its *layouts*) by id. They are chosen in the app's
-the Runtime card, **Debug → Layouts**: a multi-select of every Debug preset in the editor's order, any number checked. The
-console's **Debug** tab shows their widgets only; it has no chooser. The layouts are part of the app's Run settings and of
+An app's Run settings name the Debug presets its overlay shows by id. They are chosen in the app's
+Runtime card, **Debug → Presets**: a multi-select of every Debug preset in the editor's order, any number checked. The
+console's **Debug** tab shows their widgets only; it has no chooser. The presets are part of the app's Run settings and of
 its Desktop Run presets. Whether the overlay shows at all, **Debug → Overlay**, is this computer's choice for the app:
-turning it off keeps the layouts. With no layout checked, Overlay reads Off and cannot be turned on.
+turning it off keeps the presets. With no preset checked, Overlay reads Off and cannot be turned on. The settings file
+keeps its earlier key names (`debugLayouts`, `layoutIds`).
 
-- **Several layouts** show as one overlay: preset order, then card order. Every card is its own widget, also when two layouts
-  hold the same card, and a camera card keeps the camera of its layout. Together they may hold at most 64 cards. With more,
-  Run, Publish, Build and a live change are refused with the count; nothing is dropped. Choose fewer layouts, remove cards, or turn the overlay off.
-- **A deleted layout** stays named in the saved settings and is skipped: Layouts no longer checks it. Nothing takes its
+- **Several presets** show as one overlay: preset order, then card order. Every card is its own widget, also when two presets
+  hold the same card, and a camera card keeps the camera of its preset. Together they may hold at most 64 cards. With more,
+  Run, Publish, Build and a live change are refused with the count; nothing is dropped. Choose fewer presets, remove cards, or turn the overlay off.
+- **A deleted preset** stays named in the saved settings and is skipped: Presets no longer checks it. Nothing takes its
   place, also not a new preset of the same name or a built-in that Reset brings back: those have ids of their own and are
-  offered unchecked. Deleting one of several layouts keeps the overlay as it was; with no layout left there is no overlay.
+  offered unchecked. Deleting one of several presets keeps the overlay as it was; with no preset left there is no overlay.
   A Debug library that cannot be read deletes nothing.
-- **Emptying the layouts** (unchecking the last one, or applying a Run preset with none) saves Overlay Off before the
-  change is answered. Checking a layout again, also after its layouts were deleted, leaves Overlay Off until it is switched on.
-- **While the app runs**, Layouts and the switch change that run only. Nothing is saved, and the next Run starts with the
+- **Emptying the presets** (unchecking the last one, or applying a Run preset with none) saves Overlay Off before the
+  change is answered. Checking a preset again, also after its presets were deleted, leaves Overlay Off until it is switched on.
+- **While the app runs**, Presets and the switch change that run only. Nothing is saved, and the next Run starts with the
   saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
 - **Without the Debug plugin**, an app whose overlay is on does not start or build until the plugin is enabled or the overlay is turned off.
 
@@ -121,12 +122,12 @@ Before anything is saved in Debug, the built-in presets are only shown. The firs
 
 ## In-app overlay
 
-In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. The host
+In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. Showing and hiding fade the overlay in and out, and choosing another preset in its toolbar fades the cards out and the new ones in while the toolbar stays; each fade takes about a fifth of a second and changes only opacity. With the system's reduced-motion setting each change is immediate; on Windows that setting is **Animation effects** turned off under Accessibility, Visual effects. The host
 handles the shortcut even without Keyboard input and does not forward the matching key to the app. Turned off, the overlay is unavailable and packages leave it out. The managed shell's reserved shortcut has no visible effect while Debug is unavailable. Browser-only previews do not have an overlay.
 
 The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction. Where the app draws its own cursor (every style in 3D on a woven display; Ring, Ring with hover dot and Arrow elsewhere), a widget does not hide it: over a widget the cursor is drawn above the overlay, in 2D and 3D.
 
-The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. Presets are available only through the managed run's authenticated bridge. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. The overlay also grows with the app's output height, so it covers the same share of every display: Medium draws at its normal size on an output 1080 pixels high and at twice that on a 2160-pixel (4K) output, in 2D and in each 3D eye, with the same cards per row. Small and Large multiply that size; outputs lower than 1080 pixels keep the normal size. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
+The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. Presets are available only through the managed run's authenticated bridge, and the Preset list offers only the presets the run shows: those checked under **Debug → Presets** when it started, or those chosen for it in the panel while it runs, never the rest of the library. A packaged app offers the preset it was built with. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. Opacity sets the toolbar's background and outline as it sets the widgets'. Below 50 percent the overlay's text and labels move toward white as Opacity falls and are all white at 0, so they stay readable over the scene; values colored by their state, such as a slow frame rate in red, keep their color. Machine's meters take the new color with their next sample. The overlay also grows with the app's output height, so it covers the same share of every display: Medium draws at its normal size on an output 1080 pixels high and at twice that on a 2160-pixel (4K) output, in 2D and in each 3D eye, with the same cards per row. Small and Large multiply that size; outputs lower than 1080 pixels keep the normal size. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
 switching to 2D leaves one sheet. Both eye mounts share a single topic connection. On a 3D display whose mouse spans the
 whole panel, such as a woven display, the mouse uses the toolbar where both eyes show it, and the app's cursor
 is drawn above the toolbar in both eyes, as it is over the widgets.
@@ -159,13 +160,13 @@ For A/A overhead checks, run the same app/build, scene, window size and determin
 
 ## Packages
 
-Build package freezes the app's selected layouts, the overlay options and the current shortcut into `app.json`.
+Build package freezes the app's selected presets, the overlay options and the current shortcut into `app.json`.
 Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `dom-controls.mjs`, `topic-sources.mjs`
 and `charts/index.js` files; legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all four files and normalizes
 only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
 no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.
 The overlay loads these libraries only on first show and watches topics only while visible. A package built
-with the overlay off, or with no layout left, contains neither debug configuration nor those library files. WebXR packages contain no native overlay.
+with the overlay off, or with no preset left, contains neither debug configuration nor those library files. WebXR packages contain no native overlay.
 Existing packages remain unchanged until rebuilt.
 
 ## For developers

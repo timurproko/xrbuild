@@ -153,7 +153,7 @@ export class RunSettings {
     if (this.running(p.id)) throw new HttpError(409, 'The app is running; its saved Debug overlay changes only while it is stopped');
     if (enabled === true) {
       const view = await this.view(p);
-      if (view.platform === 'desktop' && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug layout to turn the overlay on');
+      if (view.platform === 'desktop' && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug preset to turn the overlay on');
     }
     await saveRunLocalSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, enabled, revision);
     this.changed(p);

@@ -225,7 +225,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Render's Adaptive FPS section lays its three steppers in one row (.governor-steppers, .governor-stepper). The one added
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   'style.css': ['1d97b32e22ef01cd9fe331d554f0fdd1cb99842f57c1114da5efe127c554b649', 92, '22ac1c1717ca06e8974ced07379a6bf7a32719bac803bd411b64daa42e9afb7f'],
-  'hands.css': ['ce3c39b7a89a54e46fd9444051726aacfdd7ad5ea56a3d1583f97acdae011b22', 53, '8bec1433004f7e3ab421447f9facbc9bebd529337ccbb4b32e8b6e79ce22be97'],
+  // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
+  // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
+  // text, imports or URLs. The setup view draws no layer cards.
+  'hands.css': ['56882ffc0f9684d2c9fc7b705faea702312301c67d7028c64268e3545139f24e', 53, 'ec1e480ba8f4c47d2250956a89c4311cd0abd63ce384b1f6375dcf8be0483a86'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

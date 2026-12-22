@@ -96,15 +96,25 @@ test('managed overlay selection is run-scoped, revisioned and cannot mutate anot
   const select=async(overrides:Record<string,unknown>={})=>fetch(base+'/api/debug/overlay',{method:'POST',headers:{Origin:base,'content-type':'application/json'},body:JSON.stringify({projectId:'sample',channelUrl:channel,startedMs:123,layoutIds:['cameras'],...overrides})});
   assert.equal((await select({projectId:'other'})).status,409);
   assert.equal((await select({startedMs:122})).status,409);
-  const good=await select();assert.equal(good.status,200);
   const url=base+'/api/debug/overlay?project=sample&run=secret&channel='+encodeURIComponent(channel);
+  const listed=async()=>(await(await fetch(url+'&presets=1',{headers:{Origin:'https://app.local'}})).json()).presets.map((p:{id:string})=>p.id);
+  // Intent, as requested: the app's toolbar offers only the presets the run shows, never the whole library: the ones the run
+  // started with, then the ones the panel picks for it.
+  run={...run,debugLayoutIds:['performance']};
+  assert.deepEqual(await listed(),['performance'],'the presets the run started with');
+  assert.equal((await fetch(url+'&preset=cameras')).status,404,'a preset the run does not show cannot be read');
+  const good=await select();assert.equal(good.status,200);
   const state=await(await fetch(url,{headers:{Origin:'https://app.local'}})).json();assert.equal(state.config.preset.id,'cameras');
   assert.equal((await fetch(url,{headers:{Origin:'https://app.local'}})).headers.get('access-control-allow-origin'),'https://app.local');
   assert.equal((await fetch(url.replace('secret','wrong'))).status,404);
   assert.equal((await fetch(url.replace('secret','wrong')+'&presets=1')).status,404);
-  const choices=await(await fetch(url+'&presets=1',{headers:{Origin:'https://app.local'}})).json();assert.ok(choices.presets.some((p:{id:string})=>p.id==='performance'));
+  assert.deepEqual(await listed(),['cameras'],'the panel\'s live choice replaces the launch presets');
+  assert.equal((await fetch(url+'&preset=performance')).status,404,'a launch preset the panel dropped cannot be read');
+  assert.equal((await select({layoutIds:['cameras','performance']})).status,200);
+  assert.deepEqual(await listed(),['performance','cameras'],'both live presets, in library order');
+  const shown=await(await fetch(url)).json();
   const alternate=await(await fetch(url+'&preset=performance',{headers:{Origin:'https://app.local'}})).json();assert.equal(alternate.config.preset.id,'performance');
-  assert.equal((await(await fetch(url)).json()).config.preset.id,'cameras','reading a local toolbar preset does not mutate the panel override');
+  assert.deepEqual(await(await fetch(url)).json(),shown,'reading a local toolbar preset does not mutate the panel override');
   assert.equal((await fetch(url+'&preset=missing')).status,404);
   assert.equal((await fetch(url.replace(encodeURIComponent(channel),encodeURIComponent('ws://127.0.0.1:1/')))).status,404);
   assert.equal((await select({layoutIds:[]})).status,200);assert.equal((await(await fetch(url)).json()).config,null);

@@ -1,14 +1,14 @@
 import { Field, SelectField, Switch } from '../blocks.tsx';
 import { registerSection, type SectionProps } from '../registry.ts';
 
-/** DEBUG: the layouts, the Overlay switch and the Close button, saved for the app's next runs. */
+/** DEBUG: the presets, the Overlay switch and the Close button, saved for the app's next runs. */
 function Debug({ model }: SectionProps) {
   const { layouts, overlay, closeButton } = model.debug!;
   return (
     <div className="settings-grid">
-      <SelectField label="Layouts" {...layouts} />
+      <SelectField label="Presets" {...layouts} />
       <Field as="div" label={<span id="settings-debug-overlay-label">Overlay</span>}>
-        <span className="settings-debug-switch" data-tooltip={overlay.empty ? 'Choose a layout to show the overlay' : undefined}>
+        <span className="settings-debug-switch" data-tooltip={overlay.empty ? 'Choose a preset to show the overlay' : undefined}>
           <Switch id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip="" defaultChecked={overlay.on} disabled={overlay.empty} />
         </span>
       </Field>
