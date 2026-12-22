@@ -106,7 +106,11 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
     ]);
     // Preserve fixture evidence with no bootstrap key, private nonce or routine typed payload logs.
   });
-  await wait(() => snapshots.has('/root')); if (!noModes) await wait(() => cap.targets().targets.length === 1);
+  await wait(() => snapshots.has('/root'));
+  // A bind that reaches the page before its script runs is delivered inside the Runtime constructor,
+  // before the app calls bindMouse: that first ready reports mouse-unbound and the support update
+  // after bindMouse makes it available. Adopting in between is refused kind-unavailable.
+  if (!noModes) await wait(() => cap.targets().targets.length === 1 && cap.targets().targets[0].supported.every(s => s.available || !s.enabled));
   let requestId = 0, state: RecordedInputState;
   const host = async (line: string, expect: string) => {
     // Fixture-only stand-in for presenter window input / focus loss; waits for the host's own echo.
