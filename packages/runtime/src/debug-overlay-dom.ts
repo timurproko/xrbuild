@@ -76,16 +76,16 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
   const mirrorStyle=document.createElement('style');
   const mirrorToolbar=(source:HTMLElement,eyes:HTMLElement[])=>{
     if(!mirrorStyle.isConnected){
-      const rules=[...shadow.styleSheets].flatMap(sheet=>[...sheet.cssRules]).filter(rule=>rule instanceof CSSStyleRule);
+      const rules=Array.from(shadow.styleSheets).flatMap(sheet=>Array.from(sheet.cssRules)).filter(rule=>rule instanceof CSSStyleRule);
       mirrorStyle.textContent=rules.map(rule=>{const selector=rule.selectorText.replace(STATE_SELECTOR,'[data-mirror-$1]');return selector===rule.selectorText?'':`${selector}{${rule.style.cssText}}`;}).join('\n');
       shadow.append(mirrorStyle);
     }
     let queued=false,stopped=false,copies:HTMLElement[]=[];
     const draw=()=>{
       queued=false;if(stopped)return;
-      const from=[source,...source.querySelectorAll<HTMLElement>('*')],states=from.map(element=>MIRRORED_STATES.filter(state=>element.matches(`:${state}`)));
+      const from=[source,...Array.from(source.querySelectorAll<HTMLElement>('*'))],states=from.map(element=>MIRRORED_STATES.filter(state=>element.matches(`:${state}`)));
       copies=eyes.map((eye,index)=>{
-        const copy=source.cloneNode(true) as HTMLElement,to=[copy,...copy.querySelectorAll<HTMLElement>('*')];
+        const copy=source.cloneNode(true) as HTMLElement,to=[copy,...Array.from(copy.querySelectorAll<HTMLElement>('*'))];
         copy.dataset.mirror='';copy.inert=true;copy.setAttribute('aria-hidden','true');
         to.forEach((twin,i)=>{twin.removeAttribute('id');for(const state of states[i])twin.setAttribute(`data-mirror-${state}`,'');});
         if(copies[index])copies[index].replaceWith(copy);else eye.append(copy);
