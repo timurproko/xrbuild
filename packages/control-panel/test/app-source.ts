@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 // so declarations read as they did in one file.
 const modules = ['core', 'api', 'loading', 'projects-list', 'sections', 'menus', 'detail', 'run-params', 'workflow', 'host-run', 'debug', 'icon-studio', 'plugin-manager', 'header', 'live-events', 'run-dock'];
 const urls = ['../ui/app.js', ...modules.map(name => `../ui/apps/${name}.js`)].map(file => new URL(file, import.meta.url));
-const join = (texts: string[]) => texts.join('\n').replace(/^export let [^\n]*;\r?\n/gm, '').replace(/^export (?=(?:async )?function\b|const\b|let\b)/gm, '');
+const join = (texts: string[]) => texts.join('\n').replace(/\r\n/g, '\n').replace(/^export let [^\n]*;\r?\n/gm, '').replace(/^export (?=(?:async )?function\b|const\b|let\b)/gm, '');
 
 export const appSourceSync = () => join(urls.map(url => readFileSync(url, 'utf8')));
 export const appSource = async () => join(await Promise.all(urls.map(url => readFile(url, 'utf8'))));
