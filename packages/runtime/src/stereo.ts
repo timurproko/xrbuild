@@ -8,7 +8,7 @@ import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';
 import { activeLayers, clearLayerDepth, drawWithLayers } from './draw-layers.ts';
-import { eyeBackground, isWebGPURenderer, rendererBackend, type AppRenderer } from './renderer-choice.ts';
+import { isWebGPURenderer, rendererBackend, type AppRenderer, type EyeBackgroundFactory } from './renderer-choice.ts';
 
 /** Viewer position used before the tracker reports one, and for the head camera (panel frame, metres). */
 export const NOMINAL_EYE: Vec3 = [0, 0, 0.6];
@@ -160,6 +160,8 @@ export class StereoRenderer {
   scenePass: EyeScenePass | null = null;
   /** The runtime's own over-scene objects (hands, cursor) this frame; they draw as layers only on a WebGPURenderer. */
   builtInLayers: (() => readonly { root: THREE.Object3D; order: number }[]) | null = null;
+  /** Set by the Runtime once it has loaded three/tsl for a WebGPURenderer: the per-eye node for a plain 2D background (see `loadEyeBackground`). */
+  eyeBackground: EyeBackgroundFactory | null = null;
   /** Right eye of a side-by-side canvas: its scene draw must not clear the left eye's colour. */
   private keepColour = false;
   /** Hides what Upscale keeps out of the reduced scene (UI, hands, cursor, controls) and says which roots it hid. */
@@ -245,13 +247,13 @@ export class StereoRenderer {
     foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
   }
 
-  /** A plain 2D background on a WebGPURenderer, drawn across this eye's viewport (see `eyeBackground`); null when the renderer's own is right. */
+  /** A plain 2D background on a WebGPURenderer, drawn across this eye's viewport (see `loadEyeBackground`); null when the renderer's own is right. */
   private eyeBackgroundNode(r: AppRenderer, scene: THREE.Scene): unknown {
     const map = scene.background as THREE.Texture | null;
     const plain = !!map && map.isTexture === true && (map as THREE.CubeTexture).isCubeTexture !== true
       && map.mapping !== THREE.EquirectangularReflectionMapping && map.mapping !== THREE.EquirectangularRefractionMapping;
     if (!this._stereo || !isWebGPURenderer(r) || !plain || (scene as { backgroundNode?: unknown }).backgroundNode) return null;
-    return eyeBackground.node?.(map as THREE.Texture) ?? null;
+    return this.eyeBackground?.(map as THREE.Texture) ?? null;
   }
 
   /** The scene at the reduced size, enlarged into the eye; then only the overlays, at full output, over it. */

@@ -112,7 +112,7 @@ export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type Cont
 
 /** An app's own rendering defaults. `upscale: 'app'` declares that the app applies Upscale itself; the panel's Upscale still reaches it as `runtime.rendering.upscale`. */
 export type { RenderingOption } from './page-rendering.ts';
-import { createAppRenderer, describeRenderer, formatRendererReport, rendererBackend, type RendererOption, isWebGPURenderer, needsInit, type AppRenderer } from './renderer-choice.ts';
+import { createAppRenderer, loadEyeBackground, describeRenderer, formatRendererReport, rendererBackend, type RendererOption, isWebGPURenderer, needsInit, type AppRenderer } from './renderer-choice.ts';
 import { pageRendering, pageRenderingChoice, type RenderingOption } from './page-rendering.ts';
 export { pageRendering };
 export { addDrawLayer, type ActiveLayer } from './draw-layers.ts';
@@ -484,8 +484,9 @@ export class Runtime {
     ];
     if (isWebGPURenderer(renderer)) {
       this.rendererReady = needsInit(renderer) ? false : true;
-      this.ready = renderer.init().then(() => {
+      this.ready = Promise.all([renderer.init(), loadEyeBackground()]).then(([, eyeBackground]) => {
         if (this.disposed) return;
+        this.view.eyeBackground = eyeBackground;
         this.rendererReady = true;
         console.log(formatRendererReport(describeRenderer(renderer)));
         this.managedRendering?.reporter.reportRenderer({ kind: 'webgpu', backend: rendererBackend(renderer) }, this.authoredRendering);

@@ -30,12 +30,24 @@ export function resolveRendererKind(option: RendererOption | undefined, search =
   return launchParameters(new URLSearchParams(search)).get('app-renderer') === 'webgpu' ? 'webgpu' : 'webgl';
 }
 
+/** Builds the node for a plain 2D texture background drawn across one eye's viewport; null for any other background. */
+export type EyeBackgroundFactory = (texture: THREE.Texture) => THREE.Texture | null;
+
 /**
  * three r188 samples a plain 2D texture `scene.background` across the whole WebGPU canvas, so side by side each eye would show
- * half of the picture. `backgroundNode` is set while a WebGPU app is created (its TSL module loads with three/webgpu) and
- * builds the node that samples the texture across the viewport of the eye being drawn instead.
+ * half of the picture. This loads three's TSL module (with three/webgpu, so WebGL apps never download it) and returns the factory
+ * of a `scene.backgroundNode` that samples the texture across the viewport of the eye being drawn instead.
  */
-export const eyeBackground: { node: ((texture: THREE.Texture) => THREE.Texture | null) | null } = { node: null };
+export async function loadEyeBackground(): Promise<EyeBackgroundFactory> {
+  // @types/three 0.187 does not declare textureMatrix, which three r188 exports.
+  const { texture, textureMatrix, vec3, viewportUV } = await import('three/tsl') as unknown as Record<string, (...args: any[]) => any> & { viewportUV: { flipY(): unknown } };
+  const nodes = new WeakMap<THREE.Texture, unknown>();
+  return map => {
+    let node = nodes.get(map);
+    if (!node) { node = texture(map, textureMatrix(map).mul(vec3(viewportUV.flipY(), 1)).xy); nodes.set(map, node); }
+    return node as THREE.Texture;
+  };
+}
 
 export interface CreateRendererOptions {
   renderer?: RendererOption;
@@ -64,14 +76,6 @@ export async function createAppRenderer(options: CreateRendererOptions = {}): Pr
   const base = { antialias: antialias === 'auto' ? !host?.stereo : false, powerPreference: 'high-performance' as const };
   if (resolveRendererKind(options.renderer) === 'webgl') return new THREE.WebGLRenderer({ ...base, ...options.parameters });
   const { WebGPURenderer } = await import('three/webgpu');
-  // @types/three 0.187 does not declare textureMatrix, which three r188 exports.
-  const { texture, textureMatrix, vec3, viewportUV } = await import('three/tsl') as unknown as Record<string, (...args: any[]) => any> & { viewportUV: { flipY(): unknown } };
-  const nodes = new WeakMap<THREE.Texture, unknown>();
-  eyeBackground.node = (map) => {
-    let node = nodes.get(map);
-    if (!node) { node = texture(map, textureMatrix(map).mul(vec3(viewportUV.flipY(), 1)).xy); nodes.set(map, node); }
-    return node as THREE.Texture;
-  };
   const { alpha, canvas } = options.parameters ?? {};
   return new WebGPURenderer({ ...base, alpha, canvas: canvas as HTMLCanvasElement | undefined, forceWebGL: await wantsWebGL2(options) });
 }
