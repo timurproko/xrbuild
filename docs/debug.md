@@ -25,13 +25,13 @@ Opening the Debug page starts nothing and writes nothing.
 
 ## Cards
 
-Widget headers show only their titles, without repeated source-group subtitles such as Performance. Frame uses matching fps/ms-per-frame headline blocks with labels above one-decimal values; average and low FPS keep the same precision. Frame and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
+Widget headers show only their titles, without repeated source-group subtitles such as Performance. FPS uses matching Render, fps and Tracking, fps headline blocks with labels above one-decimal values; average and low FPS keep the same precision. Frame and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
 page's library still groups available cards by source. Open that page from the app menu to edit presets.
 
 | Card | Source | Shows |
 | --- | --- | --- |
-| Frame | the app page (SDK) | fps, frame time, average fps and the 1% and 0.1% lows over the last 1024 frames, render time, hand latency, frame-time bars |
-| Session | the host | uptime, channel clients, hand state, tracking rate, hand count, size per eye, latency, page rate limit and the frame-rate governor's last change |
+| FPS | the app page (SDK), and the host for tracking | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, an en dash with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency and frame-time bars |
+| Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit and the frame-rate governor's last change |
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
@@ -50,7 +50,7 @@ runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture
 Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
 grouped under the running app's name. Presets keep unavailable topics rather than removing them.
 
-Nothing is sampled or sent while no card shows a topic: an app with no visible Frame card does not measure frame
+Nothing is sampled or sent while no card shows a topic: an app with no visible FPS card does not measure frame
 statistics.
 
 Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem or an expensive scene:
@@ -187,7 +187,7 @@ Existing packages remain unchanged until rebuilt.
 
 A camera tracker and the page can compete for the same GPU. **Sync render with tracking** starts with a 60 fps page limit.
 The host checks each running provider that reports inference timing (`hand_timing_v1`) separately, not the fastest
-input shown in the header. Tracking at or above the tracking target, the **Tracking** stepper (default 45 Hz), is green, even if inference takes more than 10 ms. Slow visuals,
+input shown in the header. Tracking at or above the tracking target, the **Tracking, fps** stepper (default 45 fps), is green, even if inference takes more than 10 ms. Slow visuals,
 a missing tracker, a single dip or a low-rate camera with short inference do not trigger a cut.
 
 For sustained tracking below the target (at least two results and half a second of inference in a one-second window,

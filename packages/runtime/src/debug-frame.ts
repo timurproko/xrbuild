@@ -10,14 +10,14 @@ export const FRAME_WINDOW = 1024;
 export const FRAME_SEND_MS = 250;
 
 export const FRAME_DECLARATION: DebugDeclaration = {
-  op: 'declare', topic: FRAME_TOPIC, title: 'Frame', group: 'Performance', kind: 'metrics',
+  op: 'declare', topic: FRAME_TOPIC, title: 'FPS', group: 'Performance', kind: 'metrics',
   fields: [
-    { key: 'fps', label: 'fps', unit: 'fps', good: 57, warn: 30 },
+    { key: 'fps', label: 'Render, fps', unit: 'fps', good: 57, warn: 30 },
     { key: 'frameMs', label: 'Frame time', unit: 'ms', good: 17.5, warn: 33.4 },
     { key: 'avgFps', label: 'Average', unit: 'fps', good: 57, warn: 30 },
     { key: 'low1', label: '1% low', unit: 'fps', good: 57, warn: 30 },
     { key: 'low01', label: '0.1% low', unit: 'fps', good: 57, warn: 30 },
-    { key: 'renderMs', label: 'Render', unit: 'ms', good: 8, warn: 16 },
+    { key: 'renderMs', label: 'Render time', unit: 'ms', good: 8, warn: 16 },
     { key: 'latencyMs', label: 'Hand latency', unit: 'ms', good: 30, warn: 60 },
   ],
 };
