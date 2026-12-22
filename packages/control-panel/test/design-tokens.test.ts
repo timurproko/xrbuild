@@ -115,10 +115,15 @@ function resolveToken(name: string, theme: Map<string, string>, base: Map<string
   return value.replace(/var\((--[\w-]+)(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)/g, (_, inner, fallback) => (fallback !== undefined && !theme.has(inner) && !base.has(inner) ? fallback : resolveToken(inner, theme, base, new Set([...seen, name]))));
 }
 
-test('every token reference resolves to a defined token that does not refer to itself, in light and dark', () => {
+test('every token definition and every fallback-less read in a rule resolves to a declared token, in light and dark', () => {
   const { light, dark } = themeBlocks();
   const darkTheme = new Map([...light, ...dark]);
   for (const name of light.keys()) { resolveToken(name, light, light); resolveToken(name, darkTheme, light); }
+  const declared = new Set(PANEL_STYLESHEETS.flatMap(file => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/(--xrb-[\w-]+)\s*:/g)].map(m => m[1])));
+  for (const file of PANEL_STYLESHEETS) {
+    const css = readFileSync(new URL(file, ui), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, name] of css.matchAll(/var\((--xrb-[\w-]+)\)/g)) assert.ok(declared.has(name), `${file} reads ${name}, which no stylesheet declares`);
+  }
   assert.match(resolveToken('--xrb-gradient-hue', light, light), /^linear-gradient\(to right, #f00,/);
 });
 

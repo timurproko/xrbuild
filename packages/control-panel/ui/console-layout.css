@@ -22,7 +22,7 @@ body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }
 
-/* These rules name the console body's own ids and classes; this sheet loads last, so they win over the shared .empty-note. */
+/* These rules name the console body's own ids and classes; this sheet loads last, so the empty-note rule wins over style.css's .empty-note.app-error. */
 /* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
    fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
 body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }

@@ -215,8 +215,8 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (design tokens): the three stylesheets now take every colour, space, type size, radius, shadow, opacity, duration and layer
 // from three token tiers declared at the top of design-system.css, and the console and Settings rules that named page classes moved
 // out of design-system.css (the console ones into console-layout.css, which the setup view does not load). The added markers are
-// only --xrb-* custom property names and var() references (1145 -> 2613 in design-system.css, 92 -> 386 in style.css, 53 -> 163 in
-// hands.css). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
+// only --xrb-* custom property names and var() references (1145 -> 2611 in design-system.css, 92 -> 381 in style.css, 53 -> 164 in
+// hands.css, which also gains the mesh setup link rule). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
 // motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['9df80b3e6d7fa07de609ac9d2ea2ebebb2b1f97c7ddc34c1c41c1300151407d3', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
