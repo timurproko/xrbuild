@@ -819,7 +819,7 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-setup-group, .xrb-setup-card { padding: var(--xrb-space-16); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); }
 .xrb-setup-card { display: block; }
 .xrb-setup-card > .xrb-setup-group-header { margin-bottom: 0; }
-button.xrb-setup-install { display: inline-grid; place-items: center; min-width: 0; height: auto; padding: var(--xrb-space-2) var(--xrb-space-10); font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); line-height: var(--xrb-line-height-normal); white-space: nowrap; }
+button.xrb-setup-install { display: inline-grid; place-items: center; min-width: 0; height: auto; padding: calc(var(--xrb-space-4) - 1px) calc(var(--xrb-space-10) - 1px); font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); line-height: var(--xrb-line-height-normal); white-space: nowrap; }
 /* Reserve the Missing tag's text width without adding it to the visible/accessibility label. */
 button.xrb-setup-install::before { content: attr(data-desktop-size-label); visibility: hidden; }
 button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1 / 1; }

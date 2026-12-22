@@ -223,7 +223,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['4cb3e60f472fe6da30132e8e57b54581a2aa538c038bc797d1c9303195d56151', 2611, '894a3416b708c4223c113b79884b9b9ff2c407ee9b070a6e5d6246087ab8ae09'],
+  'design-system.css': ['66ac678908f2e1bb5ee4dadcf46400d3e56f46f6f49ce5f8e44c0f74c0da76e3', 2611, '54c666ba07e3fe5d90559e8be2cde3a01703b889ab76bff0514c7d7d3e04744e'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
