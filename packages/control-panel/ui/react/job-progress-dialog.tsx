@@ -7,7 +7,7 @@ export function mountJobProgressDialog(dialog: HTMLElement) {
       <span className="xrb-progress-check" data-app-icon="check-circle"></span>
       <span className="xrb-progress-error" data-app-icon="error-circle"></span>
     </span>
-      <div><h3 id="job-progress-title">Building package</h3>
+      <div><h3 id="job-progress-title">Building</h3>
         <p id="job-progress-message" className="muted" role="status">Starting build…</p></div>
       <button type="button" id="job-progress-x" className="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)" data-app-icon="close"></button>
     </div>
