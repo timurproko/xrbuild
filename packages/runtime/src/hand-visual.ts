@@ -121,6 +121,87 @@ export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
   return !!info && /swiftshader|basic render driver|llvmpipe|softpipe|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
 }
 
+/** Whether a draw of `root` reaches `object`: it and every object on the way are visible. */
+function reaches(root: THREE.Object3D, object: THREE.Object3D): boolean {
+  let found = false;
+  root.traverseVisible(child => { found ||= child === object; });
+  return found;
+}
+
+/**
+ * Compiles one HandVisual's shaders and reflection map before the first frame that draws a hand, in the renderer state
+ * that frame draws it in. A program's cache key holds the colour space and tone mapping of the target it draws into, the
+ * clipping planes and the scene's lights and fog, and a page may draw hands into the canvas, an anti-aliasing pass's float
+ * target or Upscale's full-output overlay draw. A compile outside the draw that would show the hands can therefore build a
+ * program their first frame does not use.
+ */
+export class HandVisualPrecompile {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly visual: HandVisual;
+  private filters: THREE.PMREMGenerator | null = null;
+  private settled: Promise<void> | null = null;
+  private settle = () => {};
+  private closed = false;
+
+  constructor(renderer: THREE.WebGLRenderer, visual: HandVisual) {
+    this.renderer = renderer;
+    this.visual = visual;
+  }
+
+  /** Settles once the visual's shaders and reflection map are compiled; null until `start`. */
+  get compiled(): Promise<void> | null { return this.settled; }
+
+  /** Compiles the reflection map's filters in the background; the next frame without a hand compiles the rest. */
+  start(): void {
+    if (this.settled || this.closed) return;
+    this.settled = new Promise(resolve => { this.settle = resolve; });
+    compileReflectionFilters(this.renderer, handStudioEnvironment()).then(filters => {
+      if (this.closed) { filters.dispose(); this.settle(); } else this.filters = filters;
+    }, error => { console.warn('[hands] could not compile the hand visual ahead of the first hand', error); this.settle(); });
+  }
+
+  /**
+   * Call before a frame's draws; call what it returns after them. Once the filters are compiled, a frame without a hand
+   * lets the visual take part in its draws without being drawn: the first draw that would show it draws without it, then
+   * compiles it in that draw's state.
+   */
+  beginFrame(): (() => void) | null {
+    const filters = this.filters;
+    if (!filters) return null;
+    this.filters = null;
+    // A hand drawn this frame filters the map with the filters' programs and compiles the rest the usual, blocking way.
+    if (this.visual.visible) return () => { filters.dispose(); this.settle(); };
+    const { renderer, visual } = this, render = renderer.render;
+    let depth = 0, compiled: Promise<unknown> | null = null;
+    renderer.render = (root, camera) => {
+      const scene = root as THREE.Scene;
+      // A nested draw, such as the filtering inside the compile, is not where the visual draws.
+      const own = !depth && !compiled && !scene.overrideMaterial && reaches(scene, visual);
+      if (own) visual.visible = false;
+      depth++;
+      try { render.call(renderer, scene, camera); } finally { depth--; }
+      if (!own) return;
+      // A failed compile must not cost the frame: the first hand then compiles the usual way.
+      try { compiled = renderer.compileAsync(visual, camera, scene); }
+      catch (error) { compiled = Promise.resolve(); console.warn('[hands] could not compile the hand visual ahead of the first hand', error); }
+    };
+    visual.visible = true;
+    return () => {
+      renderer.render = render;
+      visual.visible = false;
+      // The compile has filtered the reflection map with the filters' programs, so nothing needs them any more.
+      filters.dispose();
+      void (compiled ?? Promise.resolve()).then(() => this.settle());
+    };
+  }
+
+  dispose(): void {
+    this.closed = true;
+    this.filters?.dispose(); this.filters = null;
+    this.settle();
+  }
+}
+
 export function skeletonRoughness(shininess: number): [number, number] {
   const s = Math.min(1, Math.max(0, shininess));
   return [1 - s * 5 / 9, 1 - s];

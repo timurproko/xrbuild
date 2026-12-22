@@ -135,6 +135,10 @@ WebGL skips a depth clear while they are masked off, which an app's last transpa
 An app that wants the scene to occlude its hands (a hand reaching behind an object is hidden by it) passes
 `handsOverScene: false` to the runtime, or sets `runtime.handsObject.overScene = false` at any time.
 
+Hand frames from the host, or a recorded-hands replay, arrive before a hand is in view. When they start, the runtime
+compiles the hand visual's shaders and reflection map for the draw that will show the hands, so the first frame with a
+hand does not pause the app. `runtime.handsCompiled` settles once that compile is done and is `null` before it starts.
+
 ## Scene mouse cursor
 
 The drawn arrow, system pointer and rings render last in each eye, above UI and tracked hands. The hotspot follows

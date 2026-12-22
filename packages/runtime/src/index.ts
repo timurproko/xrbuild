@@ -37,7 +37,7 @@ import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
 import { nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_SCALE, CURSOR_STYLES, DEFAULT_CURSOR_STYLE, isCursorScale, isStoredCursorScale, nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
-import { HandVisual } from './hand-visual.ts';
+import { HandVisual, HandVisualPrecompile } from './hand-visual.ts';
 import { HandInput, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
 import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
@@ -226,6 +226,7 @@ export class Runtime {
   readonly interaction: Interactor;
   /** add to your scene to see tracked hands */
   readonly handsObject = new HandVisual();
+  private readonly handShaders: HandVisualPrecompile;
   /** Managed apps mount this automatically. Legacy createRuntime apps can add it to their scene. */
   readonly cursorObject: MouseCursor;
   private _cursorStyle: CursorStyle;
@@ -379,6 +380,7 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
+    this.handShaders = new HandVisualPrecompile(renderer, this.handsObject);
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
     this.host = getHostInfo();
@@ -978,6 +980,14 @@ export class Runtime {
     this.view.applyCanvasSize();
   }
 
+  /**
+   * Settles once `handsObject`'s shaders and reflection map are compiled, ahead of the first frame that draws a hand.
+   * null until hand frames from the host or a recorded-hands replay arrive while `handsObject` is in a scene.
+   */
+  get handsCompiled(): Promise<void> | null {
+    return this.handShaders.compiled;
+  }
+
   /** Input provider status from the host: `starting`, `running`, `needs-setup`, `device-missing`, `failed` (null in a browser). */
   get handStatus(): StatusMessage | null {
     return this.channel?.status ?? null;
@@ -1208,8 +1218,13 @@ export class Runtime {
     }
     // Optional mesh dispatch/upload is after every interaction and pointer update, never an input gate.
     if (this.meshClient) this.handsObject.updateMeshes(this.meshClient.update(this.currentHands, handSampleMs, this.handIngress.generation, this.handsObject.parent !== null && this.handsObject.visible, this.handIngress.jointFrameSample), this.view.panel);
+    // Hand frames reach the page before a hand does, so their start leaves time to compile the hand visual. A page
+    // without hand input compiles nothing extra.
+    if (this.lastFrameAt > 0 && this.handsObject.parent && (this.liveHandCapture !== null || replayHands)) this.handShaders.start();
     const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
+    // Before the draw's visibility choices below, so the visual takes the path a hand would take.
+    const endHandCompile = this.handShaders.beginFrame();
     const inputs = foreground ? [this.handsObject, this.cursorObject].filter(o => o.visible && o.parent) : [];
     const restoreUi = this.closeModalOpen ? suspendAppUi([...this.appUiLayers, ...inputs], this.interaction.modalRoot, foreground?.scene) : null;
     const drawForeground = foreground ? (eye: THREE.Camera) => {
@@ -1221,7 +1236,7 @@ export class Runtime {
     try {
       if (xr) this.drawXr(scene, camera);
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
-    } finally { restoreUi?.(); }
+    } finally { restoreUi?.(); endHandCompile?.(); }
     this.renderMs = performance.now() - t0;
     if (drawQpc !== undefined) trace?.drawn(drawQpc);
     this.frameTopic?.frame(now, this.renderMs);
@@ -1600,7 +1615,7 @@ export class Runtime {
     if (this.iconStage) disposeObject(this.iconStage.scene);
     this.iconStage = null;
     this.handProfileReceiver?.close(); this.handProfileTransport?.close();
-    this.meshClient?.close(); this.handsObject.disposeMeshes();
+    this.meshClient?.close(); this.handsObject.disposeMeshes(); this.handShaders.dispose();
     this.correctionLoader?.close();
     this.handIngress.close();
     this.pointer?.reset();
