@@ -131,6 +131,24 @@ test('a late plugin inventory keeps the open Settings Theme dropdown and its foc
   });
 });
 
+// A late inventory on Settings redrew the page just after a Theme choice and left keyboard focus on the page body.
+test('a Settings redraw from a new plugin inventory keeps keyboard focus on the chosen Theme button', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+  const f=await fixture(t);
+  await f.panel.panel.loadInitialServices();
+  await withBrowser(async({navigate,evaluate})=>{
+    await navigate(`${f.url}settings/?module=control-panel`,`!!document.querySelector('#panel-appearance .dropdown-btn')`);
+    await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(option=>option.textContent==='Dark').click()`);
+    await evaluate(`window.chosenThemeButton=document.querySelector('#panel-appearance .dropdown-btn')`);
+    // The page reads the inventory again on this event; it can only hear it once its event stream is open.
+    for(let i=0;i<160&&!f.panel.hub.size;i++)await sleep(50);
+    assert.ok(f.panel.hub.size>0,'the page listens for panel events');
+    f.panel.hub.send('plugins-changed',{});
+    await until(evaluate,`!window.chosenThemeButton.isConnected`);
+    assert.equal(await evaluate(`document.activeElement===document.querySelector('#panel-appearance .dropdown-btn')`),true);
+  });
+});
+
 test('registered tool navigation discovers the full Dev menu and retains links when discovery fails', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
