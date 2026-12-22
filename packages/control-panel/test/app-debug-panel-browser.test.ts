@@ -530,13 +530,13 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
     })`);
     // Each step reads the animations in the same task that starts them, so none can have finished.
     const shown=await evaluate(`__shortcut().then(()=>__moves())`);
-    assert.deepEqual(shown,[{target:'Frame',from:'0',to:'1'},{target:'overlay',from:'0',to:'1'},{target:'Renderer',from:'0',to:'1'},{target:'Session',from:'0',to:'1'}],'the shortcut fades the overlay and its cards in');
+    assert.deepEqual(shown,[{target:'FPS',from:'0',to:'1'},{target:'overlay',from:'0',to:'1'},{target:'Renderer',from:'0',to:'1'},{target:'Session',from:'0',to:'1'}],'the shortcut fades the overlay and its cards in');
     await evaluate(`Promise.all(__shadow().getAnimations().map(animation=>animation.finished))`);
     await evaluate(`{const r=__shadow().querySelector('input[type=range]');r.value='.32';r.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const surfaces=await evaluate(`[getComputedStyle(__shadow().querySelector('[role=toolbar]')).backgroundColor,getComputedStyle(__shadow().querySelector('.app-debug-card')).backgroundColor]`);
     assert.deepEqual(surfaces,['rgba(22, 28, 37, 0.32)','rgba(22, 28, 37, 0.32)'],'Opacity sets the toolbar\'s background as it sets the cards\'');
     const toolbar=await evaluate(`globalThis.__toolbar=__shadow().querySelector('[role=toolbar]');__shadow().querySelector('[aria-label="Overlay preset"]').click();new Promise(resolve=>setTimeout(resolve,50)).then(()=>{__shadow().querySelector('[role=option][data-value="system"]').click();return __moves();})`);
-    assert.deepEqual(toolbar,[{target:'Frame',from:null,to:'0'},{target:'Renderer',from:null,to:'0'},{target:'Session',from:null,to:'0'}],'choosing System fades the Performance cards out');
+    assert.deepEqual(toolbar,[{target:'FPS',from:null,to:'0'},{target:'Renderer',from:null,to:'0'},{target:'Session',from:null,to:'0'}],'choosing System fades the Performance cards out');
     const switched=await evaluate(`new Promise(resolve=>{const wait=()=>__shadow().querySelector('.app-debug-card-title')?.textContent==='System'?resolve(__moves()):requestAnimationFrame(wait);wait();})`);
     assert.deepEqual(switched,[{target:'System',from:'0',to:'1'}],'then fades the System card in');
     assert.deepEqual(await evaluate(`[__toolbar===__shadow().querySelector('[role=toolbar]'),__shadow().querySelector('[aria-label="Overlay preset"] span').textContent,getComputedStyle(__toolbar).backgroundColor]`),[true,'System','rgba(22, 28, 37, 0.32)'],'the toolbar and its Opacity stay through the switch');
@@ -554,7 +554,7 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
 
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     assert.deepEqual(await evaluate(`__shortcut().then(()=>[__moves(),__shadow().querySelectorAll('.app-debug-card').length])`),[[],1],'with reduced motion the overlay appears at once');
-    assert.deepEqual(await evaluate(`__overlay.setConfig(__configs.performance).then(()=>[__moves(),Array.from(__shadow().querySelectorAll('.app-debug-card-title'),title=>title.textContent)])`),[[],['Frame','Renderer','Session']],'a switch swaps the cards at once');
+    assert.deepEqual(await evaluate(`__overlay.setConfig(__configs.performance).then(()=>[__moves(),Array.from(__shadow().querySelectorAll('.app-debug-card-title'),title=>title.textContent)])`),[[],['FPS','Renderer','Session']],'a switch swaps the cards at once');
     assert.equal(await evaluate(`(__shortcut(),Promise.resolve().then(()=>new Promise(resolve=>setTimeout(resolve,0)))).then(()=>!!document.querySelector('.app-debug-overlay-host'))`),false,'and the shortcut hides it at once');
     await evaluate(`__overlay.dispose()`);
   });
