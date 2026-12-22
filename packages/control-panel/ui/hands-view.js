@@ -241,7 +241,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (descriptor) { meshDescriptor = descriptor; meshClient = new HandMeshClient(descriptor); }
       return !!descriptor;
     },
-    /** Settles once the hand shaders and reflection map are compiled; null until the view has drawn a frame in a hand session. */
+    /** Settles with true once the hand shaders and reflection map are compiled, with false where the renderer is software and nothing is compiled ahead; null until the view has drawn a frame in a hand session. */
     get handsCompiled() { return handsCompiled; },
     get rawComparison() { return rawComparison; },
     get rawComparisonVisible() { return rawVisual.visible; },

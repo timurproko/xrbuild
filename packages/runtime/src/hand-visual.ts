@@ -98,17 +98,27 @@ async function gpuFinished(gl: WebGLRenderingContext | WebGL2RenderingContext): 
  * Compiles the shaders and reflection map of every HandVisual in `scene` ahead of time, so the first frame that draws a
  * hand does not wait for them. With a GPU they compile in the background; with software rendering the browser still
  * finishes them within one of the page's next frames. Resolves once they are ready; a hand drawn before then compiles
- * what is left the usual, blocking way.
+ * what is left the usual, blocking way. Resolves false, compiling nothing, where the renderer is software: the driver
+ * compiles on the page's own thread there, so this would only move the first hand's 1.4 to 1.6 s block (measured on one
+ * core) to the session start, while its extra frame waits and a parallel compile starve the rest of a loaded machine; the
+ * hosted Windows runners, which have no GPU, then timed out page commands during that block.
  */
-export async function compileHandVisuals(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+export async function compileHandVisuals(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<boolean> {
   const visuals: HandVisual[] = [];
   scene.traverse(object => { if (object instanceof HandVisual) visuals.push(object); });
-  if (!visuals.length) return;
+  if (!visuals.length || isSoftwareRenderer(renderer)) return false;
   const filters = await compileReflectionFilters(renderer, handStudioEnvironment());
   // The first compile filters the reflection map with the programs just linked, so they are released only after it.
   const compiled = visuals.map(visual => renderer.compileAsync(visual, camera, scene));
   filters.dispose();
   await Promise.all(compiled);
+  return true;
+}
+
+/** True where WebGL runs on the CPU (SwiftShader, WARP's Basic Render Driver, llvmpipe), which a hardware-less browser reports. */
+export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  return !!info && /swiftshader|basic render driver|llvmpipe|softpipe|software/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
 }
 
 export function skeletonRoughness(shininess: number): [number, number] {
