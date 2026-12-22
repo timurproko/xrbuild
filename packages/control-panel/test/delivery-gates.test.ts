@@ -4,7 +4,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
 import { digest } from '../src/package-content.ts';
-import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
+import { deliveryFindings, verifyDelivery, pinnedVendorScan } from '../src/delivery-gates.ts';
 import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { peImports } from '../src/pe-imports.ts';
 import { peFixture } from './pe.fixture.ts';
@@ -201,4 +201,35 @@ test('neutral names never exempt author paths or other libraries', async t => {
   const findings = await deliveryFindings(f.root, f.declared);
   assert.ok(findings.some(f => f.path === 'runtime/other.dll' && /marker/.test(f.reason)));
   assert.ok(findings.some(f => f.path === 'runtime/app-host.exe' && /author path/.test(f.reason)));
+});
+
+// Source: the captain's ask that a TensorRT build scan NVIDIA's nvinfer_10.dll and the sm89 builder resource without weakening the scan for our own files.
+test('a pinned vendor scan excuses only the pinned marker and path inventory, never our own bytes', async t => {
+  const f = await fixture(t);
+  const chance = Buffer.concat([Buffer.alloc(64, 7), Buffer.from('Xrb-'), Buffer.alloc(64, 9)]);
+  await f.write('plugins/tracker/nvinfer_builder_resource_sm89_10.dll', chance);
+  const file = path.join(f.root, 'plugins/tracker/nvinfer_builder_resource_sm89_10.dll'), relative = 'plugins/tracker/nvinfer_builder_resource_sm89_10.dll';
+  assert.equal((await scanDeliveryFile(file, relative)).marker, true);
+  assert.equal((await scanDeliveryFile(file, relative, true, undefined, false, [], undefined, { marker: true })).marker, false);
+  const named = path.join(f.root, 'plugins/tracker/xrbuild-helper.dll');
+  await fs.writeFile(named, chance);
+  assert.equal((await scanDeliveryFile(named, 'plugins/tracker/xrbuild-helper.dll', true, undefined, false, [], undefined, { marker: true })).marker, true, 'the file name keeps its marker check');
+
+  const author = path.join(f.root, 'author');
+  const inventory = Buffer.concat([Buffer.from('C:\\a\\b\\c\\d.pdb\0'), Buffer.from(`${author}\\secret\\x\0`)]);
+  await fs.writeFile(path.join(f.root, 'big.dll'), inventory);
+  const pinned = await scanDeliveryFile(path.join(f.root, 'big.dll'), 'plugins/tracker/big.dll', true, undefined, false, [author], undefined, { pathInventory: true });
+  assert.equal(pinned.protectedAuthor, true, 'protected author roots are still found byte-wise');
+  const credential = path.join(f.root, 'cred.dll');
+  await fs.writeFile(credential, 'api_key = "abcdefgh12345678"');
+  assert.equal((await scanDeliveryFile(credential, 'plugins/tracker/cred.dll', true, undefined, false, [], undefined, { marker: true })).sensitive, true);
+});
+
+test('only the exact pinned NVIDIA file name, folder and bytes get a pinned scan', () => {
+  const nvinfer = 'd952ff9cfc9d6a0f7f545fdc38a2122eda3de1042658e6973d96bad93d280510';
+  assert.deepEqual(pinnedVendorScan('plugins/input-tracker/tracker-2.0.0/nvinfer_10.dll', nvinfer), { pathInventory: true });
+  assert.equal(pinnedVendorScan('plugins/input-tracker/tracker-2.0.0/nvinfer_10.dll', '0'.repeat(64)), undefined, 'other bytes under the same name');
+  assert.equal(pinnedVendorScan('plugins/input-tracker/tracker-2.0.0/mine.dll', nvinfer), undefined, 'same bytes under another name');
+  assert.equal(pinnedVendorScan('runtime/app-host.exe', nvinfer), undefined);
+  assert.deepEqual(pinnedVendorScan('native/plugins/p/nvinfer_builder_resource_sm89_10.dll', 'd97cf6c3a0ef02c277970aa5b0aa605852eb762d501431006fb71f21dcbef2d5'), { marker: true });
 });
