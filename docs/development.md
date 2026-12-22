@@ -240,13 +240,18 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
+  Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
+  local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
+  which left a panel page without one of its modules. Windows' own port choice does not fail this way.
   A shard fails before running tests if Chrome is missing. All four shard jobs remain required.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
   The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
-  records Chrome's first test target and document response, matching loopback HTTP request and finish times, and a
-  bounded Chrome stderr tail. Times are relative to browser launch. Request records omit queries, headers and bodies.
+  records Chrome's first test target and document response, matching loopback HTTP request and finish times, Chrome's
+  own Network events for each request of the navigation (requested, sent, response, finished, or failed with Chrome's
+  error), Chrome's console and network log entries, and a bounded Chrome stderr tail. Times are relative to browser
+  launch. Request records omit queries, headers and bodies.
   The fixture does not retry the test or extend its deadlines.
   A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
   on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.

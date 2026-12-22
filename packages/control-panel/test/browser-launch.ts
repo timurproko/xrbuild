@@ -21,6 +21,11 @@ export function browserArguments(profile: string, { initialUrl = 'about:blank', 
     // Like the native host, keep ownership on elevated Windows runners instead of
     // asking Explorer to relaunch the browser under a different token/process.
     '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    // Chrome asks Windows 11 22H2 and later for a random local port for each TCP connection. Where Windows' flow-steering
+    // port tracker runs, as on hosted Windows Server 2025 runners, about one such connect in 16,384 fails at once with
+    // WSAENOBUFS (System log: Tcpip 4231). Chrome ends that request with net::ERR_NO_BUFFER_SPACE, and a lost module
+    // leaves the page loading. Chrome reads only its last --disable-features switch: add other features to this one.
+    '--disable-features=TcpPortRandomizationWin',
     ...(logToStderr ? ['--enable-logging=stderr'] : []),
     // A real display scale: CDP device-metrics emulation reports the ratio but keeps 1x border snapping.
     ...(deviceScaleFactor ? [`--force-device-scale-factor=${deviceScaleFactor}`] : []), initialUrl];
