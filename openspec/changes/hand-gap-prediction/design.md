@@ -16,3 +16,7 @@
 
 - A longer look-ahead extrapolates more wrongly when a hand reverses between poses; velocity still ends at once on a sign change.
 - The first poses after a tracking gap have no velocity to predict with.
+
+## Validation
+
+Replays of the rig recording resampled to tracking 26, 30 and 60 fps, drawn at 60 fps with each pose 61, 50 and 25 ms late, check repeated draws, stop overshoot and the 60 fps output against the previous code.
