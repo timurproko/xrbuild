@@ -6,6 +6,8 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { decodeMessage } from '@app/runtime';
+import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
@@ -44,4 +46,35 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     assert.equal(fits, true);
   });
   await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
+});
+
+// The first frame that drew a hand compiled the lit hand shader and filtered its reflection map on the spot, freezing the
+// view for about 0.2 s with a GPU and 1.1 s without. The view now compiles both in the background once it has opened.
+test('core Hands compiles the hand shaders before the first hand is drawn', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-shaders' });
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  const frame = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
+  await withBrowser(async ({ send, navigate, evaluate }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.linkedPrograms=0;for(const C of [WebGLRenderingContext,WebGL2RenderingContext]){const link=C.prototype.linkProgram;C.prototype.linkProgram=function(program){linkedPrograms++;return link.call(this,program)};}` });
+    await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready'`);
+    const first = await evaluate(`(async () => {
+      const view = (await import('/hands.js')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
+      while (!view.handsCompiled) await nextFrame();
+      await view.handsCompiled;
+      if (!await view.setProfile({ sizeFactor: 1, offsetMm: { x: 0, y: 0, z: 0 } })) throw Error('Hands did not apply the profile');
+      if (!view.beginSession({ epoch: 'shaders', source: { owner: 'core', id: 'test' } })) throw Error('Hands did not start the session');
+      await nextFrame(); await nextFrame();
+      const linked = linkedPrograms;
+      // A frame that samples a hand also draws it; the view may hold the first captures back to pace them.
+      for (let sequence = 1; sequence <= 60 && !view.currentHands.length; sequence++) {
+        const at = performance.now(), capture = { ...frame, seq: sequence, captureTimeMs: at, hostTimeMs: at };
+        if (!view.pushFrame({ epoch: 'shaders', sequence, frame: capture, capturePageMs: at })) throw Error('Hands rejected capture ' + sequence);
+        await nextFrame();
+      }
+      return { hands: view.currentHands.length, linked: linkedPrograms - linked };
+    })()`);
+    assert.deepEqual(first, { hands: 1, linked: 0 }, 'drawing the first hand links no shader program');
+  });
 });

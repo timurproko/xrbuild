@@ -4,7 +4,7 @@ import { HandInput } from '/sdk/hands.js';
 import { HandFrameIngress } from '/sdk/hand-source.js';
 import { RecordedHandSource } from '/sdk/recorded-hand-source.js';
 import { HandCorrectionLoader } from '/sdk/hand-correction-loader.js';
-import { HandVisual } from '/sdk/hand-visual.js';
+import { HandVisual, compileHandVisuals } from '/sdk/hand-visual.js';
 import { HandMeshClient, meshRuntime } from '/sdk/hand-mesh-client.js';
 import { PanelFrame } from '/sdk/stereo.js';
 import { toSceneHand } from '/sdk/scene-hands.js';
@@ -181,7 +181,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     camera.position.set(0, .02, .72); controls.target.set(0, 0, .04); controls.update();
   }
   resetView();
-  let frameId, frameWindow = window, closed = false, ticks = 0, start = performance.now();
+  let frameId, frameWindow = window, closed = false, ticks = 0, start = performance.now(), handsCompiled = null;
   // Frames follow the window that shows the canvas, so a view window keeps drawing while this tab is in the background.
   // Its frame times use another clock origin: every frame time stays on this page's performance clock.
   const schedule = () => { frameWindow = hostWindow; frameId = frameWindow.requestAnimationFrame(time => render(frameWindow === window ? time : performance.now())); };
@@ -213,7 +213,12 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     else if (!frozen) { const hands = ingress.layerSample(now); layerVisual.visible = hands.length > 0; layerVisual.update(hands, panel); }
     if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible, ingress.jointFrameSample), panel);
     if (!sized) fit();
-    if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
+    if (sized) {
+      renderer.render(scene, camera); axes.render(renderer, camera);
+      // Started after the view's first frame, so its own shaders compile first.
+      handsCompiled ??= compileHandVisuals(renderer, scene, camera);
+    }
+    ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
     schedule();
   }
@@ -238,6 +243,8 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (descriptor) { meshDescriptor = descriptor; meshClient = new HandMeshClient(descriptor); }
       return !!descriptor;
     },
+    /** Settles once the hand shaders and reflection map are compiled; null before the view's first frame. */
+    get handsCompiled() { return handsCompiled; },
     get rawComparison() { return rawComparison; },
     get rawComparisonVisible() { return rawVisual.visible; },
     /** The colours of the last and the first skeleton layer (viewer preferences, hex); everything else follows the preset. */
