@@ -179,7 +179,20 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   /** Every part follows the same inputs, so any change repaints them all. */
-  const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); };
+  const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); announceShown(); };
+  /** Whether the bar shows this item now (drawn already: the bar draws synchronously). */
+  const shows = id => !!items.get(id) && !items.get(id).view.hidden;
+  /**
+   * After the bar starts or stops showing an item, the document hears `xrb-status-shown`, so a notice that must not come
+   * before its label (the Rebuild needed toast) can wait for it.
+   */
+  let shown = '';
+  function announceShown() {
+    const now = [...items.keys()].filter(shows).join();
+    if (now === shown) return;
+    shown = now;
+    doc.dispatchEvent(new Event('xrb-status-shown'));
+  }
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
     const entry = items.get(id);
@@ -335,7 +348,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   let mounts = 0;
   const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost,
+  const api = { bar, set, shows, refresh, configure, syncBlocked, closeSession, connectionLost,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */
