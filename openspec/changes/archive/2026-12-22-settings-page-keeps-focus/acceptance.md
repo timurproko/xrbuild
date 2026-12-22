@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-settings-page-keeps-focus/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-settings-page-keeps-focus/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "dde972e4d070f6afe36f179a24f33527475aab6a",
+  "specBaseSha": "44b1180f0c25f09f98761a2801a147f448b82d2a",
   "acceptanceScenarios": [
     "After a Theme choice on Settings, a new plugin inventory leaves keyboard focus on the redrawn Theme button.",
     "Focus given back after a Settings page redraw stays inside the Settings module that had it.",
     "The app's Settings and App cards keep focus through their redraws as before."
   ],
   "archiveDigest": "a4368cda63d1358573338ca5ac2be9da3f5956faccef68b9c43f308986a9f985",
-  "specDigest": "41d3398d5e3159fdc68127b2f381de11f84d6db01082d8ba4d3846ce6ed86832",
+  "specDigest": "892ec7a677a7d6b83f66cc0efb588077fc86f5ea7bde766c2de1629ca5f66c3d",
   "tasksDigest": "f05e58545652b758f3540a11652569e3623f488aea39b3f7b30510e228e2737f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
