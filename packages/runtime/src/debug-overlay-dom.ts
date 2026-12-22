@@ -2,6 +2,14 @@ import { overlayEyes, overlayColumns, overlayScale, type DebugOverlayConfig, typ
 
 const MIRRORED_STATES=['hover','active','focus-visible','focus-within','focus'] as const;
 const STATE_SELECTOR=/:(hover|active|focus-visible|focus-within|focus)(?![\w-])/g;
+// Showing, hiding and switching presets fade rather than cut, short enough that a switch still feels immediate. Opacity
+// only: a moving or scaling card would report a shifting place to whatever measures it (the cursor above the overlay).
+const ENTER_MS=180,LEAVE_MS=120,STAGGER_MS=30,STAGGERED=5;
+const EASE_OUT='cubic-bezier(.2,0,0,1)',EASE_IN='cubic-bezier(.3,0,1,1)';
+// The overlay's text colors. Below READABLE opacity the cards' background no longer sets grey labels apart from the scene,
+// so text and label colors move toward white as opacity falls, reaching white at 0. Tone colors (good, warn, bad) keep theirs.
+const FG='#e3e8ef',MUTED='#97a2b3',READABLE=.5;
+const towardWhite=(hex:string,amount:number)=>`rgb(${[1,3,5].map(at=>{const channel=parseInt(hex.slice(at,at+2),16);return Math.round(channel+(255-channel)*amount);}).join(',')})`;
 
 export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null, pointer?: DebugOverlayPointer | null): Promise<OverlayMount> {
   const moduleUrl = new URL(config.module, location.href).href;
@@ -9,20 +17,21 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     import(/* @vite-ignore */ moduleUrl), import(/* @vite-ignore */ new URL('client.mjs', moduleUrl).href), import(/* @vite-ignore */ new URL(config.charts, location.href).href), import(/* @vite-ignore */ new URL('dom-controls.mjs',moduleUrl).href),
   ]);
   const cards=library.createCards(charts),client=clients.createDebugClient();
-  const currentPreset={id:config.preset.id??'current',name:config.preset.name??'Current'};
-  const presetChoices=live?await live.list().catch(()=>[currentPreset]):[currentPreset];
-  if(!presetChoices.some(choice=>choice.id===currentPreset.id))presetChoices.push(currentPreset);
+  const currentOf=(preset:DebugOverlayConfig['preset'])=>({id:preset.id??'current',name:preset.name??'Current'});
+  /** What the toolbar's Preset list offers: the run's presets, and the one shown even when it is not among them. */
+  const choicesFor=(listed:{id:string;name:string}[]|null)=>{const current=currentOf(config.preset),choices=listed?[...listed]:[current];if(!choices.some(choice=>choice.id===current.id))choices.push(current);return choices;};
+  let presetChoices=choicesFor(live?await live.list().catch(()=>null):null);
   const host=document.createElement('div');host.className='app-debug-overlay-host';host.style.cssText='position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
   const shadow=host.attachShadow({mode:'open'}),root=document.createElement('div');root.className='app-debug-overlay';root.style.cssText='position:absolute;inset:0;pointer-events:none;';
   const style=document.createElement('style');style.textContent=`
 :host{all:initial}
-.app-debug-overlay{--fg:#e3e8ef;--muted:#97a2b3;--surface:#161c25;--surface-2:#1d2531;--line:#2b3441;--accent:#8aa5ff;--accent-soft:#1b2948;--ok:#74d6a0;--warn:#ffd16b;--err:#ff8b87;--field-hover-line:#667384;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,Consolas,monospace;--control-font-size:14px;font:16px var(--font-sans);color:var(--fg);color-scheme:dark}
+.app-debug-overlay{--fg:${FG};--muted:${MUTED};--surface:#161c25;--surface-2:#1d2531;--line:#2b3441;--accent:#8aa5ff;--accent-soft:#1b2948;--ok:#74d6a0;--warn:#ffd16b;--err:#ff8b87;--field-hover-line:#667384;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,Consolas,monospace;--control-font-size:14px;font:16px var(--font-sans);color:var(--fg);color-scheme:dark}
 .app-debug-overlay *{pointer-events:none!important;user-select:none;box-sizing:border-box}
 .app-debug-overlay [hidden]{display:none!important}
 .app-debug-overlay .app-debug-card{background:var(--overlay-surface);border-color:var(--overlay-border);color:var(--fg)}
 .app-debug-overlay-controls,.app-debug-overlay-controls *{pointer-events:auto!important;user-select:auto}
 .app-debug-overlay-controls[data-mirror],.app-debug-overlay-controls[data-mirror] *{pointer-events:none!important}
-.app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
+.app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--overlay-border);border-radius:8px;background:var(--overlay-surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
 .app-debug-overlay-controls label{display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--muted)}
 .app-debug-overlay-controls .app-control-field>span{color:var(--muted)}
 .app-debug-overlay-controls input[type=range]{width:120px}
@@ -32,11 +41,13 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
   shadow.append(style,root);document.body.append(host);ui.installControlStyles(shadow);
   let options:DebugOverlayOptions={...(config.preset.overlay??{position:'top',opacity:.7,size:'medium'})};
   let mounts:{dispose():void}[]=[],regions:HTMLElement[]=[],sheets:HTMLElement[]=[],mirror:{redraw():void;dispose():void}|null=null;
-  type Picker={element:HTMLElement;button:HTMLButtonElement;dispose():void;setValue(value:string):void;setPlacement?(value:DebugOverlayOptions):void};
+  type Picker={element:HTMLElement;button:HTMLButtonElement;dispose():void;setValue(value:string):void;setChoices?(choices:{id:string;name:string}[]):void;setPlacement?(value:DebugOverlayOptions):void};
   let controls:{bar:HTMLElement;position:Picker;size:Picker;preset:Picker;range:HTMLInputElement;percent:HTMLInputElement;stopRange():void;stopNumber():void}[]=[];
   const sync=()=>{
     root.style.setProperty('--overlay-surface',`rgba(22,28,37,${options.opacity})`);
     root.style.setProperty('--overlay-border',`rgba(43,52,65,${options.opacity})`);
+    const whiten=Math.max(0,Math.min(1,1-options.opacity/READABLE));
+    root.style.setProperty('--fg',towardWhite(FG,whiten));root.style.setProperty('--muted',towardWhite(MUTED,whiten));
     for(const item of controls){item.position.setPlacement?.(options);item.size.setValue(options.size);const opacity=String(options.opacity),percent=String(Math.round(options.opacity*100));if(item.range.value!==opacity)item.range.value=opacity;if(item.percent.value!==percent)item.percent.value=percent;}
     mirror?.redraw(); // Setting an input's value is neither a DOM mutation nor an event.
   };
@@ -125,6 +136,29 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
       return left<right&&top<bottom&&boxes.some(box=>box.left<right&&box.left+box.width>left&&box.top<bottom&&box.top+box.height>top);
     });
   });
+  // Reduced motion is read at each move, so changing the system setting applies without remounting.
+  const moving=()=>typeof root.animate==='function'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const cardsBySheet=()=>sheets.map(sheet=>Array.from(sheet.querySelectorAll<HTMLElement>('.app-debug-card')));
+  // Each eye's cards arrive in the same order and at the same moments, so a 3D view never shows the eyes apart.
+  const reveal=()=>{if(moving())for(const sheetCards of cardsBySheet())sheetCards.forEach((card,index)=>card.animate([{opacity:0},{opacity:1}],{duration:ENTER_MS,delay:Math.min(index,STAGGERED)*STAGGER_MS,easing:EASE_OUT,fill:'backwards'}));};
+  // From whatever opacity a card has now, also halfway through arriving; the cards are replaced or removed right after.
+  const conceal=(parts:HTMLElement[])=>moving()?Promise.all(parts.map(part=>part.animate({opacity:0},{duration:LEAVE_MS,easing:EASE_IN,fill:'forwards'}).finished.catch(()=>{}))).then(()=>{}):Promise.resolve();
+  let closed=false,leaving=false,swap=0;
+  const replace=async(next:DebugOverlayConfig)=>{
+    const intent=++swap,[listed]=await Promise.all([live?live.list().catch(()=>null):null,conceal(cardsBySheet().flat())]);
+    if(closed||leaving||intent!==swap)return;
+    config=next;options={...(next.preset.overlay??options)};presetChoices=choicesFor(listed??presetChoices);
+    for(const mount of mounts)mount.dispose();
+    mounts=sheets.map(sheet=>cards.mountCards(sheet,config.preset.cards,{client,running:()=>true,cameraSettings:config.preset.camera}));
+    for(const item of controls){item.preset.setChoices?.(presetChoices);item.preset.setValue(currentOf(config.preset).id);}
+    layout();reveal();
+  };
+  const leave=()=>{
+    leaving=true;host.style.pointerEvents='none';for(const item of controls)item.bar.inert=true;
+    return conceal([root]);
+  };
   const resize=new ResizeObserver(layout);resize.observe(root);rebuild(stereo);client.connect(channelUrl);
-  return{rebuild,covers,dispose(){resize.disconnect();clear();client.close();host.remove();}};
+  if(moving())root.animate([{opacity:0},{opacity:1}],{duration:ENTER_MS,easing:EASE_OUT});
+  reveal();
+  return{rebuild,covers,replace,leave,dispose(){closed=true;resize.disconnect();clear();client.close();host.remove();}};
 }

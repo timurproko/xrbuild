@@ -505,6 +505,58 @@ test('overlay keeps sparse Camera widgets to one block and widened widgets to tw
   });
 });
 
+// Intent, as requested: switching presets in the app fades the old cards out and the new ones in under the same toolbar, the
+// shortcut fades the whole overlay in and out, and Opacity fades the toolbar like the cards; with reduced motion each is a cut.
+test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server=await fixture(t);
+  const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+  const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
+  const renderer='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay-dom.ts'),'utf8')).replace('./debug-overlay.ts',model)).toString('base64');
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
+    await navigate(server.url+'debug/',`!!document.querySelector('#debug-root')&&!document.querySelector('#debug-root').hidden`);
+    await evaluate(`Promise.all([import(${JSON.stringify(model)}),import(${JSON.stringify(renderer)})]).then(([model,dom])=>{
+      const config=(id,name,cards)=>({shortcut:'Ctrl+KeyD',module:location.origin+'/debug/tools/cards.mjs',charts:location.origin+'/charts/index.js',preset:{id,name,cards,overlay:{position:'top',size:'medium',opacity:.7}}});
+      globalThis.__configs={performance:config('performance','Performance',['core.frame','core.renderer','core.session']),system:config('system','System',['core.system'])};
+      globalThis.__overlay=new model.DebugOverlay(__configs.performance,'ws://127.0.0.1:1/',false,(...args)=>dom.mountOverlay(...args));
+      __overlay.setLiveControls({list:async()=>[{id:'performance',name:'Performance'},{id:'system',name:'System'}],select:id=>__overlay.setConfig(__configs[id]),dispose(){}});
+      globalThis.__shadow=()=>document.querySelector('.app-debug-overlay-host')?.shadowRoot??null;
+      // Each running animation by what it moves: the overlay root, or a card by its title, with the opacity it ends at.
+      globalThis.__moves=()=>(__shadow()?.getAnimations()??[]).map(animation=>{const target=animation.effect.target,frames=animation.effect.getKeyframes();return{target:target.matches('.app-debug-overlay')?'overlay':target.querySelector('.app-debug-card-title')?.textContent,from:frames.length>1?frames[0].opacity:null,to:frames.at(-1).opacity}}).sort((a,b)=>String(a.target).localeCompare(String(b.target)));
+      globalThis.__shortcut=()=>__overlay.handleShortcut(new KeyboardEvent('keydown',{code:'KeyD',ctrlKey:true,cancelable:true}));
+    })`);
+    // Each step reads the animations in the same task that starts them, so none can have finished.
+    const shown=await evaluate(`__shortcut().then(()=>__moves())`);
+    assert.deepEqual(shown,[{target:'Frame',from:'0',to:'1'},{target:'overlay',from:'0',to:'1'},{target:'Renderer',from:'0',to:'1'},{target:'Session',from:'0',to:'1'}],'the shortcut fades the overlay and its cards in');
+    await evaluate(`Promise.all(__shadow().getAnimations().map(animation=>animation.finished))`);
+    await evaluate(`{const r=__shadow().querySelector('input[type=range]');r.value='.32';r.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    const surfaces=await evaluate(`[getComputedStyle(__shadow().querySelector('[role=toolbar]')).backgroundColor,getComputedStyle(__shadow().querySelector('.app-debug-card')).backgroundColor]`);
+    assert.deepEqual(surfaces,['rgba(22, 28, 37, 0.32)','rgba(22, 28, 37, 0.32)'],'Opacity sets the toolbar\'s background as it sets the cards\'');
+    const toolbar=await evaluate(`globalThis.__toolbar=__shadow().querySelector('[role=toolbar]');__shadow().querySelector('[aria-label="Overlay preset"]').click();new Promise(resolve=>setTimeout(resolve,50)).then(()=>{__shadow().querySelector('[role=option][data-value="system"]').click();return __moves();})`);
+    assert.deepEqual(toolbar,[{target:'Frame',from:null,to:'0'},{target:'Renderer',from:null,to:'0'},{target:'Session',from:null,to:'0'}],'choosing System fades the Performance cards out');
+    const switched=await evaluate(`new Promise(resolve=>{const wait=()=>__shadow().querySelector('.app-debug-card-title')?.textContent==='System'?resolve(__moves()):requestAnimationFrame(wait);wait();})`);
+    assert.deepEqual(switched,[{target:'System',from:'0',to:'1'}],'then fades the System card in');
+    assert.deepEqual(await evaluate(`[__toolbar===__shadow().querySelector('[role=toolbar]'),__shadow().querySelector('[aria-label="Overlay preset"] span').textContent,getComputedStyle(__toolbar).backgroundColor]`),[true,'System','rgba(22, 28, 37, 0.32)'],'the toolbar and its Opacity stay through the switch');
+    // Intent, as requested: at Opacity 0 every text the overlay draws is white, so it reads over the scene without a grey
+    // label beside a lighter value. The stylesheet's label grey is #97a2b3 and its text #e3e8ef; at 25% they are halfway to white.
+    const textColors=(opacity:string)=>evaluate(`(()=>{const r=__shadow().querySelector('input[type=range]');r.value='${opacity}';r.dispatchEvent(new Event('input',{bubbles:true}));
+      const texts=Array.from(__shadow().querySelectorAll('.app-debug-card *, [role=toolbar] *')).filter(e=>e.checkVisibility()&&Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()));
+      return{all:[...new Set(texts.map(e=>getComputedStyle(e).color))],title:getComputedStyle(__shadow().querySelector('.app-debug-card-title')).color,value:getComputedStyle(__shadow().querySelector('.app-debug-card')).color}})()`);
+    assert.deepEqual((await textColors('0')).all,['rgb(255, 255, 255)'],'at Opacity 0 every overlay text is white');
+    assert.deepEqual(await textColors('.25').then(({title,value})=>[title,value]),['rgb(203, 209, 217)','rgb(241, 244, 247)'],'at 25% labels and values are halfway to white');
+    assert.deepEqual(await textColors('.7').then(({title,value})=>[title,value]),['rgb(151, 162, 179)','rgb(227, 232, 239)'],'from 50% up the labels keep their grey');
+    const hidden=await evaluate(`Promise.all(__shadow().getAnimations().map(animation=>animation.finished)).then(()=>{__shortcut();return __moves();})`);
+    assert.deepEqual(hidden,[{target:'overlay',from:null,to:'0'}],'the shortcut fades the overlay out');
+    assert.equal(await evaluate(`Promise.all(__shadow().getAnimations().map(animation=>animation.finished)).then(()=>new Promise(resolve=>setTimeout(resolve,0))).then(()=>!!document.querySelector('.app-debug-overlay-host'))`),false,'and removes it once faded');
+
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    assert.deepEqual(await evaluate(`__shortcut().then(()=>[__moves(),__shadow().querySelectorAll('.app-debug-card').length])`),[[],1],'with reduced motion the overlay appears at once');
+    assert.deepEqual(await evaluate(`__overlay.setConfig(__configs.performance).then(()=>[__moves(),Array.from(__shadow().querySelectorAll('.app-debug-card-title'),title=>title.textContent)])`),[[],['Frame','Renderer','Session']],'a switch swaps the cards at once');
+    assert.equal(await evaluate(`(__shortcut(),Promise.resolve().then(()=>new Promise(resolve=>setTimeout(resolve,0)))).then(()=>!!document.querySelector('.app-debug-overlay-host'))`),false,'and the shortcut hides it at once');
+    await evaluate(`__overlay.dispose()`);
+  });
+});
+
 test('widget resizing snaps between one and two blocks with cancellation and saved read-only sizing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async t => {
   const server = await fixture(t);
   await seedDefaultCards(server, FIVE_CARDS);
