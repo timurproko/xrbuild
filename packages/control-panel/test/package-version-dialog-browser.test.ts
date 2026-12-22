@@ -85,7 +85,7 @@ test('the "Version already packaged" dialog: Cancel or a red Delete; Delete cont
       // It covers the progress dialog: the page's own background, opaque, not the see-through scrim.
       assert.ok(/^rgb\(/.test(asked.backdrop), `the dialog behind does not show through (${asked.backdrop})`);
       await send('Page.captureScreenshot', { format: 'png' }).then(async (shot: any) => {
-        const out = process.env.XRB_PROOF_DIR; if (out) await fs.writeFile(path.join(out, 'version-already-packaged.png'), Buffer.from(shot.data, 'base64'));
+        const out = process.env.XRB_PROOF_DIR; if (out) { await fs.mkdir(out, { recursive: true }); await fs.writeFile(path.join(out, 'version-already-packaged.png'), Buffer.from(shot.data, 'base64')); }
       });
 
       // Enter on the focused Cancel cancels: nothing more is sent, the build stops, nothing is deleted.

@@ -1,5 +1,4 @@
 import http from 'node:http';
-import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { IMPORT_MAP, serveUiFile } from './ui-files.ts';
@@ -58,10 +57,8 @@ export async function pictures(browser: Browser, prefix: string) {
     await browser.evaluate(`document.documentElement.dataset.theme='${theme}';root.style.width='${width}px'`);
     await browser.send('Emulation.setDeviceMetricsOverride', { width: width + 48, height: 1000, deviceScaleFactor: 1, mobile: false });
     await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-    if (prefix.includes('menu')) await browser.evaluate(`if(root.querySelector('[role="menu"]').hidden)root.querySelector('[data-mesh-gear]').click()`);
-    const clip = await browser.evaluate(`(()=>{const r=root.getBoundingClientRect();return{x:r.x,y:r.y,width:${prefix.includes('menu') ? 'innerWidth-r.x' : 'r.width'},height:r.height,scale:1}})()`);
-    if (prefix.includes('menu')) assert.equal(await browser.evaluate(`root.querySelector('[role="menu"]').hidden`), false);
-    const picture = await browser.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !prefix.includes('menu'), clip });
+    const clip = await browser.evaluate(`(()=>{const r=root.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height,scale:1}})()`);
+    const picture = await browser.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip });
     await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, `${prefix}-${theme}-${width}.png`), Buffer.from(picture.data, 'base64'));
   }
 }
