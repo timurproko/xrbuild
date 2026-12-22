@@ -354,7 +354,7 @@ Hands SHALL distinguish Not started, Starting, Running, Running but no hands det
 
 #### Scenario: Stalled input resumes or times out
 - **WHEN** input is Stalled and no fresh frame is available
-- **THEN** tracking fps shows -- and old hands and holds remain cleared
+- **THEN** tracking fps shows a dash and old hands and holds remain cleared
 - **AND** fresh input resumes tracking automatically, or bounded liveness expiry ends and joins acquisition before Start is offered with a clear timeout reason
 
 ### Requirement: Live viewport shares applied app semantics
