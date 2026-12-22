@@ -26,6 +26,7 @@ test('a check is picked by its name or by its menu number, with options after it
 test('an unknown check or option is refused with the reason the menu shows', () => {
   assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\)\./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
+  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands and record checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
 });
 

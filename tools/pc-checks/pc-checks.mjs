@@ -15,12 +15,14 @@ export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const PANEL_PORTS = [5180, 5181, 5192];
 const SETTLE_S = 10;
 
+// `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
 export const CHECKS = [
-  { id: 'hands', title: 'Hands', about: 'move a hand for 60 s; records page and hand rates and the app logs', minutes: 2 },
-  { id: 'delay', title: 'Hand delay', about: '60-second hand timeline from camera to display', minutes: 2 },
-  { id: 'sync', title: 'Sync render with tracking', about: 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
-  { id: 'record', title: 'Camera recording', about: 'records the cameras for 20 s for bench:hands to replay; no app runs', minutes: 2 },
+  { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
+  { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
+  { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
+  { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
 ];
+const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
@@ -96,7 +98,7 @@ class RunLog {
     this.progressShown = false;
   }
   /** A line for the person and the log. */
-  say(text = '') { this.endProgress(); console.log(text); this.write(text); }
+  say(text = '') { this.endProgress(); console.log(fitConsole(text)); this.write(text); }
   /** A line for the log only, such as collected log files. */
   record(text = '') { this.write(text); }
   /** A line the console rewrites in place (a countdown); the log keeps one copy of it every 10 s. */
@@ -106,7 +108,27 @@ class RunLog {
     if (keep) this.write(`[${clock()}] ${text}`);
   }
   endProgress() { if (this.progressShown) { process.stdout.write('\n'); this.progressShown = false; } }
+  /** Removes the progress line from the window, for a step whose next line says the same with its time. */
+  clearProgress() { if (this.progressShown) { process.stdout.write(`\r${' '.repeat(79)}\r`); this.progressShown = false; } }
   write(text) { fs.appendFileSync(this.file, `${text}\n`); }
+}
+
+/** Breaks lines at spaces to fit the window, which would otherwise split words; the log keeps whole lines. */
+function fitConsole(text) {
+  const width = process.stdout.isTTY ? (process.stdout.columns || 80) - 1 : 0;
+  if (width < 20) return text;
+  return text.split('\n').map(line => {
+    const parts = [];
+    let rest = line;
+    while (rest.length > width) {
+      const cut = rest.lastIndexOf(' ', width);
+      if (cut <= 0) break; // one word longer than the window, such as a folder path: the window wraps it
+      parts.push(rest.slice(0, cut));
+      rest = rest.slice(cut + 1);
+    }
+    parts.push(rest);
+    return parts.join('\n');
+  }).join('\n');
 }
 
 const clock = () => new Date().toTimeString().slice(0, 8);
@@ -245,7 +267,7 @@ class AppRun {
       if (state.phase === 'idle' && (!jobId || job?.state === 'done') && Date.now() - begun > 20000) throw new Error(`${this.label} stopped before it ran. ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
       await sleep(1000);
     }
-    this.log.endProgress();
+    this.log.clearProgress();
     this.epoch = state.capture?.epoch ?? null;
     this.first = state.status;
     const s = this.first;
@@ -503,7 +525,7 @@ const RUNNERS = {
   async hands(run, options, step) {
     step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
     await run.start({ handTimeline: false });
-    const seconds = options.seconds ?? 60;
+    const seconds = secondsOf('hands', options);
     step(`recording for ${seconds} seconds. ${MOVE}`);
     const phase = await run.hold('Hands', seconds);
     return { phases: [phase], results: [phaseSummary(phase)] };
@@ -548,7 +570,7 @@ const RUNNERS = {
 
   // The recorder opens the cameras itself, so no app may hold them while it runs.
   async record(run, options, step) {
-    const seconds = options.seconds ?? 20;
+    const seconds = secondsOf('record', options);
     step('closing any app XR Build is running, so the recorder can open the cameras');
     await run.stopAny();
     run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
@@ -588,11 +610,13 @@ async function recordCameras(workspace, folder, seconds, log) {
   const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd: workspace, windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const lines = [];
   let pending = '';
+  // The countdown is redrawn every second, so a recorder line or cue replaces it instead of stacking under it.
+  const say = text => { log.clearProgress(); log.say(text); };
   const feed = chunk => {
     pending += chunk;
     const parts = pending.split(/\r?\n/);
     pending = parts.pop();
-    for (const line of parts) if (line.trim()) { lines.push(line); log.say(`  ${line}`); }
+    for (const line of parts) if (line.trim()) { lines.push(line); say(`  ${line}`); }
   };
   child.stdout.setEncoding('utf8').on('data', feed);
   child.stderr.setEncoding('utf8').on('data', feed);
@@ -601,13 +625,13 @@ async function recordCameras(workspace, folder, seconds, log) {
   const timer = setInterval(() => {
     const elapsed = Math.floor((Date.now() - begun) / 1000);
     const next = recordingCue(elapsed, seconds);
-    if (next !== cue) { cue = next; log.say(`[${clock()}] ${cue}`); }
+    if (next !== cue) { cue = next; say(`[${clock()}] ${cue}`); }
     log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
   }, 1000);
   const code = await new Promise(resolve => { child.on('error', () => resolve(-1)); child.on('close', exit => resolve(exit ?? 1)); });
   clearInterval(timer);
-  if (pending.trim()) { lines.push(pending); log.say(`  ${pending}`); }
-  log.endProgress();
+  if (pending.trim()) { lines.push(pending); say(`  ${pending}`); }
+  log.clearProgress();
   return { code, lines };
 }
 
@@ -639,9 +663,10 @@ export async function runCheck(options) {
   const step = text => log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`);
   const ports = options.port ? [options.port] : [...new Set([Number(process.env.XRB_PANEL_PORT) || 0, ...PANEL_PORTS].filter(Boolean))];
 
-  log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about}.`);
-  log.say(`Started ${startedAt.toString()}`);
-  log.say(`Computer ${os.hostname()} | Windows ${os.release()} | Node.js ${process.version}`);
+  log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
+  // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
+  log.record(`Started ${startedAt.toString()}`);
+  log.record(`Computer ${os.hostname()} | Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${options.logFile}`);
   log.say('The check changes no saved settings.');
 
@@ -706,9 +731,9 @@ async function askForApp(projects) {
 async function chooseFromMenu(argv) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
-    console.log('XR Build PC checks. Each check runs an app in XR Build (the one it is running or ran last, unless you add');
-    console.log('--app <name>), asks you to move a hand, and writes its log beside this script.\n');
-    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(6)} ${c.title}: ${c.about} (about ${c.minutes} min)`));
+    console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
+    console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
+    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(7)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
@@ -731,7 +756,7 @@ async function main(argv) {
   try { options = parseCommand(argv); }
   catch (error) { console.error(`${error.message}\n\n${USAGE}`); return 2; }
   if (options.help) { console.log(USAGE); return 0; }
-  if (options.list) { CHECKS.forEach((c, i) => console.log(`${i + 1} ${c.id}: ${c.title}, ${c.about}`)); return 0; }
+  if (options.list) { CHECKS.forEach((c, i) => console.log(`${i + 1} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
   if (options.file) {
     const trace = JSON.parse(fs.readFileSync(options.file, 'utf8'));
     console.log(timelineReport(analyseTimeline(trace), trace.meta?.app ?? path.basename(options.file)));
