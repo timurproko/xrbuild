@@ -104,11 +104,15 @@ Presets SHALL be stored in the selected workspace, not the browser. The presets 
 
 ### Requirement: Each app selects a debug preset
 
-When Debug applies, the lower Debug section SHALL be the app's one editor for a set of workspace layouts and its overlay switch. With no layouts selected, the overlay SHALL read Off and be disabled. Deleted layout references SHALL be silently removed from working and named selections. Recreating a name or restoring a deleted built-in SHALL NOT revive its former references. Layouts and topic bindings SHALL remain separately owned.
+When Debug applies, the lower Debug section SHALL be the app's one editor for a set of workspace presets, labelled Presets as on the Debug page and in the app, and its overlay switch. With no presets selected, the overlay SHALL read Off and be disabled. Deleted preset references SHALL be silently removed from working and named selections. Recreating a name or restoring a deleted built-in SHALL NOT revive its former references. Presets and topic bindings SHALL remain separately owned.
 
 #### Scenario: Fresh app preferences
 - **WHEN** an app has no Debug layouts selected
-- **THEN** the layout picker is available if the library has layouts and the Overlay switch is Off and disabled
+- **THEN** the Presets picker is available if the library has presets and the Overlay switch is Off and disabled
+
+#### Scenario: Presets label
+- **WHEN** the person opens Debug in an app's Settings
+- **THEN** the multi-select of presets reads Presets, the word the Debug page and the app's overlay toolbar use, and its messages name presets
 
 #### Scenario: No duplicate app Settings controls
 - **WHEN** the person opens Debug in lower Settings
@@ -160,7 +164,7 @@ When Debug applies, the lower Debug section SHALL be the app's one editor for a 
 
 #### Scenario: Uncluttered header
 - **WHEN** the app's Debug section is shown
-- **THEN** the layout picker and Overlay switch have accessible names and no second preset menu is added to the Settings header
+- **THEN** the Presets picker and Overlay switch have accessible names and no second preset menu is added to the Settings header
 
 #### Scenario: Widget headings
 - **WHEN** widgets are shown on the app page, Debug page or hosted overlay
@@ -661,3 +665,50 @@ The overlay's toolbar and widgets SHALL draw at their Size choice times the outp
 - **GIVEN** an app runs in a window lower than 1080 pixels
 - **WHEN** the overlay is shown
 - **THEN** it draws at its 1080-pixel size
+
+### Requirement: The app's Preset list offers the run's presets
+
+The running overlay's Preset list SHALL offer only the presets the run shows: those checked under Debug, Presets when the run started, or those the panel chose for the run while it runs. It SHALL NOT offer the rest of the library, and reading a preset it does not offer SHALL be refused.
+
+#### Scenario: Only Performance checked
+- **GIVEN** an app's Debug Presets have only Performance checked
+- **WHEN** the app runs and the person opens the overlay's Preset list
+- **THEN** it offers Performance and not Cameras or System
+
+#### Scenario: Live choice for the run
+- **GIVEN** an app runs with Performance
+- **WHEN** the panel chooses Cameras for that run
+- **THEN** the Preset list offers Cameras, and Performance can no longer be read
+
+### Requirement: Overlay changes fade
+
+Showing or hiding the overlay with the shortcut SHALL fade it in or out, and choosing another preset in the app SHALL fade the old cards out and the new ones in under the same toolbar, which keeps its Position, Size and Opacity. The fades SHALL change opacity only and take about a fifth of a second. With reduced motion each change SHALL be immediate.
+
+#### Scenario: Shortcut
+- **WHEN** the person presses the shortcut to show the overlay, then again to hide it
+- **THEN** the overlay and its cards fade in, then the overlay fades out and is removed
+
+#### Scenario: Switch presets in the app
+- **WHEN** the person chooses another preset in the overlay's toolbar
+- **THEN** the current cards fade out and the chosen preset's cards fade in, while the toolbar stays in place with its Opacity
+
+#### Scenario: Reduced motion
+- **GIVEN** the system asks for reduced motion
+- **WHEN** the person shows, switches or hides the overlay
+- **THEN** each change happens at once without a fade
+
+### Requirement: Overlay Opacity covers the toolbar and keeps text readable
+
+The overlay's Opacity SHALL set the toolbar's background and outline as it sets the cards'. Below 50 percent the overlay's text and label colors SHALL move toward white as Opacity falls, reaching white at 0, so text stays readable over the scene. Values colored by their state, such as a good, warning or bad frame rate, SHALL keep their color.
+
+#### Scenario: Toolbar follows Opacity
+- **WHEN** a person sets the running overlay's Opacity to 32 percent
+- **THEN** the toolbar's background is as translucent as the cards' background
+
+#### Scenario: Opacity 0
+- **WHEN** a person sets the running overlay's Opacity to 0
+- **THEN** every card title, label, value and toolbar label is white
+
+#### Scenario: Opacity at or above half
+- **WHEN** the running overlay's Opacity is 50 percent or more
+- **THEN** labels keep their grey and values their light text color
