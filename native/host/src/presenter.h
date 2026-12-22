@@ -65,6 +65,8 @@ class Presenter {
   void setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> deliver);
   // Reads the queries of the frames copied so far and reports the finished ones. Render thread, once per loop pass.
   void pollPageFrames();
+  // A frame's copy is queued and not yet reported: the loop should look again soon, not at the next display slot.
+  bool pageFramesWaiting() const { return pageFrames_ && pageFrames_->waiting() > 0; }
   void copySoftwareFrame(const void* bgra, int w, int h);
   bool hasFrame() const { return frames_ > 0; }
 

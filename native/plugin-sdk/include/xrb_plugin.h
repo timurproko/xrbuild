@@ -255,7 +255,7 @@ typedef struct XrbInputApi {
   void(XRB_CALL* destroy)(void* self);
   /* ABI 1.4, optional. Fires once per page frame, in frame_id order, when the host's GPU copy of that frame has finished
      (XRB_PAGE_FRAME_DONE; the copy, not everything the GPU does for the page). The host reads its query when its main loop
-     runs, so the call can come up to a display frame after the copy. A frame still unfinished at the first read 100 ms or more
+     runs, so the call comes about 1 ms after the copy where the host runs a 1 ms timer (Sync render with tracking on), and up to a system timer tick later otherwise. A frame still unfinished at the first read 100 ms or more
      after it was queued reports TIMED_OUT instead; that read is no sooner than the loop's next, so a plugin caps its own wait
      (one camera interval) and never blocks on this call. Called from the host's render thread: return quickly and never call
      back into the host's page. `event` is borrowed for the call. Never called before start() or after stop() returns.

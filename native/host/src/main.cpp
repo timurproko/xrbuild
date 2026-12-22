@@ -1022,7 +1022,10 @@ int main() {
                                          governor.tuning().targetHz};
       if (HANDLE waitable = presenter.frameWaitable()) {
         const HANDLE handles[2] = {waitable, trackerWake.handle};
-        const double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
+        double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
+        // A tracker waits for page_frame_done: read the copy's query every millisecond while a frame is in flight, so the signal
+        // does not wait for the next display slot. The host's 1 ms timer resolution (set while it drives frames) makes this precise.
+        if (presenter.pageFramesWaiting()) sleepMs = (std::min)(sleepMs, 1.0);
         const DWORD woke = MsgWaitForMultipleObjects(externalFrames ? 2 : 1, handles, FALSE, DWORD(std::ceil(sleepMs)), QS_ALLINPUT);
         // A window the display never takes frames from (hidden or minimized) must still keep presenting and polling.
         slot = woke == WAIT_OBJECT_0 || (woke == WAIT_TIMEOUT && GetTickCount64() - lastPresentMs > 100);

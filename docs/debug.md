@@ -276,7 +276,7 @@ An input plugin built against plugin ABI 1.4 (`native/plugin-sdk/include/xrb_plu
 at the end of its `XrbInputApi` table. The host then places a D3D11 event query after each page frame's GPU copy in `presenter.cpp` and calls the member
 once per frame, in frame order (`frame_id` counts up from 1), from its main loop. The call carries a status, the host clock when the
 frame was queued (`submitted_ms`) and when the host saw the status (`done_ms`). The host reads the query when the main loop next runs,
-so `done_ms` is later than the copy finishing by up to that loop's gap (a display frame slot, or 100 ms for a window that takes no frames).
+so `done_ms` is later than the copy finishing by up to that loop's gap. While a frame is waiting the loop looks again every millisecond (about 1 ms with Sync on, where the host runs a 1 ms timer; up to the system timer tick, about 15.6 ms, without it); with none waiting it sleeps up to a display frame slot, or 100 ms for a window that takes no frames.
 
 - `XRB_PAGE_FRAME_DONE`: the host's copy of the page frame has finished. This is the copy, not everything the GPU does for the page.
 - `XRB_PAGE_FRAME_TIMED_OUT`: the query had not finished at the first read 100 ms or more after the frame was queued. The host does not
