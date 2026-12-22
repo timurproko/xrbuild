@@ -27,6 +27,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   let navigation: BrowserNavigationState | undefined;
   let debugRequest: Parameters<typeof collectBrowserFailure>[1];
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
+  let chromeEvents: ReturnType<typeof recordChromeEvents> | undefined;
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
   const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
@@ -123,13 +124,13 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       }
       assert.fail(`Page not ready: ${url}`);
     };
-    // Collect Network events without making their acknowledgement another readiness gate.
-    if (trace) {
-      void send('Network.enable').catch(() => trace.networkUnavailable());
-      void send('Log.enable').catch(() => undefined);
-    }
+    // A connection delivers its messages in order, so a reply waits behind every event sent before it. A panel page's
+    // Network events come to about 1 MB, and on a loaded runner a readiness reply waited behind them past its 10 s
+    // limit, so the failure trace listens on a connection of its own.
+    chromeEvents = trace && recordChromeEvents(target.webSocketDebuggerUrl, trace, startup.remaining('diagnostics connection'));
     await send('Page.enable');
     await send('Page.bringToFront');
+    await chromeEvents?.enabled;
     startup.remaining('initial CDP readiness');
     started = true;
     await run({ send, on, evaluate, navigate });
@@ -145,13 +146,42 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     throw error;
   } finally {
     trace?.close();
-    socket?.close(); processHandle.kill(); firstPage.close();
+    chromeEvents?.close(); socket?.close(); processHandle.kill(); firstPage.close();
     // 'close' waits for every process holding the inherited stderr pipe, which includes each Chrome helper process
     // that keeps the profile's files open; ending the browser process alone does not free them.
     const removal = exited.then(() => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
     endingBrowsers.add(removal);
     removal.then(() => endingBrowsers.delete(removal), () => undefined);
   }
+}
+
+/**
+ * Feeds the page's Network and Log events to the failure trace. `enabled` settles once Chrome has turned on Network
+ * events, or once that has failed or run out of time; a failure is noted in the trace and never fails the test.
+ */
+function recordChromeEvents(url: string, trace: ReturnType<typeof observeBrowserFailure>, timeoutMs: number) {
+  const connection = new WebSocket(url);
+  let settle!: (available: boolean) => void;
+  const enabled = new Promise<void>(resolve => {
+    const timer = setTimeout(() => settle(false), timeoutMs);
+    settle = available => {
+      settle = () => undefined;
+      clearTimeout(timer);
+      if (!available) trace.networkUnavailable();
+      resolve();
+    };
+  });
+  connection.addEventListener('open', () => {
+    connection.send(JSON.stringify({ id: 1, method: 'Network.enable' }));
+    connection.send(JSON.stringify({ id: 2, method: 'Log.enable' }));
+  }, { once: true });
+  connection.addEventListener('message', event => {
+    const message = JSON.parse(String(event.data));
+    if (message.method) trace.event(message.method, message.params);
+    else if (message.id === 1) settle(!message.error);
+  });
+  connection.addEventListener('close', () => settle(false), { once: true });
+  return { enabled, close: () => connection.close() };
 }
 
 // On a loaded Windows runner Chrome's helper processes have outlived the ended browser by more than a minute, and
