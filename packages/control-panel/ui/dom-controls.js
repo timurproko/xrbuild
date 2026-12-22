@@ -105,7 +105,7 @@ export function overlaySelect(doc, label, initialChoices, onChange, load, {prefi
   field.addEventListener('keydown',keys);if(portal)list.addEventListener('keydown',keys);
   const focusout=event=>{if(rendering||field.contains(event.relatedTarget)||list.contains(event.relatedTarget))return;queueMicrotask(()=>{if(disposed||rendering)return;const active=list.getRootNode().activeElement??doc.activeElement;if(!field.contains(active)&&!list.contains(active))close();});};field.addEventListener('focusout',focusout);if(portal)list.addEventListener('focusout',focusout);
   const outside=event=>{const path=event.composedPath();if(!path.includes(field)&&!path.includes(list))close();};doc.addEventListener('pointerdown',outside,true);render();
-  return{element:field,button,setValue,dispose(){disposed=true;doc.removeEventListener('pointerdown',outside,true);list.remove();field.remove();}};
+  return{element:field,button,setValue,setChoices(next){choices=next;render();},dispose(){disposed=true;doc.removeEventListener('pointerdown',outside,true);list.remove();field.remove();}};
 }
 
 export function placement(options) {

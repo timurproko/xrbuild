@@ -32,6 +32,10 @@ export interface OverlayMount {
   rebuild(stereo: boolean): void;
   /** Whether a part the overlay shows (a widget card, the toolbar or its open list) overlaps one of `boxes`. */
   covers?(boxes: readonly OverlayBox[]): boolean;
+  /** Shows another preset's cards in place: the old cards leave and the new ones arrive while the toolbar stays. */
+  replace?(config: DebugOverlayConfig): Promise<void>;
+  /** Takes the overlay off screen, settling once it has; dispose follows. */
+  leave?(): Promise<void>;
   dispose(): void;
 }
 export type DebugOverlayOptions = { position: string; align?: string; opacity: number; size: string };
@@ -75,31 +79,52 @@ export class DebugOverlay {
   }
   /** Only explicit managed app selection replaces the launch snapshot; offline config remains untouched. */
   setConfig(config: DebugOverlayConfig | null): Promise<void> {
+    const previous = this.config, mount = this.mount;
     this.config = config ? structuredClone(config) : null;
-    this.revision++; this.mount?.dispose(); this.mount = null; this.pending = null;
+    // A shown overlay of the same card library swaps presets in place, so its toolbar and the person's place in it stay.
+    if (this.config && previous && this.visible && !this.disposed && mount?.replace && this.config.module === previous.module && this.config.charts === previous.charts) return mount.replace(this.withOptions(this.config));
+    this.revision++; this.retire(mount); this.mount = null; this.pending = null;
     if (!config) this.visible = false;
     return this.visible ? this.setVisible(true) : Promise.resolve();
   }
   setVisible(visible: boolean): Promise<void> {
     this.visible = visible;
-    if (!visible || this.disposed) { this.revision++; this.mount?.dispose(); this.mount = null; this.pending = null; return Promise.resolve(); }
+    if (!visible || this.disposed) { this.revision++; this.retire(this.mount); this.mount = null; this.pending = null; return Promise.resolve(); }
     if (!this.config) return Promise.resolve();
     if (this.mount || this.pending) return this.pending ?? Promise.resolve();
-    const revision = this.revision;
-    const config = this.optionsOverride ? { ...this.config, preset: { ...this.config.preset, overlay: { ...this.optionsOverride } } } : this.config;
-    const pending = this.load(config, this.url, this.stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls, this.pointer).then(mount => {
+    const revision = this.revision, stereo = this.stereo;
+    const pending = this.load(this.withOptions(this.config), this.url, stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls, this.pointer).then(mount => {
       if (this.disposed || !this.visible || revision !== this.revision) mount.dispose();
-      else { this.mount = mount; mount.rebuild(this.stereo); }
+      else {
+        this.mount = mount;
+        // The mount drew itself for `stereo`; drawing it again would restart the cards it is revealing.
+        if (this.stereo !== stereo) mount.rebuild(this.stereo);
+      }
     }).finally(() => { if (this.pending === pending) this.pending = null; });
     this.pending = pending;
     return pending;
+  }
+  private withOptions(config: DebugOverlayConfig): DebugOverlayConfig {
+    return this.optionsOverride ? { ...config, preset: { ...config.preset, overlay: { ...this.optionsOverride } } } : config;
+  }
+  private readonly leaving = new Set<OverlayMount>();
+  /** Takes a mount off screen, letting it leave first unless the overlay is gone. */
+  private retire(mount: OverlayMount | null): void {
+    if (!mount) return;
+    if (this.disposed || !mount.leave) { mount.dispose(); return; }
+    this.leaving.add(mount);
+    void mount.leave().finally(() => { if (this.leaving.delete(mount)) mount.dispose(); });
   }
   setStereo(stereo: boolean): void { this.stereo = stereo; this.mount?.rebuild(stereo); }
   /** The overlay is on screen: shown and mounted. */
   get shown(): boolean { return this.visible && !!this.mount; }
   /** Whether the shown overlay draws one of its parts over one of `boxes`; false while hidden. */
   covers(boxes: readonly OverlayBox[]): boolean { return this.visible && !!this.mount?.covers?.(boxes); }
-  dispose(): void { this.disposed = true; this.liveControls?.dispose(); void this.setVisible(false); }
+  dispose(): void {
+    this.disposed = true; this.liveControls?.dispose(); void this.setVisible(false);
+    for (const mount of this.leaving) mount.dispose();
+    this.leaving.clear();
+  }
 }
 
 /**

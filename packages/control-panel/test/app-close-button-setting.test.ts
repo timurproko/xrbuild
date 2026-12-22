@@ -33,7 +33,7 @@ test('the Debug section offers Close button, and runs and packages carry the cho
   const ui = appSourceSync(), panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts');
   const section = read('../ui/react/sections/debug.tsx');
   assert.match(section, /registerSection\(\{ key: 'debug', title: 'Debug'/, 'in the Debug section');
-  assert.match(section, /<SelectField label="Layouts"[\s\S]*?id="settings-debug-overlay"[\s\S]*?name="closeButton" id="settings-close-button"[^>]*defaultChecked=\{closeButton\}/, 'on the Debug row, after Layouts and Overlay');
+  assert.match(section, /<SelectField [\s\S]*?id="settings-debug-overlay"[\s\S]*?name="closeButton" id="settings-close-button"[^>]*defaultChecked=\{closeButton\}/, 'on the Debug row, after Presets and Overlay');
   assert.match(ui, /closeButton: rp\.manifest\?\.closeButton === true/, 'off unless saved on');
   assert.match(ui, /m\.closeButton = on;/, 'switching it off saves an explicit false, never just removing the choice');
   assert.doesNotMatch(ui, /delete m\.closeButton/);

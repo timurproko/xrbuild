@@ -10,7 +10,7 @@ export interface DebugOperationState { owner: string; libraryRevision: string; s
 
 /** Refused as a whole: cards are never dropped to fit, and Debug is never switched off for the person. */
 export function checkDebugCardCount(count: number): void {
-  if (count > MAX_DEBUG_OVERLAY_CARDS) throw new HttpError(409, `Selected Debug layouts contain ${count} cards (limit ${MAX_DEBUG_OVERLAY_CARDS}). Select fewer layouts, remove cards, or turn Debug off.`, { reason: 'debug-card-limit', count, limit: MAX_DEBUG_OVERLAY_CARDS });
+  if (count > MAX_DEBUG_OVERLAY_CARDS) throw new HttpError(409, `Selected Debug presets contain ${count} cards (limit ${MAX_DEBUG_OVERLAY_CARDS}). Select fewer presets, remove cards, or turn Debug off.`, { reason: 'debug-card-limit', count, limit: MAX_DEBUG_OVERLAY_CARDS });
 }
 export const debugCardCount = (layouts: readonly DebugLayout[]) => layouts.reduce((count, layout) => count + layout.cards.length, 0);
 
@@ -32,6 +32,6 @@ export function composeDebugLayouts(layouts: readonly DebugLayout[], overlay: De
     const widget = typeof card === 'string' ? { id: card, topic: card } : structuredClone(card);
     return { ...widget, id: instanceId(layout.id, widget.id), ...(widget.topic === CAMERAS && !widget.camera && layout.camera ? { camera: { ...layout.camera } } : {}) };
   }));
-  if (new Set(cards.map(card => (card as { id: string }).id)).size !== cards.length) throw new HttpError(409, 'Selected Debug layouts have cards that cannot be told apart; change one of them');
+  if (new Set(cards.map(card => (card as { id: string }).id)).size !== cards.length) throw new HttpError(409, 'Selected Debug presets have cards that cannot be told apart; change one of them');
   return { cards, overlay: { ...overlay } };
 }

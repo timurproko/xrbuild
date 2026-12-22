@@ -153,7 +153,7 @@ test('emptying the Debug layouts turns the saved overlay Off before it answers; 
   assert.notEqual(applied.json.localRevision, shown.localRevision, 'Off is a saved change of its own');
   // Turning it On while nothing is chosen is refused; choosing a layout again leaves it Off until it is switched on.
   const refused = await f.client.request('PUT', '/api/projects/desk/portable-run/overlay', { enabled: true, revision: applied.json.localRevision });
-  assert.equal(refused.status, 409); assert.match(refused.json.error, /Choose a Debug layout/);
+  assert.equal(refused.status, 409); assert.match(refused.json.error, /Choose a Debug preset/);
   await f.client.choose('desk', { debug: { layoutIds: ['cameras'] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
   assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[0].request.debugLayoutIds, [], 'no overlay until it is switched on');
   f.idle(); await f.client.overlay('desk', true); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[1].request.debugLayoutIds, ['cameras']);

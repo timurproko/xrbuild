@@ -716,11 +716,11 @@ function handsModel(p, rp) {
 
 /** DEBUG: the Overlay switch and the Close button, saved for the app's next runs. */
 function debugModel(rp) {
-  // Layouts: any of the Debug library's, in its order; a deleted one is silently gone. The overlay needs at least one.
+  // Presets: any of the Debug library's, in its order; a deleted one is silently gone. The overlay needs at least one.
   const layouts = activity.debug.layouts(), chosen = activity.debug.selection(rp);
   return {
     layouts: selectModel('debugLayouts', chosen, { options: layouts.map(layout => layout.id), optionLabels: Object.fromEntries(layouts.map(layout => [layout.id, layout.name])),
-      raw: true, multiple: true, defaultLabel: layouts.length ? 'None' : 'No layouts', disabled: !layouts.length }),
+      raw: true, multiple: true, defaultLabel: layouts.length ? 'None' : 'No presets', disabled: !layouts.length }),
     overlay: { on: activity.debug.overlayOn(rp), empty: !chosen.length },
     closeButton: rp.manifest?.closeButton === true,
   };

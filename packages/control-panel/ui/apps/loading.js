@@ -196,6 +196,7 @@ async function loadProjectsOnce(afterDiscovery) {
   state.projects = r.projects.map((project) => presentProject(project));
   state.archived = (r.archived ?? []).map((project) => presentProject(project));
   state.projectProblems = r.problems ?? [];
+  state.publicationStatusRevision = r.publicationStatusRevision ?? null;
   // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
   platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
   state.unregistered = r.unregistered;

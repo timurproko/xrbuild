@@ -26,7 +26,9 @@ let panelEvents = null;
 
 function connect() {
   panelEvents?.close();
-  const es = panelEvents = new EventSource('/api/events');
+  // The stream opens after the first reads: a publication status announced in between reaches this page on connect.
+  const revision = state.publicationStatusRevision;
+  const es = panelEvents = new EventSource(revision ? `/api/events?publicationStatus=${encodeURIComponent(revision)}` : '/api/events');
   addEventListener('pagehide', () => es.close(), { once: true });
   // The console listens first, so the jobs store and run log are current when this page's handlers run.
   activity.useEvents(es);

@@ -148,27 +148,57 @@ test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton o
       assert.equal(start.mesh!.title, 'SOMA', 'the hand mesh card takes the layer\'s own name under the Hand mesh heading');
       assert.deepEqual(start.mesh!.header.slice(0, 4), ['Collapse SOMA', 'SOMA', 'Prerequisite', 'Install'], 'the status chip comes first, Install after it');
       assert.deepEqual([start.smoothing!.grip, start.constraints!.grip, start.mesh!.grip], [true, true, false], 'only skeleton cards have a grip, while two of them can swap');
-      // Intent: the requested top-center grip must not shift the chevron or title next to SOMA.
+      // Intent, as requested: like a Debug widget's handle, the grip sits at the card's center on the header row, level with the
+      // title, color, switch and remove; the title reads like a Debug widget title and truncates short of the grip. The grip must
+      // not shift the chevron or title next to SOMA.
       const alignment = () => browser.evaluate(`(() => {
         const measure = root => {
           const card = document.querySelector(root + ' .hands-mesh-layer');
           const box = selector => card.querySelector(selector).getBoundingClientRect();
+          const middle = rect => (rect.top + rect.bottom) / 2;
           const bounds = card.getBoundingClientRect(), grip = box('[data-layer-grip]'), chevron = box('[data-layer-collapse]'), title = box('strong');
-          return { centerOffset: (grip.left + grip.right - bounds.left - bounds.right) / 2,
-            aboveTitle: grip.top >= bounds.top && grip.bottom <= title.top,
-            chevronInset: chevron.left - bounds.left, titleInset: title.left - bounds.left };
+          const row = [chevron, title, grip, box('[data-corrective-swatch]'), box('.hands-mesh-layer-switch'), box('[data-correction-layer-remove]')].map(middle);
+          return { centerOffset: (grip.left + grip.right - bounds.left - bounds.right) / 2, rowSpread: Math.max(...row) - Math.min(...row),
+            titleClear: grip.left - title.right, chevronInset: chevron.left - bounds.left, titleInset: title.left - bounds.left };
         };
-        return ['#hands-correction-root', '#hands-constraints-root', '#hands-postprocessing-root'].map(measure);
-      })()`) as Promise<{ centerOffset: number; aboveTitle: boolean; chevronInset: number; titleInset: number }[]>;
+        const mesh = document.querySelector('#hands-postprocessing-root .hands-mesh-layer'), at = selector => mesh.querySelector(selector).getBoundingClientRect();
+        return [measure('#hands-correction-root'), measure('#hands-constraints-root'), { chevronInset: at('[data-layer-collapse]').left - mesh.getBoundingClientRect().left, titleInset: at('strong').left - mesh.getBoundingClientRect().left }];
+      })()`) as Promise<{ centerOffset: number; rowSpread: number; titleClear: number; chevronInset: number; titleInset: number }[]>;
       const checkAlignment = async () => {
         const [smoothing, constraints, mesh] = await alignment();
         for (const [name, card] of [['Smoothing', smoothing], ['Constraints', constraints]] as const) {
-          assert.ok(Math.abs(card.centerOffset) < 1 && card.aboveTitle, `${name}'s grip is centered above its title`);
+          assert.ok(Math.abs(card.centerOffset) < 1, `${name}'s grip is centered on the card: ${card.centerOffset}`);
+          assert.ok(card.rowSpread < 1, `${name}'s chevron, title, grip, color, switch and remove share one row: ${card.rowSpread}`);
+          assert.ok(card.titleClear >= 0, `${name}'s title stops short of the grip: ${card.titleClear}`);
           assert.ok(Math.abs(card.chevronInset - mesh.chevronInset) < 1, `${name}'s chevron lines up with SOMA's`);
           assert.ok(Math.abs(card.titleInset - mesh.titleInset) < 1, `${name}'s title lines up with SOMA's`);
         }
       };
       await checkAlignment();
+      // A Debug widget title: uppercase, 600 weight, .78rem, .06em letter spacing, in the muted color.
+      const titleStyle = await browser.evaluate(`(() => {
+        const muted = document.body.appendChild(Object.assign(document.createElement('span'), { style: 'color: var(--muted)' }));
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), expected = getComputedStyle(muted).color;
+        muted.remove();
+        return [...document.querySelectorAll('.hands-mesh-layer-header strong')].map(title => {
+          const style = getComputedStyle(title), size = parseFloat(style.fontSize);
+          return { size: size / rem, weight: style.fontWeight, transform: style.textTransform, spacing: parseFloat(style.letterSpacing) / size, muted: style.color === expected };
+        });
+      })()`) as { size: number; weight: string; transform: string; spacing: number; muted: boolean }[];
+      assert.equal(titleStyle.length, 3);
+      for (const style of titleStyle) {
+        assert.deepEqual({ ...style, size: Math.round(style.size * 100) / 100, spacing: Math.round(style.spacing * 100) / 100 },
+          { size: 0.78, weight: '600', transform: 'uppercase', spacing: 0.06, muted: true }, 'each layer title reads like a Debug widget title');
+      }
+      const long = await browser.evaluate(`(() => {
+        const card = document.querySelector('#hands-constraints-root .hands-mesh-layer'), title = card.querySelector('strong'), name = title.textContent;
+        title.textContent = 'Constraints from a plugin with a much longer name than the card can hold';
+        const clipped = title.scrollWidth > title.clientWidth, ellipsis = getComputedStyle(title).textOverflow;
+        const clear = card.querySelector('[data-layer-grip]').getBoundingClientRect().left - title.getBoundingClientRect().right;
+        title.textContent = name;
+        return { clipped, ellipsis, clear };
+      })()`) as { clipped: boolean; ellipsis: string; clear: number };
+      assert.deepEqual({ ...long, clear: long.clear >= 0 }, { clipped: true, ellipsis: 'ellipsis', clear: true }, 'a long title is cut with an ellipsis before the grip');
 
       // Drag Constraints by its grip onto the top half of Smoothing.
       const box = (selector: string) => browser.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`) as Promise<{ x: number; y: number; width: number; height: number }>;
