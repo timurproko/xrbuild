@@ -68,8 +68,11 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     const before = await snapshot(unsafe.checkout);
     const runner: GitRunner = (args, cwd, opts) => state === 'fetch-failure' && cwd === unsafe.checkout && args[0] === 'fetch'
       ? Promise.resolve({ code: 1, output: 'network unavailable' }) : f.runner(args, cwd, opts);
-    const result = await failure(runUpdate(f.workspace.checkout, f.ctx, { ...f.deps, git: runner }));
-    assert.equal(result.state, 'failed'); assert.deepEqual(await snapshot(unsafe.checkout), before); assert.equal(other.head(), nextOther);
+    // A workspace branch holding unmerged commits is kept in place, which is a notice rather than a failed Update.
+    const kept = role === 'workspace' && state === 'removed-upstream';
+    const update = runUpdate(f.workspace.checkout, f.ctx, { ...f.deps, git: runner });
+    const result = kept ? await update : await failure(update);
+    assert.equal(result.state, kept ? 'updated' : 'failed'); assert.deepEqual(await snapshot(unsafe.checkout), before); assert.equal(other.head(), nextOther);
     const bad = result.repositories.find(repo => repo.role === role)!, good = result.repositories.find(repo => repo.role !== role)!;
     assert.equal(bad.state, 'failed'); assert.equal(bad.from, before.head); assert.equal(bad.to, before.head);
     assert.match(bad.error!, /retry.*Update/); assert.equal(good.state, 'updated'); assert.equal(good.to, nextOther);

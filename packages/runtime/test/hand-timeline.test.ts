@@ -30,7 +30,7 @@ test('moving sample identifies its anchor and direct previous raw input, not ful
   traced.push(frame(40, 0, true), 155, undefined, 40);
   observed.length = 0;
   assert.ok(traced.sample(158, (...ids) => observed.push(ids))[0].coasting);
-  assert.deepEqual(observed, [[36, 0, true]], 'empty admissions do not replace the held anchor');
+  assert.deepEqual(observed, [[36, 15, true]], 'empty admissions do not replace the held anchor, and a coasting hand still predicts from its last two inputs while its look-ahead fades');
   traced.reset(159);
   traced.push(frame(50, .1), 160);
   observed.length = 0;

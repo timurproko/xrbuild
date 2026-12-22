@@ -14,7 +14,7 @@ const files = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync
 const grid: [string, HandInputOptions][] = [
   ['defaults', {}],
   ['v0.1 (before the hand-signal tuning)', {
-    smoothing: { minCutoff: 1.5, beta: 4, dCutoff: 1 }, predictionVelocity: 'filter', pinchEnterFrames: 3, pinchExitFrames: 5, nativePinch: true,
+    smoothing: { minCutoff: 1.5, beta: 4, dCutoff: 1 }, predictionVelocity: 'filter', pinchEnterMs: 28, pinchExitMs: 60, nativePinch: true,
   }],
   ['no smoothing, no prediction', { smoothing: false, prediction: false }],
 ];

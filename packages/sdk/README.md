@@ -222,20 +222,21 @@ in the project's `app.json`) and add them to `test/data/`.
 | `hands` option | default | |
 |---|---|---|
 | `smoothing` | `{ minCutoff: 1.5, beta: 40, dCutoff: 3 }` | One Euro in metres; `false` = off |
-| `prediction`, `maxPredictionMs` | `true`, `50` | predict to display time |
+| `prediction`, `maxPredictionMs`, `maxPredictionCeilingMs` | `true`, `50`, `120` | show the hand between tracker poses. The look-ahead keeps its speed until the next pose is due (measured capture-to-arrival delay plus one tracker interval, at least `maxPredictionMs`), then fades out over half an interval; the limit is at most `maxPredictionCeilingMs` |
+| `gaps` | `'predict'` | `'predict'`: extrapolate the newest pose; `'interpolate'`: draw the hand one tracker interval late, blended between the last two poses |
 | `predictionVelocity` | `'window'` | newest raw motion, cut on stops; `'filter'` = One Euro derivative |
 | `rigid` | `true` | filter and predict the palm as one rigid frame and the joints relative to it, so the skeleton keeps its shape on fast moves (needs `'window'` velocity); `false` = each coordinate on its own |
 | `velocityCutoffHz`, `predictionMinSpeed` | `8`, `0.05` | prediction velocity filter; no prediction below 5 cm/s, full above 10 |
 | `pinchEnterM`, `pinchExitM` | `0.0275`, `0.0325` | pinch hysteresis |
-| `pinchEnterFrames`, `pinchExitFrames` | `2`, `2` | tracking frames past a threshold |
+| `pinchEnterMs`, `pinchExitMs` | `8`, `8` | time (ms) the distance stays past a threshold, counted from the first tracking pose past it, so it is the same at any tracking fps |
 | `nativePinch` | `false` | also count the provider's pinch flag (when declared) |
 | `grabEnterCurl`, `grabExitCurl` | `0.45`, `0.55` | keypoint grab hysteresis, in hand lengths (provisional: the rig recordings have no fists yet) |
-| `grabEnterFrames`, `grabExitFrames` | `2`, `2` | tracking frames past a threshold |
+| `grabEnterMs`, `grabExitMs` | `8`, `8` | time (ms) the curl stays past a threshold, as for the pinch |
 | `nativeGrab` | `true` | use the provider's grab when it declares one |
 | `graceMs` | `400` | dropout bridging (a tracker may need ~200 ms to re-acquire after one empty frame) |
 
 To get the behaviour before this tuning back:
-`hands: { smoothing: { minCutoff: 1.5, beta: 4, dCutoff: 1 }, predictionVelocity: 'filter', pinchEnterFrames: 3, pinchExitFrames: 5, nativePinch: true }`.
+`hands: { smoothing: { minCutoff: 1.5, beta: 4, dCutoff: 1 }, predictionVelocity: 'filter', pinchEnterMs: 28, pinchExitMs: 60, nativePinch: true }`.
 
 ### Hand interaction core
 

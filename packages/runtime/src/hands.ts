@@ -15,9 +15,21 @@ export const KP = {
 export interface HandInputOptions {
   /** One-Euro in metres (beta per m/s): per keypoint axis with `rigid: false`, otherwise one cutoff for the whole hand in the palm frame */
   smoothing?: OneEuroParams | false;
-  /** predict keypoints forward to display time, capped at `maxPredictionMs` */
+  /** show the hand between tracker poses: predict forward to display time or interpolate (see `gaps`) */
   prediction?: boolean;
+  /**
+   * Least look-ahead the prediction may reach, ms. The limit follows the measured capture-to-arrival delay plus 1.5
+   * tracker intervals, so at tracking 26 to 32 fps (a pose arrives 35 to 61 ms after its camera frame) it grows past this.
+   */
   maxPredictionMs?: number;
+  /** most the limit may grow to, ms */
+  maxPredictionCeilingMs?: number;
+  /**
+   * What fills the time between two tracker poses. 'predict': extrapolate the newest pose at its velocity; the
+   * look-ahead keeps its speed for one tracker interval after the next pose is due, then fades out.
+   * 'interpolate': draw the hand one tracker interval late, blended between the last two poses.
+   */
+  gaps?: 'predict' | 'interpolate';
   /**
    * velocity used for prediction: 'window' = from the newest raw samples, never larger than its low-passed
    * value and zero when they disagree, so a stop ends the prediction at once; 'filter' = the One-Euro derivative
@@ -37,9 +49,9 @@ export interface HandInputOptions {
   /** thumb-index distance hysteresis for pinch (metres) */
   pinchEnterM?: number;
   pinchExitM?: number;
-  /** tracking frames the distance must stay past a threshold */
-  pinchEnterFrames?: number;
-  pinchExitFrames?: number;
+  /** time (ms) the distance must stay past a threshold, from the first tracking pose past it; the same at any tracking fps */
+  pinchEnterMs?: number;
+  pinchExitMs?: number;
   /** thumb-index distance at which pinch strength is 0 (metres) */
   pinchOpenM?: number;
   /** also count the provider's own pinch flag when it declares one (often slower: e.g. a 3/5-frame debounce) */
@@ -51,8 +63,8 @@ export interface HandInputOptions {
    */
   grabEnterCurl?: number;
   grabExitCurl?: number;
-  grabEnterFrames?: number;
-  grabExitFrames?: number;
+  grabEnterMs?: number;
+  grabExitMs?: number;
   /** use the provider's grab when it declares one (default); false: always the keypoint grab */
   nativeGrab?: boolean;
 }
@@ -63,6 +75,8 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   smoothing: { minCutoff: 1.5, beta: 40, dCutoff: 3 },
   prediction: true,
   maxPredictionMs: 50,
+  maxPredictionCeilingMs: 120,
+  gaps: 'predict',
   predictionVelocity: 'window',
   rigid: true,
   velocityCutoffHz: 8,
@@ -70,14 +84,14 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   graceMs: 400,
   pinchEnterM: 0.0275,
   pinchExitM: 0.0325,
-  pinchEnterFrames: 2,
-  pinchExitFrames: 2,
+  pinchEnterMs: 8,
+  pinchExitMs: 8,
   pinchOpenM: 0.08,
   nativePinch: false,
   grabEnterCurl: 0.45,
   grabExitCurl: 0.55,
-  grabEnterFrames: 2,
-  grabExitFrames: 2,
+  grabEnterMs: 8,
+  grabExitMs: 8,
   nativeGrab: true,
 };
 
@@ -229,6 +243,15 @@ interface Track {
   /** low-passed frame-to-frame velocity per keypoint ('window' prediction) */
   windowVelocity: Vec3[];
   captureTime: number;
+  /** page time the newest pose arrived (its capture time plus the measured delay when the source gave no arrival) */
+  arrivalTime: number;
+  /** low-passed capture-to-arrival delay and capture interval, ms */
+  delayMs: number;
+  delayKnown: boolean;
+  intervalMs: number;
+  intervalKnown: boolean;
+  /** the previous pose's filtered joints, which 'interpolate' blends from */
+  previousSmoothed: Vec3[] | null;
   confidence: (number | null)[];
   supportedAt: (number | null)[];
   lastSeen: number;
@@ -236,15 +259,22 @@ interface Track {
   grab: boolean;
   nativeGrab: boolean;
   distancePinch: boolean;
-  pinchCount: number;
+  /** capture time of the first pose past the pinch threshold, or null */
+  pinchSince: number | null;
   curlGrab: boolean;
-  grabCount: number;
+  grabSince: number | null;
   pinching: boolean;
   grabbing: boolean;
   edges: HandEdgeCounts;
 }
 
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** Interval assumed until a hand has two poses: tracking at 60 fps. */
+const NOMINAL_INTERVAL_MS = 1000 / 60;
+/** Capture-to-arrival delays outside this are clock mismatches, not measurements. */
+const MAX_PLAUSIBLE_DELAY_MS = 200;
+const MAX_INTERVAL_MS = 100;
+const TIMING_SMOOTHING = 0.25;
 const zeros = (n: number) => Array.from({ length: n }, () => [0, 0, 0] as Vec3);
 
 /**
@@ -277,6 +307,9 @@ export class HandInput {
   private get rigidMode(): boolean { return this.opts.rigid && this.opts.predictionVelocity === 'window'; }
   /** capture time of the newest HANDS message */
   private newestCapture = -Infinity;
+  /** arrival page time of the newest HANDS message; a hand missing from it fades its look-ahead from here */
+  private newestArrival = -Infinity;
+  private newestInterval = NOMINAL_INTERVAL_MS;
   /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
   finalizer: HandFinalizer | null = null;
 
@@ -290,8 +323,13 @@ export class HandInput {
     return () => this.listeners.delete(fn);
   }
 
-  /** Feeds one HANDS message. `capturePageMs` is its capture time on the page clock. */
-  push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection, observation?: number): void {
+  /**
+   * Feeds one HANDS message. `capturePageMs` is its capture time on the page clock, `arrivalPageMs` the page time it
+   * arrived: their difference is the delay the prediction limit follows (unknown: the limit stays at `maxPredictionMs`).
+   */
+  push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection, observation?: number, arrivalPageMs?: number): void {
+    const arrival = arrivalPageMs !== undefined && arrivalPageMs - capturePageMs >= 0 && arrivalPageMs - capturePageMs <= MAX_PLAUSIBLE_DELAY_MS ? arrivalPageMs : capturePageMs;
+    if (capturePageMs >= this.newestCapture) this.newestArrival = arrival;
     this.newestCapture = Math.max(this.newestCapture, capturePageMs);
     const caps: HandCapabilities = msg.capabilities ?? ALL_CAPABILITIES;
     for (const wire of msg.hands) {
@@ -302,9 +340,9 @@ export class HandInput {
         t = {
           id: wire.id, handedness: wire.handedness, filters: [], rigid: null, raw: [], measured: [], smoothed: [],
           velocity: zeros(NUM_KEYPOINTS), windowVelocity: zeros(NUM_KEYPOINTS),
-          captureTime: capturePageMs, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
+          captureTime: capturePageMs, arrivalTime: capturePageMs, delayMs: 0, delayKnown: false, intervalMs: NOMINAL_INTERVAL_MS, intervalKnown: false, previousSmoothed: null, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
           lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
-          distancePinch: false, pinchCount: 0, curlGrab: false, grabCount: 0, pinching: false, grabbing: false,
+          distancePinch: false, pinchSince: null, curlGrab: false, grabSince: null, pinching: false, grabbing: false,
           edges: this.edgeTotals.get(wire.id) ?? this.newEdgeTotals(wire.id),
         };
         if (this.opts.smoothing && !this.rigidMode) for (let i = 0; i < NUM_KEYPOINTS * 3; i++) t.filters.push(new OneEuro(this.opts.smoothing));
@@ -325,6 +363,8 @@ export class HandInput {
         track.observation = { anchor: observation, previous, filtered: !isNew && !!smoothing, velocityHistory };
       } else if (track.observation) delete track.observation;
       track.handedness = wire.handedness;
+      this.measureTiming(track, isNew, capturePageMs, arrivalPageMs);
+      track.previousSmoothed = isNew || capturePageMs - track.captureTime > MAX_INTERVAL_MS ? null : track.smoothed;
       track.captureTime = capturePageMs;
       track.confidence = Array.from({ length: NUM_KEYPOINTS }, (_, i) => {
         const score = wire.scores[i];
@@ -375,7 +415,10 @@ export class HandInput {
         continue;
       }
       if (observe && t.observation) {
-        const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && t.lastSeen >= this.newestCapture && displayPageMs > t.captureTime;
+        const coasting = t.lastSeen < this.newestCapture;
+        const faded = coasting && displayPageMs >= this.newestArrival + this.newestInterval;
+        const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && displayPageMs > t.captureTime && !faded
+          && (this.opts.gaps === 'interpolate' ? !coasting && t.previousSmoothed !== null : true);
         observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.filtered || (usesVelocity && t.observation.velocityHistory));
       }
       out.push(this.view(t, displayPageMs));
@@ -444,28 +487,63 @@ export class HandInput {
     return true;
   }
 
-  private updateDistancePinch(t: Track): void {
-    if (!t.distancePinch && t.correction && [KP.THUMB_TIP, KP.INDEX_TIP].some(j => t.correction!.held[j])) { t.pinchCount = 0; return; }
-    const d = dist(t.raw[KP.THUMB_TIP], t.raw[KP.INDEX_TIP]);
-    if (!t.distancePinch) {
-      t.pinchCount = d < this.opts.pinchEnterM ? t.pinchCount + 1 : 0;
-      if (t.pinchCount >= this.opts.pinchEnterFrames) { t.distancePinch = true; t.pinchCount = 0; }
-    } else {
-      t.pinchCount = d > this.opts.pinchExitM ? t.pinchCount + 1 : 0;
-      if (t.pinchCount >= this.opts.pinchExitFrames) { t.distancePinch = false; t.pinchCount = 0; }
+  private measureTiming(t: Track, isNew: boolean, capturePageMs: number, arrivalPageMs: number | undefined): void {
+    const gap = capturePageMs - t.captureTime;
+    if (!isNew && gap > 0 && gap <= MAX_INTERVAL_MS) {
+      t.intervalMs = t.intervalKnown ? t.intervalMs + TIMING_SMOOTHING * (gap - t.intervalMs) : gap;
+      t.intervalKnown = true;
     }
+    const delay = arrivalPageMs === undefined ? NaN : arrivalPageMs - capturePageMs;
+    if (delay >= 0 && delay <= MAX_PLAUSIBLE_DELAY_MS) {
+      t.delayMs = t.delayKnown ? t.delayMs + TIMING_SMOOTHING * (delay - t.delayMs) : delay;
+      t.delayKnown = true;
+      t.arrivalTime = arrivalPageMs!;
+    } else t.arrivalTime = capturePageMs + t.delayMs;
+    this.newestInterval = t.intervalMs;
+  }
+
+  /**
+   * Where the look-ahead's full speed ends and where its limit is, ms after capture. The velocity keeps its speed until
+   * the next pose is due (the measured delay plus one tracker interval, never before `maxPredictionMs`), then fades out
+   * over half an interval: the limit is the delay plus 1.5 intervals, up to `maxPredictionCeilingMs`. A pose that is
+   * late then slows the hand down instead of freezing it, and at 60 fps the floor keeps the old 50 ms look-ahead.
+   */
+  private predictionWindow(t: Track): { limit: number; fadeStart: number } {
+    const o = this.opts, half = 0.5 * t.intervalMs;
+    const ceiling = Math.max(o.maxPredictionMs, o.maxPredictionCeilingMs);
+    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + t.intervalMs), ceiling - half));
+    return { limit: Math.min(fadeStart + half, ceiling), fadeStart };
+  }
+
+  /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
+  private effectiveLead(t: Track, lateMs: number): number {
+    const { limit, fadeStart } = this.predictionWindow(t);
+    const x = Math.max(lateMs, 0);
+    if (x <= fadeStart) return x / 1000;
+    const u = Math.min(x, limit) - fadeStart, w = limit - fadeStart;
+    return (fadeStart + u - (u * u) / (2 * w)) / 1000;
+  }
+
+  private updateDistancePinch(t: Track): void {
+    if (!t.distancePinch && t.correction && [KP.THUMB_TIP, KP.INDEX_TIP].some(j => t.correction!.held[j])) { t.pinchSince = null; return; }
+    const d = dist(t.raw[KP.THUMB_TIP], t.raw[KP.INDEX_TIP]);
+    const past = t.distancePinch ? d > this.opts.pinchExitM : d < this.opts.pinchEnterM;
+    t.pinchSince = this.debounce(t.pinchSince, past, t.captureTime, t.distancePinch ? this.opts.pinchExitMs : this.opts.pinchEnterMs, () => { t.distancePinch = !t.distancePinch; });
   }
 
   private updateCurlGrab(t: Track): void {
-    if (!t.curlGrab && t.correction && [0, 5, 9, 13, 17, 8, 12, 16, 20].some(j => t.correction!.held[j])) { t.grabCount = 0; return; }
+    if (!t.curlGrab && t.correction && [0, 5, 9, 13, 17, 8, 12, 16, 20].some(j => t.correction!.held[j])) { t.grabSince = null; return; }
     const c = fingerCurl(t.raw);
-    if (!t.curlGrab) {
-      t.grabCount = c < this.opts.grabEnterCurl ? t.grabCount + 1 : 0;
-      if (t.grabCount >= this.opts.grabEnterFrames) { t.curlGrab = true; t.grabCount = 0; }
-    } else {
-      t.grabCount = c > this.opts.grabExitCurl ? t.grabCount + 1 : 0;
-      if (t.grabCount >= this.opts.grabExitFrames) { t.curlGrab = false; t.grabCount = 0; }
-    }
+    const past = t.curlGrab ? c > this.opts.grabExitCurl : c < this.opts.grabEnterCurl;
+    t.grabSince = this.debounce(t.grabSince, past, t.captureTime, t.curlGrab ? this.opts.grabExitMs : this.opts.grabEnterMs, () => { t.curlGrab = !t.curlGrab; });
+  }
+
+  /** Flips once a condition has held for `holdMs` of capture time, so tracking at 30 or 60 fps changes a gesture after the same delay. Returns the new `since`. */
+  private debounce(since: number | null, past: boolean, now: number, holdMs: number, flip: () => void): number | null {
+    if (!past) return null;
+    const start = since ?? now;
+    if (now > start && now - start >= holdMs) { flip(); return null; }
+    return start;
   }
 
   private updateGestures(t: Track, now: number): void {
@@ -488,12 +566,22 @@ export class HandInput {
     return totals;
   }
 
+  /** The hand one tracker interval late: the previous pose when the newest arrives, the newest one interval after that. */
+  private interpolated(t: Track, displayPageMs: number): Vec3[] {
+    const s = Math.min(1, Math.max(0, (displayPageMs - t.arrivalTime) / Math.max(t.intervalMs, 1)));
+    return t.smoothed.map((p, i) => { const q = t.previousSmoothed![i]; return [q[0] + (p[0] - q[0]) * s, q[1] + (p[1] - q[1]) * s, q[2] + (p[2] - q[2]) * s] as Vec3; });
+  }
+
   private view(t: Track, displayPageMs: number): Hand {
     const coasting = t.lastSeen < this.newestCapture;
-    const leadMs = this.opts.prediction && t.correction?.policy !== 'owns-smoothing' && !coasting ? Math.min(Math.max(displayPageMs - t.captureTime, 0), this.opts.maxPredictionMs) : 0;
-    const k = leadMs / 1000;
+    const predicting = this.opts.prediction && t.correction?.policy !== 'owns-smoothing';
+    const interpolating = predicting && this.opts.gaps === 'interpolate';
+    // A hand missing from the newest pose keeps its look-ahead and fades it over one tracker interval after that pose arrived.
+    const coastFade = coasting ? Math.min(1, Math.max(0, 1 - (displayPageMs - this.newestArrival) / Math.max(this.newestInterval, 1))) : 1;
+    const k = predicting && !interpolating && this.opts.maxPredictionMs > 0 ? this.effectiveLead(t, displayPageMs - t.captureTime) * coastFade : 0;
     const shift = t.rigid && k > 0 ? t.rigid.offsets(k) : null;
-    const filtered = t.smoothed.map((p, i) => shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] as Vec3 : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
+    const base = interpolating && !coasting && t.previousSmoothed?.length === t.smoothed.length ? this.interpolated(t, displayPageMs) : t.smoothed;
+    const filtered = base.map((p, i) => shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] as Vec3 : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
     const keypoints = t.correction?.policy === 'pre-filter' ? restoreHandBoneLengths(filtered, t.raw) : filtered;
     const a = keypoints[KP.THUMB_TIP], b = keypoints[KP.INDEX_TIP];
     const { pinchOpenM: open, pinchEnterM: enter } = this.opts;

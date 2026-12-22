@@ -5,6 +5,7 @@ import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from './error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
+import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
@@ -78,7 +79,8 @@ function updatePresentation(job, error, running, failed, phase) {
     return `${label}: ${revision}${reason}.`;
   });
   const nextAction = result?.nextAction ?? (result?.restartRequired ? 'Restart to load updated code.' : failed ? 'See the output below for recovery details.' : '');
-  const advanced = result?.repositories?.find(repo => repo.state === 'updated'), refused = result?.repositories?.filter(repo => repo.state === 'failed') ?? [];
+  // A workspace kept on its branch is the separate update notice (update-notice.js), not a refusal of this Update.
+  const advanced = result?.repositories?.find(repo => repo.state === 'updated'), refused = result?.repositories?.filter(repo => repo.state === 'failed' && !repo.recoveryBlock) ?? [];
   const legacyTitle = failed && advanced && refused.length === 1
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
   // A clean success is one short line: the panel restarts by itself, so there is nothing left to ask or do.
@@ -105,13 +107,38 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
+const KEPT_REASONS = {
+  'uncommitted-work': 'Update kept the workspace on its branch because it has uncommitted changes. Preserve them before switching branches.',
+  'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
+};
+
+function updateProblems(result) {
+  const repos = result?.repositories ?? [];
+  // A workspace kept on its branch defers its plugin build by design; only an older panel fails an Update for it alone.
+  const kept = repos.find(repo => repo.state === 'failed' && repo.recoveryBlock);
+  return {
+    kept,
+    conflict: repos.find(repo => repo.blockingFiles?.length),
+    refused: repos.find(repo => repo.state === 'failed' && !repo.recoveryBlock),
+    pending: result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)
+      && !(kept && step.id === 'workspace-build' && step.state === 'deferred')) ?? [],
+  };
+}
+
+/**
+ * Whether Retry can help a failed Update. Retry runs the same Update again, which keeps the workspace on its branch
+ * again: offered for that alone, every press would reopen this same dialog.
+ */
+export function updateRetryHelps(job, error = '') {
+  const { kept, conflict, refused, pending } = updateProblems(job?.result);
+  return !!error || !kept || !!conflict || !!refused || pending.length > 0;
+}
+
 /** A failed Update's visible summary and complete diagnostic block. Never reconstruct paths from the short title/log tail. */
 export function updateFailureNotice(job, error = '') {
-  const result = job?.result, repos = result?.repositories ?? [];
-  const label = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
-  const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)) ?? [];
-  const conflict = repos.find(repo => repo.blockingFiles?.length), refused = repos.find(repo => repo.state === 'failed');
-  const where = refused ? label(refused).toLowerCase().replace('/', ' and ') : '';
+  const result = job?.result;
+  const { kept, conflict, refused, pending } = updateProblems(result);
+  const where = refused ? repoLabel(refused).toLowerCase().replace('/', ' and ') : '';
   const summary = {
     fetch: `Could not fetch the ${where}. Check remote access, then retry.`,
     lfs: `Could not download files for the ${where}. Check remote access, then retry.`,
@@ -119,26 +146,12 @@ export function updateFailureNotice(job, error = '') {
     check: `Could not check the ${where}. Review its Git status, then retry.`,
   };
   const diverged = refused?.step === 'fetch' && /\bbranches have diverged\b/i.test(refused.error ?? '');
-  const recovery = {
-    'uncommitted-work': 'Update kept the workspace on its branch because it has uncommitted changes. Preserve them before switching branches.',
-    'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
-  };
-  const message = conflict ? `Local changes in the ${label(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
-    : recovery[refused?.recoveryBlock] ? recovery[refused.recoveryBlock]
+  const message = conflict ? `Local changes in the ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
     : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
     : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
     : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'
-    : 'Update could not complete. Review the details, then retry.';
-  const lines = repos.flatMap(repo => {
-    const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
-    const problem = repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
-    return [`${label(repo)}: ${revision}${problem ? `; ${problem}` : ''}`,
-      ...(repo.blockingFiles ?? []).map(file => `  ${JSON.stringify(file)}`),
-      ...(repo.retained?.length ? ['  Kept local defaults:', ...repo.retained.map(file => `  ${JSON.stringify(file)}`)] : [])];
-  });
-  for (const step of pending) lines.push(`Pending: ${step.label} (${step.state})${step.reason ? ` — ${step.reason}` : ''}`);
-  if (result?.restartRequired) lines.push('Restart to load updated code.');
-  if (error) lines.push(error);
+    : KEPT_REASONS[kept?.recoveryBlock] ?? 'Update could not complete. Review the details, then retry.';
+  const lines = updateDetails(result, error);
   if (!lines.length) lines.push(...(job?.lines?.length ? job.lines : [job?.error || 'No further output was reported.']));
   return { title: 'Update needs attention', message, details: lines.join('\n') };
 }
@@ -330,7 +343,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
         const wasOpen = dialog.open;
         this.close({ restart: false });
-        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: recovery.retry, retryProgress: dialog,
+        if (wasOpen || showFailure) showErrorDialog({ ...updateFailureNotice(job, error), retry: updateRetryHelps(job, error) ? recovery.retry : undefined, retryProgress: dialog,
           retryProgressOwner: () => owner, restart: job.result?.restartRequired === true ? recovery.restart : undefined }, { doc: documentRef, container });
         return { ...presentation, sharedError: true };
       }
@@ -484,6 +497,7 @@ async function followJobStatus(safe, started, options, progress) {
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
         // A visible Retry must not share the failed job's operation while a restart check is pending.
         if (job.state !== 'done' || job.cancelled) return job;
+        announceUpdateNotice(job, { origin: safe });
         if (autoRestartsAfter(job)) {
           // The originating panel owns Update activation even if this page reloads or closes.
           progress.close({ restart: false });
