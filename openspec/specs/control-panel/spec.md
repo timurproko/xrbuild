@@ -2886,6 +2886,12 @@ A plugin's runtime setting MAY declare `inUse`: a pattern for its provider's han
 - **WHEN** no app is running
 - **THEN** the Hands section shows the selected library version as a neutral chip, and Settings shows no label after the field
 
+#### Scenario: Selected value spelled as its option
+
+- **GIVEN** a select's option label, less a trailing note in parentheses, differs from its value only in case, such as `tensorrt` labelled "TensorRT (experimental)"
+- **WHEN** no app is running and that option is selected
+- **THEN** the Hands section's neutral chip shows the label's spelling, "TensorRT", and a label worded otherwise leaves the value
+
 ### Requirement: Plugin settings store only chosen values
 
 Saving a plugin's settings SHALL store only values that differ from each field's default. A value left at its default SHALL not be written, so a plugin that later changes that default applies the new default to everyone who never chose otherwise.
@@ -4847,14 +4853,6 @@ An Apps page SHALL show a publication status that changed after its project list
 - **WHEN** the page connects
 - **THEN** the panel announces no publication status change to it and the page does not read the project list again
 
-### Requirement: Presets icons mark Custom values alike
-
-Every presets icon, in the Apps Settings header, on the Hands page and on the Debug page, SHALL mark Custom values (values that match no preset) with the same dot in the theme's accent color.
-
-#### Scenario: Custom values on each page
-- **WHEN** the values in use match no preset on the Apps Settings header, the Hands page or the Debug page
-- **THEN** that page's presets icon carries a dot in the accent color, the same on all three
-
 ### Requirement: Render and Tracking tooltips say what each setting does
 
 The Render, fps and Tracking, fps steppers SHALL each carry a tooltip. Render's SHALL say it is the lowest page frame rate Sync render may cut to, a floor and not a target. Tracking's SHALL say it is the tracking fps below which Sync render acts and that a value above 58 counts as reached at 58 fps. Neither SHALL read as part of one 60 fps budget.
@@ -4866,3 +4864,11 @@ The Render, fps and Tracking, fps steppers SHALL each carry a tooltip. Render's 
 #### Scenario: Tracking tooltip
 - **WHEN** a person hovers Tracking, fps
 - **THEN** the tooltip says Sync render acts only while busy tracking runs below it, and that Render and Tracking do not add up to one 60 fps budget
+
+### Requirement: Presets icons mark Custom values alike
+
+Every presets icon, in the Apps Settings header, on the Hands page and on the Debug page, SHALL mark Custom values (values that match no preset) with the same dot in the theme's accent color.
+
+#### Scenario: Custom values on each page
+- **WHEN** the values in use match no preset on the Apps Settings header, the Hands page or the Debug page
+- **THEN** that page's presets icon carries a dot in the accent color, the same on all three

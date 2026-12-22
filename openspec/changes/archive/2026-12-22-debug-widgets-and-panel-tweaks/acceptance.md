@@ -9,6 +9,7 @@ The maintainer integration decision accepts these scenarios:
 - With no app running, every widget number and the Apps and Hands fps badges read --.
 - The Custom dot is the accent blue on the Apps, Hands and Debug pages.
 - While the panel reloads, the spinner is centered where the Update dot was and Reloading... starts where Update did.
+- With no app running, the Hands chip reads TensorRT or CUDA for the selected backend.
 
 ```openspec-delivery
 {
@@ -19,18 +20,19 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-debug-widgets-and-panel-tweaks/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-debug-widgets-and-panel-tweaks/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "98ab6e1cb56bf72ca048cda6aee65b16516b94ff",
+  "specBaseSha": "ae7357405a5bcd1c818d9ca7987f749136b85707",
   "acceptanceScenarios": [
     "At Opacity 32 the overlay cards and a Camera widget's empty image area are translucent while the toolbar stays solid.",
     "At Opacity 0 every widget text is white and fully shown, including Camera labels and a widget waiting for readings.",
     "The FPS widget shows five reading rows, label left and value right, at the Session widget's text size.",
     "With no app running, every widget number and the Apps and Hands fps badges read --.",
     "The Custom dot is the accent blue on the Apps, Hands and Debug pages.",
-    "While the panel reloads, the spinner is centered where the Update dot was and Reloading... starts where Update did."
+    "While the panel reloads, the spinner is centered where the Update dot was and Reloading... starts where Update did.",
+    "With no app running, the Hands chip reads TensorRT or CUDA for the selected backend."
   ],
-  "archiveDigest": "a938dd6ded2f58bb0b5678ea7e13c93990146dacfb5b2750802f65e654253896",
-  "specDigest": "c071d361465b929764bdb635d0a732444742ed2adad6ec7187e132fa21ceb499",
-  "tasksDigest": "c85049ca6fa3781fe52342f73be1b391f6031f3d94c513e013222e9e0cf006d4",
+  "archiveDigest": "e7b2f504545bb3d8bab70c7ac233f903931d740835e945ee87e2913cebc5f589",
+  "specDigest": "632a0a866b4c7aed438c4fec1a9cd0e3f66bf4819eddd5cb1da9f713e4b05afe",
+  "tasksDigest": "254f58f8a5794bd6b4d274f67effde8dc42ae4aa0c12acde3bdc8fba1a66981f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
