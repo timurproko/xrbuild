@@ -782,7 +782,7 @@ for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden whe
 // ---- Settings Debug layouts: the app's one editor for its layouts and its in-app overlay switch ----
 const layoutsInput = `document.querySelector('#component-settings [name="debugLayouts"]')`, layoutsDrop = `${layoutsInput}?.closest('.dropdown')`;
 const overlaySwitch = `document.querySelector('#settings-debug-overlay')`;
-/** The Layouts options as [name, checked], opening the list and closing it again. */
+/** The Presets options as [name, checked], opening the list and closing it again. */
 const listedLayouts = `(async()=>{${layoutsDrop}.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')==='true']);document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await new Promise(r=>setTimeout(r,50));return items;})()`;
 const chooseLayouts = (ids: string[]) => `(()=>{const i=${layoutsInput};i.value=${JSON.stringify(JSON.stringify(ids))};i.dispatchEvent(new Event('change',{bubbles:true}));})()`;
 const switchState = `(()=>{const s=${overlaySwitch};return s?{checked:s.checked,disabled:s.disabled}:null})()`;
@@ -814,10 +814,10 @@ test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay
     const library = (await debugLibrary(server)).document.presets.map((p: any) => ({ id: p.id, name: p.name }));
     const id = (name: string) => library.find((p: any) => p.name === name).id;
     await navigate(`${server.url}?project=sample`, ready);
-    // The section is DEBUG: Layouts, then Overlay; the console's Debug toolbar has no chooser and no switch.
+    // The section is DEBUG: Presets, then Overlay; the console's Debug toolbar has no chooser and no switch.
     assert.equal(await evaluate(`${overlaySwitch}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
     assert.equal(await evaluate(`${layoutsInput}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .xrb-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Layouts', 'Overlay']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .xrb-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Presets', 'Overlay'], 'the field reads Presets, the word the Debug page and the in-app toolbar use');
     assert.equal(await evaluate(`document.querySelectorAll('#xrb-console [data-profile], #xrb-console [role="radiogroup"], #xrb-console [role="switch"], #xrb-console .dropdown-btn').length`), 0, 'no console editor');
     assert.deepEqual(await evaluate(listedLayouts), library.map((p: any) => [p.name, false]), 'every layout of the Debug library, in its order, none chosen');
     assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true }, 'with no layout the overlay is Off and cannot be turned on');
