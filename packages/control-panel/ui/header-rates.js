@@ -1,3 +1,5 @@
+import { iconSvg } from './design-system.js';
+
 // One header-rate widget for Apps and Hands, including markup, idle glyph and the existing shared stats-dock CSS.
 export const IDLE_RATE = '–';
 export const headerRateText = (value, digits = 1) => value == null || !Number.isFinite(Number(value)) ? IDLE_RATE : Number(value).toFixed(digits);
@@ -6,12 +8,13 @@ export function mountHeaderRates(dock, { hands = true, valueIds = {}, tooltips =
   const shape = hands ? 'page,hands' : 'page';
   if (dock.dataset.rateShape !== shape) {
     const doc = dock.ownerDocument;
-    dock.replaceChildren(...(hands ? [['page', 'fps'], ['hands', 'Hz']] : [['page', 'fps']]).map(([key, unit]) => {
+    dock.replaceChildren(...(hands ? [['page', 'fps', 'screen'], ['hands', 'fps', 'hand']] : [['page', 'fps', 'screen']]).map(([key, unit, icon]) => {
       const stat = doc.createElement('span'); stat.className = 'stat'; stat.dataset.stat = key;
+      const mark = doc.createElement('span'); mark.className = 'stat-icon'; mark.setAttribute('aria-hidden', 'true'); mark.innerHTML = iconSvg(icon);
       const value = doc.createElement('b'); value.textContent = IDLE_RATE;
       if (valueIds[key]) value.id = valueIds[key];
       const label = doc.createElement('small'); label.textContent = unit;
-      stat.append(value, label);
+      stat.append(mark, value, label);
       if (tooltips[key]) stat.dataset.tooltip = tooltips[key];
       return stat;
     }));

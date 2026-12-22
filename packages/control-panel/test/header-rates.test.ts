@@ -44,7 +44,8 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const hands = await evaluate(measure);
       assert.deepEqual(hands, apps, `${theme}: exact computed equality, not approximate styling`);
-      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [['–', [0x2013], 'B', 'fps'], ['–', [0x2013], 'B', 'Hz']]);
+      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [['–', [0x2013], 'B', 'fps'], ['–', [0x2013], 'B', 'fps']]);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('header .stats-dock .stat')].map(c=>[c.querySelector('.stat-icon svg')?.getAttribute('viewBox'),getComputedStyle(c.querySelector('.stat-icon')).color===getComputedStyle(c.querySelector('small')).color])`), [['0 0 16 16', true], ['0 0 16 16', true]], 'both badges carry an icon in the unit grey');
       assert.deepEqual(await evaluate(`import('/header-rates.js').then(({mountHeaderRates})=>{const dock=document.querySelector('#hands-stats'),before=[...dock.children];mountHeaderRates(dock);return before.map((c,i)=>c===dock.children[i]);})`), [true, true], 'ordinary updates preserve chip nodes and hover state');
     }
     for (const page of ['/plugins/', '/settings/', '/debug/', '/calibration/', '/design']) {
