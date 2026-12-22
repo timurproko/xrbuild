@@ -1,4 +1,4 @@
-import {iconSvg} from '/design-system.js';
+import {iconSvg, setProgressTitle} from '/design-system.js';
 import {installJobLogCopy} from '/job-log.js';
 const $ = selector => document.querySelector(selector);
 const dialog = $('dialog'), token = location.hash.slice(1);
@@ -12,11 +12,17 @@ async function api(route, method = 'GET') {
   const response = await fetch(route, {method, headers:{authorization:`Bearer ${token}`}, cache:'no-store'});
   const body = await response.json(); if (!response.ok) throw Error(body.error || `Startup request failed (${response.status})`); return body;
 }
+// Startup's real phases in order, by the coordinator state that runs each; waiting comes before the page starts setup,
+// so it counts as the check. The total stays four when a ready checkout skips installation, as Update keeps its total.
+const STEPS = ['checking', 'installing', 'starting', 'ready'];
 function render(state) {
   snapshot = state; working = !['failed','ready','confirm','cancelled'].includes(state.state);
   const failed = state.state === 'failed', confirm = state.state === 'confirm';
   $('.xrb-progress-status-icon').dataset.state = failed ? 'failed' : state.state === 'ready' ? 'done' : 'running';
-  $('#startup-title').textContent = state.title || (failed ? 'XR Build could not start' : state.state === 'installing' ? 'Installing app dependencies' : state.state === 'starting' ? 'Starting XR Build' : state.state === 'ready' ? 'Opening XR Build' : 'Checking XR Build');
+  const at = STEPS.indexOf(state.state === 'waiting' ? 'checking' : state.state) + 1;
+  // A port question and closing another program keep the coordinator's titles: they name what may be stopped.
+  if (state.title || failed) $('#startup-title').textContent = state.title || 'XR Build could not start';
+  else setProgressTitle($('#startup-title'), 'Starting', at ? {at, total:STEPS.length} : null);
   $('#startup-message').textContent = state.message;
   switching ||= !!state.switching;
   const output = $('#startup-output'), following = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
