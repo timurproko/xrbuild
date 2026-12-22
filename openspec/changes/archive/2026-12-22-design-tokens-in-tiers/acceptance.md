@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-design-tokens-in-tiers/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-design-tokens-in-tiers/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "dd89112c18368db064f4a0dfa4aeeb63934dc9e3",
+  "specBaseSha": "8813658b7baf0cace74e7b756a782dceb0c466d5",
   "acceptanceScenarios": [
     "Every old custom property name resolves to its semantic token in light and dark.",
     "The panel stylesheets hold no literal colour, radius, shadow, z-index, duration or font size outside token definitions.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "The design gallery lists each tier with its light and dark mapping."
   ],
   "archiveDigest": "3dc7acf06a7a9f47c383fe48777634e470947ff345866db10579cce06aa5e9d1",
-  "specDigest": "249fd9bfb08f28209a872e9a119eb571e9651ab62795d1a33309fe02c0706fb5",
+  "specDigest": "4dbe439573ddc99a0de865b6603d7b11ab96b48e117d3657688afe8180387c27",
   "tasksDigest": "942148eaa950dffa5f490e1e59f26a20428f04997bfda5debb0c57df5c5d4ada",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

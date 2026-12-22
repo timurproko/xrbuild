@@ -4915,6 +4915,14 @@ The Quality tooltip SHALL name each tier's pixel count per frame on a 3840 x 216
 - **WHEN** the user first opens an app saved with a preset after the tiers changed
 - **THEN** a notice says its Quality values changed and does not return for that app
 
+### Requirement: Presets icons mark Custom values alike
+
+Every presets icon, in the Apps Settings header, on the Hands page and on the Debug page, SHALL mark Custom values (values that match no preset) with the same dot in the theme's accent color.
+
+#### Scenario: Custom values on each page
+- **WHEN** the values in use match no preset on the Apps Settings header, the Hands page or the Debug page
+- **THEN** that page's presets icon carries a dot in the accent color, the same on all three
+
 ### Requirement: The design system defines tiered tokens
 
 `design-system.css` SHALL define every visual value of the control panel as a custom property in primitive, semantic and component tiers. Semantic tokens SHALL be mapped from primitives per light, dark and system theme, and the names used before the tiers SHALL remain as aliases of semantic tokens.
@@ -4941,11 +4949,3 @@ The design gallery SHALL offer a Design tokens case that lists each tier with it
 
 - **WHEN** the person opens `/design?case=tokens`
 - **THEN** the primitive colour, primitive scale, semantic with aliases and component states each list their tokens
-
-### Requirement: Presets icons mark Custom values alike
-
-Every presets icon, in the Apps Settings header, on the Hands page and on the Debug page, SHALL mark Custom values (values that match no preset) with the same dot in the theme's accent color.
-
-#### Scenario: Custom values on each page
-- **WHEN** the values in use match no preset on the Apps Settings header, the Hands page or the Debug page
-- **THEN** that page's presets icon carries a dot in the accent color, the same on all three
