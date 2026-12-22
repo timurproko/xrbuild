@@ -1286,7 +1286,13 @@ const closeMenu = () => {
 };
 
 /** The shared Patch/Minor/Major menu serves the package version and the publication Next version alike. */
-let versionMenuTarget = { input: null, commit: 'input' };
+let versionMenuTarget = { input: null, commit: 'input', selector: '', projectId: null };
+/** The field the open menu acts on: a redraw while it is open remakes the field, so the one drawn now, found by its name. */
+function versionMenuInput() {
+  const { input, selector, projectId } = versionMenuTarget;
+  if (input?.isConnected) return input;
+  return selector && selected()?.id === projectId ? document.querySelector(selector) : null;
+}
 function openVersionMenu(input, commit, at) {
   if (!input || !bumpPackageVersion(input.value, 'patch')) return false;
   const menu = $('#version-menu');
@@ -1294,7 +1300,7 @@ function openVersionMenu(input, commit, at) {
     item.querySelector('.version-next').textContent = bumpPackageVersion(input.value, item.dataset.versionBump) ?? '';
   });
   closeMenu();
-  versionMenuTarget = { input, commit };
+  versionMenuTarget = { input, commit, selector: input.id ? `#${CSS.escape(input.id)}` : `#detail [name="${CSS.escape(input.name)}"]`, projectId: selected()?.id ?? null };
   placeMenu(menu, at.x, at.y);
   return true;
 }
@@ -1328,7 +1334,7 @@ function wireVersionMenu(input, commit) {
 }
 $('#version-menu').addEventListener('click', (event) => {
   const kind = event.target.closest('[data-version-bump]')?.dataset.versionBump;
-  const { input, commit } = versionMenuTarget;
+  const { commit } = versionMenuTarget, input = versionMenuInput();
   const version = input?.isConnected && bumpPackageVersion(input.value, kind);
   closeMenu();
   if (!version) return;
@@ -1337,7 +1343,7 @@ $('#version-menu').addEventListener('click', (event) => {
   if (commit === 'change') input.dispatchEvent(new Event('change', { bubbles: true }));
   input.focus();
 });
-$('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
+$('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuInput()?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
