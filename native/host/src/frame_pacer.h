@@ -33,8 +33,15 @@ inline constexpr double kFullMs = 5000;
 inline constexpr double kProbeBackoffMs = 30000;
 inline constexpr double kMaxBackoffMs = 60000;
 
+// The browser's own frame rate setting while the host starts the frames. The browser drops a frame that reaches its frame
+// capturer sooner than 1 / setting after the last one it kept, and it times a host-started frame by the moment the host
+// started it, so a setting at the page limit would drop the frames that the loop's wake-up jitter starts a little early.
+// The clock never starts frames closer than half a page interval, so twice the page limit keeps every frame it starts.
+inline int browserFrameRate(int pageLimitFps) { return 2 * pageLimitFps; }
+
 struct Limits {
-  // Render limit: the governor's current page rate. Frames never start closer than 1000 / maxFps.
+  // Render limit: the governor's current page rate. Frames come no more often than this on average, and never closer than
+  // half of 1000 / maxFps apart.
   int maxFps = 60;
   // Render target: the lowest page rate the governor allows. While following passes that are slow or stalled, a frame
   // still starts after 1000 / minFps.
@@ -79,6 +86,9 @@ class Pacer {
       // not lower the rate and a slightly early wake does not raise it.
       if (clockNext_ < 0) clockNext_ = now;
       if (now + kSlackMs < clockNext_) return false;
+      // After a late wake the schedule catches up, but never with two frames closer than half an interval: the browser would
+      // drop the second (see browserFrameRate()).
+      if (lastFrame_ >= 0 && now - lastFrame_ < interval / 2) return false;
       clockNext_ = (std::max)(clockNext_ + interval, now - interval / 2);
       return start(now);
     }
@@ -93,7 +103,7 @@ class Pacer {
   double waitMs(double now, Limits limits) const {
     std::lock_guard lock(mutex_);
     clamp(&limits);
-    if (!following_) return (std::max)(1.0, clockNext_ - now - kSlackMs);
+    if (!following_) return (std::max)({1.0, clockNext_ - now - kSlackMs, lastFrame_ < 0 ? 0 : lastFrame_ + 500.0 / limits.maxFps - now});
     const double gap = lastFrame_ < 0 ? 1e9 : now - lastFrame_;
     const double cap = (std::max)(0.0, 1000.0 / limits.maxFps - kSlackMs - gap);
     const double deadline = (std::max)(0.0, 1000.0 / limits.minFps - kSlackMs - gap);

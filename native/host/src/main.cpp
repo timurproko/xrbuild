@@ -594,8 +594,10 @@ int main() {
     // The loop sleeps for the time left to the next frame, a few milliseconds at most; the default 15.6 ms timer would turn that into skipped frames.
     if (externalFrames) timeBeginPeriod(1);
     LOGI("[host] page frames %s", externalFrames ? "driven by the host: one per tracking pass while tracking is starved, else on a 60 Hz clock" : "driven by the browser's own 60 Hz timer");
+    const int pageLimitFps = framegov::kTopFps;
     CefBrowserSettings bs;
-    bs.windowless_frame_rate = 60;
+    // With host-driven frames the pacer alone limits the page; the browser's own setting must not drop what it starts.
+    bs.windowless_frame_rate = externalFrames ? framepace::browserFrameRate(pageLimitFps) : pageLimitFps;
     bs.background_color = background;
     // ---- host channel + window.__APP_HOST__
     // The page's performance report (heartbeat), written on a channel thread.
@@ -974,7 +976,7 @@ int main() {
     } nominalEyes{{-0.0315f, 0.0f, 0.6f}, {0.0315f, 0.0f, 0.6f}};
     long long frame = 0;
     CefBrowser* cappedBrowser = nullptr;
-    int appliedFps = bs.windowless_frame_rate;
+    int appliedFps = pageLimitFps;
     // Only the launching panel owns this pipe. Page clients cannot send governor commands.
     std::wstring control;
     HANDLE governorPipe = statusOut && rawFlag(argc, argv, L"governor-control", &control) && control == L"stdin"
@@ -1001,7 +1003,7 @@ int main() {
       // One pass per display frame slot, as Present(1) paced it before. With host-driven frames the loop also wakes for a
       // tracker pass end, starts the page frame it owes and goes back to waiting; only a frame slot presents.
       bool slot = true;
-      const framepace::Limits paceLimits{governor.enabled() ? governor.fps() : bs.windowless_frame_rate,
+      const framepace::Limits paceLimits{governor.enabled() ? governor.fps() : pageLimitFps,
                                          governor.enabled() ? governor.tuning().floorFps : 30,
                                          governor.tuning().targetHz};
       if (HANDLE waitable = presenter.frameWaitable()) {
@@ -1101,8 +1103,8 @@ int main() {
         }
         framegov::Change change;
         const bool moved = governor.enabled() && governor.tick(channel::hostTimeMs(), &change, externalFrames && pacer.tryingToFollow());
-        if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = bs.windowless_frame_rate;
-        const int target = governor.enabled() ? governor.fps() : bs.windowless_frame_rate;
+        if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = pageLimitFps;
+        const int target = governor.enabled() ? governor.fps() : pageLimitFps;
         if (target != appliedFps) {
           // Host-driven frames ignore the browser's timer; the pacer reads the same cap from the governor.
           if (!externalFrames) client->browser()->GetHost()->SetWindowlessFrameRate(target);
