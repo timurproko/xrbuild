@@ -85,7 +85,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(app, /if \(projectRunning\(p\)\) return applyRunOverride\(p, 'rendering', patch\);/);
   assert.match(app, /saveRunChoice\(p\.id, \(\) => runSettings\.edit\(p\.id, \(\{ values \}\) => \{\s*if \(!Object\.hasOwn\(patch, 'preset'\)\) return runGroupValues\(values, 'render', patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
-  assert.match(runtime, /if \(next\.renderScale !== this\.view\.resolutionScale\) \{ this\.view\.resolutionScale = next\.renderScale; this\.view\.applyCanvasSize\(\); \}/);
+  assert.match(runtime, /next\.renderScale !== this\.view\.resolutionScale \|\| share !== eyeWidthShare\(previous\.eyeWidth, this\.shownEye\)\) \{\s*this\.view\.resolutionScale = next\.renderScale; this\.view\.setWidthShare\(share\); this\.view\.applyCanvasSize\(\);/);
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);
   // Off on a context made with the browser's multisampling draws each eye through an unsampled target.
   assert.match(runtime, /needsPasses\(this\._rendering, contextMultisamples\)/);
@@ -120,6 +120,30 @@ test('live Render settings carry Upscale and Upscaler, and the run baseline repo
     assert.equal((await edit({ upscale: '60' })).status, 400);
     assert.equal((await edit({ upscaler: 'temporal' })).status, 400);
     assert.equal((await edit({ upscale: null, upscaler: null })).status, 200);
+    assert.deepEqual((await f.request('GET', native)).json, {}, 'Default returns to the app\'s own setting');
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
+});
+
+// Intent: Eye width is a live Render field, and a run's baseline reports the page's eye width and the width its window shows.
+test('live Render settings carry Eye width, and the run baseline reports page and shown eye width', async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  const idle = panel.runner.state();
+  const report = (route: string, body: unknown) => fetch(new URL(route, f.server.url), { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify(body) });
+  panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+  panel.previewProjection = null; panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'native-run' }, close() {} };
+  try {
+    const native = '/api/app-rendering?project=launcher&run=native-run';
+    const startedMs = panel.runner.state().startedMs;
+    const edit = (rendering: unknown) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: startedMs, rendering });
+    const eyeWidth = { page: 3840, shown: 1920 };
+    for (const bad of [{ page: 3840 }, { page: 3840, shown: 0 }, { page: 3840, shown: 1920, extra: 1 }, 'wide']) assert.equal((await report(native, { authored: {}, eyeWidth: bad })).status, 400, JSON.stringify(bad));
+    assert.equal((await report(native, { authored: {}, eyeWidth })).status, 204);
+    assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, { authored: {}, eyeWidth });
+    assert.equal((await edit({ eyeWidth: 'panel' })).status, 200);
+    assert.deepEqual((await f.request('GET', native)).json, { eyeWidth: 'panel' });
+    assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'temporary: nothing is saved while the app runs');
+    assert.equal((await edit({ eyeWidth: 'half' })).status, 400);
+    assert.equal((await edit({ eyeWidth: null })).status, 200);
     assert.deepEqual((await f.request('GET', native)).json, {}, 'Default returns to the app\'s own setting');
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });

@@ -430,6 +430,7 @@ int main() {
     if (args.eyeW > 0) eyeW = args.eyeW, eyeH = args.eyeH;
     int pageW = stereo ? eyeW * 2 : eyeW;
     const int pageH = eyeH;
+    auto shownEyeW = [&] { return channel::shownEyeWidth(presenter.clientW(), eyeW, stereo, dinfo.mono_left_half && !stereo); };
     // Host-driven frames need a waitable swap chain, so the choice is made before the device. Without a hand input there
     // is no tracker to follow, and an icon render is not shown: those keep the browser's timer and a blocking Present.
     presenter.waitable = governor.enabled() && !sel.inputs.empty() && !iconRender;
@@ -701,8 +702,8 @@ int main() {
     auto publishView = [&] {
       struct {
         uint8_t stereo, switchable;
-        uint16_t eyeW, eyeH;
-      } v{(uint8_t)(stereo ? 1 : 0), (uint8_t)(switchable ? 1 : 0), (uint16_t)eyeW, (uint16_t)eyeH};
+        uint16_t eyeW, eyeH, shownW;
+      } v{(uint8_t)(stereo ? 1 : 0), (uint8_t)(switchable ? 1 : 0), (uint16_t)eyeW, (uint16_t)eyeH, (uint16_t)shownEyeW()};
       chan.publish(channel::kView, &v, sizeof(v));
     };
     auto publishProjection = [&] {
@@ -844,6 +845,7 @@ int main() {
     CefRefPtr<CefDictionaryValue> eye = CefDictionaryValue::Create();
     eye->SetInt("width", eyeW);
     eye->SetInt("height", eyeH);
+    eye->SetInt("shownWidth", shownEyeW());
     info->SetDictionary("eye", eye);
     CefRefPtr<CefDictionaryValue> chanInfo = CefDictionaryValue::Create();
     chanInfo->SetString("url", chan.url());

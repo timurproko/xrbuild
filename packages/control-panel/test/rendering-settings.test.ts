@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
+import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
 import { matchingQuality, patchRenderIntent, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
 import { appSourceSync } from './app-source.ts';
@@ -24,6 +24,7 @@ test('the panel choices and complete recipes agree with the runtime', () => {
   for (let value = RENDER_SCALE.min; value <= RENDER_SCALE.max; value += RENDER_SCALE.step) values.push(value);
   assert.deepEqual(list('RENDER_SCALE_CHOICES'), values);
   assert.deepEqual(list('UPSCALE_CHOICES'), UPSCALE_MODES.map(mode => [mode, UPSCALE_LABELS[mode]]));
+  assert.deepEqual(list('EYE_WIDTH_CHOICES'), EYE_WIDTH_MODES.map(mode => [mode, EYE_WIDTH_LABELS[mode]]));
   assert.deepEqual(list('UPSCALER_CHOICES'), UPSCALER_TYPES.map(type => [type, UPSCALER_LABELS[type]]));
   assert.deepEqual(list('QUALITY_CHOICES').map(([key]: string[]) => key), QUALITY_PRESETS);
   assert.deepEqual(list('AO_CHOICES').map(([key]: string[]) => key), AMBIENT_OCCLUSION_MODES);
@@ -92,4 +93,17 @@ test('Upscale and Upscaler validate in app.json, stay out of the presets and are
   assert.deepEqual(patchRenderIntent(manifest, { preset: 'high' }, { upscale: '75' }), { preset: 'high', upscale: '75' });
   assert.deepEqual(patchRenderIntent(manifest, { upscale: '50', upscaler: 'linear' }, { upscale: null, upscaler: null }), {});
   assert.deepEqual(renderForRuntime({ renderingDefaults: { upscale: '75' } }, { upscale: '50' }), { upscale: '50' });
+});
+
+// Intent: Eye width is a Render field of the app manifest, kept out of the Low, Medium and High presets, saved only when chosen.
+test('Eye width validates in app.json, stays out of the presets and is saved only when chosen', () => {
+  const base = { name: 'Demo', kind: 'app' };
+  assert.deepEqual(validateManifest({ ...base, rendering: { eyeWidth: 'panel' }, renderingDefaults: { eyeWidth: 'full' } }, '/p'), []);
+  assert.deepEqual(validateManifest({ ...base, rendering: { eyeWidth: 'half' } }, '/p').map(e => e.field), ['rendering.eyeWidth']);
+  for (const recipe of Object.values(RENDER_RECIPES)) assert.equal(Object.hasOwn(recipe, 'eyeWidth'), false);
+  assert.deepEqual(patchRenderIntent({}, {}, { eyeWidth: 'full' }), {}, 'the default is not stored');
+  assert.deepEqual(patchRenderIntent({}, {}, { eyeWidth: 'panel' }), { eyeWidth: 'panel' });
+  assert.deepEqual(patchRenderIntent({}, { preset: 'high' }, { eyeWidth: 'panel' }), { preset: 'high', eyeWidth: 'panel' });
+  assert.deepEqual(patchRenderIntent({}, { eyeWidth: 'panel' }, { eyeWidth: null }), {});
+  assert.deepEqual(renderForRuntime({ renderingDefaults: { eyeWidth: 'panel' } }, { eyeWidth: 'full' }), { eyeWidth: 'full' });
 });

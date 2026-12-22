@@ -20,6 +20,23 @@ export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.fr
 export const UPSCALE_DEFAULT: UpscaleMode = 'off';
 export const UPSCALER_DEFAULT: UpscalerType = 'linear';
 const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5, '40': .4, '33': .33, '25': .25 });
+/**
+ * How wide each eye is drawn. Full draws the page's whole eye width. Panel draws only the width the display's window
+ * shows: where the host squeezes each eye (a 3D display shows 1920 of a 3840-pixel eye), the canvas buffer is that
+ * narrower width, stretched back with nearest sampling so the host's squeeze returns exactly the drawn pixels.
+ */
+export const EYE_WIDTH_MODES = ['full', 'panel'] as const;
+export type EyeWidthMode = typeof EYE_WIDTH_MODES[number];
+export const EYE_WIDTH_LABELS: Readonly<Record<EyeWidthMode, string>> = Object.freeze({ full: 'Full', panel: 'Panel' });
+export const EYE_WIDTH_DEFAULT: EyeWidthMode = 'full';
+/** What a run reports about Eye width: one eye's width on the page and the width its window shows (`shown` below `page` means the host squeezes). */
+export interface EyeWidthReport { page: number; shown: number }
+export const isEyeWidthReport = (value: unknown): value is EyeWidthReport => object(value) && Object.keys(value).every(k => k === 'page' || k === 'shown')
+  && [value.page, value.shown].every(n => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 65535);
+/** The share of the page's eye width to draw: Panel on a display whose window shows less than the page, else null (all of it). */
+export function eyeWidthShare(mode: EyeWidthMode, report: EyeWidthReport | null | undefined): number | null {
+  return mode === 'panel' && report && report.shown < report.page ? report.shown / report.page : null;
+}
 /** Which route draws the scene smaller: the runtime's own pass, the app itself, or nothing (the scene stays at output size). */
 export const UPSCALE_APPLIED = ['runtime', 'app', 'unused'] as const;
 export type UpscaleApplied = typeof UPSCALE_APPLIED[number];
@@ -49,7 +66,7 @@ export const RENDER_PROFILES: Readonly<Record<QualityPreset, RenderingProfile>> 
 export const RENDER_SCALE = Object.freeze({ min: 0.5, max: 2, step: 0.25, default: 1 });
 
 /** Stored or authored choices. Unset is distinct from an explicit Off or 100% override. */
-export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType }
+export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType; eyeWidth?: EyeWidthMode }
 /** Input to a settings patch: null clears that field; omission leaves it alone. */
 export type RenderingPatch = { [K in keyof RenderingChoice]?: RenderingChoice[K] | null };
 export interface RenderingSettings {
@@ -63,6 +80,7 @@ export interface RenderingSettings {
   ambientOcclusion: AmbientOcclusionMode;
   upscale: UpscaleMode;
   upscaler: UpscalerType;
+  eyeWidth: EyeWidthMode;
 }
 
 const oneOf = <T>(values: readonly T[], value: unknown): value is T => (values as readonly unknown[]).includes(value);
@@ -70,6 +88,7 @@ export const isAntialiasMode = (value: unknown): value is AntialiasMode => oneOf
 export const isQualityPreset = (value: unknown): value is QualityPreset => oneOf(QUALITY_PRESETS, value);
 export const isAmbientOcclusionMode = (value: unknown): value is AmbientOcclusionMode => oneOf(AMBIENT_OCCLUSION_MODES, value);
 export const isUpscaleMode = (value: unknown): value is UpscaleMode => oneOf(UPSCALE_MODES, value);
+export const isEyeWidthMode = (value: unknown): value is EyeWidthMode => oneOf(EYE_WIDTH_MODES, value);
 export const isUpscalerType = (value: unknown): value is UpscalerType => oneOf(UPSCALER_TYPES, value);
 export function isRenderScale(value: unknown): value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < RENDER_SCALE.min || value > RENDER_SCALE.max) return false;
@@ -83,6 +102,7 @@ const fields = {
   ambientOcclusion: { valid: isAmbientOcclusionMode, param: 'app-ao', expectation: `one of ${AMBIENT_OCCLUSION_MODES.join(', ')}` },
   upscale: { valid: isUpscaleMode, param: 'app-upscale', expectation: `one of ${UPSCALE_MODES.join(', ')}` },
   upscaler: { valid: isUpscalerType, param: 'app-upscaler', expectation: `one of ${UPSCALER_TYPES.join(', ')}` },
+  eyeWidth: { valid: isEyeWidthMode, param: 'app-eye-width', expectation: `one of ${EYE_WIDTH_MODES.join(', ')}` },
 } as const;
 const keys = Object.keys(fields) as (keyof RenderingChoice)[];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -125,7 +145,7 @@ export function resolveRendering(...sources: unknown[]): RenderingSettings {
     filter: antialias === 'fxaa' || antialias === 'smaa' ? antialias : 'none',
     renderScale: choice.renderScale ?? qualityProfile?.renderScale ?? RENDER_SCALE.default,
     quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off',
-    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT };
+    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, eyeWidth: choice.eyeWidth ?? EYE_WIDTH_DEFAULT };
 }
 
 export function renderingFromLaunch(get: (parameter: string) => string | null): RenderingChoice {

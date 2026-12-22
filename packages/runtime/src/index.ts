@@ -12,14 +12,14 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
-export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, EYE_WIDTH_DEFAULT, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, eyeWidthShare, isEyeWidthMode, isEyeWidthReport, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type EyeWidthMode, type EyeWidthReport, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -290,6 +290,9 @@ export class Runtime {
   private upscaleState: UpscaleReport = { applied: 'unused', types: [] };
   private loggedScene: string | null = null;
   private loggedUpscaled = false;
+  private loggedEyeWidth = 'full';
+  /** One eye's width on the page and the width the window shows, as the host last said; null where the host does not say (a browser, an older host). */
+  private shownEye: EyeWidthReport | null = null;
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
   private passesGeneration = 0;
@@ -477,6 +480,8 @@ export class Runtime {
     this.renderingChoice = selectRendering(launchRendering, this.authoredRendering);
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
+    this.shownEye = this.host?.eye.shownWidth ? { page: this.host.eye.width, shown: this.host.eye.shownWidth } : null;
+    this.view.setWidthShare(eyeWidthShare(this._rendering.eyeWidth, this.shownEye));
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
     this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer);
     if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
@@ -498,6 +503,7 @@ export class Runtime {
         const reporter = appRenderingReporter(href, this.legacyResolutionScale);
         this.managedRendering = { overrides: launchRendering, reporter };
         reporter.reportUpscale(this.upscaleState, this.authoredRendering);
+        reporter.reportEyeWidth(this.shownEye, this.authoredRendering);
       }
     }
     this.noteSceneSize();
@@ -518,6 +524,7 @@ export class Runtime {
     // the page is resized to match and the canvas follows here, so apps need no code for it.
     this.channel?.onView((v) => {
       this.view.setEyeSize(v.width, v.height);
+      this.noteShownEye(v.shownWidth ? { page: v.width, shown: v.shownWidth } : null);
       this.applyView(v.stereo);
       this.noteSceneSize();
     });
@@ -1286,9 +1293,12 @@ export class Runtime {
     const previous = this._rendering;
     if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale
       && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion
-      && next.upscale === previous.upscale && next.upscaler === previous.upscaler) return;
+      && next.upscale === previous.upscale && next.upscaler === previous.upscaler && next.eyeWidth === previous.eyeWidth) return;
     this._rendering = next;
-    if (next.renderScale !== this.view.resolutionScale) { this.view.resolutionScale = next.renderScale; this.view.applyCanvasSize(); }
+    const share = eyeWidthShare(next.eyeWidth, this.shownEye);
+    if (next.renderScale !== this.view.resolutionScale || share !== eyeWidthShare(previous.eyeWidth, this.shownEye)) {
+      this.view.resolutionScale = next.renderScale; this.view.setWidthShare(share); this.view.applyCanvasSize();
+    }
     if (previous.ambientOcclusion !== 'off' && previous.ambientOcclusion !== next.ambientOcclusion) {
       this.view.passes?.dispose(); this.view.passes = null;
     }
@@ -1325,12 +1335,20 @@ export class Runtime {
   }
 
   private eyeDrawingSize(): { width: number; height: number } {
-    const eye = this.view.viewSize(), scale = this.view.resolutionScale;
-    return { width: Math.max(1, Math.round(eye.width * scale)), height: Math.max(1, Math.round(eye.height * scale)) };
+    return this.view.drawingSize();
+  }
+
+  /** The host's word on the width its window shows: reported to the panel, and it decides how wide Panel draws. */
+  private noteShownEye(next: EyeWidthReport | null): void {
+    if (JSON.stringify(next) === JSON.stringify(this.shownEye)) return;
+    this.shownEye = next;
+    this.view.setWidthShare(eyeWidthShare(this._rendering.eyeWidth, next));
+    this.managedRendering?.reporter.reportEyeWidth(next, this.authoredRendering);
   }
 
   /** One console line per change of effective scene size, which the host copies into host.log. */
   private noteSceneSize(): void {
+    this.noteEyeWidth();
     const { upscale, upscaler } = this._rendering;
     const scene = this.sceneSize, eye = this.eyeDrawingSize();
     const key = `${scene.width}x${scene.height} of ${eye.width}x${eye.height}`;
@@ -1342,6 +1360,15 @@ export class Runtime {
     if (!this.loggedUpscaled && !wasUpscaled) return;
     const label = upscale === 'off' ? 'off' : `${UPSCALE_LABELS[upscale]} ${upscaler}`;
     console.log(`[render] upscale ${label}: scene ${scene.width}x${scene.height} of ${eye.width}x${eye.height} per eye (${this.upscaleState.applied})`);
+  }
+
+  /** One console line when Panel starts or stops narrowing the drawing, which the host copies into host.log. */
+  private noteEyeWidth(): void {
+    const { eyeWidth } = this._rendering, drawn = this.eyeDrawingSize();
+    const key = eyeWidthShare(eyeWidth, this.shownEye) === null ? 'full' : `${drawn.width}x${drawn.height}`;
+    if (key === this.loggedEyeWidth) return;
+    this.loggedEyeWidth = key;
+    console.log(key === 'full' ? '[render] eye width full' : `[render] eye width panel: drawn ${drawn.width}x${drawn.height} per eye (window shows ${this.shownEye!.shown} of ${this.shownEye!.page})`);
   }
 
   /** Calls `listener` with the new settings whenever they change during the run; returns the unsubscribe function. */
@@ -1381,16 +1408,15 @@ export class Runtime {
 
   /** The page's current performance, as reported to the host. */
   performance(): PagePerformance {
-    const eye = this.view.viewSize();
-    const scale = this.view.resolutionScale;
+    const eye = this.view.drawingSize();
     // Only samples from about the last second (latency arrives at the tracking rate).
     const frames = this.frameIntervals.slice(-Math.max(1, Math.round(this.fps) || 60));
     return {
       fps: this.fps,
       frameMs: median(frames) ?? 0,
       latencyMs: this.handLatencyMs(),
-      eyeWidth: eye.width * scale,
-      eyeHeight: eye.height * scale,
+      eyeWidth: eye.width,
+      eyeHeight: eye.height,
     };
   }
 

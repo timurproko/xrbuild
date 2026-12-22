@@ -65,6 +65,16 @@ app that never chose keeps rendering exactly as before.
 - **Render scale** (`renderScale`, 0.5 to 2 in steps of 0.25): pixels drawn per view pixel of each eye. Above 1
   supersamples; below 1 saves GPU. Explicit scale (including 100%) overrides the chosen preset. Otherwise the preset
   defaults to 75%, 100% or 125%, or the app's `resolutionScale` applies if no preset is selected.
+- **Eye width** (`eyeWidth`: `full` or `panel`; default Full): on a display whose window shows each eye narrower than
+  its page width (a 3D display shows 1920 of a 3840-pixel eye) the host squeezes every row two to one. Panel draws
+  each eye at the shown width: the canvas buffer is that wide, the canvas keeps its CSS box with `image-rendering:
+  pixelated`, and the host's squeeze returns the drawn pixels exactly at Render scale 100%. The host says the shown width
+  (`HostInfo.eye.shownWidth`, and `shownWidth` of every view message); where it does not, or the window shows the whole
+  eye, Panel draws as Full. `viewSize()`, pointer mapping and HTML overlays keep CSS sizes; the eye passes, Upscale and
+  ambient occlusion work from the drawing size (`runtime.sceneSize`, the `core.renderer` Debug topic's eye width). Edges lose the
+  smoothing the squeeze gave a full-width draw; MSAA 2x restores it. A run logs `[render] eye width panel: drawn 1920x2160
+  per eye (window shows 1920 of 3840)` when Panel starts and `[render] eye width full` when it stops, and reports page and
+  shown width to the panel. It is not part of the Low, Medium or High presets.
 - **Upscale** (`upscale`: `off`, `75`, `67`, `50`, `40`, `33` or `25`, percent of each eye's output; default Off) and **Upscaler**
   (`upscaler`: `linear`, the only type so far): the 3D scene is drawn at the Upscale share of each eye's output and then
   enlarged. `runtime.sceneSize` gives one eye's scene size (the eye's drawing size, output times Render scale, times
@@ -89,7 +99,7 @@ app that never chose keeps rendering exactly as before.
   the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
   were built with.
 
-Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`, `app-upscale`, `app-upscaler`),
+Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`, `app-upscale`, `app-upscaler`, `app-eye-width`),
 then baked page settings (`__APP_RENDERING__`), then `RuntimeOptions.rendering`. Preset defaults fill remaining fields.
 Live overrides end with the run; rebuild or re-publish to update existing delivered content. `runtime.rendering`
 reports the choices and resolved profile, read-only:

@@ -239,9 +239,9 @@ export async function hydrateRunOverrides() {
 // The app's cursor (Cursor, Dot, Scale), Render settings and Sync render with tracking's steppers stay editable too: during
 // a run they change that run only.
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
-export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$/;
+export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth)$/;
 
-const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth)$)/;
 
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
