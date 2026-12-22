@@ -75,8 +75,9 @@ async function compileReflectionFilters(renderer: THREE.WebGLRenderer, texture: 
   const generator = new THREE.PMREMGenerator(compileOnly);
   generator.fromEquirectangular(texture).dispose();
   await Promise.all(compiled.values());
-  // With a GPU, a program reported compiled can still hold its first use for about 0.1 s, until the window showing the
-  // canvas has presented frames and the GPU has finished its queued work. Neither wait alone was enough in measurements.
+  // With a GPU, a program reported compiled can still hold its first use for 0.1 to 0.2 s. Waiting for the window showing
+  // the canvas to present two frames, then for the GPU to finish its queued work, made that rare in measurements (2 of 13
+  // openings); either wait alone left it in a quarter to a half of them.
   const view = renderer.domElement.ownerDocument?.defaultView ?? globalThis;
   for (let frame = 0; frame < 2; frame++) await new Promise(resolve => view.requestAnimationFrame(resolve));
   await gpuFinished(renderer.getContext());
@@ -94,9 +95,10 @@ async function gpuFinished(gl: WebGLRenderingContext | WebGL2RenderingContext): 
 }
 
 /**
- * Compiles the shaders and reflection map of every HandVisual in `scene` without blocking the page, so the first frame
- * that draws a hand does not wait for the driver. Resolves once they are ready; a hand drawn before then compiles what
- * is left the usual, blocking way.
+ * Compiles the shaders and reflection map of every HandVisual in `scene` ahead of time, so the first frame that draws a
+ * hand does not wait for them. With a GPU they compile in the background; with software rendering the browser still
+ * finishes them within one of the page's next frames. Resolves once they are ready; a hand drawn before then compiles
+ * what is left the usual, blocking way.
  */
 export async function compileHandVisuals(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
   const visuals: HandVisual[] = [];
