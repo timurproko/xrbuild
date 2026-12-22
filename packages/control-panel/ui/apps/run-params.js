@@ -491,7 +491,23 @@ const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]
 
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 
+// Pixels drawn per frame, both eyes, on a 3840 x 2160 3D display: Panel eyes draw 3840 x 2160 in all, Full eyes 7680 x 2160.
+const QUALITY_TOOLTIP = 'Apply a complete rendering preset: Low draws 4.7 million pixels per frame, Medium 8.3 million, High 16.6 million (on a 3840 x 2160 3D display).';
+
 export const FOLLOW_RENDERING = '~follow';
+
+const PRESET_NOTICE_KEY = 'panel.renderTiersNotice';
+
+/** An app saved with a preset saw its values change when the tiers were retuned; say so once per app. */
+function noticePresetRetuned(p) {
+  if (!p.manifest.renderingPreset) return;
+  let seen;
+  try { seen = JSON.parse(localStorage.getItem(PRESET_NOTICE_KEY) ?? '[]'); } catch { seen = []; }
+  if (!Array.isArray(seen) || seen.includes(p.id)) return;
+  try { localStorage.setItem(PRESET_NOTICE_KEY, JSON.stringify([...seen, p.id])); } catch { return; }
+  toast({ id: `render-tiers-${p.id}`, title: 'Quality values changed',
+    message: `${p.manifest.name ?? 'This app'} uses the ${p.manifest.renderingPreset} Quality preset. Low, Medium and High now set Eye width, Render scale, Anti-aliasing and Ambient Occlusion for less GPU use.` });
+}
 
 const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 
@@ -500,6 +516,7 @@ function renderModel(p) {
   const m = p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return null;
   const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
+  noticePresetRetuned(p);
   const live = runOverrides(p);
   const intent = live?.rendering ?? renderIntent(m);
   // What was chosen here, over the app's own: only that can be cleared again.
@@ -524,7 +541,7 @@ function renderModel(p) {
     }) };
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
-    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.');
+    matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : QUALITY_TOOLTIP);
   const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
   const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
   const specialScale = !RENDER_SCALE_CHOICES.includes(renderScale);

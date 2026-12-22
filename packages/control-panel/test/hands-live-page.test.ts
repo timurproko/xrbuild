@@ -9,6 +9,7 @@ import { REPO } from '../src/env.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { IDLE_RATE } from '../ui/header-rates.js';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER, dll = process.env.XRB_TEST_PROVIDER_DLL;
 test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve appearance holds, clear geometry/Stop, and report empty frames honestly', { skip: !worker || !helper || !dll || !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
@@ -107,7 +108,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
       assert.equal(await evaluate('livePage.view.currentHands.length'), 0); assert.equal(await evaluate('livePage.view.testState.drag.held'), false); assert.equal(await evaluate('livePage.view.testState.pinch.held'), false);
-      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–'); assert.equal(app.panel.handSessions.busy, false);
+      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), IDLE_RATE); assert.equal(app.panel.handSessions.busy, false);
       // WebXR stays app-only guidance, never a native/synthetic fallback: Start explains instead of starting.
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`/WebXR requires its explicit app XR session/.test(document.querySelector('.xrb-toast')?.textContent ?? '')`);
@@ -135,7 +136,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       stream = 'stall-recover'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running'`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && document.querySelector('#hands-display-choices .hands-display-state')?.textContent==='Stalled'`);
-      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–');
+      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), IDLE_RATE);
       assert.equal(await evaluate('livePage.view.testState.drag.held'), false);
       await fs.writeFile(path.join(proof, 'hands-stalled.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && document.querySelector('#hands-display-choices .hands-display-state')?.textContent==='Running' && Number(document.querySelector('#hands-tracking-fps').textContent)>0`);

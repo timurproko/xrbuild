@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { requiredProblems } from './required.mjs';
 
@@ -25,13 +25,16 @@ test('name guard prepares its published workspace dependency before either guard
   assert.ok(names.indexOf('node tools/vendored/vendored.mjs verify') > install);
 });
 
-test('shared prerequisite fixtures include real browser checks even for draft heads', () => {
+test('public build keeps only the producer pin, user-prerequisite and public-build fixture, each ungated', () => {
   const build = job('public-build');
   assert.doesNotMatch(build, /^    (?:if|needs):/m);
-  assert.match(build, /Shared prerequisite foundation fixtures/);
-  assert.match(build, /XRB_TEST_BROWSER/);
-  assert.match(build, /runner\.temp.*prerequisite-foundation/);
-  for (const file of ['browser-launch.test.ts', 'user-prerequisite.test.ts', 'setup-adapters.test.ts', 'setup-help.test.ts', 'setup-file-row-browser.test.ts', 'design-gallery-browser.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
+  assert.match(build, /^        run: node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/user-prerequisite\.test\.ts$/m);
+  const named = new Set([...build.matchAll(/packages\/control-panel\/test\/[\w.-]+\.(?:test|fixture)\.ts/g)].map(match => match[0]));
+  assert.deepEqual([...named].sort(), [
+    'packages/control-panel/test/prerequisite-producer.test.ts',
+    'packages/control-panel/test/public-build.fixture.ts',
+    'packages/control-panel/test/user-prerequisite.test.ts',
+  ]);
 });
 
 // Native-only PRs skip Node tests; without this step a stale producer pin passes PR CI and fails main after merge.
@@ -45,30 +48,19 @@ test('the public build job checks the reviewed prerequisite producer pin in an u
   assert.ok(build.indexOf('- run: pnpm install --frozen-lockfile --ignore-scripts') < build.indexOf('- name: Reviewed prerequisite producer pin'), 'dependencies are installed first');
 });
 
-test('sidebar, live Hands status and Update restart regressions run in the browser-enabled public build step', () => {
-  const step = job('public-build').match(/- name: Shared prerequisite foundation fixtures\n([\s\S]*?)(?=      - name:)/)?.[1];
-  assert.ok(step);
-  assert.match(step, /if \(-not \$browser\) \{ throw/);
-  const command = step.match(/\$env:XRB_TEST_BROWSER = \$browser[\s\S]*?node tools\/test-runner\/run\.mjs ([^\n]*)/)?.[1];
-  assert.ok(command);
-  for (const file of ['sidebar-lists-browser.test.ts', 'hand-preset-status.test.ts', 'update-activation-browser.test.ts']) {
-    assert.ok(command.split(/\s+/).includes(`packages/control-panel/test/${file}`), file);
-  }
+test('control-panel shards keep each browser proof capture and drop the never-true browser steps', () => {
+  const shards = job('control-panel');
+  assert.match(shards, /^          XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
+  assert.match(shards, /^          name: panel-ui-proof-\$\{\{ matrix\.shard \}\}$/m);
+  assert.doesNotMatch(shards, /env\.XRB_TEST_BROWSER == ''/);
 });
 
-test('the bounded Run wiring command runs in the existing browser-capable public build job', () => {
-  const build = job('public-build');
-  const wiring = build.match(/- name: Bounded Run declaration wiring\n([\s\S]*?)(?=      - name:)/)?.[1];
-  assert.ok(wiring, 'Run wiring is an explicit step, not a new job');
-  assert.match(wiring, /timeout-minutes: 5/);
-  assert.match(wiring, /if \(-not \$browser\) \{ throw/);
-  assert.match(wiring, /\$env:XRB_TEST_BROWSER = \$browser/);
-  assert.match(wiring, /pnpm --filter @xr-build\/control-panel test:run-wiring/);
-  assert.match(wiring, /XRB_TEST_ROOT: \$\{\{ runner.temp \}\}\/run-wiring/);
-  assert.doesNotMatch(wiring, /continue-on-error|if:|--test-shard/);
-  assert.match(build, /Shared prerequisite foundation fixtures/);
-  assert.match(build, /Recorder browser regressions/);
-  assert.match(build, /test\/public-build.fixture.ts/);
+test('the Run wiring launcher is not a CI step; its four files run in the shard glob', () => {
+  assert.equal(ci.includes('test:run-wiring'), false);
+  assert.match(job('control-panel'), /"test\/\*\*\/\*\.test\.ts"/);
+  for (const file of ['desktop-run-presets-browser.test.ts', 'browser-run-presets-browser.test.ts', 'headset-run-presets-browser.test.ts', 'run-declaration-extension-browser.test.ts']) {
+    assert.ok(existsSync(new URL('../../packages/control-panel/test/' + file, import.meta.url)), file);
+  }
 });
 
 test('only code and readiness events start PR CI; Delivery retains description edits', () => {
@@ -136,7 +128,7 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
 test('every CI test command runs inside one managed run', () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.doesNotMatch(ci, /\bnode --test\b/, 'direct node --test bypasses the managed run');
-  for (const command of ['run.mjs --exec -- pnpm test:embedded', 'run.mjs --exec -- corepack pnpm --dir embedded/plugins/hand-recorder test', 'run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs']) assert.ok(ci.includes(command), command);
+  for (const command of ['run.mjs --exec -- pnpm test:embedded', 'run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs']) assert.ok(ci.includes(command), command);
 });
 
 test('native GUI isolation preserves the canonical host CLI and runs actual packages before independent live checks', () => {
@@ -218,22 +210,19 @@ test('panel-bootstrap runs alone before the recursive run, which still reports w
   assert.equal(script, 'node ../test-runner/run.mjs -- --test-concurrency=1 "test/*.test.mjs"');
 });
 
-test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
+test('public build runs on drafts and docs-only PRs with only its dev-entry fixture', () => {
   const build = job('public-build');
   assert.doesNotMatch(build, /^    (?:if|needs):/m, 'no readiness or path filter');
   assert.match(build, /runs-on: windows-latest/);
   const jobSettings = build.split(/^    steps:/m)[0];
-  assert.match(jobSettings, /^    timeout-minutes: 20$/m, 'browser journeys and public staging share the job budget');
+  assert.match(jobSettings, /^    timeout-minutes: 20$/m);
   // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
   assert.doesNotMatch(jobSettings, /\$\{\{\s*runner\./);
-  const step = build.match(/- name: Public build, generated dev entry and WebGL render passes\n([\s\S]*?)(?=      - name:)/)?.[1];
+  const step = build.match(/- name: Public build, generated dev entry and font imports\n([\s\S]*?)(?=      - name:)/)?.[1];
   assert.ok(step);
   assert.match(step, /if \(-not \$browser\) \{ throw/);
   const command = step.match(/^          \$env:XRB_TEST_BROWSER = \$browser\n          node tools\/test-runner\/run\.mjs -- --test-concurrency=1 (.+)\n        env:\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate$/m)?.[1];
-  assert.ok(command);
-  for (const file of ['public-build.fixture.ts', 'webgl-rendering-browser.test.ts', 'ambient-occlusion-browser.test.ts']) {
-    assert.ok(command.split(/\s+/).includes(`packages/control-panel/test/${file}`), file);
-  }
+  assert.equal(command, 'packages/control-panel/test/public-build.fixture.ts');
   assert.match(build, /pnpm install --frozen-lockfile --ignore-scripts/);
   assert.match(build, /corepack install/);
   assert.match(build, /if: failure\(\)/);
@@ -241,7 +230,7 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
   assert.match(build, /path: \.artifacts\/public-build-reports/);
   assert.doesNotMatch(build, /fetch-deps|pnpm host|--open|lfs: true|secrets\./);
   for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
-    assert.ok(requiredProblems({ 'public-build': { result } }, 'pull_request').includes(`public-build: expected success, got ${result ?? 'missing'}`));
+    assert.ok(requiredProblems({ 'public-build': { result } }, 'pull_request').includes('public-build: expected success, got ' + (result ?? 'missing')));
   }
 });
 
@@ -277,7 +266,8 @@ test('public embedded contracts select frozen typechecked/compiler checks withou
   assert.doesNotMatch(job('node'), /test:embedded/);
   assert.doesNotMatch(job('control-panel'), /test:embedded/);
   assert.match(job('embedded'), /needs\.changes\.outputs\.embedded == 'true'/);
-  for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts', 'test/service-artifacts.test.ts', 'test/package-staging.test.ts']) assert.ok(job('embedded').includes(command), command);
+  for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts']) assert.ok(job('embedded').includes(command), command);
+  for (const file of ['service-artifacts', 'package-staging', 'project-provider-settings', 'cache-maintenance']) assert.doesNotMatch(job('embedded'), new RegExp(`${file}\\.test\\.ts`));
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
   assert.match(job('embedded'), /\$env:XRB_TEST_BROWSER = \$browser[\s\S]*pnpm test:embedded/);
   const debugOwner = JSON.parse(readFileSync(new URL('../../embedded/plugins/debug/package.json', import.meta.url), 'utf8'));
@@ -295,4 +285,19 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.match(triage, /issues: write/);
   assert.match(triage, /GH_TOKEN: \$\{\{ steps\.bot\.outputs\.token \}\}/);
   assert.match(triage, /GH_WORKFLOW_TOKEN: \$\{\{ github\.token \}\}/);
+});
+
+test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the shards', () => {
+  const guards = ['packages/control-panel/test/prerequisite-producer.test.ts', 'packages/control-panel/test/user-prerequisite.test.ts'];
+  const jobs = [...new Set(ci.split(/\r?\n/).filter(line => /^  [a-z][\w-]*:$/.test(line)).map(line => line.trim().slice(0, -1)))];
+  let named = 0;
+  for (const name of jobs) {
+    for (const [file] of job(name).matchAll(/\b((?:packages|embedded|native|tools)\/[\w./@-]+?\.(?:test|fixture)\.(?:ts|mjs))\b/g)) {
+      named += 1;
+      assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${name} names ${file}, which does not exist`);
+      if (name === 'native' || !/^packages\/control-panel\/test\/.*\.test\.ts$/.test(file)) continue;
+      assert.ok(name === 'public-build' && guards.includes(file), `${file} runs in ${name}; control-panel tests run only in the shards`);
+    }
+  }
+  assert.ok(named > 0, 'the scan found the named test files');
 });

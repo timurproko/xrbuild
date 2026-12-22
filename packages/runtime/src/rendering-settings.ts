@@ -56,11 +56,12 @@ export interface RenderingProfile {
   readonly bloomAllowed: boolean;
   readonly renderScale: number;
   readonly ambientOcclusion: AmbientOcclusionMode;
+  readonly eyeWidth: EyeWidthMode;
 }
 export const RENDER_PROFILES: Readonly<Record<QualityPreset, RenderingProfile>> = Object.freeze({
-  low: Object.freeze({ shadowMapSize: 1024, shadowRadius: 1, bloomAllowed: false, renderScale: .75, ambientOcclusion: 'off' }),
-  medium: Object.freeze({ shadowMapSize: 2048, shadowRadius: 2, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'half' }),
-  high: Object.freeze({ shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1.25, ambientOcclusion: 'full' }),
+  low: Object.freeze({ shadowMapSize: 1024, shadowRadius: 1, bloomAllowed: false, renderScale: .75, ambientOcclusion: 'off', eyeWidth: 'panel' }),
+  medium: Object.freeze({ shadowMapSize: 2048, shadowRadius: 2, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'half', eyeWidth: 'panel' }),
+  high: Object.freeze({ shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'full', eyeWidth: 'full' }),
 });
 /** Pixels drawn per CSS pixel in each eye. */
 export const RENDER_SCALE = Object.freeze({ min: 0.5, max: 2, step: 0.25, default: 1 });
@@ -145,7 +146,7 @@ export function resolveRendering(...sources: unknown[]): RenderingSettings {
     filter: antialias === 'fxaa' || antialias === 'smaa' ? antialias : 'none',
     renderScale: choice.renderScale ?? qualityProfile?.renderScale ?? RENDER_SCALE.default,
     quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off',
-    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, eyeWidth: choice.eyeWidth ?? EYE_WIDTH_DEFAULT };
+    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, eyeWidth: choice.eyeWidth ?? qualityProfile?.eyeWidth ?? EYE_WIDTH_DEFAULT };
 }
 
 export function renderingFromLaunch(get: (parameter: string) => string | null): RenderingChoice {

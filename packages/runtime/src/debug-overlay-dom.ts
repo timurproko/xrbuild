@@ -9,6 +9,8 @@ const EASE_OUT='cubic-bezier(.2,0,0,1)',EASE_IN='cubic-bezier(.3,0,1,1)';
 // The overlay's text colors. Below READABLE opacity the cards' background no longer sets grey labels apart from the scene,
 // so text and label colors move toward white as opacity falls, reaching white at 0. Tone colors (good, warn, bad) keep theirs.
 const FG='#e3e8ef',MUTED='#97a2b3',READABLE=.5;
+// The Camera widget's own text colors and the cards' dim for a part with nothing to show, as the card library draws them.
+const IMAGE_FG='#d0d0d0',IMAGE_MUTED='#999999',UNAVAILABLE_DIM=.45;
 const towardWhite=(hex:string,amount:number)=>`rgb(${[1,3,5].map(at=>{const channel=parseInt(hex.slice(at,at+2),16);return Math.round(channel+(255-channel)*amount);}).join(',')})`;
 
 export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null, pointer?: DebugOverlayPointer | null): Promise<OverlayMount> {
@@ -29,6 +31,9 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
 .app-debug-overlay *{pointer-events:none!important;user-select:none;box-sizing:border-box}
 .app-debug-overlay [hidden]{display:none!important}
 .app-debug-overlay .app-debug-card{background:var(--overlay-surface);border-color:var(--overlay-border);color:var(--fg)}
+.app-debug-overlay .app-debug-image{background:var(--overlay-image)}
+.app-debug-overlay :is(.app-debug-image-label,.app-debug-image-caption){color:var(--image-fg)}
+.app-debug-overlay .app-debug-image-empty{color:var(--image-muted)}
 .app-debug-overlay-controls,.app-debug-overlay-controls *{pointer-events:auto!important;user-select:auto}
 .app-debug-overlay-controls[data-mirror],.app-debug-overlay-controls[data-mirror] *{pointer-events:none!important}
 .app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--overlay-border);border-radius:8px;background:var(--overlay-surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
@@ -47,8 +52,12 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
   const sync=()=>{
     root.style.setProperty('--overlay-surface',`rgba(22,28,37,${options.opacity})`);
     root.style.setProperty('--overlay-border',`rgba(43,52,65,${options.opacity})`);
+    root.style.setProperty('--overlay-image',`rgba(10,10,10,${options.opacity})`);
     const whiten=Math.max(0,Math.min(1,1-options.opacity/READABLE));
     root.style.setProperty('--fg',towardWhite(FG,whiten));root.style.setProperty('--muted',towardWhite(MUTED,whiten));
+    root.style.setProperty('--image-fg',towardWhite(IMAGE_FG,whiten));root.style.setProperty('--image-muted',towardWhite(IMAGE_MUTED,whiten));
+    // A widget part with nothing to show is dimmed; dimmed white text over the scene reads as grey, so the dim lifts as text whitens.
+    root.style.setProperty('--app-debug-dim',String(UNAVAILABLE_DIM+(1-UNAVAILABLE_DIM)*whiten));
     for(const item of controls){item.position.setPlacement?.(options);item.size.setValue(options.size);const opacity=String(options.opacity),percent=String(Math.round(options.opacity*100));if(item.range.value!==opacity)item.range.value=opacity;if(item.percent.value!==percent)item.percent.value=percent;}
     mirror?.redraw(); // Setting an input's value is neither a DOM mutation nor an event.
   };

@@ -364,7 +364,7 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   assert.deepEqual(tones, ['app-debug-good', 'app-debug-good', 'app-debug-warn', 'app-debug-good', 'app-debug-good'], 'render fps, average, 1% low, frame time and render time retain their declared threshold colors');
   client.emit('core.frame', { declaration: frame, values: { fps: 60, frameMs: 16, avgFps: 60, low1: 60, low01: 60 } });
   const headline = card('core.frame').byClass('app-debug-headline-stat');
-  assert.deepEqual(headline.map((p: any) => p.children.map((c: any) => c.textContent)), [['Render, fps', '60.0'], ['Tracking, fps', '–']]);
+  assert.deepEqual(headline.map((p: any) => p.children.map((c: any) => c.textContent)), [['Render, fps', '60.0'], ['Tracking, fps', formatValue(null)]]);
   assert.equal(formatValue(60, 'fps'), '60.0 fps');
   const temps = { op: 'declare', topic: 'app.temps', title: 'Temps', group: 'App', kind: 'metrics', fields: [{ key: 'gpu', label: 'GPU', unit: '°C', good: 60, warn: 80 }] };
   client.emit('app.temps', { declaration: temps, values: { gpu: 72.5 } });
@@ -390,7 +390,7 @@ test('FPS card shows the host session tracking rate beside the page fps, whichev
   client.emit('core.frame', { declaration: olderRuntime, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: 30 } });
   assert.equal(card.children[0].textContent, 'FPS', 'the library names the card even when the app declares Frame');
   const stats = () => card.byClass('app-debug-headline-stat').map((p: any) => [p.children[0].textContent, p.children[1].textContent, p.children[1].className.split(' ').at(-1)]);
-  assert.deepEqual(stats(), [['Render, fps', '59.6', 'app-debug-good'], ['Tracking, fps', '–', 'app-debug-value']], 'no tracking value before the session topic reports');
+  assert.deepEqual(stats(), [['Render, fps', '59.6', 'app-debug-good'], ['Tracking, fps', formatValue(null), 'app-debug-value']], 'no tracking value before the session topic reports');
   const session = (values: any) => client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values });
   session({ handState: 'running', handsHz: 44.96 });
   assert.deepEqual(stats()[1], ['Tracking, fps', '45.0', 'app-debug-good'], 'green from 45');
@@ -399,7 +399,7 @@ test('FPS card shows the host session tracking rate beside the page fps, whichev
   session({ handState: 'running', handsHz: 17.04 });
   assert.deepEqual(stats()[1], ['Tracking, fps', '17.0', 'app-debug-warn'], 'amber below 45, never red');
   session({ handState: 'off', handsHz: 0 });
-  assert.deepEqual(stats()[1], ['Tracking, fps', '–', 'app-debug-value'], 'hands off shows an en dash');
+  assert.deepEqual(stats()[1], ['Tracking, fps', formatValue(null), 'app-debug-value'], 'hands off shows no value');
   assert.match(card.textContent, /Render time/, 'the card words do not depend on the app runtime');
   view.dispose();
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'the session subscription is released with the card');
@@ -501,7 +501,7 @@ for (const theme of ['light', 'dark']) {
     client.emit('core.machine', { declaration: machine, values: { cpu: 93.4, memoryUsed: 14490427392, memoryTotal: 68112736256, videoMemoryUsed: 619077632, videoMemoryTotal: 25309478912 } });
     const [cpu, gpu, memory, video] = meterTexts();
     assert.match(cpu, /CPU93%/); assert.doesNotMatch(cpu, /100%/);
-    assert.match(gpu, /GPU–/);
+    assert.ok(gpu.endsWith('GPU' + formatValue(null)), gpu);
     assert.match(memory, /13\.5 GB \/ 63\.4 GB/);
     assert.match(video, /590 MB \/ 23\.6 GB/);
     assert.equal(na(), 0, 'unavailable meters never add warning rows');
@@ -557,7 +557,8 @@ test('idle widgets keep empty layouts without repeated no-app notes and retain a
   view.dispose();
   assert.equal(defaultReason('app.gone', { running: true, declared: false }), 'Nothing in the running app publishes this topic.');
   assert.match(defaultReason('core.cameras', { running: true, declared: false }), /camera images/);
-  assert.equal(formatValue(null), '–'); assert.equal(formatValue(3661, 's'), '1h 01m'); assert.equal(formatValue(16.66, 'ms'), '16.7 ms');
+  // Intent, as requested: a widget shows -- for any number it does not have, such as every number while no app runs.
+  assert.equal(formatValue(null), '--'); assert.equal(formatValue(3661, 's'), '1h 01m'); assert.equal(formatValue(16.66, 'ms'), '16.7 ms');
 });
 
 test('the library groups cards by source with their board state and reasons', () => {

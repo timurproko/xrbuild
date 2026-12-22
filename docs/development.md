@@ -144,9 +144,9 @@ XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/contro
 ```
 
 It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
-documented fallback) that is removed afterwards. Missing configuration,
-failed tests or any skipped test refuse acceptance. The existing Windows public-build job runs it with installed
-browser selection and runner-temporary scratch, alongside its unchanged prerequisite, recorder and leak gates.
+documented fallback) that is removed afterwards. Missing configuration, failed tests or any skipped test refuse acceptance
+when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel shards, so the
+exact four-pass check is a developer command only.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
 For adding parameters, see the [declaration-only recipe](embedded-extensions.md#adding-a-run-parameter-declaration-only).
 
@@ -237,7 +237,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
+  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. On ready pull requests whose changes select Node tests, they run every `packages/control-panel/test/*.test.ts` file once. Two guard files also run in the public build job, and the nightly native lane names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
@@ -251,7 +251,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   records Chrome's first test target and document response, matching loopback HTTP request and finish times, Chrome's
   own Network events for each request of the navigation (requested, sent, response, finished, or failed with Chrome's
   error), Chrome's console and network log entries, and a bounded Chrome stderr tail. Times are relative to browser
-  launch. Request records omit queries, headers and bodies.
+  launch. Request records omit queries, headers and bodies. The trace reads Chrome's events on a second DevTools
+  connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
+  readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
   A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
   on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
@@ -829,8 +831,7 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
-When the hosted control-panel shards have no browser configured, shard 4 runs the Hands mesh viewport checks separately
-with preinstalled Chrome and the Release mesh supervisor rather than skipping those checks.
+The hosted control-panel shards run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
 
 ### Test and native-check scratch
 

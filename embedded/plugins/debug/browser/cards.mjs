@@ -49,19 +49,17 @@ const STYLE = `
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
 .app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
-.app-debug-card-group{font-size:.72rem;color:var(--muted,#5b6677);opacity:.8}
+.app-debug-card-group{color:var(--muted,#5b6677)}
 .app-debug-card-tools{margin-left:auto;display:flex;gap:4px}
 .app-debug-card-note{margin:0;font-size:.76rem;color:var(--muted,#5b6677)}
-.app-debug-card[data-state="unavailable"] .app-debug-card-body{opacity:.45}
+.app-debug-card[data-state="unavailable"] .app-debug-card-body{opacity:var(--app-debug-dim,.45)}
 .app-debug-card[data-state="unavailable"] .app-debug-card-note{color:var(--warn,#9a6200)}
 .app-debug-value{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-variant-numeric:tabular-nums}
 .app-debug-good{color:var(--ok,#23724a)}.app-debug-warn{color:var(--warn,#9a6200)}.app-debug-bad{color:var(--err,#b0261d)}
 .app-debug-frame{display:flex;flex-direction:column;height:100%;gap:12px}
 .app-debug-frame-chart,.app-debug-machine-chart{margin-top:auto;flex:none}
-.app-debug-frame .app-debug-facts{flex:1;align-content:space-between}.app-debug-headline-stat{display:grid;gap:2px;min-width:0}
+.app-debug-frame .app-debug-facts{flex:1;align-content:start}.app-debug-headline-stat{display:grid;gap:2px;min-width:0}
 .app-debug-headline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
-.app-debug-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px 12px}
-.app-debug-fact{display:grid;gap:1px}.app-debug-fact span:last-child{font-size:.7rem;color:var(--muted,#5b6677)}
 .app-debug-metrics{display:grid;grid-template-columns:minmax(0,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;column-gap:8px}
 .app-debug-metric{display:contents}
 .app-debug-metric-label{color:var(--muted,#5b6677)}
@@ -70,7 +68,7 @@ const STYLE = `
 .app-debug-card[data-topic="core.system"] .app-debug-record :is(dt,dd){padding:2px 4px}
 .app-debug-card[data-topic="core.system"] .app-debug-record :is(dt:nth-of-type(odd),dd:nth-of-type(odd)){background:color-mix(in srgb,var(--fg,#8793a6) 4%,transparent)}
 .app-debug-machine{display:flex;flex-direction:column;height:100%;gap:12px}.app-debug-machine-meters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.app-debug-machine-meter{display:grid;gap:2px}.app-debug-card[data-state=available] .app-debug-machine-meter[data-state=unavailable]{opacity:.45}
+.app-debug-machine-meter{display:grid;gap:2px}.app-debug-card[data-state=available] .app-debug-machine-meter[data-state=unavailable]{opacity:var(--app-debug-dim,.45)}
 .app-debug-images{display:flex;flex-direction:column;gap:8px;min-width:0}
 .app-debug-card[data-kind=images] .app-debug-card-body{opacity:1}
 .app-debug-camera-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
@@ -97,9 +95,11 @@ function installStyle(doc, tree) {
 }
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-/** A number at a precision that suits its size; strings as they are; '–' for unknown. */
+/** What a widget shows for a reading it does not have, such as every number while no app runs. */
+const NO_VALUE = '--';
+/** A number at a precision that suits its size; strings as they are; NO_VALUE for unknown. */
 export function formatValue(value, unit = '') {
-  if (value === null || value === undefined || value === '' || typeof value === 'number' && !Number.isFinite(value)) return '–';
+  if (value === null || value === undefined || value === '' || typeof value === 'number' && !Number.isFinite(value)) return NO_VALUE;
   if (typeof value !== 'number') return String(value);
   if (unit === 's') {
     const s = Math.max(0, Math.floor(value)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
@@ -111,7 +111,7 @@ export function formatValue(value, unit = '') {
 
 /** Bytes as binary gigabytes (or megabytes below one), as the operating system shows memory. */
 export function formatBytes(bytes) {
-  if (!finite(bytes)) return '–';
+  if (!finite(bytes)) return NO_VALUE;
   const gb = bytes / 1024 ** 3;
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
@@ -140,7 +140,7 @@ export function createCards(charts) {
         root = el(doc, 'div', 'app-debug-metrics');
         element.appendChild(root);
         rows = (declaration.fields ?? []).map((field) => {
-          const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', '–'), chart = el(doc, 'div', 'app-debug-metric-chart');
+          const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', NO_VALUE), chart = el(doc, 'div', 'app-debug-metric-chart');
           row.append(el(doc, 'span', 'app-debug-metric-label', field.label ?? field.key), value, chart);
           root.appendChild(row);
           return { field, value, chart: graph(chart, { height: 22, capacity: 60, centerFlat: true, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
@@ -167,7 +167,7 @@ export function createCards(charts) {
         root = el(doc, 'dl', 'app-debug-record');
         element.appendChild(root);
         rows = (declaration.fields ?? []).map((field) => {
-          const value = el(doc, 'dd', 'app-debug-value', '–');
+          const value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
           root.append(el(doc, 'dt', '', field.label ?? field.key), value);
           return { field, value };
         });
@@ -299,23 +299,23 @@ export function createCards(charts) {
       if (!parts) return;
       // Coloured by the one-decimal value shown, so 44.96 reads 45.0 in green rather than amber.
       const hz = tracking && tracking.handState === 'running' && finite(tracking.handsHz) ? Math.round(tracking.handsHz * 10) / 10 : null;
-      parts.tracking.textContent = hz === null ? '–' : hz.toFixed(1);
+      parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-frame');
-        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), hands = el(doc, 'span', 'app-debug-value', '–');
+        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', NO_VALUE), hands = el(doc, 'span', 'app-debug-value', NO_VALUE);
         const rate = el(doc, 'div', 'app-debug-headline-stat'), trackingStat = el(doc, 'div', 'app-debug-headline-stat');
         rate.append(el(doc, 'span', 'app-debug-card-group', 'Render, fps'), fps);
         trackingStat.append(el(doc, 'span', 'app-debug-card-group', 'Tracking, fps'), hands);
         headline.append(rate, trackingStat);
-        const facts = el(doc, 'div', 'app-debug-facts'), cells = {};
+        // The readings are rows like the Session card's: label left, value right, at the card's text size.
+        const facts = el(doc, 'dl', 'app-debug-record app-debug-facts'), cells = {};
         for (const [key, label, unit] of FACTS) {
-          const cell = el(doc, 'div', 'app-debug-fact'), value = el(doc, 'span', 'app-debug-value', '–');
-          cell.append(value, el(doc, 'span', '', label));
-          facts.appendChild(cell);
+          const value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
+          facts.append(el(doc, 'dt', '', label), value);
           cells[key] = { value, field: { ...field(key), unit } };
         }
         const chart = el(doc, 'div', 'app-debug-frame-chart');
@@ -329,7 +329,7 @@ export function createCards(charts) {
       update(values) {
         if (!parts) return;
         const v = values ?? {};
-        parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : '–';
+        parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : NO_VALUE;
         parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
         for (const [key, cell] of Object.entries(parts.cells)) {
           cell.value.textContent = formatValue(v[key], cell.field?.unit);

@@ -1,3 +1,5 @@
 .githooks/* text eol=lf
 # Vendored upstream bytes must stay byte for byte as published, whatever core.autocrlf says (tools/vendored).
 third_party/*/** -text
+# A batch file with LF line ends can misread its labels; keep CRLF whatever core.autocrlf says.
+tools/pc-checks/*.cmd text eol=crlf

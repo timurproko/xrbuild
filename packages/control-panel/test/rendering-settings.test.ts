@@ -31,6 +31,7 @@ test('the panel choices and complete recipes agree with the runtime', () => {
   for (const key of QUALITY_PRESETS) {
     assert.equal(RENDER_RECIPES[key].renderScale, RENDER_PROFILES[key].renderScale);
     assert.equal(RENDER_RECIPES[key].ambientOcclusion, RENDER_PROFILES[key].ambientOcclusion);
+    assert.equal(RENDER_RECIPES[key].eyeWidth, RENDER_PROFILES[key].eyeWidth);
   }
   assert.doesNotMatch(app, /App default|usually Off|usually 100%|Preset \(\$/);
   assert.match(app, /function renderModel\(p\) \{\s*const m = p\.manifest;\s*if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return null;/);
@@ -51,15 +52,15 @@ test('runs and deliveries project the preset into existing runtime inputs', () =
 test('observations distinguish unknown settings, authored choices and legacy scale', () => {
   assert.deepEqual(renderValues({}, {}), {});
   assert.equal(matchingQuality(renderValues({}, {})), '');
-  assert.deepEqual(renderValues({}, {}, { authored: {}, legacyScale: .8 }), { antialias: 'auto', ambientOcclusion: 'off', renderScale: .8 });
+  assert.deepEqual(renderValues({}, {}, { authored: {}, legacyScale: .8 }), { antialias: 'auto', ambientOcclusion: 'off', renderScale: .8, eyeWidth: 'full' });
   assert.deepEqual(renderValues({}, { quality: 'medium' }, { authored: { ambientOcclusion: 'off', antialias: 'msaa-2' }, legacyScale: .8 }),
-    { ambientOcclusion: 'off', antialias: 'msaa-2', renderScale: 1, quality: 'medium' });
+    { ambientOcclusion: 'off', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'panel', quality: 'medium' });
   assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: 'high' }), '', 'the matching tuple cannot mask the actual profile');
   assert.equal(matchingQuality({ ...RENDER_RECIPES.low, quality: undefined }), 'low', 'a match without an applied profile can still be displayed');
 });
 
 test('complete presets stay sparse, and clearing a field follows later app and preset changes', () => {
-  const manifest = { name: 'Viewer', renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } as const;
+  const manifest = { name: 'Viewer', renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1, eyeWidth: 'panel' } } as const;
   assert.equal(matchingQuality(renderValues(manifest, {})), 'medium');
   let intent = patchRenderIntent(manifest, {}, { antialias: 'auto' });
   assert.deepEqual(intent, { antialias: 'auto' });
@@ -95,15 +96,29 @@ test('Upscale and Upscaler validate in app.json, stay out of the presets and are
   assert.deepEqual(renderForRuntime({ renderingDefaults: { upscale: '75' } }, { upscale: '50' }), { upscale: '50' });
 });
 
-// Intent: Eye width is a Render field of the app manifest, kept out of the Low, Medium and High presets, saved only when chosen.
-test('Eye width validates in app.json, stays out of the presets and is saved only when chosen', () => {
+// Intent: the performance tiers (XR2-362): Low is Panel, 75%, Off, Off; Medium Panel, 100%, MSAA 2x, Half; High Full, 100%, MSAA 2x, Full.
+test('the Low, Medium and High recipes are the performance tiers', () => {
+  assert.deepEqual(RENDER_RECIPES.low, { quality: 'low', eyeWidth: 'panel', renderScale: .75, antialias: 'off', ambientOcclusion: 'off' });
+  assert.deepEqual(RENDER_RECIPES.medium, { quality: 'medium', eyeWidth: 'panel', renderScale: 1, antialias: 'msaa-2', ambientOcclusion: 'half' });
+  assert.deepEqual(RENDER_RECIPES.high, { quality: 'high', eyeWidth: 'full', renderScale: 1, antialias: 'msaa-2', ambientOcclusion: 'full' });
+  assert.equal(matchingQuality({ ...RENDER_RECIPES.medium, eyeWidth: 'full' }), '', 'Eye width is part of what a preset matches');
+});
+
+// Intent: Eye width is a Render field of the app manifest, saved only when chosen, and part of each preset's recipe.
+test('Eye width validates in app.json, follows the presets and is saved only when chosen', () => {
   const base = { name: 'Demo', kind: 'app' };
   assert.deepEqual(validateManifest({ ...base, rendering: { eyeWidth: 'panel' }, renderingDefaults: { eyeWidth: 'full' } }, '/p'), []);
   assert.deepEqual(validateManifest({ ...base, rendering: { eyeWidth: 'half' } }, '/p').map(e => e.field), ['rendering.eyeWidth']);
-  for (const recipe of Object.values(RENDER_RECIPES)) assert.equal(Object.hasOwn(recipe, 'eyeWidth'), false);
   assert.deepEqual(patchRenderIntent({}, {}, { eyeWidth: 'full' }), {}, 'the default is not stored');
   assert.deepEqual(patchRenderIntent({}, {}, { eyeWidth: 'panel' }), { eyeWidth: 'panel' });
   assert.deepEqual(patchRenderIntent({}, { preset: 'high' }, { eyeWidth: 'panel' }), { preset: 'high', eyeWidth: 'panel' });
   assert.deepEqual(patchRenderIntent({}, { eyeWidth: 'panel' }, { eyeWidth: null }), {});
   assert.deepEqual(renderForRuntime({ renderingDefaults: { eyeWidth: 'panel' } }, { eyeWidth: 'full' }), { eyeWidth: 'full' });
+});
+
+// Captain's rule: a new app starts with Anti-aliasing Off, Ambient Occlusion Off and Render scale 100%.
+test('a new app from the template starts with Anti-aliasing Off, Ambient Occlusion Off and Render scale 100%', () => {
+  const manifest = JSON.parse(read('../../../templates/app/app.json'));
+  const values = renderValues(manifest, renderIntent(manifest));
+  assert.deepEqual([values.antialias, values.ambientOcclusion, values.renderScale], ['off', 'off', 1]);
 });

@@ -8,7 +8,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
 test('Render shows actual inherited values, matches presets, restores sparse settings and keeps a run\'s FXAA temporary', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
-  const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1 } } }), client = runSettingsClient(f.server.url);
+  const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1, eyeWidth: 'panel' } } }), client = runSettingsClient(f.server.url);
   const browserValues = { general: { perspective: false } };
   await client.platform('launcher', 'browser');
   await client.choose('launcher', browserValues);
@@ -68,7 +68,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
     await persisted({ preset: 'medium' });
     await pick('quality', 'High');
-    await expect(['High', 'Full', 'MSAA 4x', '125%']);
+    await expect(['High', 'Full', 'MSAA 2x', '100%']);
     await persisted({ preset: 'high' });
     await pick('ambientOcclusion', 'Off');
     await persisted({ preset: 'high', ambientOcclusion: 'off' });
@@ -116,7 +116,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await go('plain');
     await expect(['Custom', 'Off', 'Auto', '75%']);
     await pick('quality', 'Low');
-    await expect(['Low', 'Off', 'Auto', '75%']);
+    await expect(['Low', 'Off', 'Off', '75%']);
     await persisted({ preset: 'low' }, 'plain');
   });
   await client.platform('launcher', 'browser');

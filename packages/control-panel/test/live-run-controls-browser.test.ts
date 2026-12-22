@@ -137,7 +137,7 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await evaluate(`(() => { for (const [k,v] of [['quality','high'],['renderScale','2'],['ambientOcclusion','off']]) { const i = document.querySelector('[name="rendering.'+k+'"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     const viewer = async () => (await discoverProjectCatalog(repo, workspace, (server.panel as any).projects)).projects.find(({ project }: any) => project.id === projectId)!.project;
     for (let i = 0; i < 40 && (server.panel.appRendering(await viewer()).renderScale !== 2 || server.panel.appRendering(await viewer()).ambientOcclusion !== 'off' || server.panel.appRendering(await viewer()).quality !== 'high'); i++) await sleep(50);
-    assert.deepEqual(server.panel.appRendering(await viewer()), { antialias: 'msaa-4', renderScale: 2, quality: 'high', ambientOcclusion: 'off' }, 'Quality replaces all fields, and later changes merge in gesture order');
+    assert.deepEqual(server.panel.appRendering(await viewer()), { antialias: 'msaa-2', renderScale: 2, quality: 'high', ambientOcclusion: 'off', eyeWidth: 'full' }, 'Quality replaces all fields, and later changes merge in gesture order');
     // Review 15, 1: Stop while a change is still on the way. It reaches the panel after the run ended and is never saved.
     await evaluate(`window.__putDelay = 700; (() => { const i = document.querySelector('[name="rendering.antialias"]'); i.value = 'smaa'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(100);

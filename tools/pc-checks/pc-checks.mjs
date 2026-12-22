@@ -1,0 +1,780 @@
+#!/usr/bin/env node
+// PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
+// (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
+// (or, for a camera recording, the workspace's recorder), asks the person to move a hand, and writes one log and any
+// timeline export or recording into this folder. It changes no saved settings: Sync render with tracking is switched
+// for the current run only.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline/promises';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
+const PANEL_PORTS = [5180, 5181, 5192];
+const SETTLE_S = 10;
+
+// `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
+export const CHECKS = [
+  { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
+  { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
+  { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
+  { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
+];
+const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
+
+export const USAGE = [
+  'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
+  `Checks: ${CHECKS.map((c, i) => `${i + 1} ${c.id}`).join(', ')}`,
+  '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last)',
+  '  --seconds <n>      how long the hands check (default 60) or the record check (default 20) records, 10 to 600',
+  '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
+  '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
+  '  --out <folder>     where the log goes (default: the folder of this script)',
+  '  --file <export>    print the summary of a saved hand timeline export and stop',
+  '  --list             list the checks',
+].join('\n');
+
+const VALUE_OPTIONS = new Set(['app', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
+const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240], step: [1, 120], port: [1, 65535] };
+
+/**
+ * Reads the words typed after pc-checks.cmd, or into its menu: a check (by name or menu number) and options.
+ * Throws an Error whose message says what was wrong, for the menu to show before asking again.
+ */
+export function parseCommand(words) {
+  const options = { check: null, app: null, seconds: null, render: null, tracking: null, step: null, port: null, out: SCRIPT_FOLDER, file: null, list: false, help: false };
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (!word) continue;
+    if (word === '--list') { options.list = true; continue; }
+    if (word === '--help' || word === '-h' || word === '/?') { options.help = true; continue; }
+    const option = /^--([a-z]+)(?:=(.*))?$/.exec(word);
+    if (option) {
+      const [, name, inline] = option;
+      if (!VALUE_OPTIONS.has(name)) throw new Error(`Unknown option --${name}.`);
+      const value = inline ?? words[++i];
+      if (value === undefined || value === '') throw new Error(`--${name} needs a value.`);
+      if (name in NUMBER_RANGES) {
+        const [low, high] = NUMBER_RANGES[name], number = Number(value);
+        if (!Number.isInteger(number) || number < low || number > high) throw new Error(`--${name} must be a whole number from ${low} to ${high}.`);
+        options[name] = number;
+      } else options[name] = name === 'out' || name === 'file' ? path.resolve(value) : value;
+      continue;
+    }
+    if (options.check) throw new Error(`Choose one check; got ${options.check} and ${word}.`);
+    const byNumber = /^\d+$/.test(word) ? CHECKS[Number(word) - 1] : undefined;
+    const check = byNumber ?? CHECKS.find(c => c.id === word.toLowerCase());
+    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${i + 1} (${c.id})`).join(', ')}.`);
+    options.check = check.id;
+  }
+  const tuning = [options.render, options.tracking, options.step];
+  if (tuning.some(v => v !== null) && tuning.some(v => v === null)) throw new Error('--render, --tracking and --step go together.');
+  if (tuning.some(v => v !== null) && options.check && options.check !== 'sync') throw new Error('--render, --tracking and --step apply to the sync check only.');
+  if (options.seconds !== null && options.check && !['hands', 'record'].includes(options.check)) throw new Error('--seconds applies to the hands and record checks only.');
+  return options;
+}
+
+const pad2 = n => String(n).padStart(2, '0');
+/** Local time, safe in a file name: 2026-12-22-201157. */
+export function fileStamp(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
+}
+
+/** The log of one run, named by its check and start time, in the output folder (this script's folder by default). */
+export function logFileFor(check, outFolder, startedAt) {
+  return path.join(outFolder, `pc-check-${check}-${fileStamp(startedAt)}.txt`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The log: every line goes to the console and to the file at once, so a run that stops halfway still leaves its log.
+
+class RunLog {
+  constructor(file) {
+    this.file = file;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    this.progressShown = false;
+  }
+  /** A line for the person and the log. */
+  say(text = '') { this.endProgress(); console.log(fitConsole(text)); this.write(text); }
+  /** A line for the log only, such as collected log files. */
+  record(text = '') { this.write(text); }
+  /** A line the console rewrites in place (a countdown); the log keeps one copy of it every 10 s. */
+  progress(text, keep) {
+    process.stdout.write(`\r${text.padEnd(79)}`);
+    this.progressShown = true;
+    if (keep) this.write(`[${clock()}] ${text}`);
+  }
+  endProgress() { if (this.progressShown) { process.stdout.write('\n'); this.progressShown = false; } }
+  /** Removes the progress line from the window, for a step whose next line says the same with its time. */
+  clearProgress() { if (this.progressShown) { process.stdout.write(`\r${' '.repeat(79)}\r`); this.progressShown = false; } }
+  write(text) { fs.appendFileSync(this.file, `${text}\n`); }
+}
+
+/** Breaks lines at spaces to fit the window, which would otherwise split words; the log keeps whole lines. */
+function fitConsole(text) {
+  const width = process.stdout.isTTY ? (process.stdout.columns || 80) - 1 : 0;
+  if (width < 20) return text;
+  return text.split('\n').map(line => {
+    const parts = [];
+    let rest = line;
+    while (rest.length > width) {
+      const cut = rest.lastIndexOf(' ', width);
+      if (cut <= 0) break; // one word longer than the window, such as a folder path: the window wraps it
+      parts.push(rest.slice(0, cut));
+      rest = rest.slice(cut + 1);
+    }
+    parts.push(rest);
+    return parts.join('\n');
+  }).join('\n');
+}
+
+const clock = () => new Date().toTimeString().slice(0, 8);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------------------------------------------------------
+// The local XR Build panel. These are the routes the panel's own Run, Stop and hand timeline download use.
+
+async function api(port, method, route, body, timeoutMs = 120000) {
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { accept: 'application/json' };
+  // The panel refuses a write without a same-origin Origin header.
+  if (method !== 'GET') { headers.origin = base; headers['content-type'] = 'application/json'; }
+  const res = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  const text = await res.text();
+  let data = text;
+  try { data = JSON.parse(text); } catch { data = text; }
+  if (!res.ok) throw new Error(`${method} ${route} answered ${res.status}: ${data && typeof data === 'object' && data.error ? data.error : String(text).slice(0, 300)}`);
+  return data;
+}
+
+const appName = project => String(project.manifest?.name ?? project.name ?? '') || String(project.id);
+const DEBUG_SESSION_ID = 'debug:background';
+
+/** The app to run when --app names none: the one XR Build is running now, else the one it ran last. */
+async function currentApp(port, projects) {
+  const state = await api(port, 'GET', '/api/run/state');
+  const running = state.phase !== 'idle' ? state.projectId : null;
+  for (const [id, why] of [[running, 'the app XR Build is running'], [state.last?.projectId, 'the app XR Build ran last']]) {
+    const project = id && id !== DEBUG_SESSION_ID ? projects.find(p => p.id === id) : undefined;
+    if (project) return { project, label: appName(project), why };
+  }
+  return { project: null, label: null, why: null };
+}
+
+/**
+ * The first panel that has the named app. Without a name, the first panel and its current app; without `needApp`
+ * (a camera recording), the first panel alone.
+ */
+async function scanPanels(ports, app, needApp) {
+  const seen = [];
+  for (const port of ports) {
+    try {
+      const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
+      if (ping?.app !== 'xrb-control-panel') continue;
+      const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null };
+      if (!needApp) return { ...where, project: null, label: null, projects: [] };
+      const projects = (await api(port, 'GET', '/api/projects')).projects ?? [];
+      if (app === null) return { ...where, projects, ...await currentApp(port, projects) };
+      seen.push(`port ${port}: ${projects.map(appName).filter(Boolean).join(', ') || 'no apps'}`);
+      const want = app.toLowerCase();
+      const project = projects.find(p => appName(p).toLowerCase() === want) ?? projects.find(p => String(p.id).toLowerCase().split('/').pop() === want);
+      if (project) return { ...where, projects, project, label: appName(project), why: null };
+    } catch { /* nothing, or not a panel, answers on this port */ }
+  }
+  return { seen };
+}
+
+/** Finds the panel that has the app; opens XR Build when no panel answers, unless --port named one panel. */
+async function findPanel(ports, app, log, { open, needApp }) {
+  let found = await scanPanels(ports, app, needApp);
+  if (found.port) return found;
+  if (found.seen.length) throw new Error(`No app named ${app}. Apps found: ${found.seen.join('; ')}. Add --app <name> to choose one.`);
+  // The Start menu shortcut opens the panel on its own port, never on the one --port named.
+  if (!open) throw new Error(`No XR Build panel answers on port ${ports.join(', ')}. Open that panel, then run this again.`);
+  const startMenu = dir => dir && path.join(dir, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'XR Build.lnk');
+  const shortcut = [startMenu(process.env.APPDATA), startMenu(process.env.ProgramData), path.join(os.homedir(), 'Desktop', 'XR Build.lnk')]
+    .find(file => file && fs.existsSync(file));
+  if (!shortcut) throw new Error('XR Build is not open and its Start menu shortcut was not found. Open XR Build, then run this again.');
+  log.say(`[${clock()}] XR Build is not open; opening it with its Start menu shortcut.`);
+  spawn('explorer.exe', [shortcut], { detached: true, stdio: 'ignore' }).unref();
+  for (let i = 0; i < 90; i++) {
+    await sleep(2000);
+    found = await scanPanels(ports, app, needApp);
+    if (found.port) return found;
+    if (found.seen.length) throw new Error(`No app named ${app}. Apps found: ${found.seen.join('; ')}. Add --app <name> to choose one.`);
+  }
+  throw new Error('XR Build did not open within 3 minutes. Open it, then run this again.');
+}
+
+/** The commit the panel's core folder is on, so the log says which XR Build ran. */
+function coreVersion(core) {
+  if (!core) return 'unknown';
+  try {
+    return execFileSync('git', ['-C', core, 'log', '-1', '--format=%h %cs %s'], { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'unknown';
+  } catch { return 'unknown (Git did not answer)'; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One run of the app: start it, hold phases while sampling its status, close it and collect its logs.
+
+class AppRun {
+  constructor({ port, project, label, workspace }, log) {
+    this.port = port; this.project = project; this.label = label; this.workspace = workspace; this.log = log;
+    this.id = project ? String(project.id).split('/').map(encodeURIComponent).join('/') : null;
+    this.started = false;
+    this.epoch = null;
+    this.first = null;
+    this.timeline = { id: null, phase: null };
+  }
+
+  note(text) { this.log.say(`[${clock()}] ${text}`); }
+  state() { return api(this.port, 'GET', '/api/run/state'); }
+
+  async stopAny() {
+    let state = await this.state();
+    if (state.phase === 'idle') return;
+    this.note(state.projectId === this.project?.id ? `${this.label} is already running; closing it so the check starts with a fresh run.` : `Closing ${state.projectName ?? state.projectId}, which XR Build is running.`);
+    await api(this.port, 'POST', '/api/run/stop', {});
+    for (let i = 0; i < 60 && (state = await this.state()).phase !== 'idle'; i++) await sleep(500);
+  }
+
+  async start({ handTimeline }) {
+    await this.stopAny();
+    const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${view.platform}. Set it to Desktop in the panel, then run this again.`);
+    const body = handTimeline ? { receipt: view.receipt, handTimeline: true } : { receipt: view.receipt };
+    const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, 600000).catch(error => {
+      throw handTimeline && /handTimeline/.test(error.message) ? new Error('This XR Build has no hand timeline yet. Use Update in the panel menu, then run this again.') : error;
+    });
+    this.started = true;
+    const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+    const begun = Date.now();
+    let last = '', state;
+    for (;;) {
+      if (Date.now() - begun > 20 * 60000) throw new Error(`${this.label} did not start within 20 minutes.`);
+      state = await this.state();
+      if (state.phase === 'running' && state.projectId === this.project.id && state.status) break;
+      let job = null;
+      if (jobId && state.phase === 'idle') {
+        job = await api(this.port, 'GET', `/api/jobs/${jobId}`).catch(() => null);
+        if (job && ['failed', 'cancelled'].includes(job.state)) throw new Error(`The panel could not start ${this.label}: ${job.error ?? job.state}. ${(job.lines ?? []).slice(-3).join(' | ')}`);
+      }
+      const line = job && job.state !== 'done' ? `Preparing ${this.label} (it builds first if it needs to)` : `${this.label} is ${state.phase}`;
+      if (line !== last) { this.log.progress(line, true); last = line; }
+      if (state.phase === 'idle' && (!jobId || job?.state === 'done') && Date.now() - begun > 20000) throw new Error(`${this.label} stopped before it ran. ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
+      await sleep(1000);
+    }
+    this.log.clearProgress();
+    this.epoch = state.capture?.epoch ?? null;
+    this.first = state.status;
+    const s = this.first;
+    this.note(`${this.label} is running: ${s.stereo ? '3D' : '2D'}, ${s.eyeW}x${s.eyeH} per eye, page limit ${s.pageFpsCap ?? '-'} fps.`);
+    this.note(`Its saved Sync render with tracking: ${s.frameGovernor === undefined ? 'not switchable in this run' : s.frameGovernor ? 'On' : 'Off'}, Render ${s.frameGovernorMinFps ?? '-'}, Tracking ${s.frameGovernorTargetHz ?? '-'}, Rate step ${s.frameGovernorStepFps ?? '-'}.`);
+  }
+
+  /** Holds one phase for `seconds`, sampling page fps and hand rate every second, with a countdown on screen. */
+  async hold(name, seconds) {
+    const samples = [], begun = Date.now();
+    let kept = -10, nudged = false;
+    while (Date.now() - begun < seconds * 1000) {
+      const state = await this.state();
+      if (state.phase !== 'running' || state.projectId !== this.project.id) throw new Error(`${this.label} stopped during "${name}". ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
+      const t = state.handTimeline;
+      if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
+      const elapsed = Math.floor((Date.now() - begun) / 1000), s = state.status ?? {};
+      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '' });
+      const line = `${name}: ${elapsed} of ${seconds} s | page ${fmt(s.pageFps)} fps | hands ${fmt(s.handsHz)} fps | ${s.hands ?? 0} hand(s) seen`;
+      const keep = elapsed >= kept + 10;
+      if (keep) kept = elapsed - (elapsed % 10);
+      this.log.progress(line, keep);
+      if (!nudged && elapsed >= 10 && !samples.some(x => x.hands > 0)) {
+        this.log.say(`[${clock()}] No hand seen yet. Hold one hand in front of the cameras and keep it moving.`);
+        nudged = true;
+      }
+      await sleep(1000);
+    }
+    this.log.endProgress();
+    return { name, samples };
+  }
+
+  async setSync(body) {
+    if (!this.epoch) throw new Error('This run has no capture epoch, so Sync render with tracking cannot be switched.');
+    return api(this.port, 'POST', '/api/run/frame-governor', { projectId: this.project.id, runEpoch: this.epoch, ...body });
+  }
+
+  /** Waits for the 60-second hand timeline to finish and saves it beside the log. */
+  async saveTimeline(file) {
+    for (let i = 0; i < 30 && this.timeline.phase === 'capturing'; i++) {
+      await sleep(1000);
+      const t = (await this.state()).handTimeline;
+      if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
+    }
+    if (this.timeline.phase !== 'ready') return null;
+    const trace = await api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(() => null);
+    if (!trace) return null;
+    fs.writeFileSync(file, JSON.stringify({ meta: { app: this.label, savedAt: new Date().toISOString(), host: this.first }, ...trace }));
+    return trace;
+  }
+
+  /** Closes the app if this run started it, then reads its panel log lines and its host.log. */
+  async close() {
+    let panelLines = [];
+    if (this.started) {
+      try { panelLines = ((await api(this.port, 'GET', '/api/run')).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
+    }
+    if (this.started) {
+      try {
+        await api(this.port, 'POST', '/api/run/stop', {});
+        for (let i = 0; i < 60 && (await this.state()).phase !== 'idle'; i++) await sleep(500);
+      } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
+    }
+    // Before this run started the app, host.log still holds an earlier run.
+    return { panelLines, hostLines: this.started ? await readHostLog() : null };
+  }
+}
+
+/** The host's log of its last run; the host keeps it open while it runs. */
+async function readHostLog() {
+  const file = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XRBuild', 'logs', 'host.log');
+  for (let i = 0; i < 20; i++) {
+    try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); }
+    catch (error) { if (error.code === 'ENOENT') return null; await sleep(500); }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Summaries
+
+const pct = (values, p) => { const s = values.filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[Math.max(0, Math.ceil(s.length * p) - 1)] : null; };
+const fmt = x => x === null || x === undefined || !Number.isFinite(x) ? '-' : x.toFixed(1);
+const median = values => pct(values, 0.5);
+const lowest = values => pct(values, 0);
+
+function phaseSummary(phase) {
+  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
+  const page = settled.map(s => s.pageFps), hands = settled.map(s => s.handsHz);
+  const seen = phase.samples.filter(s => s.hands > 0).length;
+  return `${phase.name.padEnd(9)} page ${fmt(median(page))} fps (lowest ${fmt(lowest(page))}) | hands ${fmt(median(hands))} fps (lowest ${fmt(lowest(hands))}) | a hand seen in ${seen} of ${phase.samples.length} s`;
+}
+
+function sampleTable(phase) {
+  return [`${phase.name}, every second: s | page fps | hand fps | hands | hand state`,
+    ...phase.samples.map(s => `${String(s.t).padStart(4)} | ${fmt(s.pageFps).padStart(6)} | ${fmt(s.handsHz).padStart(6)} | ${s.hands ?? '-'} | ${s.handState}`)];
+}
+
+function pacingByPhase(lines) {
+  const phases = new Map();
+  let current = 'start (saved settings)';
+  for (const line of lines) {
+    const g = /frame governor (on|off), lowest (\d+) fps, tracking target (\d+) Hz, step (\d+) fps/.exec(line);
+    if (g) { current = g[1] === 'off' ? 'Sync off' : `Sync on (Render ${g[2]}, Tracking ${g[3]}, Rate step ${g[4]})`; continue; }
+    const p = /pacing \(([^)]*)\): page ([\d.]+) fps, tracking ([\d.]+) Hz, pass ([\d.]+) ms/.exec(line);
+    if (!p) continue;
+    if (!phases.has(current)) phases.set(current, []);
+    phases.get(current).push({ page: Number(p[2]), tracking: Number(p[3]), pass: Number(p[4]) });
+  }
+  return phases;
+}
+
+function pacingSummary(hostLines) {
+  const out = ['Host pacing reports, every 5 s (median page fps, tracking Hz, tracker pass ms; pass max):'];
+  if (!hostLines) return [...out, 'host.log was not readable.'];
+  const phases = pacingByPhase(hostLines);
+  if (!phases.size) out.push('No pacing reports: the host paced frames by its clock (no hand input or no host-driven frames).');
+  for (const [name, rows] of phases) out.push(`${name}: page ${fmt(median(rows.map(r => r.page)))} | tracking ${fmt(median(rows.map(r => r.tracking)))} Hz | pass ${fmt(median(rows.map(r => r.pass)))} ms (max ${fmt(Math.max(...rows.map(r => r.pass)))}) | ${rows.length} reports`);
+  return out;
+}
+
+// Hand timeline summary. The event layout (kind codes and fields) is the panel's hand timeline export (docs/debug.md).
+const row = (label, values) => `${label.padEnd(26)} p50 ${fmt(pct(values, .5)).padStart(6)}  p95 ${fmt(pct(values, .95)).padStart(6)}  p5 ${fmt(pct(values, .05)).padStart(6)}  n ${values.filter(Number.isFinite).length}`;
+const firstAtOrAfter = (sorted, t, key) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(sorted[m]) < t) lo = m + 1; else hi = m; } return lo; };
+
+export function analyseTimeline(trace) {
+  const K = { paint: 1, copy: 2, complete: 3, present: 4, sync: 5, camera: 6, member: 7, inference: 8, raw: 9, wire: 10, admit: 11, draw: 12, sample: 13, anchor: 14 };
+  const by = Object.fromEntries(Object.keys(K).map(k => [k, []]));
+  const names = Object.fromEntries(Object.entries(K).map(([k, v]) => [v, k]));
+  for (const e of trace.events) if (names[e[0]]) by[names[e[0]]].push(e);
+  const seconds = (trace.endQpcMs - trace.startQpcMs) / 1000;
+  // An ID seen twice is ambiguous and joins nothing.
+  const unique = (rows, key) => { const m = new Map(); for (const r of rows) { const k = key(r); m.set(k, m.has(k) ? null : r); } return m; };
+  const out = {};
+
+  // Camera to page: oldest camera arrival of the frame set behind a hand publication, to the page's admission of it.
+  const cameraFrames = unique(by.camera, e => `${e[1]}:${e[2]}:${e[3]}`);
+  const setArrivals = new Map();
+  for (const m of by.member) {
+    const f = cameraFrames.get(`${m[1]}:${m[3]}:${m[4]}`); if (!f) continue;
+    const k = `${m[1]}:${m[2]}`; setArrivals.set(k, Math.min(setArrivals.get(k) ?? Infinity, f[5]));
+  }
+  const raw = unique(by.raw, e => `${e[1]}:${e[2]}`), wire = unique(by.wire, e => e[3]);
+  out.cameraToPage = []; out.captureToPage = []; out.cameraToPublish = []; out.inference = by.inference.map(e => e[6] - e[5]);
+  for (const a of by.admit) {
+    const w = wire.get(a[2]), r = w && raw.get(`${w[1]}:${w[2]}`); if (!r) continue;
+    const oldest = r[3] ? setArrivals.get(`${r[1]}:${r[3]}`) : undefined;
+    if (oldest !== undefined) out.cameraToPage.push(a[5] - oldest);
+    if (r[6] > 0) out.captureToPage.push(a[5] - r[6]);
+  }
+  for (const r of by.raw) { const oldest = r[3] ? setArrivals.get(`${r[1]}:${r[3]}`) : undefined; if (oldest !== undefined) out.cameraToPublish.push(r[5] - oldest); }
+
+  // Exact native chain: paint -> copy -> first Present of that copy -> matched DXGI sync.
+  const paints = [...by.paint].sort((a, b) => a[5] - b[5]);
+  const copyByPaint = unique(by.copy, e => e[2]);
+  const presents = [...by.present].filter(e => e[4] === 0).sort((a, b) => a[5] - b[5]);
+  const firstPresentOfCopy = new Map();
+  for (const p of presents) if (p[2] && !firstPresentOfCopy.has(p[2])) firstPresentOfCopy.set(p[2], p);
+  const syncByPresent = unique(by.sync, e => e[1]);
+  const completeByCopy = unique(by.complete, e => e[1]);
+  out.paintToCopy = []; out.copyToComplete = []; out.copyToPresent = []; out.presentToSync = []; out.presentCall = [];
+  const chainOfPaint = new Map();
+  for (const p of paints) {
+    const c = copyByPaint.get(p[1]); if (!c) continue;
+    out.paintToCopy.push(c[5] - p[5]);
+    const done = completeByCopy.get(c[1]); if (done) out.copyToComplete.push(done[5] - c[5]);
+    const pr = firstPresentOfCopy.get(c[1]); if (!pr) continue;
+    out.copyToPresent.push(pr[5] - c[5]); out.presentCall.push(pr[6] - pr[5]);
+    const s = syncByPresent.get(pr[1]);
+    if (s) out.presentToSync.push(s[5] - pr[5]);
+    chainOfPaint.set(p[1], { present: pr[5], sync: s ? s[5] : null });
+  }
+
+  // Draw to paint has no shared ID, so it is bounded: the first paint after the draw ended (fast) or the second (slow).
+  const draws = [...by.draw].filter(e => e[6] >= e[5]).sort((a, b) => a[6] - b[6]);
+  const samples = unique(by.sample, e => `${e[1]}:${e[2]}`);
+  const anchorsOf = new Map();
+  for (const a of by.anchor) { const k = `${a[1]}:${a[2]}`; if (!anchorsOf.has(k)) anchorsOf.set(k, []); anchorsOf.get(k).push(a[3]); }
+  const presentStarts = presents.map(p => p[5]);
+  const lead = [];
+  for (const k of ['drawToPaintFast', 'drawToPaintSlow', 'sampleToDraw', 'drawCpu', 'sampleToSyncFast', 'sampleToSyncSlow', 'missFast', 'missSlow', 'eyeToSyncFast', 'eyeToSyncSlow', 'captureToSyncFast', 'captureToSyncSlow']) out[k] = [];
+  for (const d of draws) {
+    const s = samples.get(`${d[1]}:${d[2]}`);
+    out.drawCpu.push(d[6] - d[5]);
+    const i = firstAtOrAfter(paints, d[6], e => e[5]);
+    const fast = paints[i], slow = paints[i + 1];
+    if (fast) out.drawToPaintFast.push(fast[5] - d[6]);
+    if (slow) out.drawToPaintSlow.push(slow[5] - d[6]);
+    if (!s) continue;
+    out.sampleToDraw.push(d[6] - s[5]);
+    if (s[6] > 0) lead.push(s[6] - s[5]);
+    // The eyes the page drew with were published just before the last Present that started before its sample.
+    const j = firstAtOrAfter(presentStarts, s[5], t => t) - 1;
+    const eyeAt = j >= 0 ? presentStarts[j] : null;
+    const captures = (anchorsOf.get(`${d[1]}:${d[2]}`) ?? []).map(seq => { const w = wire.get(seq), r = w && raw.get(`${w[1]}:${w[2]}`); return r && r[6] > 0 ? r[6] : null; }).filter(x => x !== null);
+    const capture = captures.length ? Math.max(...captures) : null;
+    for (const [name, paint] of [['Fast', fast], ['Slow', slow]]) {
+      const chain = paint && chainOfPaint.get(paint[1]);
+      if (!chain || chain.sync === null) continue;
+      out[`sampleToSync${name}`].push(chain.sync - s[5]);
+      if (s[6] > 0) out[`miss${name}`].push(chain.sync - s[6]);
+      if (eyeAt !== null) out[`eyeToSync${name}`].push(chain.sync - eyeAt);
+      if (capture !== null) out[`captureToSync${name}`].push(chain.sync - capture);
+    }
+  }
+  out.lookAhead = lead;
+  const gaps = list => list.slice(1).map((t, i) => t - list[i]);
+  out.presentGap = gaps(presentStarts);
+  const rate = n => seconds > 0 ? n / seconds : 0;
+  out.rates = { draw: rate(draws.length), paint: rate(paints.length), present: rate(presents.length), sync: rate(by.sync.length), raw: rate(by.raw.length), admit: rate(by.admit.length) };
+  out.counts = { draws: draws.length, samples: by.sample.length, paints: paints.length, copies: by.copy.length, wholeCopies: by.copy.filter(e => e[3] === 1).length, presents: presents.length, syncs: by.sync.length, cameras: by.camera.length, raws: by.raw.length, admits: by.admit.length, anchors: by.anchor.length };
+  out.seconds = seconds;
+  out.drops = trace.drops ?? [];
+  out.pageTailUnknown = trace.pageTailUnknown;
+  return out;
+}
+
+export function timelineReport(a, label) {
+  return [
+    `Hand timeline | ${label} | ${a.seconds.toFixed(1)} s`,
+    `rates/s draw ${a.rates.draw.toFixed(1)} paint ${a.rates.paint.toFixed(1)} present ${a.rates.present.toFixed(1)} sync ${a.rates.sync.toFixed(1)} hands ${a.rates.raw.toFixed(1)} admit ${a.rates.admit.toFixed(1)}`,
+    `counts ${Object.entries(a.counts).map(([k, v]) => `${k} ${v}`).join(' ')} | drops ${a.drops.reduce((x, y) => x + y, 0)} tail ${a.pageTailUnknown ? 'unknown' : 'ok'}`,
+    row('look-ahead used (ms)', a.lookAhead),
+    row('camera->page', a.cameraToPage),
+    row('capture->page', a.captureToPage),
+    row('camera->publish', a.cameraToPublish),
+    row('inference', a.inference),
+    row('sample->draw end', a.sampleToDraw),
+    row('draw->paint fast', a.drawToPaintFast),
+    row('draw->paint slow', a.drawToPaintSlow),
+    row('paint->copy', a.paintToCopy),
+    row('copy->gpu done seen', a.copyToComplete),
+    row('copy->present', a.copyToPresent),
+    row('present call', a.presentCall),
+    row('present->sync', a.presentToSync),
+    row('present gap', a.presentGap),
+    row('sample->sync fast', a.sampleToSyncFast),
+    row('sample->sync slow', a.sampleToSyncSlow),
+    row('sync-target fast', a.missFast),
+    row('sync-target slow', a.missSlow),
+    row('eye poll->sync fast', a.eyeToSyncFast),
+    row('eye poll->sync slow', a.eyeToSyncSlow),
+    row('capture->sync fast', a.captureToSyncFast),
+    row('capture->sync slow', a.captureToSyncSlow),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
+// docs/pc-checks.md says how to add one.
+
+const MOVE = 'Sit in front of the display and keep one hand moving in front of the cameras, at medium to fast speed.';
+
+const RUNNERS = {
+  async hands(run, options, step) {
+    step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
+    await run.start({ handTimeline: false });
+    const seconds = secondsOf('hands', options);
+    step(`recording for ${seconds} seconds. ${MOVE}`);
+    const phase = await run.hold('Hands', seconds);
+    return { phases: [phase], results: [phaseSummary(phase)] };
+  },
+
+  async delay(run, options, step) {
+    step(`starting ${run.label} with the hand timeline. The first start after an update can take a few minutes.`);
+    await run.start({ handTimeline: true });
+    step(`recording the hand timeline for 60 seconds. ${MOVE}`);
+    const phase = await run.hold('Delay', 62);
+    const results = [phaseSummary(phase), ''];
+    const file = options.logFile.replace(/\.txt$/, '-hand-timeline.json');
+    const trace = await run.saveTimeline(file);
+    results.push(...(trace ? [timelineReport(analyseTimeline(trace), run.label), `Timeline export: ${path.basename(file)}`] : [`No hand timeline export (${run.timeline.phase ?? 'none started'}). Update XR Build, then run this again.`]));
+    return { phases: [phase], results, files: trace ? [file] : [] };
+  },
+
+  async sync(run, options, step) {
+    step(`starting ${run.label} with the hand timeline. The first start after an update can take a few minutes.`);
+    await run.start({ handTimeline: true });
+    const s = run.first;
+    const switchable = s.frameGovernor !== undefined && typeof s.frameGovernorMinFps === 'number';
+    const tuning = options.render !== null
+      ? { frameGovernorMinFps: options.render, frameGovernorTargetHz: options.tracking, frameGovernorStepFps: options.step }
+      : { frameGovernorMinFps: s.frameGovernorMinFps, frameGovernorTargetHz: s.frameGovernorTargetHz, frameGovernorStepFps: s.frameGovernorStepFps };
+    step(`Sync render with tracking ON (Render ${tuning.frameGovernorMinFps ?? '-'}, Tracking ${tuning.frameGovernorTargetHz ?? '-'}, Rate step ${tuning.frameGovernorStepFps ?? '-'}) for 60 seconds. ${MOVE}`);
+    if (switchable) { await run.setSync({ enabled: true }); if (options.render !== null) await run.setSync({ tuning }); }
+    else run.note('This XR Build cannot switch Sync render with tracking during a run, so this step keeps the saved setting.');
+    const on = await run.hold('Sync ON', 60);
+    step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.');
+    let off = null;
+    if (switchable) { await run.setSync({ enabled: false }); off = await run.hold('Sync OFF', 40); }
+    else run.note('Skipped: Sync render with tracking cannot be switched in this run.');
+    const phases = [on, off].filter(Boolean);
+    const results = [`Status samples after ${SETTLE_S} s settling (median, lowest):`, ...phases.map(phaseSummary), ''];
+    const file = options.logFile.replace(/\.txt$/, '-hand-timeline.json');
+    const trace = await run.saveTimeline(file);
+    results.push('Hand delay, from the 60-second hand timeline (during Sync ON):');
+    results.push(...(trace ? [timelineReport(analyseTimeline(trace), run.label), `Timeline export: ${path.basename(file)}`] : [`No hand timeline export (${run.timeline.phase ?? 'none started'}). Update XR Build, then run this again.`]));
+    return { phases, results, files: trace ? [file] : [] };
+  },
+
+  // The recorder opens the cameras itself, so no app may hold them while it runs.
+  async record(run, options, step) {
+    const seconds = secondsOf('record', options);
+    step('closing any app XR Build is running, so the recorder can open the cameras');
+    await run.stopAny();
+    run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
+    const scripts = readJson(path.join(run.workspace ?? '', 'package.json'))?.scripts ?? {};
+    if (!scripts['bench:hands']) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
+    const folder = options.logFile.replace(/\.txt$/, '-recording');
+    step(`recording the cameras for ${seconds} seconds. Sit in front of the display with one hand in front of the cameras and follow the prompts.`);
+    const recorder = await recordCameras(run.workspace, folder, seconds, run.log);
+    if (recorder.code !== 0) {
+      if (fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder);
+      throw new Error(`The camera recorder stopped with code ${recorder.code}: ${recorder.lines.slice(-3).join(' | ')}`);
+    }
+    const { files, bytes } = folderSize(folder);
+    return {
+      phases: [],
+      results: [
+        `Recording: ${folder}`,
+        `${files} files, ${(bytes / 1e9).toFixed(2)} GB (about 1 GB per camera for 20 s).`,
+        'It holds camera images and stays on this PC: send only this log. The agent replays the recording here with bench:hands run --recording <that folder>.',
+      ],
+    };
+  },
+};
+
+/** One cue per third of the recording, so it holds a hand at rest, slow moves and fast moves. */
+export function recordingCue(elapsed, seconds) {
+  if (elapsed < seconds / 3) return 'Hold your hand still in front of the cameras.';
+  if (elapsed < (2 * seconds) / 3) return 'Now move your hand slowly.';
+  return 'Now move your hand fast, half a metre per second or more.';
+}
+
+/** Runs the workspace's `pnpm bench:hands record` into `folder`, prompting the person while it records. */
+async function recordCameras(workspace, folder, seconds, log) {
+  const command = `corepack pnpm bench:hands record --seconds ${seconds} --out "${folder}"`;
+  log.say(`[${clock()}] Running in ${workspace}: ${command}`);
+  // cmd.exe finds corepack's .cmd shim; /s with outer quotes keeps the quoted folder intact.
+  const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd: workspace, windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const lines = [];
+  let pending = '';
+  // The countdown is redrawn every second, so a recorder line or cue replaces it instead of stacking under it.
+  const say = text => { log.clearProgress(); log.say(text); };
+  const feed = chunk => {
+    pending += chunk;
+    const parts = pending.split(/\r?\n/);
+    pending = parts.pop();
+    for (const line of parts) if (line.trim()) { lines.push(line); say(`  ${line}`); }
+  };
+  child.stdout.setEncoding('utf8').on('data', feed);
+  child.stderr.setEncoding('utf8').on('data', feed);
+  const begun = Date.now();
+  let cue = null;
+  const timer = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - begun) / 1000);
+    const next = recordingCue(elapsed, seconds);
+    if (next !== cue) { cue = next; say(`[${clock()}] ${cue}`); }
+    log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
+  }, 1000);
+  const code = await new Promise(resolve => { child.on('error', () => resolve(-1)); child.on('close', exit => resolve(exit ?? 1)); });
+  clearInterval(timer);
+  if (pending.trim()) { lines.push(pending); say(`  ${pending}`); }
+  log.clearProgress();
+  return { code, lines };
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+function folderSize(folder) {
+  let files = 0, bytes = 0;
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) continue;
+    files++;
+    bytes += fs.statSync(path.join(entry.parentPath, entry.name)).size;
+  }
+  return { files, bytes };
+}
+
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5 };
+const LINE = '-'.repeat(72);
+
+/** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
+export async function runCheck(options) {
+  const check = CHECKS.find(c => c.id === options.check);
+  const startedAt = new Date();
+  options.logFile = logFileFor(check.id, options.out, startedAt);
+  const log = new RunLog(options.logFile);
+  const total = STEP_COUNTS[check.id];
+  let n = 0;
+  const step = text => log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`);
+  const ports = options.port ? [options.port] : [...new Set([Number(process.env.XRB_PANEL_PORT) || 0, ...PANEL_PORTS].filter(Boolean))];
+
+  log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
+  // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
+  log.record(`Started ${startedAt.toString()}`);
+  log.record(`Computer ${os.hostname()} | Windows ${os.release()} | Node.js ${process.version}`);
+  log.say(`Log file: ${options.logFile}`);
+  log.say('The check changes no saved settings.');
+
+  let run = null, outcome = null, failure = null;
+  try {
+    step('finding the XR Build control panel');
+    const needApp = check.id !== 'record';
+    let panel = await findPanel(ports, options.app, log, { open: !options.port, needApp });
+    if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
+    log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
+    if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
+    log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
+    run = new AppRun(panel, log);
+    outcome = await RUNNERS[check.id](run, options, step);
+  } catch (error) {
+    failure = error;
+  }
+  step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
+  const logs = run ? await run.close() : { panelLines: [], hostLines: null };
+  step('results');
+  log.say(LINE);
+  if (failure) log.say(`Stopped: ${failure.message}`);
+  else log.say(outcome.results.join('\n'));
+  if (logs.hostLines) log.say(pacingSummary(logs.hostLines).join('\n'));
+  log.say(LINE);
+  for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
+  log.record('');
+  log.record(`Panel lines of this run (${logs.panelLines.length}):`);
+  for (const line of logs.panelLines) log.record(line);
+  log.record('');
+  if (logs.hostLines) {
+    log.record(`host.log of this run (${logs.hostLines.length} lines):`);
+    for (const line of logs.hostLines.slice(-3000)) log.record(line);
+  } else log.record('host.log: not found');
+  log.record('');
+  const files = [options.logFile, ...(outcome?.files ?? [])];
+  log.say(failure ? `[${clock()}] The check stopped. Send this file to the agent; it says why:` : `[${clock()}] Finished. Send ${files.length > 1 ? 'these files' : 'this file'} to the agent:`);
+  for (const file of files) log.say(`  ${file}`);
+  if (failure) throw Object.assign(failure, { logged: true, files });
+  return files;
+}
+
+const interactive = () => process.env.XRB_PC_CHECKS_UNATTENDED !== '1' && process.stdin.isTTY;
+
+/** Asks which app to run when XR Build runs none and ran none since it opened. */
+async function askForApp(projects) {
+  const names = projects.map(appName);
+  if (!interactive() || !projects.length) throw new Error(`XR Build is running no app and ran none since it opened, so name one with --app <name>. Apps: ${names.join(', ') || 'none'}.`);
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    console.log('\nXR Build is running no app and ran none since it opened. Which app should the check run?');
+    names.forEach((name, i) => console.log(`  ${i + 1}  ${name}`));
+    for (;;) {
+      const answer = (await rl.question('Type its number and press Enter: ')).trim();
+      const project = projects[Number(answer) - 1];
+      if (/^\d+$/.test(answer) && project) return { project, label: appName(project), why: 'chosen from the list' };
+    }
+  } finally { rl.close(); }
+}
+
+/** Shows the checks and reads one typed line; its words join any given after pc-checks.cmd. */
+async function chooseFromMenu(argv) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
+    console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
+    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(7)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
+    console.log('');
+    for (;;) {
+      const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
+      try {
+        const options = parseCommand([...argv, ...answer.trim().split(/\s+/)]);
+        if (options.check) return options;
+        console.log('Type a check number, such as 1.');
+      } catch (error) { console.log(error.message); }
+    }
+  } finally { rl.close(); }
+}
+
+function showFiles(files) {
+  if (process.env.XRB_PC_CHECKS_UNATTENDED === '1' || process.platform !== 'win32') return;
+  spawn('explorer.exe', [`/select,"${files[0]}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+}
+
+async function main(argv) {
+  let options;
+  try { options = parseCommand(argv); }
+  catch (error) { console.error(`${error.message}\n\n${USAGE}`); return 2; }
+  if (options.help) { console.log(USAGE); return 0; }
+  if (options.list) { CHECKS.forEach((c, i) => console.log(`${i + 1} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
+  if (options.file) {
+    const trace = JSON.parse(fs.readFileSync(options.file, 'utf8'));
+    console.log(timelineReport(analyseTimeline(trace), trace.meta?.app ?? path.basename(options.file)));
+    return 0;
+  }
+  if (!options.check) {
+    if (!interactive()) { console.error(`Name a check.\n\n${USAGE}`); return 2; }
+    options = await chooseFromMenu(argv);
+  }
+  try {
+    const files = await runCheck(options);
+    showFiles(files);
+    return 0;
+  } catch (error) {
+    if (!error.logged) { console.error(`Stopped: ${error.message}`); return 1; }
+    showFiles(error.files);
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exitCode = await main(process.argv.slice(2));

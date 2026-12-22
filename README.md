@@ -387,7 +387,7 @@ Layout:
 | `packages/control-panel` | `@xr-build/control-panel`: the control panel (Node server + browser UI) |
 | `packages/desktop-package` | `@xr-build/desktop-package`: built-in portable Windows package |
 | `templates/` | the new workspace and the new app the panel creates |
-| `tools/` | `fetch-deps`, `name-guard`, `worktree`, `pr-automation`, `preview-readme`, Start-menu installers |
+| `tools/` | `fetch-deps`, `name-guard`, `worktree`, `pr-automation`, `preview-readme`, `pc-checks`, Start-menu installers |
 | `.github/` | CI, nightly triage, the shared delivery caller |
 | `openspec/` | the plan: specs and changes |
 | `.xrbuild/` | ignored independent private workspace clone; owns projects, plugins and LFS assets separately from core |
@@ -402,6 +402,10 @@ pnpm native:check --source=native/host --test=host-tests.exe
 ```
 
 Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
+
+A check that needs the PC with the 3D display, hand tracker and cameras uses one script: double-click
+`tools\pc-checks\pc-checks.cmd` on that PC, pick the check, move a hand when asked, and send back the log it writes
+beside itself. See [PC checks](docs/pc-checks.md).
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including
@@ -446,7 +450,7 @@ The **Public build targets and leak gates** Windows job runs on every PR, includ
 and on main pushes. It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
 fixture-native payloads, and rebuilds extracted source exports with frozen dependencies. It starts no host or device;
 it is not a real native build. It also checks the reviewed prerequisite producer pin, so a native host change that
-does not move the pin fails before merge. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
+does not move the pin fails before merge. The control-panel browser tests run once each in the four control-panel shard jobs on ready PRs, not on drafts. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
 for coverage, the focused command and timing.
 Pushes to `main` also omit the several-minute host lane. The full Windows host build and native tests run on the scheduled
 nightly CI for `main`, or when CI is manually dispatched from Actions for a chosen ref before merging a sensitive

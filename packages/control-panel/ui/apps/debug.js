@@ -47,8 +47,8 @@ export function renderStatsDock(running) {
   const pageTip = `App render rate\n${s.frameMs != null ? `${num(s.frameMs, 1)} ms per frame` : 'No frames yet'}`;
   const handState = String(s.handState ?? '').replace(/-/g, ' ');
   showHeaderRates(dock, {
-    page: { tone: fpsCls, value: headerRateText(s.pageFps, 1), tooltip: pageTip },
-    hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz, 0), tooltip: `Hand tracking\n${handState.charAt(0).toUpperCase()}${handState.slice(1)}` },
+    page: { tone: fpsCls, value: headerRateText(s.pageFps), tooltip: pageTip },
+    hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz), tooltip: `Hand tracking\n${handState.charAt(0).toUpperCase()}${handState.slice(1)}` },
   });
 }
 
