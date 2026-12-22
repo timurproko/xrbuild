@@ -42,6 +42,7 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
 .app-debug-overlay-controls input[type=range]{width:120px}
 .app-debug-overlay-controls .app-number-control{width:86px}
 .app-debug-overlay-controls :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.app-debug-overlay-controls[data-edge=bottom] .app-select-options{top:auto;bottom:calc(100% + 4px)}
 `;
   shadow.append(style,root);document.body.append(host);ui.installControlStyles(shadow);
   let options:DebugOverlayOptions={...(config.preset.overlay??{position:'top',opacity:.7,size:'medium'})};
@@ -61,14 +62,16 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     mirror?.redraw(); // Setting an input's value is neither a DOM mutation nor an event.
   };
   const layout=()=>{
-    const scale=overlayScale(options.size,root.clientHeight),{position,align}=ui.placement(options);
-    for(const item of controls){item.bar.style.transform=`scale(${scale}) translateX(-50%)`;item.bar.style.maxWidth=`${Math.max(1,(item.bar.parentElement!.clientWidth-16)/scale)}px`;}
+    const scale=overlayScale(options.size,root.clientHeight),{position,align}=ui.placement(options),edge=options.toolbar==='bottom'?'bottom':'top';
+    // A bottom toolbar grows upward from 8px above the eye's bottom edge, and its lists open upward (data-edge).
+    for(const item of controls){if(item.bar.dataset.edge!==edge){item.bar.dataset.edge=edge;item.bar.style.top=edge==='bottom'?'auto':'';item.bar.style.bottom=edge==='bottom'?'8px':'';item.bar.style.transformOrigin=edge==='bottom'?'0 100%':'';}item.bar.style.transform=`scale(${scale}) translateX(-50%)`;item.bar.style.maxWidth=`${Math.max(1,(item.bar.parentElement!.clientWidth-16)/scale)}px`;}
     const barHeight=Math.max(0,...controls.map(item=>item.bar.getBoundingClientRect().height));
     for(const sheet of sheets){
       const eye=sheet.parentElement!,maxColumns=overlayColumns(eye.clientWidth,scale),slots=config.preset.cards.reduce((sum,card)=>sum+(typeof card==='object'&&card.width==='fill'?2:1),0),columns=Math.max(1,Math.min(maxColumns,slots));
       const block=(eye.clientWidth/scale-16-(maxColumns-1)*8)/maxColumns,width=16+columns*block+(columns-1)*8;
       const x=align==='left'?'0':align==='right'?'100%':'50%',tx=align==='left'?'0':align==='right'?'-100%':'-50%';
-      const y=position==='top'?`${barHeight+16}px`:position==='bottom'?'100%':'50%',ty=position==='top'?'0':position==='bottom'?'-100%':'-50%';
+      // Cards on the toolbar's edge sit 8px clear of it; on the other edge they reach the eye's edge.
+      const y=position==='top'?(edge==='top'?`${barHeight+16}px`:'0'):position==='bottom'?(edge==='bottom'?`calc(100% - ${barHeight+16}px)`:'100%'):'50%',ty=position==='top'?'0':position==='bottom'?'-100%':'-50%';
       sheet.style.cssText=`position:absolute;display:grid;gap:8px;padding:8px;box-sizing:border-box;left:${x};top:${y};width:${width}px;max-height:${Math.max(1,(eye.clientHeight-barHeight-24)/scale)}px;overflow:hidden;transform-origin:0 0;transform:scale(${scale}) translate(${tx},${ty});grid-template-columns:repeat(${columns},minmax(0,1fr));`;
     }
     sync();

@@ -24,7 +24,7 @@ export interface DebugOverlayConfig {
   shortcut: string;
   module: string;
   charts: string;
-  preset: { id?: string; name?: string; cards: DebugWidget[]; camera?: DebugCameraOptions; overlay?: { position: string; align?: string; opacity: number; size: string } };
+  preset: { id?: string; name?: string; cards: DebugWidget[]; camera?: DebugCameraOptions; overlay?: { position: string; align?: string; toolbar?: string; opacity: number; size: string } };
 }
 /** A window rectangle, CSS pixels. */
 export interface OverlayBox { left: number; top: number; width: number; height: number }
@@ -38,7 +38,8 @@ export interface OverlayMount {
   leave?(): Promise<void>;
   dispose(): void;
 }
-export type DebugOverlayOptions = { position: string; align?: string; opacity: number; size: string };
+/** `toolbar`: the eye edge the toolbar sits at, 'top' (also when left out) or 'bottom'. */
+export type DebugOverlayOptions = { position: string; align?: string; toolbar?: string; opacity: number; size: string };
 export interface DebugOverlayLiveControls { list(): Promise<{id:string;name:string}[]>; select(id:string): Promise<void>; dispose(): void }
 /** How the mouse reaches the overlay's toolbar in a stereo view. */
 export interface DebugOverlayPointer {

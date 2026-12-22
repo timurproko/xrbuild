@@ -143,6 +143,18 @@ test('old presets gain overlay defaults; overlay edits and duplicates survive va
     assert.throws(() => presets.setOverlay(doc, 'old', overlay), /overlay/);
 });
 
+// Source: the request for one Bar position (Top or Bottom) on the Debug page for every app's debug overlay toolbar.
+test('the shared Bar position is Top or Bottom, reaches every app\'s preset and is left out of documents saved before it', () => {
+  const saved = presets.defaultPresets();
+  assert.equal(presets.validatePresets(saved).overlay.toolbar, undefined, 'a document saved before the choice keeps no value, which reads as Top');
+  const bottom = presets.setOverlay(saved, presets.CUSTOM, { ...presets.overlayDefaults(saved), toolbar: 'bottom' });
+  assert.deepEqual(bottom.overlay, { position: 'bottom', opacity: 0.35, size: 'medium', toolbar: 'bottom' });
+  for (const choice of ['performance', 'cameras', 'everything', undefined]) assert.equal(presets.resolveAppPreset(bottom, choice).preset.overlay.toolbar, 'bottom', `an app choosing ${choice ?? 'nothing'}`);
+  assert.equal(presets.setOverlay(bottom, presets.CUSTOM, { ...bottom.overlay, toolbar: 'top' }).overlay.toolbar, 'top');
+  for (const toolbar of ['left', 'center', '', null]) assert.throws(() => presets.setOverlay(saved, presets.CUSTOM, { ...saved.overlay, toolbar }), /overlay/, `refuses ${JSON.stringify(toolbar)}`);
+  assert.throws(() => presets.validatePresets({ ...saved, presets: [{ ...saved.presets[0], overlay: { ...saved.presets[0].overlay, toolbar: 'side' } }] }), /overlay/, 'a preset\'s own overlay options are checked the same way');
+});
+
 // ---- store
 
 test('preset store: defaults, atomic writes, conflicts, corrupt files and interrupted saves', async t => {
