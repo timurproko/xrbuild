@@ -21,7 +21,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-debug-widgets-and-panel-tweaks/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-debug-widgets-and-panel-tweaks/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "0a8682ab472cb0559126c78c6b4357ee004353fd",
+  "specBaseSha": "dd89112c18368db064f4a0dfa4aeeb63934dc9e3",
   "acceptanceScenarios": [
     "At Opacity 32 the toolbar, the overlay cards and a Camera widget's empty image area are translucent, while the toolbar's dropdowns and number field stay solid.",
     "At Opacity 0 every widget text is white and fully shown, including Camera labels and a widget waiting for readings.",
@@ -33,7 +33,7 @@ The maintainer integration decision accepts these scenarios:
     "With no app running, the Hands chip reads TensorRT or CUDA for the selected backend."
   ],
   "archiveDigest": "f64257cc1659130b27120dac8dead49ecfbc8d444f8f48ec5653265fa903c808",
-  "specDigest": "e2c9312605df214f9f59c00ddfb017986ebb9a7cc58f84535184fa7add0a6dc7",
+  "specDigest": "f8745d30bfbbd8dff2ca82273c8d179e0179bfab526afee4d8b628b27b3a6e5a",
   "tasksDigest": "17f8d13e102e304f76e4ea9d8dcbc18abd19e0f473c0d0ecc472c975c988a1ca",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
