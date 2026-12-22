@@ -252,7 +252,7 @@ void Presenter::createDevice(int pageW, int pageH) {
   sd.Scaling = DXGI_SCALING_STRETCH;
   // A waitable chain lets the main loop sleep until the display takes a frame or a tracker pass ends; Present(1) alone
   // would block it for a whole vsync. Without the flag the loop falls back to blocking in Present.
-  sd.Flags = swapFlags_ = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+  sd.Flags = swapFlags_ = waitable ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0;
   if (FAILED(factory->CreateSwapChainForHwnd(dev_.Get(), hwnd_, &sd, nullptr, nullptr, &swap_))) {
     sd.Flags = swapFlags_ = 0;
     check(factory->CreateSwapChainForHwnd(dev_.Get(), hwnd_, &sd, nullptr, nullptr, &swap_), "swapchain");

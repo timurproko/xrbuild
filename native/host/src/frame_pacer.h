@@ -6,8 +6,11 @@
 // All times are on the host's monotonic millisecond clock.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
+#include <vector>
 
 namespace framepace {
 
@@ -48,14 +51,16 @@ struct Report {
 
 class Pacer {
  public:
-  // The tracker thread: one tracking pass ended after `durationMs` of work.
-  void passEnded(double now, double durationMs) {
+  // A tracker thread: one tracking pass of input `source` ended after `durationMs` of work. Inputs are judged one by one,
+  // as the governor judges them; only the input being followed starts frames.
+  void passEnded(double now, double durationMs, uint32_t source = 0) {
     std::lock_guard lock(mutex_);
-    if (!live(now)) liveSince_ = now;
-    lastPass_ = now;
-    pending_ = true;
-    if (passes_.size() == 512) passes_.pop_front();
-    passes_.push_back({now, (std::max)(0.0, durationMs)});
+    Stream& s = streams_[source];
+    if (!live(s, now)) s.liveSince = now;
+    s.lastPass = now;
+    if (following_ && source == lead_) pending_ = true;
+    if (s.passes.size() == 512) s.passes.pop_front();
+    s.passes.push_back({now, (std::max)(0.0, durationMs)});
     ++windowPasses_;
     windowPassMs_ += (std::max)(0.0, durationMs);
   }
@@ -122,6 +127,10 @@ class Pacer {
 
  private:
   struct Pass { double at, ms; };
+  struct Stream {
+    std::deque<Pass> passes;
+    double lastPass = -1, liveSince = -1;
+  };
 
   bool start(double now) {
     lastFrame_ = now;
@@ -133,37 +142,52 @@ class Pacer {
     l->maxFps = (std::clamp)(l->maxFps, 1, 240);
     l->minFps = (std::clamp)(l->minFps, 1, l->maxFps);
   }
-  bool live(double now) const { return lastPass_ >= 0 && now - lastPass_ < kIdleMs; }
+  static bool live(const Stream& s, double now) { return s.lastPass >= 0 && now - s.lastPass < kIdleMs; }
 
   void leave() {
     following_ = false;
     starvedSince_ = fullSince_ = -1;
   }
 
-  // Decides between the clock and following passes from the rate and busy share the passes show.
+  // Decides between the clock and following passes from the rate and busy share each live input's passes show. Any input
+  // that is starved can start following; the slowest one is followed, and its rate judges the trial and the probe.
   void update(double now, bool tracked, const Limits& limits) {
-    if (!tracked || !live(now)) {
+    struct Rate { uint32_t id; double hz, busy; };
+    std::vector<Rate> rates;
+    for (auto& [id, s] : streams_) {
+      while (!s.passes.empty() && s.passes.front().at <= now - kWindowMs) s.passes.pop_front();
+      if (!live(s, now) || now - s.liveSince < kWindowMs) continue;  // idle, or too soon after it appeared for a rate
+      double busyMs = 0;
+      for (const auto& p : s.passes) busyMs += p.ms;
+      rates.push_back({id, static_cast<double>(s.passes.size()), busyMs / kWindowMs});
+    }
+    const bool anyLive = std::any_of(streams_.begin(), streams_.end(), [&](const auto& e) { return live(e.second, now); });
+    if (!tracked || !anyLive) {
       following_ = false;
       starvedSince_ = fullSince_ = -1;
       return;
     }
-    while (!passes_.empty() && passes_.front().at <= now - kWindowMs) passes_.pop_front();
-    if (now - liveSince_ < kWindowMs) return;  // too soon after the tracker appeared for a rate
-    double busyMs = 0;
-    for (const auto& p : passes_) busyMs += p.ms;
-    const double hz = static_cast<double>(passes_.size()), busy = busyMs / kWindowMs;
     if (!following_) {
-      const bool starved = hz < limits.targetHz && busy >= kBusyShare;
-      if (!starved || now < lockUntil_) { starvedSince_ = -1; return; }
+      const Rate* slowest = nullptr;
+      for (const auto& r : rates)
+        if (r.hz < limits.targetHz && r.busy >= kBusyShare && (!slowest || r.hz < slowest->hz)) slowest = &r;
+      if (!slowest || now < lockUntil_) { starvedSince_ = -1; return; }
       if (starvedSince_ < 0) starvedSince_ = now;
       if (now - starvedSince_ < kStarvedMs) return;
       following_ = true;
+      lead_ = slowest->id;
       since_ = now;
-      hzAtStart_ = hz;
+      hzAtStart_ = slowest->hz;
       starvedSince_ = fullSince_ = -1;
       pending_ = true;
       return;
     }
+    const auto lead = std::find_if(rates.begin(), rates.end(), [&](const Rate& r) { return r.id == lead_; });
+    if (lead == rates.end()) {  // the followed input went idle while another still runs
+      leave();
+      return;
+    }
+    const double hz = lead->hz;
     if (now - since_ >= kTrialMs && hz < hzAtStart_ + kGainHz && hz < limits.targetHz) {
       // No gain: the page and tracker are not fighting over the GPU, or following cannot help; wait longer each time.
       leave();
@@ -174,8 +198,8 @@ class Pacer {
     if (hz < kFullHz || now < nextProbeAt_) fullSince_ = -1;
     else if (fullSince_ < 0) fullSince_ = now;
     else if (now - fullSince_ >= kFullMs) {
-      // Tracking is full: let the timer try again. If tracking starves again it follows passes at once, and the next
-      // try waits.
+      // Tracking is full: let the timer try again. If tracking starves again it must starve for kStarvedMs before it
+      // follows passes again, and the next try waits.
       leave();
       nextProbeAt_ = now + kProbeBackoffMs;
       backoffMs_ = 6000;
@@ -183,8 +207,9 @@ class Pacer {
   }
 
   mutable std::mutex mutex_;
-  std::deque<Pass> passes_;
-  double updatedAt_ = 0, clockNext_ = -1, lastPass_ = -1, liveSince_ = -1, lastFrame_ = -1, windowStart_ = -1, windowPassMs_ = 0;
+  std::map<uint32_t, Stream> streams_;
+  uint32_t lead_ = 0;
+  double updatedAt_ = 0, clockNext_ = -1, lastFrame_ = -1, windowStart_ = -1, windowPassMs_ = 0;
   double starvedSince_ = -1, fullSince_ = -1, since_ = 0, hzAtStart_ = 0, lockUntil_ = 0, nextProbeAt_ = 0, backoffMs_ = 6000;
   bool pending_ = false, following_ = false;
   int windowPasses_ = 0, windowFrames_ = 0;

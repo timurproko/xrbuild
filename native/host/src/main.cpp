@@ -430,6 +430,9 @@ int main() {
     if (args.eyeW > 0) eyeW = args.eyeW, eyeH = args.eyeH;
     int pageW = stereo ? eyeW * 2 : eyeW;
     const int pageH = eyeH;
+    // Host-driven frames need a waitable swap chain, so the choice is made before the device. Without a hand input there
+    // is no tracker to follow, and an icon render is not shown: those keep the browser's timer and a blocking Present.
+    presenter.waitable = governor.enabled() && !sel.inputs.empty() && !iconRender;
     presenter.createDevice(pageW, pageH);
 
     // ---- page
@@ -914,7 +917,7 @@ int main() {
           const double now = channel::hostTimeMs();
           governor.inference(sourceId, now, event.end_ms - event.time_ms);
           if (externalFrames) {
-            pacer.passEnded(now, event.end_ms - event.time_ms);
+            pacer.passEnded(now, event.end_ms - event.time_ms, sourceId);
             if (pacer.following()) SetEvent(trackerWake.handle);
           }
         }

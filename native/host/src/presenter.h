@@ -65,6 +65,8 @@ class Presenter {
   // Signaled once per frame slot the display can take; null when the swap chain could not be made waitable. Each
   // signal is one Present: wait on it, then call present(), which then returns at once.
   HANDLE frameWaitable() const { return frameWaitable_; }
+  // Set before createDevice(): make the swap chain waitable (see frameWaitable()).
+  bool waitable = false;
   void present();  // draws the page texture to the back buffer and presents with vsync
   void presentBlack();
   // Saves the current page texture (both eyes side by side) as a PNG. For diagnostics.
