@@ -14,8 +14,8 @@ function SidebarShell() {
   const ref = useRef<HTMLDivElement>(null);
   const add = model?.add ?? null;
   useLayoutEffect(() => {
-    const nav = ref.current?.parentElement;
-    const list = nav?.querySelector<HTMLElement>('.nav-list');
+    const list = ref.current;
+    const nav = list?.parentElement;
     const footer = nav?.querySelector<HTMLElement>('.xrb-sidebar-list-footer');
     if (!add || !nav || !list || !footer) return;
     return fitProjectFooter(nav, list, footer);
@@ -24,7 +24,6 @@ function SidebarShell() {
   const { tabs, body, problems, actions, onNewProject } = model;
   const searching = !tabs.empty && tabs.search !== null;
   return <>
-    <span ref={ref} hidden />
     <div className={`nav-tabs xrb-tabs xrb-tabs-compact${searching ? ' xrb-search-bar' : ''}`} role={!tabs.empty && !searching ? 'tablist' : undefined} data-xrb-tabs-id={!tabs.empty ? 'project-inventory' : undefined} data-xrb-tabs-search={searching ? '' : undefined} data-react-enhance={!tabs.empty ? '' : undefined}>
       <SidebarTabs {...tabs} />
     </div>
