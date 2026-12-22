@@ -96,17 +96,18 @@ test('setup action descriptions use sentence capitalization without changing job
 test('all host rebuild entry points consume one full dialog component',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(component,/data-xrb-rebuild-autoclose> Autoclose on finish/);
+  const markup=await fs.readFile(path.join(ui,'react/console/rebuild-dialog.tsx'),'utf8');
+  assert.match(markup,/data-xrb-rebuild-autoclose="" \/> Autoclose on finish/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
-  assert.match(component,/data-xrb-rebuild-close data-away-safe>Close/);
-  assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
+  assert.match(markup,/data-xrb-rebuild-close="" data-away-safe="">Close/);
+  assert.match(markup,/svg\('check-circle'\)/);assert.match(markup,/svg\('error-circle'\)/);
   assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
   for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
-  assert.match(component,/data-xrb-rebuild-retry hidden>Retry/);
-  assert.match(component,/data-xrb-rebuild-restart hidden>Restart/);
+  assert.match(markup,/data-xrb-rebuild-retry="" hidden>Retry/);
+  assert.match(markup,/data-xrb-rebuild-restart="" hidden>Restart/);
   assert.doesNotMatch(component,/The job could not start\./);
   assert.doesNotMatch(navigation,/data-xrb-rebuild-output|function rebuildDialog|function renderRebuild/);
   assert.doesNotMatch(app,/data-xrb-rebuild-output|id="host-rebuilding"/);

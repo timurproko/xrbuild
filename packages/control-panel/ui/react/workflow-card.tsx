@@ -34,14 +34,22 @@ function BusyAfter({ label }: { label: string }) {
   return <span className="xrb-busy-after" role="status"><span className="xrb-spinner xrb-spinner-small" aria-hidden="true" /><span className="xrb-visually-hidden">{label}</span></span>;
 }
 
-function TextField({ label, name, value, className, id, disabled, readOnly, title, error, autoComplete }: TextFieldModel) {
+/**
+ * A field's value is saved as it is edited, so a redraw in place shows the saved one again unless the field is being typed in.
+ * defaultValue alone leaves a value that was set by hand untouched, and a value saved elsewhere (a finished Build saves the
+ * next Package version) would show only once the form is made again.
+ */
+function useSavedValue(value: string | undefined) {
   const input = useRef<HTMLInputElement>(null);
-  // A field's value is saved as it is edited, so a redraw in place shows the saved one again unless the field is being typed in.
-  // defaultValue alone leaves a value that was set by hand untouched.
   useLayoutEffect(() => {
     const element = input.current;
     if (element && document.activeElement !== element && element.value !== (value ?? '')) element.value = value ?? '';
   }, [value]);
+  return input;
+}
+
+function TextField({ label, name, value, className, id, disabled, readOnly, title, error, autoComplete }: TextFieldModel) {
+  const input = useSavedValue(value);
   return (
     <Field label={label} error={error}>
       <input ref={input} name={name} id={id} className={className} defaultValue={value} aria-invalid={error ? true : undefined} disabled={disabled}
@@ -143,6 +151,7 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
   const { actions } = model;
   const wire = useCallback((element: HTMLFormElement | null) => (element ? actions.wireForm(element) : undefined), [actions]);
   const pkg = form.package;
+  const version = useSavedValue(pkg?.version.value);
   return (
     <form key={remount} ref={wire} id="build-settings" className={`xrb-stack${pkg ? ' has-package' : ''}`}>
       {pkg ? (
@@ -151,7 +160,7 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
             {pkg.title.map(field => <TextField key={field.name} {...field} />)}
             <div className="version-field" aria-busy={pkg.version.busy ? true : undefined}>
               <label>Package version
-                <input className="version" id="act-version" name={pkg.version.name} defaultValue={pkg.version.value} aria-label="Package version"
+                <input ref={version} className="version" id="act-version" name={pkg.version.name} defaultValue={pkg.version.value} aria-label="Package version"
                   autoComplete="off" aria-invalid={pkg.version.error ? true : undefined} />
                 {pkg.version.error ? <Help error>{pkg.version.error}</Help> : null}
               </label>

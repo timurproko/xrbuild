@@ -15,7 +15,7 @@ test('silent folder opening propagates errors while the default plugin-folder fe
   await open({}, async () => {}, { silent: true }); assert.deepEqual(calls, []);
   await assert.rejects(open({}, async () => { throw Error('refused'); }, { silent: true }), /refused/); assert.deepEqual(calls, []);
   await open({}, async () => {}); assert.deepEqual(calls.map(args => args[1]), ['Opening', 'Opening']);
-  assert.match(app, /#open-plugin-folder'\)\.addEventListener[\s\S]*openWithStatus\(e\.currentTarget, \(\) => api\('POST', `\/api\/plugins\/manage\/\$\{encodeURIComponent\(p\.id\)\}\/open-folder`\)\)\)/);
+  assert.match(app, /openFolder: \(button\) => action\(\(\) => openWithStatus\(button, \(\) => api\('POST', `\/api\/plugins\/manage\/\$\{encodeURIComponent\(p\.id\)\}\/open-folder`\)\)\)\(\)/);
 });
 
 test('Project tools uses More, contains the surface folder first, opens silently and keeps keyboard/alignment/error behavior', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {

@@ -132,13 +132,13 @@ export async function createCoordinator(options = {}) {
     throw Error('The port did not become free after closing the other XR Build. Retry to check it again.');
   }
   async function launch(s) {
-    update(s, 'starting', 'Starting XR Build…');
+    update(s, 'starting', 'Start the panel server…');
     if (!s.child || s.child.exitCode != null || s.child.signalCode != null) {
       s.child = await deps.start(root, s.target, log); s.child?.once?.('exit', releaseIfDone);
     }
     const until = Date.now() + timeout;
     while (Date.now() < until) {
-      if ((await deps.probe(s.target, root)).state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+      if ((await deps.probe(s.target, root)).state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Open the panel…'); releaseIfDone(); return; }
       if (s.child?.exitCode != null || s.child?.signalCode != null) throw Error(`XR Build exited before it was ready (code ${s.child.exitCode ?? s.child.signalCode}). See startup output below.`);
       await sleep(options.pollInterval ?? 200);
     }
@@ -149,10 +149,10 @@ export async function createCoordinator(options = {}) {
     const wasReady = s.state === 'ready';
     s.promise = (async () => {
       try {
-        update(s, 'checking', 'Checking XR Build…');
+        update(s, 'checking', 'Check the panel port and app dependencies…');
         deps.runtime();
         let found = await deps.probe(s.target, root);
-        if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+        if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Open the panel…'); releaseIfDone(); return; }
         // A once-ready child no longer owns this destination. Do not let its old handle
         // suppress switching back or restarting after it exits; never stop it by that handle.
         if (wasReady) { s.child = null; s.url = null; s.conflict = null; }
@@ -160,7 +160,7 @@ export async function createCoordinator(options = {}) {
         if (!s.child || s.child.exitCode != null || s.child.signalCode != null) {
           if (!await freePort(s, found, confirmed)) return;
           found = await deps.probe(s.target, root);
-          if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); return; }
+          if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Open the panel…'); return; }
           if (found.state !== 'free') throw Error('The port was taken before startup. Retry to check it again.');
         }
         if (installation) { update(s, 'installing', 'Waiting for this checkout’s app dependency setup…'); await installation; }
@@ -168,7 +168,7 @@ export async function createCoordinator(options = {}) {
         if (problems.length) {
           if (!allowInstall) { update(s, 'waiting', 'App dependencies need setup. Packages may be downloaded; project and native tools are not installed.'); return; }
           if (found.state !== 'free' || await deps.inUse(root)) throw Error('This core is in use. Close its existing panel before repairing app dependencies; no process was stopped.');
-          update(s, 'installing', 'Installing app dependencies…');
+          update(s, 'installing', 'Install app dependencies…');
           if (!installation) installation = Promise.resolve().then(() => deps.install(root, log)).finally(() => { installation = null; });
           await installation;
         }
@@ -184,7 +184,7 @@ export async function createCoordinator(options = {}) {
     let s = sessions.get(key);
     if (!s) {
       if (sessions.size >= 16) throw Error('Too many startup destinations; close the other setup windows first.');
-      s = {target, token:randomBytes(32).toString('hex'), state:'waiting', message:'Checking XR Build…', closed:false}; sessions.set(key, s); tokens.set(s.token, s);
+      s = {target, token:randomBytes(32).toString('hex'), state:'waiting', message:'Check the panel port and app dependencies…', closed:false}; sessions.set(key, s); tokens.set(s.token, s);
     }
     if (s.state === 'cancelled') { s.state = 'waiting'; s.conflict = null; }
     s.closed = false; return s;

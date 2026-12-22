@@ -124,10 +124,12 @@ Before anything is saved in Debug, the built-in presets are only shown. The firs
 In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. The host
 handles the shortcut even without Keyboard input and does not forward the matching key to the app. Turned off, the overlay is unavailable and packages leave it out. The managed shell's reserved shortcut has no visible effect while Debug is unavailable. Browser-only previews do not have an overlay.
 
-The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction.
+The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction. Where the app draws its own cursor (every style in 3D on a woven display; Ring, Ring with hover dot and Arrow elsewhere), a widget does not hide it: over a widget the cursor is drawn above the overlay, in 2D and 3D.
 
 The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. Presets are available only through the managed run's authenticated bridge. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
-switching to 2D leaves one sheet. Both eye mounts share a single topic connection.
+switching to 2D leaves one sheet. Both eye mounts share a single topic connection. On a 3D display whose mouse spans the
+whole panel, such as a woven display, the mouse uses the toolbar where both eyes show it, and the app's cursor
+is drawn above the toolbar in both eyes, as it is over the widgets.
 
 **Debug → Overlay → Shortcut** records keys after clicking its button. Use Ctrl or Alt with a key
 (including navigation or punctuation keys), or a function key alone (Shift is optional). Escape, bare letters and OS-key combinations
@@ -185,16 +187,16 @@ Existing packages remain unchanged until rebuilt.
 
 A camera tracker and the page can compete for the same GPU. **Sync render with tracking** starts with a 60 fps page limit.
 The host checks each running provider that reports inference timing (`hand_timing_v1`) separately, not the fastest
-input shown in the header. Tracking at or above the **Tracking target** (default 45 Hz) is green, even if inference takes more than 10 ms. Slow visuals,
+input shown in the header. Tracking at or above the tracking target, the **Tracking** stepper (default 45 Hz), is green, even if inference takes more than 10 ms. Slow visuals,
 a missing tracker, a single dip or a low-rate camera with short inference do not trigger a cut.
 
 For sustained tracking below the target (at least two results and half a second of inference in a one-second window,
 held for a second), the host tries lower limits from 60 fps down by the **Rate step** (default 15 fps, so 45, 30), down to the
-**Render target** (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
-and so on: each cut gives up fewer frames, and reaching a low Render target takes more trials. It skips limits that cannot slow the measured
+render target, the **Render** stepper (default 30 fps), which is a limit of its own when it falls between them. A Rate step of 5 tries 55, 50
+and so on: each cut gives up fewer frames, and reaching a low render target takes more trials. It skips limits that cannot slow the measured
 page. It compares fresh timing windows: a move into green, a gain of at least 3 Hz, or a substantial reduction in
 95th-percentile publication gap or pose age at comparable rates can justify a cut. Otherwise it restores the prior
-limit before trying a different one. A page already at the Render target or slower gets no further cut.
+limit before trying a different one. A page already at the render target or slower gets no further cut.
 
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
@@ -220,8 +222,8 @@ host asks Windows for 1 ms timer resolution while it drives frames. If frames st
 frame latency, the tracker would have to wait for the frame to finish, which is a tracker change.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
-and the **Tracking target**, **Render target** (both 20 to 60) and **Rate step** (5 to 15) steppers of its **Adaptive FPS** section,
-which move in steps of 5, as `frameGovernorTargetHz`, `frameGovernorMinFps` and `frameGovernorStepFps` beside it; the host also
+and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **Adaptive FPS** section,
+which move in steps of 5, as `frameGovernorMinFps`, `frameGovernorTargetHz` and `frameGovernorStepFps` beside it; the host also
 reads them at the config's top level, where a packaged app keeps them.
 `--frame-governor=off` or `"frameGovernor": false` in the config file also disables pacing. Off requests no timing
 for the governor; opt-in hand timeline capture is unaffected.

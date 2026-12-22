@@ -3,6 +3,7 @@ import { drawInto } from './draw.tsx';
 import { panelStore } from './panel-store.ts';
 import { useStore } from './store.ts';
 import { fitProjectFooter } from './sidebar-footer-fit.ts';
+import { SidebarList } from './sidebar-list.tsx';
 import { SidebarTabs, type SidebarTabsModel } from './sidebar-tabs.tsx';
 import { SidebarProjectList, type Body, type ProjectActions } from './sidebar-project-list.tsx';
 
@@ -27,7 +28,7 @@ function SidebarShell() {
     <div className={`nav-tabs xrb-tabs xrb-tabs-compact${searching ? ' xrb-search-bar' : ''}`} role={!tabs.empty && !searching ? 'tablist' : undefined} data-xrb-tabs-id={!tabs.empty ? 'project-inventory' : undefined} data-xrb-tabs-search={searching ? '' : undefined} data-react-enhance={!tabs.empty ? '' : undefined}>
       <SidebarTabs {...tabs} />
     </div>
-    <div ref={ref} className="xrb-workspace-sidebar-content xrb-sidebar-list nav-list"><SidebarProjectList body={body} problems={problems} actions={actions} /></div>
+    <SidebarList ref={ref}><SidebarProjectList body={body} problems={problems} actions={actions} /></SidebarList>
     {add ? <div className="xrb-sidebar-list-footer"><button type="button" id={add} className="xrb-add-action xrb-focus-inset " onClick={onNewProject}>+ New project</button></div> : null}
   </>;
 }

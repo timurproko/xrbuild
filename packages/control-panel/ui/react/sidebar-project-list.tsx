@@ -2,6 +2,7 @@ import type { DragEvent, MouseEvent } from 'react';
 import { useStore } from './store.ts';
 import { panelStore } from './panel-store.ts';
 import { SidebarNameEditor, type SidebarNameEdit } from './sidebar-name-editor.tsx';
+import { SidebarEmpty, SidebarItem } from './sidebar-list.tsx';
 
 type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
@@ -10,21 +11,19 @@ type Section = { name: string; index: number; rows: ProjectRow[]; nameEdit?: Sid
 export type Body = { kind: 'empty'; text: string } | { kind: 'rows'; rows: ProjectRow[] } | { kind: 'sections'; sections: Section[]; unregistered: string[] };
 export type ProjectActions = { onSelect: (id: string) => void; onMenu: (id: string, event: MouseEvent<HTMLButtonElement>) => void; onDragStart: (id: string, event: DragEvent<HTMLButtonElement>) => void; onDragEnd: () => void; onCreateManifest: (id: string) => void; onSectionRename: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionMenu: (index: number, event: MouseEvent<HTMLHeadingElement>) => void; onSectionDragOver: (event: DragEvent<HTMLElement>) => void; onSectionDragLeave: (event: DragEvent<HTMLElement>) => void; onSectionDrop: (event: DragEvent<HTMLElement>) => void };
 
-function Empty({ text }: { text: string }) {
-  return <div className="empty-note xrb-sidebar-list-empty ">{text}</div>;
-}
+const Empty = ({ text }: { text: string }) => <SidebarEmpty>{text}</SidebarEmpty>;
 
 function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions }) {
   const { pill, publication } = row;
   const { model: marks } = useStore(panelStore.dragMarks);
   const mark = `${marks?.dragging === row.id ? ' dragging' : ''}${marks?.row?.id === row.id ? ` drop-${marks.row.position}` : ''}`;
-  return <button type="button" className={`xrb-sidebar-list-item xrb-focus-inset xrb-sidebar-list-item--details proj ${row.kind} ${row.selected ? 'selected' : ''}${mark}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)} onDragStart={row.draggable ? event => actions.onDragStart(row.id, event) : undefined} onDragEnd={row.draggable ? actions.onDragEnd : undefined}>
+  return <SidebarItem details className={`proj ${row.kind} ${row.selected ? 'selected' : ''}${mark}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)} onDragStart={row.draggable ? event => actions.onDragStart(row.id, event) : undefined} onDragEnd={row.draggable ? actions.onDragEnd : undefined}>
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
     <div className="text"><div className="name">{row.nameEdit ? <SidebarNameEditor edit={row.nameEdit} /> : row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
     {pill ? <div className="pill">{pill.kind === 'error' ? <span className="state err">Error</span> : pill.kind === 'archived' ? <span className="state busy">Archived</span> : <span className={`run-dot ${pill.phase}`} title={pill.phase} aria-label={pill.phase} data-react-island="" />}</div> : null}
     {publication ? <div className="published"><span className={`state ${publication.tone} pub-mark`} data-activity={publication.activity} data-tooltip={publication.tooltip}>{publication.label}</span></div> : null}
-  </button>;
+  </SidebarItem>;
 }
 
 function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {

@@ -207,8 +207,10 @@ import { digest, plainPath } from './package-content.ts';
 // The shared status bar uses the page inset, and Runtime owns its title offset and fold spacing. Setup has neither view.
 // The Runtime preset button uses the accent for its Custom dot; the only additional style.css marker is the existing
 // .xrb-presets-custom selector. Setup has no Runtime card.
+// job-log.js splits its copy button's click handler into an exported helper (jobLogCopyHandler) that the bundled setup view
+// shares with the console; no text, import or URL is added, the same 63 markers, shifted.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['3578bf58024d56ca23bc514d5840ac59fe95f9b1868b77ee9d0c3232c09a3a6a', 63, '4b5030f085b5d57df6fd75d8329dbe836f8cfbbe3a0f9a20c56b7f4b9eed1daf'],
+  'setup.mjs': ['1c3df4e9a4a16c320270685f41845e569946819a338ae8a845197ceb033792eb', 63, '5b992c3c13f82468592bd89d7d4204071925e9a5cf6533b3cdfcf1fe77cd8df0'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

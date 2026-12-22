@@ -10,7 +10,7 @@ const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&
  * names the action whose job is running. Empty for a publisher that declares neither.
  */
 export function publisherAccessHtml(status, { disabled = false, busy = null } = {}) {
-  if (!status?.publisher) return '';
+  if (!publisherAccessShown(status)) return '';
   const name = esc(status.publisher), setup = status.setup;
   const lock = disabled || !!busy ? 'disabled' : '';
   const account = status.account;
@@ -23,7 +23,6 @@ export function publisherAccessHtml(status, { disabled = false, busy = null } = 
     // A step after sign-in (for example, enabling hosting) keeps the account row above it; a missing tool replaces it.
     return (['signedIn', 'signedOut'].includes(account?.state) ? accountRow(name, account, busy, lock) : '') + prerequisite;
   }
-  if (!Object.hasOwn(status, 'account')) return '';
   const site = status.configured && status.origin && account?.state === 'signedIn'
     ? `<div class="settings-publisher-access settings-site"><span class="settings-account-label">Site address</span><div class="settings-account-who"><span class="settings-account-text">${esc(status.origin)}</span></div></div>` : '';
   return accountRow(name, account, busy, lock) + site;
@@ -43,6 +42,12 @@ function accountRow(name, account, busy, lock) {
     <span class="settings-account-label">Account</span>
     <div class="settings-account-row"><div class="settings-account-who" role="status">${who}</div>${button}</div>
   </div>`;
+}
+
+/** Whether a publisher shows an access row at all: a pending prerequisite, or an account it reports on. */
+export function publisherAccessShown(status) {
+  if (!status?.publisher) return false;
+  return (!!status.setup && status.setup.state !== 'ready') || Object.hasOwn(status, 'account');
 }
 
 /** Whether the access row already says why the publisher is not configured (so the problem line is not repeated). */
