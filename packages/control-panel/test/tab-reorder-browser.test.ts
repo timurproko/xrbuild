@@ -83,14 +83,15 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
     await until(`${order}.join()==='Debug,Logs,Jobs'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.consoleItem)`), ['debug', 'log', 'jobs'], 'the status bar items follow the saved order');
+    // The tab handle holds React-rendered elements, whose fibers Chrome cannot return by value, so each call ends on true.
     // A contributed tab can arrive after the initial render and disappear between visits.
-    await evaluate(`window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});document.querySelector('#activity-jobs-tab').focus()`);
+    await evaluate(`window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});document.querySelector('#activity-jobs-tab').focus();true`);
     await press('ArrowRight', 1);
     assert.deepEqual(await evaluate(order), ['Debug', 'Logs', 'Recordings', 'Jobs']);
     await evaluate(`window.recordings.dispose();document.querySelector('#activity-debug-tab').focus()`);
     await press('ArrowRight', 1);
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
-    await evaluate(`document.querySelector('#activity-jobs-tab').focus();window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'})`);
+    await evaluate(`document.querySelector('#activity-jobs-tab').focus();window.recordings = document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});true`);
     assert.deepEqual(await evaluate(order), ['Logs', 'Debug', 'Recordings', 'Jobs']);
     assert.equal(await evaluate(`document.activeElement.dataset.consoleItem`), 'jobs', 'restoring the saved order keeps focus');
     await evaluate(`window.recordings.show();document.querySelector('#activity-recordings-tab').focus();window.recordings.dispose()`);
