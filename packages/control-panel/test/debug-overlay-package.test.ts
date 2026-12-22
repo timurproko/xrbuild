@@ -48,6 +48,17 @@ test('portable Debug configs preserve independent instance settings and binary w
   ]) assert.throws(()=>portableDebugConfig({...source,preset:{cards}} as any),/preset/);
 });
 
+// Source: the request for one Bar position (Top or Bottom) for every app's debug overlay toolbar; a package freezes the
+// overlay options it was built with, so a packaged app shows its toolbar where the Debug page said when it was built.
+test('portable Debug configs keep the toolbar\'s Bar position and refuse an edge that is not Top or Bottom', () => {
+  const source = { shortcut: 'Ctrl+KeyD', module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js', preset: { id: 'performance', name: 'Performance', cards: ['core.frame'], overlay: { position: 'bottom', opacity: .35, size: 'medium', toolbar: 'bottom' } } };
+  assert.deepEqual(portableDebugConfig(source).preset.overlay, { position: 'bottom', opacity: .35, size: 'medium', toolbar: 'bottom' });
+  const { toolbar: _, ...older } = source.preset.overlay;
+  assert.deepEqual(portableDebugConfig({ ...source, preset: { ...source.preset, overlay: older } }).preset.overlay, older, 'a config without the choice stays without it and reads as Top');
+  for (const toolbar of ['left', 'center', ''])
+    assert.throws(() => portableDebugConfig({ ...source, preset: { ...source.preset, overlay: { ...source.preset.overlay, toolbar } } }), /preset/, `refuses ${JSON.stringify(toolbar)}`);
+});
+
 test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async t => {
   const root = await temporaryDirectory(t, { prefix: 'overlay-package' }), tools = new DebugTools(REPO, path.join(root, 'workspace'));
   try {

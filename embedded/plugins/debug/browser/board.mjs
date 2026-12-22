@@ -5,7 +5,7 @@
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, deletePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, forkCustom, savePresetFrom } from './presets.mjs';
+import { addCard, deletePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, TOOLBAR_EDGES, forkCustom, savePresetFrom } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -284,10 +284,10 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     const position=positionPicker(positionSlot,value,patch=>void save(document=>setOverlay(document,active,{...overlayDefaults(document),...patch}),false));
     overlayBox.append(h(doc,'div',{class:'xrb-field-label'},doc.createTextNode('Position'),positionSlot));
     stopPosition=()=>position.dispose();
-    for (const [key, label, choices] of [['size', 'Size', ['small', 'medium', 'large']]]) {
+    for (const [key, label, choices, fallback] of [['toolbar', 'Bar position', TOOLBAR_EDGES, TOOLBAR_EDGES[0]], ['size', 'Size', ['small', 'medium', 'large']]]) {
       const input = h(doc, 'select', { id: `debug-overlay-${key}`, 'aria-label': label });
       for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
-      input.value = value[key];
+      input.value = value[key] ?? fallback;
       input.addEventListener('change', () => void save(document => setOverlay(document, active, { ...overlayDefaults(document), [key]: input.value }), false));
       overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
     }

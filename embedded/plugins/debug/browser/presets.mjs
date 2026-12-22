@@ -26,6 +26,8 @@ export const BUILTIN_PRESETS = Object.freeze([
 ]);
 export const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map(p => p.id));
 export const DEFAULT_OVERLAY = Object.freeze({ position: 'top', opacity: 0.7, size: 'medium' });
+/** The display edge an app's overlay toolbar sits at (overlay.toolbar). Documents saved before it was chosen leave it out: Top. */
+export const TOOLBAR_EDGES = Object.freeze(['top', 'bottom']);
 export const cardKey = card => typeof card === 'string' ? card : card.id;
 export const cardTopic = card => typeof card === 'string' ? card : card.topic;
 const copyCards = cards => cards.map(card => typeof card === 'string' ? card : { ...card, ...(card.camera ? { camera: { ...card.camera } } : {}) });
@@ -66,16 +68,16 @@ export function validatePresets(value) {
     }
     ids.add(preset.id);
     const overlay = preset.overlay ?? DEFAULT_OVERLAY;
-    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'opacity', 'size'].includes(key)) ||
-      overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) ||
+    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'toolbar', 'opacity', 'size'].includes(key)) ||
+      overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || overlay.toolbar !== undefined && !TOOLBAR_EDGES.includes(overlay.toolbar) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) ||
       typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid overlay options');
     presets.push({ ...copy(preset), name: preset.name.trim() });
   }
   if (presets.length && (!validPresetId(value.defaultPreset) || !ids.has(value.defaultPreset))) fail('the default preset does not exist');
   const selected = presets.find(p => p.id === value.defaultPreset);
   const overlay = value.overlay ?? selected?.overlay ?? DEFAULT_OVERLAY;
-  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'opacity', 'size'].includes(key)) ||
-    overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
+  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'toolbar', 'opacity', 'size'].includes(key)) ||
+    overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || overlay.toolbar !== undefined && !TOOLBAR_EDGES.includes(overlay.toolbar) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
   // Preserve an older explicit default by moving it to the newly implicit first position.
   if (presets.length && presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
   return { version: PRESETS_VERSION, defaultPreset: presets[0]?.id ?? null, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
