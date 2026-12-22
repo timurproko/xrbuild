@@ -10,3 +10,9 @@
 - [x] 2.2 Carry the notice across the Update's restart and show it once on the reloaded or resumed page.
 - [x] 2.3 Cover the restart, the notice, Details, Logs and the untouched workspace in a browser test, idle and during an app run.
 - [x] 2.4 Describe the notice in the README and the private workspace guide.
+
+## 3. No Retry for a workspace kept on its branch
+
+- [x] 3.1 Leave Retry out of Update needs attention when a failed Update's only problem is a workspace kept on its branch, keeping Close and any Restart.
+- [x] 3.2 Cover that dialog with an older panel's real kept-workspace result, and a core fetch failure beside it that still offers Retry, in a browser test.
+- [x] 3.3 Cover repeated Updates with nothing new and a kept workspace on the Apps page: each reads Already up to date with Close and the notice, never the attention dialog.

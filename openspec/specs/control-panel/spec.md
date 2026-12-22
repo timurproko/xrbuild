@@ -61,14 +61,12 @@ Update SHALL freshly fetch origin's advertised default and fast-forward only to 
 
 - **WHEN** the workspace tracks a deleted upstream, another branch or another remote instead of origin's current default branch
 - **THEN** if the workspace is clean and current history belongs to the freshly fetched default, Update safely selects or repairs tracking for the default and completes the ordinary update without rewriting the prior branch
-- **AND** if the active branch or local default contains commits absent from the fetched history, Update keeps the workspace on its branch, unchanged, and reports it as a notice rather than a failure
-- **AND** if switching would overwrite local files, a Git operation is in progress, or the target branch is in use elsewhere, Update refuses without discarding local work
+- **AND** if the active branch or local default contains commits absent from the fetched history, switching would overwrite local files, a Git operation is in progress, or the target branch is in use elsewhere, Update refuses without discarding local work
 
 #### Scenario: Unsuitable upstream with uncommitted work
 
 - **WHEN** recovering the workspace branch would require switching branches or changing tracking while staged, unstaged, or untracked work exists
-- **THEN** Update leaves the workspace branch, tracking configuration, index and files unchanged and does not fail for it
-- **AND** the panel explains the uncommitted work in a dismissible notice with Details and in Logs, not in the attention dialog
+- **THEN** Update leaves the workspace branch, tracking configuration, index and files unchanged and explains the uncommitted work in the attention dialog
 
 #### Scenario: Remote unreachable
 
@@ -123,7 +121,7 @@ The control panel SHALL refuse to start Update while a host is running or starti
 
 ### Requirement: Update reports the core checkout
 
-The control panel SHALL independently update the running core checkout and selected workspace to freshly fetched origin default-branch commits, report each outcome and update an identical repository only once. A refusal SHALL NOT prevent the other repository's attempt or independent follow-up. The overall job SHALL fail when either repository needs attention without hiding partial success. A workspace kept on its branch to protect local work SHALL be reported, not counted as a failure.
+The control panel SHALL independently update the running core checkout and selected workspace to freshly fetched origin default-branch commits, report each outcome and update an identical repository only once. A refusal SHALL NOT prevent the other repository's attempt or independent follow-up. The overall job SHALL fail when either repository needs attention without hiding partial success.
 
 #### Scenario: One Update action for both repositories
 
@@ -160,12 +158,6 @@ The control panel SHALL independently update the running core checkout and selec
 - **WHEN** the workspace cannot update but the core can
 - **THEN** the core still updates and its independent dependency preparation, bundled-component preparation and required core builds run; only source-dependent workspace or cross-repository work is deferred and named
 
-#### Scenario: Workspace kept on its branch and core success
-
-- **WHEN** the core can update and the workspace is kept on its branch because it holds uncommitted changes or commits missing from the remote default branch
-- **THEN** the core updates, the job succeeds, the workspace line still names the branch and recovery steps, and its source-dependent plugin build is deferred without failing the job
-- **AND** a core that cannot update still fails the job beside a kept workspace
-
 ### Requirement: Update completes setup and reports activation requirements
 
 Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code, state pending work, and restart automatically only an idle panel.
@@ -184,11 +176,6 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
 - **THEN** the Update dialog closes, the `Reloading...` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
-
-#### Scenario: Panel activation past a workspace kept on its branch
-
-- **WHEN** core code changed during an Update that kept the workspace on its branch and had no other failure
-- **THEN** the panel restarts in place as after any successful Update, at once when idle or once the app run, recording or other panel work ends, without the attention dialog or a Restart click
 
 #### Scenario: Panel activation while busy
 
@@ -423,11 +410,6 @@ A completed Update SHALL show its outcome. Successful results SHALL keep short r
 #### Scenario: Job and CLI failure output
 - **WHEN** an Update fails through the panel job runner or terminal command
 - **THEN** output contains one full per-repository revision record and one terminal result, with a short failure envelope instead of replaying the summary or restart sentence multiple times
-
-#### Scenario: Workspace kept on its branch
-- **WHEN** an Update that did not fail kept the workspace on its branch to protect local work
-- **THEN** the page shows a dismissible warning notice titled Workspace stayed on its branch that names the branch and why it stayed, says when workspace plugins were not rebuilt, and offers Details with full revisions and recovery steps
-- **AND** Logs lists the same text, and the page that loads after that Update's restart shows the notice once more
 
 ### Requirement: Short maintenance labels
 

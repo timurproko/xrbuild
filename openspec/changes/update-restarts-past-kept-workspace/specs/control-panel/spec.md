@@ -241,3 +241,33 @@ A completed Update SHALL show its outcome. Successful results SHALL keep short r
 - **WHEN** an Update that did not fail kept the workspace on its branch to protect local work
 - **THEN** the page shows a dismissible warning notice titled Workspace stayed on its branch that names the branch and why it stayed, says when workspace plugins were not rebuilt, and offers Details with full revisions and recovery steps
 - **AND** Logs lists the same text, and the page that loads after that Update's restart shows the notice once more
+
+### Requirement: Panel errors use a shared copyable dialog
+
+The panel SHALL use a shared error dialog for generic errors and failed Updates, with a title, short explanation, copyable monospace diagnostics and Close. Failed Updates SHALL also offer Retry, unless their only problem is a workspace kept on its branch, which a retry would only repeat. The detailed text SHALL NOT be repeated in a tooltip. The design system and its Dialogs gallery SHALL document and demonstrate the same component.
+
+#### Scenario: An Update reports many conflicting files
+- **WHEN** Update fails because incoming changes would overwrite several local files
+- **THEN** Update needs attention offers Retry and Close, with a short recovery summary and complete Core, Workspace and pending details in the copyable block
+- **AND** the copy action includes every reported conflicting file without truncation
+
+#### Scenario: A generic action error opens the shared dialog
+- **WHEN** an action has a real error that does not have a dedicated recovery flow
+- **THEN** Something went wrong uses the same component with accessible Close and Copy actions and its original diagnostic text
+
+#### Scenario: A generic failure arrives during Update recovery
+- **WHEN** an Update error is open and a generic error arrives
+- **THEN** Update diagnostics and actions remain available until dismissed, and the generic error is presented afterwards
+
+#### Scenario: Retry progress is dismissed while a response is still pending
+- **GIVEN** a generic error is queued behind a failed Update
+- **WHEN** the person clicks Retry and dismisses its progress dialog while the start response or job-status read is still pending
+- **THEN** the queued error opens without waiting, and a late response neither reopens progress nor cancels or duplicates the Update
+
+#### Scenario: An Update begins after desktop setup
+- **WHEN** installing a desktop prerequisite closes its own progress and the person confirms Update in the ready checklist
+- **THEN** fresh Update progress opens, and a failure offers the shared error notice with Retry unless the person dismisses progress
+
+#### Scenario: An Update fails only for a workspace kept on its branch
+- **WHEN** an Update result is failed only because the workspace was kept on its branch, as a panel from before this behavior reports it
+- **THEN** Update needs attention offers Close, and Restart when updated code waits to load, but no Retry
