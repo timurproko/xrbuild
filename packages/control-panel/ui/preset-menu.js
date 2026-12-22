@@ -14,8 +14,10 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * With `bound`, an action acts on exactly what was shown when it was taken: a row on the list it was drawn from, the Save
  * dialog on the list it opened with, even when a newer read arrives before it runs. `mutate` then gets that list, whose
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
+ * `onChoose(id)` hears a row's click at once, before the wait for a list read still out and before `mutate('select')`;
+ * the function it returns is called once that choice has ended, whether it was made or refused.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => escapeHtml(typeof label === 'function' ? label() : label);
@@ -85,6 +87,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     // Captured before any wait: the list this action was taken on (the rows drawn, or the Save dialog's list).
     const captured = bound ? (opened ?? shown ?? state) : null;
     busy = true; button.disabled = true;
+    const chosen = operation === 'select' ? onChoose(args.id) : null;
     try {
       await reading;
       if(disposed)return;
@@ -98,7 +101,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     } catch (error) {
       if (disposed) return;
       onError(error); state = await load().catch(() => state); sync(); render();
-    } finally { busy = false; if (!disposed) button.disabled = !!lockedReason; }
+    } finally { chosen?.(); busy = false; if (!disposed) button.disabled = !!lockedReason; }
   }
   function finishInitialLoad() {
     if (!initialLoadPending) return;
