@@ -9,7 +9,7 @@ const CARRY_KEY = 'panel.updateNotice';
 // The restart waits for an app run or recording to stop; a notice older than this belongs to an earlier Update.
 const CARRY_MS = 30 * 60_000;
 
-const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+export const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 
 /** Every repository's full revisions and problem, then unfinished steps: the copyable block of an Update result. */
 export function updateDetails(result, error = '') {

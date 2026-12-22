@@ -5,7 +5,7 @@ import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from './error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
-import {announceUpdateNotice, updateDetails} from './update-notice.js';
+import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
@@ -107,7 +107,6 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
-const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 const KEPT_REASONS = {
   'uncommitted-work': 'Update kept the workspace on its branch because it has uncommitted changes. Preserve them before switching branches.',
   'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
