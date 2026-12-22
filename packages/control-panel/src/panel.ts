@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, isUpscalerType, UPSCALE_APPLIED, type RenderingChoice } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, isUpscalerType, isEyeWidthReport, UPSCALE_APPLIED, type RenderingChoice } from '@app/runtime';
 import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/render-settings.js';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
@@ -3042,15 +3042,16 @@ ${target.identity.slug}`;
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
     if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
     const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale')) throw new HttpError(400, 'Invalid rendering baseline');
-    const { authored, legacyScale, upscale } = body as Partial<RenderBaseline>;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale' && k !== 'eyeWidth')) throw new HttpError(400, 'Invalid rendering baseline');
+    const { authored, legacyScale, upscale, eyeWidth } = body as Partial<RenderBaseline>;
     if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
     // Who applies Upscale and which types it runs.
     const validUpscale = upscale === undefined || !!upscale && typeof upscale === 'object' && !Array.isArray(upscale)
       && Object.keys(upscale).every(k => k === 'applied' || k === 'types') && (UPSCALE_APPLIED as readonly unknown[]).includes(upscale.applied)
       && Array.isArray(upscale.types) && upscale.types.length <= 8 && upscale.types.every(isUpscalerType);
-    if (!validUpscale) throw new HttpError(400, 'Invalid rendering baseline');
-    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}) };
+    if (!validUpscale || eyeWidth !== undefined && !isEyeWidthReport(eyeWidth)) throw new HttpError(400, 'Invalid rendering baseline');
+    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}),
+      ...(eyeWidth ? { eyeWidth: { page: eyeWidth.page, shown: eyeWidth.shown } } : {}) };
     if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
     this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
     this.hub.send('rendering-baseline', { projectId, startedMs, baseline });

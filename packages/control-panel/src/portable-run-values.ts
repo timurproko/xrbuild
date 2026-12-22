@@ -68,7 +68,7 @@ const debug = required('layoutIds', (value, field) => {
   const ids = plainList(value, field, MAX_LAYOUTS);
   return ids.every(id => typeof id === 'string' && LAYOUT.test(id) && id !== 'none') ? [...new Set(ids as string[])].sort() : refuse(field);
 });
-const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), quality: rendering('quality'), preset: when(isQualityPreset) });
+const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), eyeWidth: rendering('eyeWidth'), quality: rendering('quality'), preset: when(isQualityPreset) });
 const governorTuning = Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, when(value => isGovernorTuning(setting, value))]));
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
 const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {

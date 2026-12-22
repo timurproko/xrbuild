@@ -108,6 +108,8 @@ export interface ViewMessage extends Header {
   /** per-eye view size in CSS px */
   width: number;
   height: number;
+  /** One eye's width the display's window shows, in page pixels; absent from hosts that do not say. Below `width` the host squeezes each eye. */
+  shownWidth?: number;
 }
 
 /** The station runtime and the parameters it configured the app with (sent at start and after every configure). */
@@ -204,7 +206,8 @@ export function decodeMessage(buffer: ArrayBuffer): HostMessage | null {
   }
   if (h.type === MSG_VIEW) {
     if (buffer.byteLength < p + 6) return null;
-    return { ...h, stereo: v.getUint8(p) === 1, switchable: v.getUint8(p + 1) === 1, width: v.getUint16(p + 2, true), height: v.getUint16(p + 4, true) };
+    return { ...h, stereo: v.getUint8(p) === 1, switchable: v.getUint8(p + 1) === 1, width: v.getUint16(p + 2, true), height: v.getUint16(p + 4, true),
+      ...(buffer.byteLength >= p + 8 && v.getUint16(p + 6, true) > 0 ? { shownWidth: v.getUint16(p + 6, true) } : {}) };
   }
   if (h.type === MSG_PROJECTION) {
     if (buffer.byteLength < p + 1 || v.getUint8(p) > 1) return null;

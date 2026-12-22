@@ -9,6 +9,7 @@
 // Clients must connect to ws://127.0.0.1:<port>/?token=<token>.
 #include <winsock2.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -33,7 +34,8 @@ enum MessageType : uint8_t {
   kEyes = 1,      // f32 left[3], f32 right[3], u8 stale, u8 pad[3]
   kHands = 2,     // see encodeHands
   kStatus = 3,    // see encodeStatus
-  kView = 4,      // u8 stereo (1: page is side by side, 2 x width), u8 switchable (a session runs), u16 eyeW, u16 eyeH
+  kView = 4,      // u8 stereo (1: page is side by side, 2 x width), u8 switchable (a session runs), u16 eyeW, u16 eyeH,
+                  // u16 shownEyeW (see shownEyeWidth; older hosts end the message after eyeH)
   kPlatform = 5,  // v2: utf8 JSON {"name": "<platform provider or empty>", "params": {...}}: the station's
                   // configure parameters, sent at start and after every configure
   kProjection = 6, // u8 orthographic: managed app camera projection, retained for later page connections
@@ -60,6 +62,15 @@ enum MessageType : uint8_t {
                         // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };
 constexpr uint8_t kVersion = 2;
+
+// One eye's width as the window shows it, in page pixels. The presenter stretches the whole page over the window's client
+// area (half of it for a mono view on a display that shows the left half), so a page eye wider than its share is squeezed.
+// Never wider than the page's eye: a window larger than the page enlarges it instead. The page draws only this width
+// when the app asks for Eye width Panel.
+inline int shownEyeWidth(int clientW, int eyeW, bool stereo, bool leftHalfMono) {
+  const int share = stereo ? clientW / 2 : leftHalfMono ? clientW / 2 : clientW;
+  return share < 1 ? eyeW : (std::min)(share, eyeW);
+}
 constexpr size_t kPageBatchBytes = 16 * 1024 * 1024;  // independent of the 2 MiB mesh-packet cap
 constexpr int kDebugStreams = 8;
 

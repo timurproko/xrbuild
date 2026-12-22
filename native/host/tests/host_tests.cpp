@@ -152,6 +152,12 @@ static void testWebSocket() {
 static void testChannelV2() {
   EXPECT(channel::kVersion == 2);
   EXPECT(channel::kProjection == 6 && channel::kSetProjection == 103);
+  // A 3D display: 3840-pixel eyes, a 3840-pixel window, each eye shown at 1920. A window as wide as one eye, or wider,
+  // squeezes nothing; a mono view that shows the left half of the window is squeezed like one eye of a pair.
+  EXPECT(channel::shownEyeWidth(3840, 3840, true, false) == 1920);
+  EXPECT(channel::shownEyeWidth(3840, 1920, true, false) == 1920 && channel::shownEyeWidth(7680, 1920, true, false) == 1920);
+  EXPECT(channel::shownEyeWidth(1920, 1920, false, false) == 1920 && channel::shownEyeWidth(1920, 1920, false, true) == 960);
+  EXPECT(channel::shownEyeWidth(0, 1920, true, false) == 1920);
   XrbHand hand{};
   hand.id = 7;
   XrbHandFrame f{};

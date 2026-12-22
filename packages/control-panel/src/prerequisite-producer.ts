@@ -256,7 +256,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // tests out of host_tests.cpp. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build
 // recipe and admission checks are unchanged. Removing the two new test files and restoring these four inputs and host_tests.cpp
 // reproduces the producer fingerprint 0b433c6d67f410f46524fcbbefda97d29490d377b78d4ff86a1b99847e4010cd of the FPS widget review above.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'be0756719f2dd7feb5138c243607faf191e2c02109961a8d7338c663f84e0fd9';
+// Reviewed for Eye width: host_channel.h adds shownEyeWidth(), the width one eye is shown at inside the window, and kView
+// carries it as a fourth u16; main.cpp reports it as eye.shownWidth in the page's host info and in every kView; host_tests.cpp
+// pins the rule. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe
+// and admission checks are unchanged. Restoring these three inputs alone reproduces the previous producer fingerprint
+// be0756719f2dd7feb5138c243607faf191e2c02109961a8d7338c663f84e0fd9.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'a81517899715492af4510572ffe784ca1180df720320ade22d847a5faef6df9e';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

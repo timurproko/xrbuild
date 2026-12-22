@@ -120,8 +120,8 @@ export function projectionMessage(orthographic: boolean, seq = 1): ArrayBuffer {
 }
 
 /** Fake WebSocket + host for channel tests. */
-export function viewMessage(stereo: boolean, switchable = true, width = 1920, height = 1080, seq = 1): ArrayBuffer {
-  const b = new ArrayBuffer(HEADER_BYTES + 6);
+export function viewMessage(stereo: boolean, switchable = true, width = 1920, height = 1080, seq = 1, shownWidth?: number): ArrayBuffer {
+  const b = new ArrayBuffer(HEADER_BYTES + (shownWidth === undefined ? 6 : 8));
   const v = new DataView(b);
   v.setUint8(0, MSG_VIEW);
   v.setUint8(1, 1);
@@ -131,6 +131,7 @@ export function viewMessage(stereo: boolean, switchable = true, width = 1920, he
   v.setUint8(HEADER_BYTES + 1, switchable ? 1 : 0);
   v.setUint16(HEADER_BYTES + 2, width, true);
   v.setUint16(HEADER_BYTES + 4, height, true);
+  if (shownWidth !== undefined) v.setUint16(HEADER_BYTES + 6, shownWidth, true);
   return b;
 }
 
