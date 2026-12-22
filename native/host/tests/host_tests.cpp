@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include <cmath>
+#include <functional>
 #include <cstdlib>
 #include <mutex>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "app_icon.h"
 #include "debug_topics.h"
 #include "frame_governor.h"
+#include "frame_pacer.h"
 #include "json_util.h"
 #include "app_scheme.h"
 #include "args.h"
@@ -79,7 +81,7 @@ static void testArgs() {
 struct GovernorRun {
   framegov::Governor governor;
   double now = 0, pageCapacity = 60;
-  bool pageSeen = true, running = true;
+  bool pageSeen = true, running = true, hold = false;
   std::map<uint32_t, double> next;
   std::vector<std::pair<double, framegov::Change>> changes;
   // plant(source, cap, now) gives that input's {rate, inference ms} under the current page rate; rate 0: no results.
@@ -100,7 +102,7 @@ struct GovernorRun {
         }
       }
       framegov::Change c;
-      if (governor.tick(now, &c)) changes.push_back({now, c});
+      if (governor.tick(now, &c, hold)) changes.push_back({now, c});
     }
   }
   template <class Plant> void run(double seconds, Plant plant) {
@@ -352,6 +354,219 @@ static void testFrameGovernorSwitch() {
       R"({"frameGovernorMinFps":25,"plugins":{"desktop":{"frameGovernorMinFps":50,"frameGovernorTargetHz":55}}})")) == (Tuning{50, 55}));
   EXPECT(hostcfg::frameGovernorTuning(nlohmann::json{{"frameGovernorMinFps", "45"}, {"frameGovernorTargetHz", 44.6}}) == (Tuning{30, 45}));
   EXPECT(hostcfg::frameGovernorTuning(nlohmann::json{{"frameGovernorMinFps", 1e30}, {"frameGovernorTargetHz", -5}}) == (Tuning{60, 20}));
+}
+
+// ---- host-driven page frames. Source: Sync render with tracking starts one page frame per tracking pass once tracking is
+// starved, and otherwise the frames come at the render limit's rate (60 Hz), with no tracker too. The run steps a 1 ms
+// clock and looks for a due frame every wakeMs. The tracker model gives the time between pass ends for each mode, so a test can state
+// what following does to tracking: the measured heavy 4K case is 41 Hz beside a 10.5 ms frame with passes of 19 ms.
+struct PacerRun {
+  framepace::Pacer pacer;
+  framepace::Limits limits{60, 30, 45};
+  bool tracked = true;
+  double passMs = 19;
+  std::function<double(bool following)> period = [](bool) { return 0.0; };  // 0: no tracker
+  std::vector<double> frames, passEnds;
+  double followingFrom = -1, followingUntil = -1, wakeMs = 1;
+  std::vector<double> followingStarts;
+  void run(double from, double to) {
+    double nextPass = period(false) > 0 ? from + 5 : 1e18;
+    bool wasFollowing = pacer.following();
+    for (double now = from; now < to; now += 1) {
+      if (now >= nextPass) {
+        pacer.passEnded(now, passMs);
+        passEnds.push_back(now);
+        nextPass = now + period(pacer.following());
+      }
+      if (std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now);
+      if (pacer.following() && followingFrom < 0) followingFrom = now;
+      if (pacer.following() != wasFollowing) {
+        wasFollowing = pacer.following();
+        if (wasFollowing) followingStarts.push_back(now);
+      }
+      if (!pacer.following() && followingFrom >= 0 && followingUntil < 0) followingUntil = now;
+    }
+  }
+  int framesIn(double from, double to) const {
+    return int(std::count_if(frames.begin(), frames.end(), [&](double t) { return t >= from && t < to; }));
+  }
+};
+
+static void testFramePacer() {
+  {  // Tracking starved at 33 Hz beside the page: after a second of it, frames start at each pass end, and tracking rises.
+    PacerRun r;
+    r.period = [](bool following) { return following ? 19.2 : 30.0; };
+    r.run(0, 6000);
+    EXPECT(r.followingFrom >= 1000 && r.followingFrom < 2500);
+    EXPECT(r.followingUntil < 0);
+    EXPECT(r.framesIn(0, 1000) >= 59 && r.framesIn(0, 1000) <= 61);  // the clock before it
+    EXPECT(r.framesIn(4000, 5000) >= 50 && r.framesIn(4000, 5000) <= 53);  // one per pass, the page follows tracking
+    int atPassEnd = 0, total = 0;
+    for (double f : r.frames) {
+      if (f < 4000) continue;
+      ++total;
+      atPassEnd += std::any_of(r.passEnds.begin(), r.passEnds.end(), [&](double t) { return std::abs(t - f) < 1.01; });
+    }
+    EXPECT(total >= 90 && atPassEnd == total);
+  }
+  {  // The same starved tracker, but following does not help: back to the clock after the trial, and it waits before retrying.
+    PacerRun r;
+    r.period = [](bool) { return 30.0; };
+    r.run(0, 20000);
+    EXPECT(r.followingFrom >= 1000);
+    EXPECT(r.followingUntil >= r.followingFrom + 3000 && r.followingUntil < r.followingFrom + 3500);
+    EXPECT(r.framesIn(r.followingUntil + 100, r.followingUntil + 1100) >= 59);
+    // The first retry waits the 6 s backoff, though the tracker is starved again at once.
+    EXPECT(r.followingStarts.size() >= 2 && r.followingStarts[1] >= r.followingUntil + 6000);
+  }
+  {  // Tracking already green (60 Hz, passes of 6 ms): the timer's rate is kept, no frame waits for a pass.
+    PacerRun r;
+    r.passMs = 6;
+    r.period = [](bool) { return 1000.0 / 60; };
+    r.run(0, 5000);
+    EXPECT(r.followingFrom < 0);
+    EXPECT(r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 61);
+  }
+  {  // A heavy scene that still fits (60 Hz, passes of 12 ms, busy most of the time): tracking is green, so no following.
+    PacerRun r;
+    r.passMs = 12;
+    r.period = [](bool) { return 1000.0 / 60; };
+    r.run(0, 5000);
+    EXPECT(r.followingFrom < 0 && r.framesIn(2000, 3000) >= 59 && r.framesIn(2000, 3000) <= 61);
+  }
+  {  // A slow tracker that is not busy (a 33 Hz camera): the GPU is not the cause, frames stay on the clock.
+    PacerRun r;
+    r.passMs = 5;
+    r.period = [](bool) { return 30.0; };
+    r.run(0, 5000);
+    EXPECT(r.followingFrom < 0);
+    EXPECT(r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 61);
+  }
+  {  // No tracker: frames on the clock at 60 Hz, and at the render limit when it is lower.
+    PacerRun r;
+    r.run(0, 3000);
+    EXPECT(r.followingFrom < 0 && r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 61);
+    PacerRun capped;
+    capped.limits = {30, 20, 45};
+    capped.run(0, 3000);
+    EXPECT(capped.framesIn(1000, 2000) >= 29 && capped.framesIn(1000, 2000) <= 31);
+  }
+  {  // The loop looks only every 8 ms, as when it sleeps through a coarse timer: the rate stays near the limit.
+    PacerRun r;
+    r.wakeMs = 8;
+    r.run(0, 3000);
+    EXPECT(r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 63);
+  }
+  {  // The switch is off: a starved tracker's passes are ignored and frames stay on the clock.
+    PacerRun r;
+    r.tracked = false;
+    r.period = [](bool) { return 30.0; };
+    r.run(0, 5000);
+    EXPECT(r.followingFrom < 0 && r.framesIn(3000, 4000) >= 59 && r.framesIn(3000, 4000) <= 61);
+  }
+  {  // The render limit holds while following: passes at 200 Hz start no more frames than the limit.
+    PacerRun r;
+    r.limits = {30, 20, 45};
+    r.period = [](bool following) { return following ? 5.0 : 30.0; };
+    r.run(0, 4000);
+    EXPECT(r.followingFrom >= 0 && r.framesIn(3000, 4000) >= 29 && r.framesIn(3000, 4000) <= 31);
+  }
+  {  // The render target holds while following: when passes slow down, no gap between frames exceeds 1/target seconds.
+    PacerRun r;
+    r.period = [](bool following) { return following ? 100.0 : 30.0; };
+    r.run(0, 4500);
+    EXPECT(r.followingFrom >= 0);
+    double widest = 0;
+    for (size_t k = 1; k < r.frames.size(); ++k)
+      if (r.frames[k - 1] > r.followingFrom + 500 && r.frames[k] < r.followingFrom + 2500) widest = (std::max)(widest, r.frames[k] - r.frames[k - 1]);
+    EXPECT(widest > 0 && widest <= 1000.0 / 30 + 1);
+  }
+  {  // The tracker stops while frames follow it: a quarter second later they follow the clock again.
+    PacerRun r;
+    r.period = [](bool following) { return following ? 19.2 : 30.0; };
+    r.run(0, 2600);
+    EXPECT(r.pacer.following());
+    r.period = [](bool) { return 0.0; };
+    r.run(2600, 3000);
+    EXPECT(!r.pacer.following());  // the trial is not over yet, so this is the idle fallback
+    r.run(3000, 5000);
+    EXPECT(r.framesIn(4000, 5000) >= 59 && r.framesIn(4000, 5000) <= 61);
+  }
+  {  // Tracking at the camera's full rate for five seconds while following: the clock is tried again.
+    PacerRun r;
+    r.period = [](bool following) { return following ? 1000.0 / 60 : 30.0; };
+    r.run(0, 20000);
+    EXPECT(r.followingUntil > 0 && r.followingUntil < 10000);
+  }
+  {  // The log line's rates: 50 passes of 19 ms in one second, and the frames that the clock started meanwhile.
+    PacerRun r;
+    r.period = [](bool) { return 20.0; };
+    r.run(0, 1000);
+    framepace::Report report;
+    EXPECT(!r.pacer.report(0, 1000, &report));  // the first call only opens the window
+    EXPECT(r.pacer.report(1000, 500, &report));
+    EXPECT(report.passes == 50 && std::abs(report.passMs - 19) < 0.01 && report.frames >= 59);
+  }
+}
+
+// Two trackers, source: the pacer judges each input as the governor does. A 30 Hz tracker that is busy is starved
+// beside a healthy 60 Hz one, and two starved 30 Hz trackers are not one 60 Hz tracker.
+static void testFramePacerInputs() {
+  const auto drive = [](framepace::Pacer& pacer, double periodA, double msA, double periodB, double msB, double to,
+                        std::vector<double>* frames, std::vector<double>* endsA, std::vector<double>* endsB) {
+    double nextA = 5, nextB = 7;
+    for (double now = 0; now < to; now += 1) {
+      if (now >= nextA) { pacer.passEnded(now, msA, 0); endsA->push_back(now); nextA = now + periodA; }
+      if (now >= nextB) { pacer.passEnded(now, msB, 1); endsB->push_back(now); nextB = now + periodB; }
+      if (pacer.due(now, true, {60, 30, 45})) frames->push_back(now);
+    }
+  };
+  const auto nearEnd = [](const std::vector<double>& ends, double t) {
+    return std::any_of(ends.begin(), ends.end(), [&](double e) { return std::abs(e - t) < 1.01; });
+  };
+  {  // Busy 30 Hz input beside a healthy 60 Hz one: it is the busy input's passes that start frames.
+    framepace::Pacer pacer;
+    std::vector<double> frames, endsA, endsB;
+    drive(pacer, 30.0, 19, 1000.0 / 60, 4, 5000, &frames, &endsA, &endsB);
+    EXPECT(pacer.following());
+    int total = 0, atBusy = 0;
+    for (double f : frames) {
+      if (f < 3000) continue;
+      ++total;
+      atBusy += nearEnd(endsA, f);
+    }
+    EXPECT(total >= 50 && atBusy == total);
+  }
+  {  // Two busy 30 Hz inputs: together 60 Hz, but each is starved on its own, so frames follow.
+    framepace::Pacer pacer;
+    std::vector<double> frames, endsA, endsB;
+    drive(pacer, 30.0, 19, 30.0, 19, 3000, &frames, &endsA, &endsB);
+    EXPECT(pacer.following());
+  }
+  {  // The input being followed stops while the other keeps running: back to the clock.
+    framepace::Pacer pacer;
+    double nextA = 5, nextB = 7;
+    for (double now = 0; now < 6000; now += 1) {
+      if (now >= nextA && now < 3000) { pacer.passEnded(now, 19, 0); nextA = now + 30; }
+      if (now >= nextB) { pacer.passEnded(now, 4, 1); nextB = now + 1000.0 / 60; }
+      pacer.due(now, true, {60, 30, 45});
+      if (now == 2900) EXPECT(pacer.following());
+    }
+    EXPECT(!pacer.following());
+  }
+}
+
+// The governor holds new cuts while the pacer tries to follow a tracker, since following may make tracking green with
+// the page at full rate. Source: the Sync render with tracking change's requirement that the governor holds meanwhile.
+static void testGovernorHold() {
+  const auto overloaded = [](int cap, double) { return cap == 60 ? std::pair<double, double>{27, 30} : std::pair<double, double>{36, 25}; };
+  GovernorRun held;
+  held.hold = true;
+  held.run(10, overloaded);
+  EXPECT(held.changes.empty() && held.governor.fps() == 60);
+  held.hold = false;
+  held.run(10, overloaded);
+  EXPECT(!held.changes.empty() && held.governor.fps() < 60);
 }
 
 static void testFaviconPixels() {
@@ -1480,6 +1695,9 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "frame-governor") {
     testFrameGovernor();
     testFrameGovernorSwitch();
+    testFramePacer();
+    testFramePacerInputs();
+    testGovernorHold();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
@@ -1516,6 +1734,9 @@ int main(int argc, char** argv) {
   testArgs();
   testFrameGovernor();
   testFrameGovernorSwitch();
+  testFramePacer();
+  testFramePacerInputs();
+  testGovernorHold();
   testFaviconPixels();
   testResolveAppPath();
   std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "all host tests passed", g_failures);

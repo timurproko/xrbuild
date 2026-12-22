@@ -133,6 +133,8 @@ Presenter::~Presenter() {
   closeWindow();
 }
 void Presenter::closeWindow() {
+  if (frameWaitable_) CloseHandle(frameWaitable_);
+  frameWaitable_ = nullptr;
   const auto window = hwnd_;
   hwnd_ = nullptr;
   if (window) DestroyWindow(window);
@@ -248,7 +250,17 @@ void Presenter::createDevice(int pageW, int pageH) {
   sd.BufferCount = 3;  // 2 buffers turned single late frames into 33 ms stalls on a 3D display
   sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
   sd.Scaling = DXGI_SCALING_STRETCH;
-  check(factory->CreateSwapChainForHwnd(dev_.Get(), hwnd_, &sd, nullptr, nullptr, &swap_), "swapchain");
+  // A waitable chain lets the main loop sleep until the display takes a frame or a tracker pass ends; Present(1) alone
+  // would block it for a whole vsync. Without the flag the loop falls back to blocking in Present.
+  sd.Flags = swapFlags_ = waitable ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0;
+  if (FAILED(factory->CreateSwapChainForHwnd(dev_.Get(), hwnd_, &sd, nullptr, nullptr, &swap_))) {
+    sd.Flags = swapFlags_ = 0;
+    check(factory->CreateSwapChainForHwnd(dev_.Get(), hwnd_, &sd, nullptr, nullptr, &swap_), "swapchain");
+  }
+  if (swapFlags_) {
+    ComPtr<IDXGISwapChain2> swap2;
+    if (SUCCEEDED(swap_.As(&swap2)) && SUCCEEDED(swap2->SetMaximumFrameLatency(1))) frameWaitable_ = swap2->GetFrameLatencyWaitableObject();
+  }
   factory->MakeWindowAssociation(hwnd_, DXGI_MWA_NO_ALT_ENTER);
   // Latency: let the GPU queue at most one frame ahead of the display.
   if (ComPtr<IDXGIDevice1> d1; SUCCEEDED(dev_.As(&d1))) d1->SetMaximumFrameLatency(1);
@@ -365,7 +377,7 @@ void Presenter::resizeBackBuffer() {
   ctx_->OMSetRenderTargets(0, nullptr, nullptr);
   backRtv_.Reset();
   if (timing_) timing_->presents.disjoint();
-  check(swap_->ResizeBuffers(0, clientW_, clientH_, DXGI_FORMAT_UNKNOWN, 0), "resize swapchain");
+  check(swap_->ResizeBuffers(0, clientW_, clientH_, DXGI_FORMAT_UNKNOWN, swapFlags_), "resize swapchain");
   Microsoft::WRL::ComPtr<ID3D11Texture2D> back;
   check(swap_->GetBuffer(0, IID_PPV_ARGS(&back)), "resized back buffer");
   check(dev_->CreateRenderTargetView(back.Get(), nullptr, &backRtv_), "resized back buffer RTV");

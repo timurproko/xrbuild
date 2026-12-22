@@ -15,6 +15,7 @@
 // D3D11 texture -> Presenter copies it and draws it on the display's monitor -> on a 3D display its
 // runtime turns that window into the 3D image.
 #include <windows.h>
+#include <mmsystem.h>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -32,6 +33,7 @@
 #include "args.h"
 #include "debug_topics.h"
 #include "frame_governor.h"
+#include "frame_pacer.h"
 #include "machine_counters_win.h"
 #include "machine_topics.h"
 #include "debug_shortcut.h"
@@ -181,6 +183,13 @@ int main() {
   std::unique_ptr<handtimeline::Trace> timeline;
   // Before the providers: their timing callbacks run until the providers are destroyed, on every exit path.
   framegov::Governor governor;
+  // Host-driven page frames (Sync render with tracking): tracker threads report pass ends here and wake the main loop.
+  framepace::Pacer pacer;
+  struct WakeEvent {
+    HANDLE handle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    ~WakeEvent() { CloseHandle(handle); }
+  } trackerWake;
+  std::atomic<bool> externalFrames{false};
   HandRecorder recorder;
   PackagedMesh packagedMesh;
   std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
@@ -421,6 +430,9 @@ int main() {
     if (args.eyeW > 0) eyeW = args.eyeW, eyeH = args.eyeH;
     int pageW = stereo ? eyeW * 2 : eyeW;
     const int pageH = eyeH;
+    // Host-driven frames need a waitable swap chain, so the choice is made before the device. Without a hand input there
+    // is no tracker to follow, and an icon render is not shown: those keep the browser's timer and a blocking Present.
+    presenter.waitable = governor.enabled() && !sel.inputs.empty() && !iconRender;
     presenter.createDevice(pageW, pageH);
 
     // ---- page
@@ -575,6 +587,13 @@ int main() {
     CefWindowInfo wi;
     wi.SetAsWindowless(presenter.hwnd());
     wi.shared_texture_enabled = gpu;
+    // CEF fixes this at browser creation, so the switch only turns pacing on when it is on at launch; switched off
+    // later, the host still starts the frames, on its 60 Hz clock. Without a waitable swap chain the loop cannot wake on a tracker.
+    externalFrames = governor.enabled() && presenter.frameWaitable();
+    wi.external_begin_frame_enabled = externalFrames;
+    // The loop sleeps for the time left to the next frame, a few milliseconds at most; the default 15.6 ms timer would turn that into skipped frames.
+    if (externalFrames) timeBeginPeriod(1);
+    LOGI("[host] page frames %s", externalFrames ? "driven by the host: one per tracking pass while tracking is starved, else on a 60 Hz clock" : "driven by the browser's own 60 Hz timer");
     CefBrowserSettings bs;
     bs.windowless_frame_rate = 60;
     bs.background_color = background;
@@ -894,8 +913,14 @@ int main() {
       // A provider checks callback availability at startup, even if timing is enabled later.
       source->handTimingActive = [&] { return governor.enabled() || (timeline && timeline->active()); };
       source->handTiming = [&, sourceId](const XrbHandTimingV1& event) {
-        if (governor.enabled() && event.kind == XRB_HAND_TIMING_INFERENCE && event.end_ms >= event.time_ms)
-          governor.inference(sourceId, channel::hostTimeMs(), event.end_ms - event.time_ms);
+        if (governor.enabled() && event.kind == XRB_HAND_TIMING_INFERENCE && event.end_ms >= event.time_ms) {
+          const double now = channel::hostTimeMs();
+          governor.inference(sourceId, now, event.end_ms - event.time_ms);
+          if (externalFrames) {
+            pacer.passEnded(now, event.end_ms - event.time_ms, sourceId);
+            if (pacer.following()) SetEvent(trackerWake.handle);
+          }
+        }
         if (timeline && timeline->active()) handtimeline::providerTiming(timeline->buffer(), sourceId, event);
       };
       source->inputStatus = [&, i, name, sourceId](int state, float hz, const std::string& text) {
@@ -957,6 +982,8 @@ int main() {
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
     std::string governorCommands;
     bool firstFrameLogged = false;
+    ULONGLONG lastPresentMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
+    long long paintedBefore = 0;
     const ULONGLONG startMs = GetTickCount64();
     ULONGLONG nextStatusMs = startMs + 1000;
     ULONGLONG nextSessionMs = startMs;  // core.session: once a second while a client watches it
@@ -970,6 +997,19 @@ int main() {
       if (!args.capture.empty() && GetTickCount64() - startMs > args.captureAfter * 1000) {
         LOGI("[host] capture %s: %s", narrow(args.capture).c_str(), presenter.savePagePng(args.capture) ? "saved" : "FAILED");
         const_cast<HostArgs&>(args).capture.clear();
+      }
+      // One pass per display frame slot, as Present(1) paced it before. With host-driven frames the loop also wakes for a
+      // tracker pass end, starts the page frame it owes and goes back to waiting; only a frame slot presents.
+      bool slot = true;
+      const framepace::Limits paceLimits{governor.enabled() ? governor.fps() : bs.windowless_frame_rate,
+                                         governor.enabled() ? governor.tuning().floorFps : 30,
+                                         governor.tuning().targetHz};
+      if (HANDLE waitable = presenter.frameWaitable()) {
+        const HANDLE handles[2] = {waitable, trackerWake.handle};
+        const double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
+        const DWORD woke = MsgWaitForMultipleObjects(externalFrames ? 2 : 1, handles, FALSE, DWORD(std::ceil(sleepMs)), QS_ALLINPUT);
+        // A window the display never takes frames from (hidden or minimized) must still keep presenting and polling.
+        slot = woke == WAIT_OBJECT_0 || (woke == WAIT_TIMEOUT && GetTickCount64() - lastPresentMs > 100);
       }
       presenter.pumpMessages();
       CefDoMessageLoopWork();
@@ -1060,82 +1100,104 @@ int main() {
           }
         }
         framegov::Change change;
-        const bool moved = governor.enabled() && governor.tick(channel::hostTimeMs(), &change);
+        const bool moved = governor.enabled() && governor.tick(channel::hostTimeMs(), &change, externalFrames && pacer.tryingToFollow());
         if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = bs.windowless_frame_rate;
         const int target = governor.enabled() ? governor.fps() : bs.windowless_frame_rate;
         if (target != appliedFps) {
-          client->browser()->GetHost()->SetWindowlessFrameRate(target);
+          // Host-driven frames ignore the browser's timer; the pacer reads the same cap from the governor.
+          if (!externalFrames) client->browser()->GetHost()->SetWindowlessFrameRate(target);
           appliedFps = target;
         }
         if (moved) LOGI("[host] frame governor: page %s", change.text.c_str());
       }
-      display.api->poll_eyes(display.self, &eyes);
-      {
-        // Eye poses go out every displayed frame. A stereo display in its 2D view sends a fixed, stale pose.
-        struct {
-          float left[3], right[3];
-          uint8_t stale, pad[3];
-        } msg{};
-        const bool live = stereo || !dinfo.can_stereo;
-        memcpy(msg.left, live ? eyes.left : nominalEyes.left, sizeof(msg.left));
-        memcpy(msg.right, live ? eyes.right : nominalEyes.right, sizeof(msg.right));
-        msg.stale = live ? (uint8_t)(eyes.stale ? 1 : 0) : 1;
-        chan.publish(channel::kEyes, &msg, sizeof(msg));
+      if (externalFrames && client->browser()) {
+        const double now = channel::hostTimeMs();
+        if (pacer.due(now, governor.enabled(), paceLimits)) client->browser()->GetHost()->SendExternalBeginFrame();
+        framepace::Report report;
+        if (pacer.report(now, 5000, &report) && (report.frames || report.passes))
+          LOGI("[host] pacing (%s): page %.1f fps, tracking %.1f Hz, pass %.1f ms", report.following ? "one frame per tracking pass" : "clock", report.pageFps, report.trackingHz, report.passMs);
       }
-      if (frame % 600 == 300 && lastPageFrameMs > 0) {
-        double fps;
+      if (slot) {
+        display.api->poll_eyes(display.self, &eyes);
         {
-          std::lock_guard<std::mutex> g(pageMutex);
-          fps = pageReport.fps;
+          // Eye poses go out every displayed frame. A stereo display in its 2D view sends a fixed, stale pose.
+          struct {
+            float left[3], right[3];
+            uint8_t stale, pad[3];
+          } msg{};
+          const bool live = stereo || !dinfo.can_stereo;
+          memcpy(msg.left, live ? eyes.left : nominalEyes.left, sizeof(msg.left));
+          memcpy(msg.right, live ? eyes.right : nominalEyes.right, sizeof(msg.right));
+          msg.stale = live ? (uint8_t)(eyes.stale ? 1 : 0) : 1;
+          chan.publish(channel::kEyes, &msg, sizeof(msg));
         }
-        LOGI("[host] page %.1f fps, hands %.0f Hz, %d channel client(s)", fps, handsHz.load(), chan.clientCount());
+        if (slot && GetTickCount64() >= nextPaintLogMs) {
+          // What reached the screen, counted on the host's side: a page that sends no performance report still shows here.
+          const long long painted = presenter.sharedFrames() + presenter.softwareFrames();
+          const ULONGLONG at = GetTickCount64();
+          if (paintLogAtMs && painted > paintedBefore)
+            LOGI("[host] page painted %.1f fps, tracking %.0f Hz", double(painted - paintedBefore) * 1000.0 / double(at - paintLogAtMs), handsHz.load());
+          paintedBefore = painted;
+          paintLogAtMs = at;
+          nextPaintLogMs = at + 5000;
+        }
+        if (slot && GetTickCount64() >= nextPageLogMs && lastPageFrameMs > 0) {
+          nextPageLogMs = GetTickCount64() + 10000;
+          double fps;
+          {
+            std::lock_guard<std::mutex> g(pageMutex);
+            fps = pageReport.fps;
+          }
+          LOGI("[host] page %.1f fps, hands %.0f Hz, %d channel client(s)", fps, handsHz.load(), chan.clientCount());
+        }
+        const ULONGLONG nowMs = GetTickCount64();
+        const bool statusDue = statusOut && nowMs >= nextStatusMs;
+        const bool sessionDue = nowMs >= nextSessionMs && chan.debugWatched("core.session");
+        if (statusDue || sessionDue) {
+          static const char* kStates[] = {"starting", "running", "needs-setup", "device-missing", "failed"};
+          HostStatus st;
+          st.uptimeS = (GetTickCount64() - startMs) / 1000.0;
+          st.session = switchable;
+          st.stereo = stereo;
+          st.pageSeen = lastPageFrameMs > 0;
+          {
+            std::lock_guard<std::mutex> g(pageMutex);
+            st.page = pageReport;
+          }
+          st.pageAgeMs = st.pageSeen ? channel::hostTimeMs() - lastPageFrameMs : 0;
+          const int hs = handState;
+          const bool handsOn = !sel.inputs.empty();
+          st.handState = hs < 0 ? (handsOn ? "starting" : "off") : hs < 5 ? kStates[hs] : "failed";
+          st.handsHz = handsOn ? handsHz.load() : 0;
+          st.handCount = handCount;
+          st.clients = chan.clientCount();
+          st.pageFpsCap = appliedFps;
+          st.governor = governor.enabled() ? governor.describe() : "off";
+          if (governorPipe && client->browser()) {
+            st.frameGovernor = governor.enabled();
+            st.frameGovernorMinFps = governor.tuning().floorFps;
+            st.frameGovernorTargetHz = governor.tuning().targetHz;
+            st.frameGovernorStepFps = governor.tuning().stepFps;
+          }
+          if (statusDue) {
+            nextStatusMs += 1000;
+            printf("@status %s\n", statusJson(st).c_str());
+            fflush(stdout);
+          }
+          if (sessionDue) {
+            nextSessionMs = nowMs + 1000;
+            chan.publishDebug(debugtopics::sessionData(st, channel::hostTimeMs()));
+          }
+        }
+        if (presenter.hasFrame() && !firstFrameLogged) {
+          firstFrameLogged = true;
+          LOGI("[host] first page frame (%s)", presenter.sharedFrames() ? "GPU shared texture" : "software");
+        }
+        if (viewSwitching) presenter.presentBlack();
+        else presenter.present();
+        lastPresentMs = GetTickCount64();
+        frame++;
       }
-      const ULONGLONG nowMs = GetTickCount64();
-      const bool statusDue = statusOut && nowMs >= nextStatusMs;
-      const bool sessionDue = nowMs >= nextSessionMs && chan.debugWatched("core.session");
-      if (statusDue || sessionDue) {
-        static const char* kStates[] = {"starting", "running", "needs-setup", "device-missing", "failed"};
-        HostStatus st;
-        st.uptimeS = (GetTickCount64() - startMs) / 1000.0;
-        st.session = switchable;
-        st.stereo = stereo;
-        st.pageSeen = lastPageFrameMs > 0;
-        {
-          std::lock_guard<std::mutex> g(pageMutex);
-          st.page = pageReport;
-        }
-        st.pageAgeMs = st.pageSeen ? channel::hostTimeMs() - lastPageFrameMs : 0;
-        const int hs = handState;
-        const bool handsOn = !sel.inputs.empty();
-        st.handState = hs < 0 ? (handsOn ? "starting" : "off") : hs < 5 ? kStates[hs] : "failed";
-        st.handsHz = handsOn ? handsHz.load() : 0;
-        st.handCount = handCount;
-        st.clients = chan.clientCount();
-        st.pageFpsCap = appliedFps;
-        st.governor = governor.enabled() ? governor.describe() : "off";
-        if (governorPipe && client->browser()) {
-          st.frameGovernor = governor.enabled();
-          st.frameGovernorMinFps = governor.tuning().floorFps;
-          st.frameGovernorTargetHz = governor.tuning().targetHz;
-          st.frameGovernorStepFps = governor.tuning().stepFps;
-        }
-        if (statusDue) {
-          nextStatusMs += 1000;
-          printf("@status %s\n", statusJson(st).c_str());
-          fflush(stdout);
-        }
-        if (sessionDue) {
-          nextSessionMs = nowMs + 1000;
-          chan.publishDebug(debugtopics::sessionData(st, channel::hostTimeMs()));
-        }
-      }
-      if (presenter.hasFrame() && !firstFrameLogged) {
-        firstFrameLogged = true;
-        LOGI("[host] first page frame (%s)", presenter.sharedFrames() ? "GPU shared texture" : "software");
-      }
-      if (viewSwitching) presenter.presentBlack();
-      else presenter.present();
-      frame++;
     }
 
     LOGI("[host] shutting down after %lld frames", frame);

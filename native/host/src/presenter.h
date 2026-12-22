@@ -62,6 +62,11 @@ class Presenter {
   void copySoftwareFrame(const void* bgra, int w, int h);
   bool hasFrame() const { return frames_ > 0; }
 
+  // Signaled once per frame slot the display can take; null when the swap chain could not be made waitable. Each
+  // signal is one Present: wait on it, then call present(), which then returns at once.
+  HANDLE frameWaitable() const { return frameWaitable_; }
+  // Set before createDevice(): make the swap chain waitable (see frameWaitable()).
+  bool waitable = false;
   void present();  // draws the page texture to the back buffer and presents with vsync
   void presentBlack();
   // Saves the current page texture (both eyes side by side) as a PNG. For diagnostics.
@@ -94,6 +99,8 @@ class Presenter {
   };
   std::unique_ptr<TimelineState> timing_;
   HWND hwnd_ = nullptr;
+  HANDLE frameWaitable_ = nullptr;
+  UINT swapFlags_ = 0;
   RECT windowedRect_{};
   HWND previousForeground_ = nullptr;
   int clientW_ = 0, clientH_ = 0, backW_ = 0, backH_ = 0, pageW_ = 0, pageH_ = 0, texW_ = 0, texH_ = 0;
