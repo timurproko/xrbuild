@@ -237,7 +237,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
+  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. They are the only CI jobs that run `packages/control-panel/test/*.test.ts`, each file once, on ready pull requests whose changes select Node tests or Embedded.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
@@ -829,8 +829,7 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
-When the hosted control-panel shards have no browser configured, shard 4 runs the Hands mesh viewport checks separately
-with preinstalled Chrome and the Release mesh supervisor rather than skipping those checks.
+The hosted control-panel shards run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
 
 ### Test and native-check scratch
 
