@@ -158,7 +158,7 @@ export class StereoRenderer {
   /** The scene size Upscale gives an eye of the given drawing size; null (Upscale Off) or a missing `scenePass` draws each eye directly. */
   upscaledSize: ((eye: { width: number; height: number }) => { width: number; height: number }) | null = null;
   scenePass: EyeScenePass | null = null;
-  /** The runtime's own over-scene objects (hands, cursor) this frame; they draw as layers only on a WebGPURenderer. */
+  /** The runtime's own over-scene objects (hands, cursor) this frame; they draw as layers on a WebGPURenderer, and on a WebGLRenderer while an app layer is active. */
   builtInLayers: (() => readonly { root: THREE.Object3D; order: number }[]) | null = null;
   /** Set by the Runtime once it has loaded three/tsl for a WebGPURenderer: the per-eye node for a plain 2D background (see `loadEyeBackground`). */
   eyeBackground: EyeBackgroundFactory | null = null;

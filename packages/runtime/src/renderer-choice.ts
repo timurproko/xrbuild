@@ -30,8 +30,8 @@ export function resolveRendererKind(option: RendererOption | undefined, search =
   return launchParameters(new URLSearchParams(search)).get('app-renderer') === 'webgpu' ? 'webgpu' : 'webgl';
 }
 
-/** Builds the node for a plain 2D texture background drawn across one eye's viewport; null for any other background. */
-export type EyeBackgroundFactory = (texture: THREE.Texture) => THREE.Texture | null;
+/** Builds the node that samples a texture across the viewport of the eye being drawn; the caller picks which backgrounds get one. */
+export type EyeBackgroundFactory = (texture: THREE.Texture) => unknown;
 
 /**
  * three r188 samples a plain 2D texture `scene.background` across the whole WebGPU canvas, so side by side each eye would show
