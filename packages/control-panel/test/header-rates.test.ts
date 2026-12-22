@@ -15,15 +15,17 @@ const visibleRates = `[...document.querySelectorAll('header .stats-dock .stat')]
 const measure = `(()=>(${visibleRates}).map(c=>{
   const value=c.querySelector('b'),unit=c.querySelector('small'),s=getComputedStyle(c),v=getComputedStyle(value),u=getComputedStyle(unit),r=c.getBoundingClientRect();
   const font=x=>({family:x.fontFamily,size:x.fontSize,weight:x.fontWeight,lineHeight:x.lineHeight,style:x.fontStyle,variant:x.fontVariantNumeric,letterSpacing:x.letterSpacing});
-  return {text:value.textContent,codePoints:[...value.textContent].map(c=>c.codePointAt(0)),tag:value.tagName,unit:unit.textContent,width:r.width,height:r.height,padding:s.padding,gap:s.gap,borderRadius:s.borderRadius,font:font(s),valueFont:font(v),unitFont:font(u)};
+  return {text:value.textContent,codePoints:[...value.textContent].map(c=>c.codePointAt(0)),tag:value.tagName,unit:unit.textContent,valueColor:v.color,unitColor:u.color,width:r.width,height:r.height,padding:s.padding,gap:s.gap,borderRadius:s.borderRadius,font:font(s),valueFont:font(v),unitFont:font(u)};
 }))()`;
 
-test('all header rate formatting uses the Apps en dash, while live numeric precision is preserved', () => {
-  assert.equal(IDLE_RATE, '–');
+test('header rates show -- with no rate and live rates in whole fps', () => {
+  // Intent, as requested: with no rate the header badges read --, like every number the debug widgets do not have.
+  assert.equal(IDLE_RATE, '--');
   for (const value of [null, undefined, NaN, Infinity]) assert.equal(headerRateText(value), IDLE_RATE);
-  assert.equal(headerRateText(59.94), '59.9');
-  assert.equal(headerRateText(89.8, 0), '90');
-  assert.equal(headerRateText(0), '0.0');
+  // Intent, as requested: render and hand rates both read as whole numbers, 60 rather than 60.0.
+  assert.equal(headerRateText(59.94), '60');
+  assert.equal(headerRateText(28.2), '28');
+  assert.equal(headerRateText(0), '0');
 });
 
 test('Apps and Hands idle header widgets have exactly equal computed size, spacing, fonts and placeholder text', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
@@ -44,7 +46,9 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const hands = await evaluate(measure);
       assert.deepEqual(hands, apps, `${theme}: exact computed equality, not approximate styling`);
-      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [['–', [0x2013], 'B', 'fps'], ['–', [0x2013], 'B', 'fps']]);
+      assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [[IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps'], [IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps']]);
+      // Intent, as requested: an idle -- is drawn in the same color as the fps text beside it.
+      assert.deepEqual(hands.map((v: any) => v.valueColor === v.unitColor), [true, true], `${theme}: idle -- in the unit's color`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('header .stats-dock .stat')].map(c=>[c.querySelector('.stat-icon svg')?.getAttribute('viewBox'),getComputedStyle(c.querySelector('.stat-icon')).color===getComputedStyle(c.querySelector('small')).color])`), [['0 0 16 16', true], ['0 0 16 16', true]], 'both badges carry an icon in the unit grey');
       assert.deepEqual(await evaluate(`import('/header-rates.js').then(({mountHeaderRates})=>{const dock=document.querySelector('#hands-stats'),before=[...dock.children];mountHeaderRates(dock);return before.map((c,i)=>c===dock.children[i]);})`), [true, true], 'ordinary updates preserve chip nodes and hover state');
     }

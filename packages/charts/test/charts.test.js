@@ -101,8 +101,9 @@ test('meter shows value against total with its tone', () => {
   assert.equal(m.state().fraction, 0.25);
   assert.match(el.textContent, /Memory/);
   assert.match(el.textContent, /4 GB \/ 16 GB/);
+  // Intent, as requested: a meter with no reading shows --, like every number the debug widgets do not have.
   m.update(null);
-  assert.match(el.textContent, /–/);
+  assert.match(el.textContent, /Memory--/);
 });
 
 test('meter with showTotal false fills against the total and shows the value alone', () => {

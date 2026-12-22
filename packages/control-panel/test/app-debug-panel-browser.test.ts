@@ -506,8 +506,9 @@ test('overlay keeps sparse Camera widgets to one block and widened widgets to tw
 });
 
 // Intent, as requested: switching presets in the app fades the old cards out and the new ones in under the same toolbar, the
-// shortcut fades the whole overlay in and out, and Opacity fades the toolbar like the cards; with reduced motion each is a cut.
-test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+// shortcut fades the whole overlay in and out, and Opacity fades the toolbar like the cards, the Camera image area among
+// them, while the toolbar's dropdowns and number field stay solid; with reduced motion each is a cut.
+test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar but not its dropdowns and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
   const server=await fixture(t);
   const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
   const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
@@ -520,7 +521,7 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
     await navigate(server.url+'debug/',`!!document.querySelector('#debug-root')&&!document.querySelector('#debug-root').hidden`);
     await evaluate(`Promise.all([import(${JSON.stringify(model)}),import(${JSON.stringify(renderer)})]).then(([model,dom])=>{
       const config=(id,name,cards)=>({shortcut:'Ctrl+KeyD',module:location.origin+'/debug/tools/cards.mjs',charts:location.origin+'/charts/index.js',preset:{id,name,cards,overlay:{position:'top',size:'medium',opacity:.7}}});
-      globalThis.__configs={performance:config('performance','Performance',['core.frame','core.renderer','core.session']),system:config('system','System',['core.system'])};
+      globalThis.__configs={performance:config('performance','Performance',['core.frame','core.renderer','core.session']),system:config('system','System',['core.system']),cameras:config('cameras','Cameras',[{id:'rgb',topic:'core.cameras',camera:{device:null,mode:'rgb'}},'core.frame'])};
       globalThis.__overlay=new model.DebugOverlay(__configs.performance,'ws://127.0.0.1:1/',false,(...args)=>dom.mountOverlay(...args));
       __overlay.setLiveControls({list:async()=>[{id:'performance',name:'Performance'},{id:'system',name:'System'}],select:id=>__overlay.setConfig(__configs[id]),dispose(){}});
       globalThis.__shadow=()=>document.querySelector('.app-debug-overlay-host')?.shadowRoot??null;
@@ -535,6 +536,9 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
     await evaluate(`{const r=__shadow().querySelector('input[type=range]');r.value='.32';r.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const surfaces=await evaluate(`[getComputedStyle(__shadow().querySelector('[role=toolbar]')).backgroundColor,getComputedStyle(__shadow().querySelector('.app-debug-card')).backgroundColor]`);
     assert.deepEqual(surfaces,['rgba(22, 28, 37, 0.32)','rgba(22, 28, 37, 0.32)'],'Opacity sets the toolbar\'s background as it sets the cards\'');
+    // The overlay's field surface token is #1d2531.
+    const fields=await evaluate(`[...new Set(Array.from(__shadow().querySelectorAll('[role=toolbar] .app-select-button, [aria-label="Overlay opacity percent"]'),field=>getComputedStyle(field).backgroundColor))]`);
+    assert.deepEqual(fields,['rgb(29, 37, 49)'],'the dropdowns and the number field keep their solid background');
     const toolbar=await evaluate(`globalThis.__toolbar=__shadow().querySelector('[role=toolbar]');__shadow().querySelector('[aria-label="Overlay preset"]').click();new Promise(resolve=>setTimeout(resolve,50)).then(()=>{__shadow().querySelector('[role=option][data-value="system"]').click();return __moves();})`);
     assert.deepEqual(toolbar,[{target:'FPS',from:null,to:'0'},{target:'Renderer',from:null,to:'0'},{target:'Session',from:null,to:'0'}],'choosing System fades the Performance cards out');
     const switched=await evaluate(`new Promise(resolve=>{const wait=()=>__shadow().querySelector('.app-debug-card-title')?.textContent==='System'?resolve(__moves()):requestAnimationFrame(wait);wait();})`);
@@ -556,6 +560,16 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
     assert.deepEqual(await evaluate(`__shortcut().then(()=>[__moves(),__shadow().querySelectorAll('.app-debug-card').length])`),[[],1],'with reduced motion the overlay appears at once');
     assert.deepEqual(await evaluate(`__overlay.setConfig(__configs.performance).then(()=>[__moves(),Array.from(__shadow().querySelectorAll('.app-debug-card-title'),title=>title.textContent)])`),[[],['FPS','Renderer','Session']],'a switch swaps the cards at once');
     assert.equal(await evaluate(`(__shortcut(),Promise.resolve().then(()=>new Promise(resolve=>setTimeout(resolve,0)))).then(()=>!!document.querySelector('.app-debug-overlay-host'))`),false,'and the shortcut hides it at once');
+    // Intent, as requested: the Camera widget's image area with no stream follows Opacity like the cards, and at Opacity 0 no
+    // widget text stays grey or dimmed: not the Camera's labels, nor the FPS group labels, nor a widget with no readings yet.
+    await evaluate(`__shortcut().then(()=>__overlay.setConfig(__configs.cameras))`);
+    const widgets=(opacity:string)=>evaluate(`(()=>{const r=__shadow().querySelector('input[type=range]');r.value='${opacity}';r.dispatchEvent(new Event('input',{bubbles:true}));
+      const texts=Array.from(__shadow().querySelectorAll('.app-debug-card *')).filter(e=>e.checkVisibility()&&Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()));
+      const shown=e=>{let product=1;for(let at=e;!at.matches('.app-debug-grid');at=at.parentElement)product*=Number(getComputedStyle(at).opacity);return Math.round(product*100)/100};
+      return{titles:Array.from(__shadow().querySelectorAll('.app-debug-card-title'),title=>title.textContent),image:getComputedStyle(__shadow().querySelector('.app-debug-image')).backgroundColor,colors:[...new Set(texts.map(e=>getComputedStyle(e).color))],shown:[...new Set(texts.map(shown))]}})()`);
+    const idle=await widgets('.32');
+    assert.deepEqual([idle.titles,idle.image],[['Camera','FPS'],'rgba(10, 10, 10, 0.32)'],'Opacity sets the Camera image area\'s background');
+    assert.deepEqual(await widgets('0'),{titles:['Camera','FPS'],image:'rgba(10, 10, 10, 0)',colors:['rgb(255, 255, 255)'],shown:[1]},'at Opacity 0 every widget text is white and shown in full');
     await evaluate(`__overlay.dispose()`);
   });
 });
@@ -771,6 +785,16 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
       timingLeft = headline[1].left;
     }
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#widget-layout-fixture'),frame=r.querySelector('.app-debug-frame-chart').getBoundingClientRect(),machine=r.querySelector('.app-debug-machine-chart').getBoundingClientRect(),facts=r.querySelector('.app-debug-facts').getBoundingClientRect();const padding=parseFloat(getComputedStyle(r.querySelector('[data-topic="core.frame"]')).paddingBottom);return Math.abs(frame.bottom-machine.bottom)<1&&frame.height===machine.height&&Math.abs((frame.top-facts.bottom)-padding)<1})()`), 'Frame and Machine graphs align at the bottom with a clear gap above');
+    // Intent, as requested: the FPS readings are a table like the Session widget's, one row per reading with its label left
+    // and its value right, at the Session rows' text size.
+    const readings = await evaluate(`import('/debug/tools/cards.mjs').then(async mod=>{const lib=await mod.loadCards(),root=document.createElement('div');root.className='app-debug-grid';root.style.width='1000px';document.body.append(root);
+      lib.mountCards(root,['core.session'],{client:{connected:true,plugins:[],subscribe(topic,fn){fn({declaration:lib.CORE_TOPICS[topic],values:{uptime:550,clients:5}});return()=>{}}}});
+      const size=e=>getComputedStyle(e).fontSize,session=root.querySelector('[data-topic="core.session"] dt');
+      const rows=Array.from(document.querySelectorAll('#widget-layout-fixture [data-topic="core.frame"] dt')).filter(dt=>!dt.closest('.app-debug-headline-stat')).map(dt=>{const dd=dt.nextElementSibling,a=dt.getBoundingClientRect(),b=dd.getBoundingClientRect();return{label:dt.textContent,top:a.top,sameRow:Math.abs(a.top-b.top)<2&&a.right<=b.left,sizes:[size(dt),size(dd)]}});
+      const sessionSizes=[size(session),size(session.nextElementSibling)];root.remove();return{rows,sessionSizes}})`);
+    assert.deepEqual(readings.rows.map((row: any) => row.label), ['Average', '1% low', 'Frame time', 'Render time', 'Hand latency']);
+    assert.ok(readings.rows.every((row: any, i: number) => row.sameRow && (i === 0 || row.top > readings.rows[i - 1].top)), 'each reading is its own row, label left and value right');
+    assert.ok(readings.rows.every((row: any) => row.sizes[0] === readings.sessionSizes[0] && row.sizes[1] === readings.sessionSizes[1]), `readings use the Session rows' text size: ${JSON.stringify(readings)}`);
     assert.ok(await evaluate(`(()=>{const rows=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-metric-chart')).map(c=>c.getBoundingClientRect());return rows.length===7&&rows.every(r=>Math.abs(r.left-rows[0].left)<1&&Math.abs(r.width-rows[0].width)<1)})()`), 'all Renderer sparklines start together and have identical width');
     assert.equal(await evaluate(`new Set(Array.from(document.querySelectorAll('#widget-layout-fixture .app-chart-meter')).map(m=>m.children[1].children[0].style.background)).size`), 4);
     const beforeMissing=await evaluate(`Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-machine-meter')).map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height]})`);
