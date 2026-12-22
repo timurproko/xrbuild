@@ -222,8 +222,8 @@ in the project's `app.json`) and add them to `test/data/`.
 | `hands` option | default | |
 |---|---|---|
 | `smoothing` | `{ minCutoff: 1.5, beta: 40, dCutoff: 3 }` | One Euro in metres; `false` = off |
-| `prediction`, `maxPredictionMs`, `maxPredictionCeilingMs` | `true`, `50`, `120` | show the hand between tracker poses. The look-ahead keeps its speed until the next pose is due (measured capture-to-arrival delay plus one tracker interval, at least `maxPredictionMs`), then fades out over half an interval; the limit is at most `maxPredictionCeilingMs` |
-| `gaps` | `'predict'` | `'predict'`: extrapolate the newest pose; `'interpolate'`: draw the hand one tracker interval late, blended between the last two poses |
+| `prediction`, `maxPredictionMs`, `maxPredictionCeilingMs` | `true`, `50`, `150` | show the hand between tracker poses. The look-ahead keeps its speed until the next pose is half a tracker interval overdue (measured capture-to-arrival delay plus 1.5 intervals, at least `maxPredictionMs`), then fades out over one interval; the limit is at most `maxPredictionCeilingMs` |
+| `gaps` | `'predict'` | `'predict'`: extrapolate the newest pose, and move the drawn hand to each new pose's look-ahead over one tracker interval instead of at once; `'interpolate'`: draw the hand one tracker interval late, blended between the last two poses |
 | `predictionVelocity` | `'window'` | newest raw motion, cut on stops; `'filter'` = One Euro derivative |
 | `rigid` | `true` | filter and predict the palm as one rigid frame and the joints relative to it, so the skeleton keeps its shape on fast moves (needs `'window'` velocity); `false` = each coordinate on its own |
 | `velocityCutoffHz`, `predictionMinSpeed` | `8`, `0.05` | prediction velocity filter; no prediction below 5 cm/s, full above 10 |
