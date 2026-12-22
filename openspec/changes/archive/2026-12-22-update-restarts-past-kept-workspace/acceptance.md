@@ -5,6 +5,8 @@ Verdict: accepted only when an authorized human directly merges the containing e
 The maintainer integration decision accepts these scenarios:
 - An Update that advances core while the workspace stays on its branch restarts the panel by itself, after any app run or recording ends.
 - No attention dialog opens for a workspace kept on its branch; a warning notice names the branch and why, with Details and a Logs line.
+- Updating again with nothing new and a kept workspace reads Already up to date with Close; no attention dialog opens.
+- An older panel's report of a kept workspace alone shows the attention dialog with Close, and Restart when needed, but no Retry.
 - The workspace branch, head and uncommitted files stay exactly as they were.
 - A core that cannot update, a conflict, a diverged branch or a failed build still fails the Update and opens the attention dialog.
 
@@ -17,10 +19,12 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-update-restarts-past-kept-workspace/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-update-restarts-past-kept-workspace/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "df4f7a43020fbcff33a7b73d8be6590555bc324d",
+  "specBaseSha": "11769acbf84032f2addf088b03d9286fee363f3c",
   "acceptanceScenarios": [
     "An Update that advances core while the workspace stays on its branch restarts the panel by itself, after any app run or recording ends.",
     "No attention dialog opens for a workspace kept on its branch; a warning notice names the branch and why, with Details and a Logs line.",
+    "Updating again with nothing new and a kept workspace reads Already up to date with Close; no attention dialog opens.",
+    "An older panel's report of a kept workspace alone shows the attention dialog with Close, and Restart when needed, but no Retry.",
     "The workspace branch, head and uncommitted files stay exactly as they were.",
     "A core that cannot update, a conflict, a diverged branch or a failed build still fails the Update and opens the attention dialog."
   ],
