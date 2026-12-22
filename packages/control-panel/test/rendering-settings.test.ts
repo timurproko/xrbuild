@@ -115,3 +115,10 @@ test('Eye width validates in app.json, follows the presets and is saved only whe
   assert.deepEqual(patchRenderIntent({}, { eyeWidth: 'panel' }, { eyeWidth: null }), {});
   assert.deepEqual(renderForRuntime({ renderingDefaults: { eyeWidth: 'panel' } }, { eyeWidth: 'full' }), { eyeWidth: 'full' });
 });
+
+// Captain's rule: a new app starts with Anti-aliasing Off, Ambient Occlusion Off and Render scale 100%.
+test('a new app from the template starts with Anti-aliasing Off, Ambient Occlusion Off and Render scale 100%', () => {
+  const manifest = JSON.parse(read('../../../templates/app/app.json'));
+  const values = renderValues(manifest, renderIntent(manifest));
+  assert.deepEqual([values.antialias, values.ambientOcclusion, values.renderScale], ['off', 'off', 1]);
+});
