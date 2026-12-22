@@ -29,7 +29,14 @@ export interface DebugOverlayConfig {
 export interface OverlayMount { rebuild(stereo: boolean): void; dispose(): void }
 export type DebugOverlayOptions = { position: string; align?: string; opacity: number; size: string };
 export interface DebugOverlayLiveControls { list(): Promise<{id:string;name:string}[]>; select(id:string): Promise<void>; dispose(): void }
-export type OverlayLoader = (config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null) => Promise<OverlayMount>;
+/** How the mouse reaches the overlay's toolbar in a stereo view. */
+export interface DebugOverlayPointer {
+  /** The display's mouse spans the whole panel, as on a woven 3D display, which shows each eye half across it. */
+  spansPanel: boolean;
+  /** Where the mouse spans the panel: each pointer event over the toolbar, then null once it leaves or the toolbar goes. */
+  onPointer?(event: PointerEvent | null): void;
+}
+export type OverlayLoader = (config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null, pointer?: DebugOverlayPointer | null) => Promise<OverlayMount>;
 
 export class DebugOverlay {
   private visible = false;
@@ -53,9 +60,11 @@ export class DebugOverlay {
   setLiveControls(controls: DebugOverlayLiveControls | null): void { this.liveControls = controls; }
   private readonly url: string;
   private readonly load: OverlayLoader;
+  private readonly pointer: DebugOverlayPointer | null;
   constructor(config: DebugOverlayConfig | null, channelUrl: string, stereo: boolean,
-    load: OverlayLoader = async (c, u, s, onOptions, live) => (await import('./debug-overlay-dom.ts')).mountOverlay(c, u, s, onOptions, live)) {
-    this.config = config?.available === false ? null : config; this.url = channelUrl; this.stereo = stereo; this.load = load;
+    load: OverlayLoader = async (c, u, s, onOptions, live, pointer) => (await import('./debug-overlay-dom.ts')).mountOverlay(c, u, s, onOptions, live, pointer),
+    pointer: DebugOverlayPointer | null = null) {
+    this.config = config?.available === false ? null : config; this.url = channelUrl; this.stereo = stereo; this.load = load; this.pointer = pointer;
   }
   /** Only explicit managed app selection replaces the launch snapshot; offline config remains untouched. */
   setConfig(config: DebugOverlayConfig | null): Promise<void> {
@@ -71,7 +80,7 @@ export class DebugOverlay {
     if (this.mount || this.pending) return this.pending ?? Promise.resolve();
     const revision = this.revision;
     const config = this.optionsOverride ? { ...this.config, preset: { ...this.config.preset, overlay: { ...this.optionsOverride } } } : this.config;
-    const pending = this.load(config, this.url, this.stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls).then(mount => {
+    const pending = this.load(config, this.url, this.stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls, this.pointer).then(mount => {
       if (this.disposed || !this.visible || revision !== this.revision) mount.dispose();
       else { this.mount = mount; mount.rebuild(this.stereo); }
     }).finally(() => { if (this.pending === pending) this.pending = null; });

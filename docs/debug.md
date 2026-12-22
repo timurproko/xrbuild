@@ -127,7 +127,9 @@ handles the shortcut even without Keyboard input and does not forward the matchi
 The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction.
 
 The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. Presets are available only through the managed run's authenticated bridge. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
-switching to 2D leaves one sheet. Both eye mounts share a single topic connection.
+switching to 2D leaves one sheet. Both eye mounts share a single topic connection. On a 3D display whose mouse spans the
+whole panel, such as a woven display, the mouse uses the toolbar where both eyes show it, and the app's cursor
+is drawn above the toolbar in both eyes; over the widgets the cursor stays the app's own, drawn behind them.
 
 **Debug → Overlay → Shortcut** records keys after clicking its button. Use Ctrl or Alt with a key
 (including navigation or punctuation keys), or a function key alone (Shift is optional). Escape, bare letters and OS-key combinations

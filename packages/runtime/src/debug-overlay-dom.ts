@@ -1,6 +1,9 @@
-import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls } from './debug-overlay.ts';
+import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type DebugOverlayPointer } from './debug-overlay.ts';
 
-export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null): Promise<OverlayMount> {
+const MIRRORED_STATES=['hover','active','focus-visible','focus-within','focus'] as const;
+const STATE_SELECTOR=/:(hover|active|focus-visible|focus-within|focus)(?![\w-])/g;
+
+export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null, pointer?: DebugOverlayPointer | null): Promise<OverlayMount> {
   const moduleUrl = new URL(config.module, location.href).href;
   const [library, clients, charts, ui] = await Promise.all([
     import(/* @vite-ignore */ moduleUrl), import(/* @vite-ignore */ new URL('client.mjs', moduleUrl).href), import(/* @vite-ignore */ new URL(config.charts, location.href).href), import(/* @vite-ignore */ new URL('dom-controls.mjs',moduleUrl).href),
@@ -18,6 +21,7 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
 .app-debug-overlay [hidden]{display:none!important}
 .app-debug-overlay .app-debug-card{background:var(--overlay-surface);border-color:var(--overlay-border);color:var(--fg)}
 .app-debug-overlay-controls,.app-debug-overlay-controls *{pointer-events:auto!important;user-select:auto}
+.app-debug-overlay-controls[data-mirror],.app-debug-overlay-controls[data-mirror] *{pointer-events:none!important}
 .app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
 .app-debug-overlay-controls label{display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--muted)}
 .app-debug-overlay-controls .app-control-field>span{color:var(--muted)}
@@ -27,13 +31,14 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
 `;
   shadow.append(style,root);document.body.append(host);ui.installControlStyles(shadow);
   let options:DebugOverlayOptions={...(config.preset.overlay??{position:'top',opacity:.7,size:'medium'})};
-  let mounts:{dispose():void}[]=[],regions:HTMLElement[]=[],sheets:HTMLElement[]=[];
+  let mounts:{dispose():void}[]=[],regions:HTMLElement[]=[],sheets:HTMLElement[]=[],mirror:{redraw():void;dispose():void}|null=null;
   type Picker={element:HTMLElement;button:HTMLButtonElement;dispose():void;setValue(value:string):void;setPlacement?(value:DebugOverlayOptions):void};
   let controls:{bar:HTMLElement;position:Picker;size:Picker;preset:Picker;range:HTMLInputElement;percent:HTMLInputElement;stopRange():void;stopNumber():void}[]=[];
   const sync=()=>{
     root.style.setProperty('--overlay-surface',`rgba(22,28,37,${options.opacity})`);
     root.style.setProperty('--overlay-border',`rgba(43,52,65,${options.opacity})`);
     for(const item of controls){item.position.setPlacement?.(options);item.size.setValue(options.size);const opacity=String(options.opacity),percent=String(Math.round(options.opacity*100));if(item.range.value!==opacity)item.range.value=opacity;if(item.percent.value!==percent)item.percent.value=percent;}
+    mirror?.redraw(); // Setting an input's value is neither a DOM mutation nor an event.
   };
   const layout=()=>{
     const scale=options.size==='small'?.75:options.size==='large'?1.25:1,{position,align}=ui.placement(options);
@@ -63,9 +68,52 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     const stopRange=ui.enhanceRangeDrag(range),stopNumber=ui.enhanceNumberControl(percent,{label:'opacity'});
     for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','keydown','wheel'])bar.addEventListener(type,event=>event.stopPropagation());
     controls.push({bar,position,size,preset,range,percent,stopRange,stopNumber});resize.observe(bar);
+    return bar;
   };
-  const clear=()=>{for(const item of controls){resize.unobserve(item.bar);item.stopRange();item.stopNumber();item.position.dispose();item.size.dispose();item.preset.dispose();}for(const mount of mounts)mount.dispose();mounts=[];for(const eye of regions)eye.remove();regions=[];sheets=[];controls=[];};
-  const rebuild=(isStereo:boolean)=>{clear();for(const region of overlayEyes(isStereo)){const eye=document.createElement('div');eye.style.cssText=`position:absolute;top:0;bottom:0;left:${region.left};width:${region.width};overflow:hidden;`;const sheet=document.createElement('div');sheet.className='app-debug-grid';sheet.setAttribute('aria-hidden','true');eye.append(sheet);root.append(eye);regions.push(eye);sheets.push(sheet);toolbar(eye);mounts.push(cards.mountCards(sheet,config.preset.cards,{client,running:()=>true,cameraSettings:config.preset.camera}));}layout();};
+  // A woven 3D display stretches each eye half across the whole panel, so the mouse (and a hand pointer) reaches what
+  // an eye shows at eye-local x at window x*2. There the one working toolbar sits in an invisible layer stretched by
+  // that mapping, and each eye shows an inert copy, redrawn whenever the toolbar changes, with its hover and focus.
+  const mirrorStyle=document.createElement('style');
+  const mirrorToolbar=(source:HTMLElement,eyes:HTMLElement[])=>{
+    if(!mirrorStyle.isConnected){
+      const rules=[...shadow.styleSheets].flatMap(sheet=>[...sheet.cssRules]).filter(rule=>rule instanceof CSSStyleRule);
+      mirrorStyle.textContent=rules.map(rule=>{const selector=rule.selectorText.replace(STATE_SELECTOR,'[data-mirror-$1]');return selector===rule.selectorText?'':`${selector}{${rule.style.cssText}}`;}).join('\n');
+      shadow.append(mirrorStyle);
+    }
+    let queued=false,stopped=false,copies:HTMLElement[]=[];
+    const draw=()=>{
+      queued=false;if(stopped)return;
+      const from=[source,...source.querySelectorAll<HTMLElement>('*')],states=from.map(element=>MIRRORED_STATES.filter(state=>element.matches(`:${state}`)));
+      copies=eyes.map((eye,index)=>{
+        const copy=source.cloneNode(true) as HTMLElement,to=[copy,...copy.querySelectorAll<HTMLElement>('*')];
+        copy.dataset.mirror='';copy.inert=true;copy.setAttribute('aria-hidden','true');
+        to.forEach((twin,i)=>{twin.removeAttribute('id');for(const state of states[i])twin.setAttribute(`data-mirror-${state}`,'');});
+        if(copies[index])copies[index].replaceWith(copy);else eye.append(copy);
+        from.forEach((element,i)=>{if(element.scrollTop||element.scrollLeft){to[i].scrollTop=element.scrollTop;to[i].scrollLeft=element.scrollLeft;}});
+        return copy;
+      });
+    };
+    const redraw=()=>{if(!queued){queued=true;queueMicrotask(draw);}};
+    const observer=new MutationObserver(redraw);observer.observe(source,{subtree:true,attributes:true,childList:true,characterData:true});
+    const events=['input','change','focusin','focusout','pointerover','pointerout','pointerdown','pointerup','scroll'];
+    for(const type of events)source.addEventListener(type,redraw,true);
+    draw();
+    return{redraw,dispose(){stopped=true;observer.disconnect();for(const type of events)source.removeEventListener(type,redraw,true);for(const copy of copies)copy.remove();}};
+  };
+  const clear=()=>{mirror?.dispose();mirror=null;pointer?.onPointer?.(null);for(const item of controls){resize.unobserve(item.bar);item.stopRange();item.stopNumber();item.position.dispose();item.size.dispose();item.preset.dispose();}for(const mount of mounts)mount.dispose();mounts=[];for(const eye of regions)eye.remove();regions=[];sheets=[];controls=[];};
+  const rebuild=(isStereo:boolean)=>{
+    clear();const spanning=isStereo&&!!pointer?.spansPanel;
+    for(const region of overlayEyes(isStereo)){const eye=document.createElement('div');eye.style.cssText=`position:absolute;top:0;bottom:0;left:${region.left};width:${region.width};overflow:hidden;`;const sheet=document.createElement('div');sheet.className='app-debug-grid';sheet.setAttribute('aria-hidden','true');eye.append(sheet);root.append(eye);regions.push(eye);sheets.push(sheet);if(!spanning)toolbar(eye);mounts.push(cards.mountCards(sheet,config.preset.cards,{client,running:()=>true,cameraSettings:config.preset.camera}));}
+    if(spanning){
+      const eyes=[...regions],input=document.createElement('div');input.className='app-debug-overlay-input';
+      input.style.cssText='position:absolute;top:0;bottom:0;left:0;width:50%;overflow:hidden;opacity:0;transform:scaleX(2);transform-origin:0 0;';
+      root.append(input);regions.push(input);
+      const bar=toolbar(input),report=(event:Event)=>pointer?.onPointer?.(event as PointerEvent);
+      bar.addEventListener('pointerover',report);bar.addEventListener('pointermove',report);bar.addEventListener('pointerleave',()=>pointer?.onPointer?.(null));
+      mirror=mirrorToolbar(bar,eyes);
+    }
+    layout();
+  };
   const resize=new ResizeObserver(layout);resize.observe(root);rebuild(stereo);client.connect(channelUrl);
   return{rebuild,dispose(){resize.disconnect();clear();client.close();host.remove();}};
 }
