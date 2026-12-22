@@ -3,9 +3,9 @@
 // applies them when unset.
 export const GOVERNOR_TUNING = Object.freeze([
   Object.freeze({ key: 'frameGovernorMinFps', label: 'Render', unit: 'fps', min: 20, max: 60, step: 5, default: 30,
-    tooltip: 'Sync render never lowers the page frame rate below this.' }),
+    tooltip: 'The lowest page frame rate Sync render may cut to. It is a floor, not a target, and it is not part of one 60 fps budget with Tracking: the page and the cameras each run up to 60 fps and share the GPU.' }),
   Object.freeze({ key: 'frameGovernorTargetHz', label: 'Tracking', unit: 'fps', min: 20, max: 60, step: 5, default: 45,
-    tooltip: 'Lower the page frame rate only while busy hand tracking runs below this rate. Higher keeps tracking readier at more cost to the frame rate.' }),
+    tooltip: 'The tracking fps below which Sync render acts: it lowers the page frame rate only while busy hand tracking runs below this. It does not add up with Render to one 60 fps budget. A value above 58 counts as reached at 58 fps, since tracking beside a drawing page gives 55 to 59.5 fps.' }),
   Object.freeze({ key: 'frameGovernorStepFps', label: 'Rate step', unit: 'fps', min: 5, max: 15, step: 5, default: 15,
     tooltip: 'How far each cut lowers the page frame rate. Smaller steps cut more gently and take longer to settle.' }),
 ]);

@@ -119,6 +119,12 @@ add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 # Pure managed-document policy; also exercised by host-tests, without enabling a replay lane.
 add_executable(recorded-input-authority-tests tests/recorded_input_authority_tests.cpp)
 target_compile_features(recorded-input-authority-tests PRIVATE cxx_std_20)
+# Frame-rate governor and page-frame pacer (CEF-free headers); also exercised by host-tests.
+add_executable(frame-governor-tests tests/frame_governor_tests.cpp)
+target_compile_features(frame-governor-tests PRIVATE cxx_std_20)
+target_compile_options(frame-governor-tests PRIVATE /EHsc)
+target_compile_definitions(frame-governor-tests PRIVATE NOMINMAX)
+
 # Pure managed mouse replay policy (CEF-free); the real sink is covered by recorded-input-cef-tests.
 add_executable(recorded-mouse-tests tests/recorded_mouse_tests.cpp src/recorded_mouse.cpp)
 target_compile_features(recorded-mouse-tests PRIVATE cxx_std_20)
