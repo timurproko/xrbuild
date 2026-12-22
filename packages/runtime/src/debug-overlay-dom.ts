@@ -1,4 +1,4 @@
-import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayBox, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type DebugOverlayPointer } from './debug-overlay.ts';
+import { overlayEyes, overlayColumns, overlayScale, type DebugOverlayConfig, type OverlayBox, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls, type DebugOverlayPointer } from './debug-overlay.ts';
 
 const MIRRORED_STATES=['hover','active','focus-visible','focus-within','focus'] as const;
 const STATE_SELECTOR=/:(hover|active|focus-visible|focus-within|focus)(?![\w-])/g;
@@ -41,7 +41,7 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     mirror?.redraw(); // Setting an input's value is neither a DOM mutation nor an event.
   };
   const layout=()=>{
-    const scale=options.size==='small'?.75:options.size==='large'?1.25:1,{position,align}=ui.placement(options);
+    const scale=overlayScale(options.size,root.clientHeight),{position,align}=ui.placement(options);
     for(const item of controls){item.bar.style.transform=`scale(${scale}) translateX(-50%)`;item.bar.style.maxWidth=`${Math.max(1,(item.bar.parentElement!.clientWidth-16)/scale)}px`;}
     const barHeight=Math.max(0,...controls.map(item=>item.bar.getBoundingClientRect().height));
     for(const sheet of sheets){
