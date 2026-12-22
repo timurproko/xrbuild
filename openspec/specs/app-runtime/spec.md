@@ -194,9 +194,21 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 - **WHEN** it runs with a quality preset whose defaults differ from those choices
 - **THEN** it still uses 100% and Off and exposes the other selected profile recommendations without rewriting app-authored lights or effects
 
+#### Scenario: A WebGPU app uses none of the passes
+
+- **WHEN** an app on WebGPURenderer runs with MSAA, ambient occlusion or Upscale chosen
+- **THEN** the eye is drawn directly and the baseline report says they are not used
+- **AND** it multisamples only when its renderer was created with Anti-aliasing Auto in 2D
+
 ### Requirement: Apps choose how large their 3D scene is drawn
 
 The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
+
+#### Scenario: A WebGPU app does not apply Upscale itself
+
+- **GIVEN** an app on WebGPURenderer that does not declare `upscale: 'app'`
+- **WHEN** it runs with Upscale 50%
+- **THEN** the report says Upscale is unused and the scene size equals the eye size
 
 #### Scenario: Apps read the scene size
 
@@ -248,7 +260,7 @@ The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, def
 ### Requirement: Hands are drawn over the scene
 
 The runtime SHALL draw tracked hands over the app's scene in every eye and render pass, so no app geometry cuts them,
-unless the app opts into scene occlusion.
+unless the app opts into scene occlusion. On WebGPU, where depth cannot be cleared in the middle of a draw, the hands and the cursor SHALL draw as layers after the scene, and an app's own draw layers SHALL draw under them unless their order is higher.
 
 #### Scenario: A transparent app object drawn last
 
@@ -265,6 +277,12 @@ unless the app opts into scene occlusion.
 
 - **WHEN** the app sets `handsOverScene: false`
 - **THEN** app geometry in front of a hand hides that part of it
+
+#### Scenario: Hands over a draw layer
+
+- **GIVEN** an app that registers a draw layer of lower order than the hands
+- **WHEN** it runs on WebGLRenderer or WebGPURenderer
+- **THEN** the hands and the cursor are drawn over the layer
 
 ### Requirement: The scene mouse cursor draws last
 
@@ -352,3 +370,43 @@ The core SHALL pin `three` at 0.188.0 in the runtime, its consumers and the temp
 #### Scenario: Rebuild after the r188 runtime
 - **WHEN** an app whose `three` pin is 0.187.0 is rebuilt with a managed runtime that pins `three` at 0.188.0
 - **THEN** its `three` pin becomes 0.188.0 and its `@types/three` pin stays 0.187.0
+
+### Requirement: Apps opt in to WebGPURenderer
+
+`mountApp` and `createApp` SHALL accept `renderer: 'webgpu'` and then draw with three.js `WebGPURenderer`; without it, and for every other app, the renderer SHALL stay `WebGLRenderer`. The runtime SHALL await `renderer.init()` before the first frame, `Runtime` and `AppRuntime` SHALL accept either renderer, and the launch parameter `app-renderer=webgpu` SHALL force WebGPU for an app that is only partly ported.
+
+#### Scenario: Opt-in app
+- **WHEN** an app starts with `renderer: 'webgpu'`
+- **THEN** no frame is drawn until `init()` has finished and `app.ready` then resolves
+
+#### Scenario: Other apps
+- **WHEN** an app does not set `renderer`
+- **THEN** it keeps `WebGLRenderer` and `three/webgpu` is not loaded
+
+### Requirement: Backend choice and render line
+
+A WebGPU app SHALL run on WebGPU where the browser has it and on three.js's WebGL 2 backend otherwise. The launch parameter `app-backend=auto|webgl` SHALL select Auto or the WebGL 2 backend at launch, and a headset browser (no PC host, an immersive session on offer) SHALL always ask for the WebGL 2 backend. Each WebGPU run SHALL print one console line `[render] renderer webgpu, backend webgpu|webgl2, adapter <name>`.
+
+#### Scenario: WebGL 2 backend chosen
+- **WHEN** the page opens with `app-backend=webgl`
+- **THEN** the line reports `backend webgl2` and the app draws the same picture
+
+### Requirement: Draw layers and stereo eyes on both renderers
+
+Each eye SHALL be drawn through `setViewport` and `setScissor`; on the WebGPU backend only the first eye clears the canvas. On WebGPU, hands and the cursor SHALL draw as layers after the scene with depth cleared before each, and apps MAY register their own with `addDrawLayer(root, order)` on either renderer. Hand mesh plugins SHALL keep reading the final filtered skeleton.
+
+#### Scenario: Both eyes survive
+- **WHEN** a WebGPU app draws side by side
+- **THEN** the right eye does not clear the left eye's colour
+
+#### Scenario: Layer over scenery
+- **WHEN** an app registers an object that intersects scenery as a draw layer
+- **THEN** it is drawn whole over the scenery
+
+### Requirement: Debug renderer topic names the backend
+
+The `core.renderer` topic SHALL carry the backend, report a WebGPURenderer's draw calls and triangles as the totals of the frame and SHALL report no shader program count when the renderer has none.
+
+#### Scenario: WebGPU run
+- **WHEN** the topic is watched during a WebGPU run
+- **THEN** it shows Backend WebGPU and no program count
