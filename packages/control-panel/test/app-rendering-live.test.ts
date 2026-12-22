@@ -120,6 +120,6 @@ test('live Render settings carry Upscale and Upscaler, and the run baseline repo
     assert.equal((await edit({ upscale: '60' })).status, 400);
     assert.equal((await edit({ upscaler: 'temporal' })).status, 400);
     assert.equal((await edit({ upscale: null, upscaler: null })).status, 200);
-    assert.deepEqual((await f.request('GET', native)).json, {}, 'Clear override returns to the app\'s own setting');
+    assert.deepEqual((await f.request('GET', native)).json, {}, 'Default returns to the app\'s own setting');
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });

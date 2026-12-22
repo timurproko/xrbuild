@@ -29,6 +29,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
+import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/frame-governor-tuning.js';
 import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
 
@@ -43,6 +44,10 @@ export interface HostStatusLine {
   /** A managed host reports this pair only when it can accept a live override. */
   frameGovernor?: boolean;
   pageFpsCap?: number;
+  /** Reported with frameGovernor by a host that takes live stepper values (older hosts: absent). */
+  frameGovernorMinFps?: number;
+  frameGovernorTargetHz?: number;
+  frameGovernorStepFps?: number;
   pageFps: number | null;
   frameMs: number | null;
   latencyMs: number | null;
@@ -906,13 +911,24 @@ export class HostRunner extends EventEmitter {
   }
 
   /** A write reaching the pipe does not establish that the browser applied the new limit. */
-  async setFrameGovernor(projectId: string, runEpoch: string, enabled: boolean): Promise<HostStatusLine> {
+  setFrameGovernor(projectId: string, runEpoch: string, enabled: boolean): Promise<HostStatusLine> {
+    return this.governorCommand(projectId, runEpoch, enabled ? '1' : '0', status => status.frameGovernor === enabled);
+  }
+
+  /** Sync render with tracking's steppers for this run only. The host starts again from the full rate, as switching it on does. */
+  setFrameGovernorTuning(projectId: string, runEpoch: string, tuning: GovernorTuning): Promise<HostStatusLine> {
+    return this.governorCommand(projectId, runEpoch, `t${tuning.frameGovernorMinFps},${tuning.frameGovernorTargetHz},${tuning.frameGovernorStepFps}\n`,
+      status => GOVERNOR_TUNING.every(setting => status[setting.key] === tuning[setting.key]), true);
+  }
+
+  private async governorCommand(projectId: string, runEpoch: string, command: string, applied: (status: HostStatusLine) => boolean, tuning = false): Promise<HostStatusLine> {
     const child = this.host, pipe = child?.stdin;
     const current = () => child === this.host && this.s.phase === 'running' && this.s.projectId === projectId && this.s.capture?.epoch === runEpoch;
-    if (!child || !pipe?.writable || projectId === DEBUG_SESSION_ID || !current() || typeof this.s.status?.frameGovernor !== 'boolean')
-      throw new Error('Adaptive FPS is unavailable for this run');
-    if (this.governorPending === child) throw new Error('An Adaptive FPS change is already pending');
-    if (this.s.status.frameGovernor === enabled) return this.s.status;
+    if (!child || !pipe?.writable || projectId === DEBUG_SESSION_ID || !current() || typeof this.s.status?.frameGovernor !== 'boolean'
+      || (tuning && GOVERNOR_TUNING.some(setting => typeof this.s.status![setting.key] !== 'number')))
+      throw new Error('Sync render with tracking is unavailable for this run');
+    if (this.governorPending === child) throw new Error('A Sync render with tracking change is already pending');
+    if (applied(this.s.status)) return this.s.status;
     this.governorPending = child;
     try {
       return await new Promise<HostStatusLine>((resolve, reject) => {
@@ -927,13 +943,13 @@ export class HostRunner extends EventEmitter {
         const changed = () => { if (!current()) finish(new Error('The desktop run ended')); };
         const reported = (status: HostStatusLine) => {
           if (!current()) return changed();
-          if (status.frameGovernor === enabled && status.pageFpsCap === 60) finish(undefined, status);
+          if (applied(status) && status.pageFpsCap === 60) finish(undefined, status);
         };
-        const timer = setTimeout(() => finish(new Error('The host did not confirm Adaptive FPS')), 3000);
+        const timer = setTimeout(() => finish(new Error('The host did not confirm Sync render with tracking')), 3000);
         this.on('status', reported);
         this.on('state', changed);
         pipe.once('error', finish);
-        pipe.write(enabled ? '1' : '0');
+        pipe.write(command);
       });
     } finally {
       if (this.governorPending === child) this.governorPending = null;

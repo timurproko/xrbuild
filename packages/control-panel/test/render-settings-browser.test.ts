@@ -55,7 +55,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
     await persisted(undefined);
     await pick('quality', 'Medium');
     await persisted({ preset: 'medium' });
-    assert.equal(await evaluate(`document.querySelector('.rendering-settings-group').querySelectorAll('button:not(.dropdown-btn)').length`), 0, 'only Render dropdowns, no separate reset');
+    assert.equal(await evaluate(`document.querySelector('.rendering-settings-group').querySelectorAll('button:not(.dropdown-btn, [data-number-step])').length`), 0, 'only Render dropdowns and steppers, no separate reset');
     await resetDefaults();
     await pick('ambientOcclusion', 'Off');
     await expect(['Custom', 'Off', 'MSAA 2x', '100%']);
@@ -91,7 +91,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
       await expect(['Custom', 'Half', 'FXAA', '100%']);
       for (let i = 0; i < 80 && panel.runtimeSettings('launcher')?.rendering?.antialias !== 'fxaa'; i++) await sleep(50);
       assert.equal(panel.runtimeSettings('launcher')?.rendering?.antialias, 'fxaa', 'the run shows FXAA');
-      await pick('antialias', 'Clear override');
+      await pick('antialias', 'Default');
       await expect(['Medium', 'Half', 'MSAA 2x', '100%']);
       await pick('antialias', 'FXAA');
       await expect(['Custom', 'Half', 'FXAA', '100%']);
@@ -146,7 +146,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
       await until(async () => await evaluate(scale) === '100%');
       await pickScale('125%');
       await until(async () => await chosen() === 1.25);
-      await pickScale('Clear override');
+      await pickScale('Default');
       await until(async () => await chosen() === undefined && await evaluate(scale) === '100%');
       assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
 
@@ -168,7 +168,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
       await until(async () => await evaluate(scale) === '80%');
       await pickScale('125%');
       await until(async () => panel.runtimeSettings('launcher')?.rendering?.renderScale === 1.25);
-      await pickScale('Clear override');
+      await pickScale('Default');
       await until(async () => await evaluate(scale) === '80%' && panel.runtimeSettings('launcher')?.rendering?.renderScale === undefined);
       assert.deepEqual(panel.runtimeSettings('launcher').rendering, { antialias: 'fxaa' });
       assert.deepEqual((await f.get()).manifest.rendering, { antialias: 'fxaa' });
@@ -176,8 +176,9 @@ test('a report does not replace a text draft, and one field can follow an unknow
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });
 
-// Intent: Upscale and Upscaler sit after Render scale; Upscaler waits for Upscale; a run that does not use Upscale says so.
-test('Render shows Upscale and Upscaler after Render scale, and a run that does not use Upscale says so', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+// Intent: Upscale and Upscaler sit after Render scale; Upscaler waits for Upscale. Upscale offers shares below 50% and a run
+// that does not use Upscale carries no "Not used by this app" label, both as the owner asked.
+test('Render shows Upscale down to 25% and Upscaler after Render scale, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
@@ -186,31 +187,34 @@ test('Render shows Upscale and Upscaler after Render scale, and a run that does 
       const dropdown = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown')`;
       const shown = (field: string) => evaluate(`${dropdown(field)}.querySelector('.xrb-option-label').textContent.trim()`);
       const disabled = (field: string) => evaluate(`${dropdown(field)}.querySelector('button').disabled`);
-      const note = `document.querySelector('.rendering-settings-group .render-note')?.textContent.trim() ?? ''`;
-      const pick = async (field: string, value: string) => {
-        await evaluate(`${dropdown(field)}.querySelector('button').click()`);
-        await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)}).click()`);
-      };
+      const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')]`;
+      const unrunnable = `${dropdown('upscaler')}.dataset.disabled ?? ''`;
       await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
       await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
       await until(`!!document.querySelector('[name="rendering.upscaler"]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-3)`),
         ['rendering.renderScale', 'rendering.upscale', 'rendering.upscaler'], 'Upscale and Upscaler follow Render scale');
       assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Upscaler waits for Upscale');
-      assert.equal(await evaluate(note), '', 'no run, no note');
-      await pick('upscale', '50%');
+      await evaluate(`${dropdown('upscale')}.querySelector('button').click()`);
+      assert.deepEqual(await evaluate(`${options}.map(o=>o.textContent.trim())`), ['Off', '75%', '67%', '50%', '40%', '33%', '25%']);
+      await evaluate(`${options}.find(o=>o.textContent.trim()==='25%').click()`);
       await until(`!${dropdown('upscaler')}.querySelector('button').disabled`);
-      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.upscale !== '50'; i++) await sleep(50);
-      assert.deepEqual((await client.view('launcher')).values.render, { upscale: '50' });
+      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.upscale !== '25'; i++) await sleep(50);
+      assert.deepEqual((await client.view('launcher')).values.render, { upscale: '25' });
 
       const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
       panel.runner.s = run; f.server.hub.send('run', run);
       panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'upscale-run' }, close() {} };
-      await until(`${note} === 'Not used by this app'`);
       const endpoint = new URL('/api/app-rendering?project=launcher&run=upscale-run', f.server.url);
-      const reported = await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, upscale: { applied: 'app', types: ['linear'] } }) });
-      assert.equal(reported.status, 204);
-      await until(`${note} === ''`);
+      const report = async (upscale: object) => assert.equal((await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' },
+        body: JSON.stringify({ authored: {}, upscale }) })).status, 204);
+      // A route that runs no Upscaler type disables Linear. The unused report after it enables Linear again in the redraw
+      // that used to add the label.
+      await report({ applied: 'app', types: [] });
+      await until(`${unrunnable} === 'linear'`);
+      await report({ applied: 'unused', types: [] });
+      await until(`${unrunnable} === ''`);
+      assert.doesNotMatch(await evaluate(`document.querySelector('.rendering-settings-group').textContent`), /Not used by this app/);
     });
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
 });

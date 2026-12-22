@@ -78,7 +78,7 @@ import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '..
 const brief = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.forced]);
 const PROJECTION_TIP = BASELINE_FIELDS.desktop.switches[1].tip;
 
-test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only; Adaptive FPS in Render', () => {
+test('Desktop and Browser fields: dropdowns, then the switches line; Dev server on the Platform row of Run only; Sync render with tracking in Render', () => {
   for (const [d, kind] of [[desktop, 'desktop'], [browser, 'browser']] as const) {
     const values = freeze(runSnapshot(d, { manifest: { kind: 'app' }, preferences: { fullscreen: true } }).values);
     assert.deepEqual(brief(runFields(d, { values, facts: { devAvailable: true } })), [

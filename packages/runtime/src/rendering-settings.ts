@@ -9,17 +9,17 @@ export const QUALITY_PRESETS = ['low', 'medium', 'high'] as const;
 export type QualityPreset = typeof QUALITY_PRESETS[number];
 export const AMBIENT_OCCLUSION_MODES = ['off', 'half', 'full'] as const;
 export type AmbientOcclusionMode = typeof AMBIENT_OCCLUSION_MODES[number];
-/** Share of each eye's output the 3D scene is drawn at before it is enlarged: Off, then 75%, 67% and 50%. */
-export const UPSCALE_MODES = ['off', '75', '67', '50'] as const;
+/** Share of each eye's output the 3D scene is drawn at before it is enlarged: Off, then 75%, 67%, 50%, 40%, 33% and 25%. */
+export const UPSCALE_MODES = ['off', '75', '67', '50', '40', '33', '25'] as const;
 export type UpscaleMode = typeof UPSCALE_MODES[number];
-export const UPSCALE_LABELS: Readonly<Record<UpscaleMode, string>> = Object.freeze({ off: 'Off', '75': '75%', '67': '67%', '50': '50%' });
+export const UPSCALE_LABELS: Readonly<Record<UpscaleMode, string>> = Object.freeze({ off: 'Off', '75': '75%', '67': '67%', '50': '50%', '40': '40%', '33': '33%', '25': '25%' });
 /** Linear is the only enlarging method so far; further types join this list. */
 export const UPSCALER_TYPES = ['linear'] as const;
 export type UpscalerType = typeof UPSCALER_TYPES[number];
 export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.freeze({ linear: 'Linear' });
 export const UPSCALE_DEFAULT: UpscaleMode = 'off';
 export const UPSCALER_DEFAULT: UpscalerType = 'linear';
-const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5 });
+const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5, '40': .4, '33': .33, '25': .25 });
 /** Which route draws the scene smaller: the runtime's own pass, the app itself, or nothing (the scene stays at output size). */
 export const UPSCALE_APPLIED = ['runtime', 'app', 'unused'] as const;
 export type UpscaleApplied = typeof UPSCALE_APPLIED[number];

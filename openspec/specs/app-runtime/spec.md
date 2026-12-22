@@ -196,7 +196,7 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 
 ### Requirement: Apps choose how large their 3D scene is drawn
 
-The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
+The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
 
 #### Scenario: Apps read the scene size
 
@@ -224,7 +224,7 @@ The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, def
 #### Scenario: The runtime applies Upscale for standard apps
 
 - **GIVEN** an app that declares neither `rendering: { upscale: 'app' }` nor `passes: false`, in a desktop or 3D display run
-- **WHEN** Upscale is 75%, 67% or 50%
+- **WHEN** Upscale is 75%, 67%, 50%, 40%, 33% or 25%
 - **THEN** each eye draws its scene through the selected anti-aliasing and ambient occlusion into a colour and depth target of the Upscale size, enlarges it into the eye viewport with linear filtering and writes the reduced depth, then draws only the overlays at full output with the scene's lights and environment
 - **AND** the overlays are the registered Kit UI roots and UI layers, hands, scene cursor, controller rays, return control and debug close, so their edges and Kit glass frost use the finished eye
 - **AND** ambient occlusion runs at the reduced size
@@ -244,6 +244,12 @@ The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, def
 
 - **WHEN** Upscale changes to 50% Linear in an app that applies it
 - **THEN** the console shows `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once
+
+#### Scenario: Shares below half
+
+- **GIVEN** a 3840x2160 eye with Render scale 100%
+- **WHEN** Upscale is 40%, 33% or 25%
+- **THEN** the scene size is 1536x864, 1267x713 or 960x540
 
 ### Requirement: Hands are drawn over the scene
 

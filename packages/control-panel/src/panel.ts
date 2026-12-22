@@ -79,6 +79,7 @@ import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/run-resolver.js';
+import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/frame-governor-tuning.js';
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
@@ -3021,7 +3022,7 @@ ${target.identity.slug}`;
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale')) throw new HttpError(400, 'Invalid rendering baseline');
     const { authored, legacyScale, upscale } = body as Partial<RenderBaseline>;
     if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
-    // Who applies Upscale and which types it runs; a run that reports nothing is shown as not using it.
+    // Who applies Upscale and which types it runs.
     const validUpscale = upscale === undefined || !!upscale && typeof upscale === 'object' && !Array.isArray(upscale)
       && Object.keys(upscale).every(k => k === 'applied' || k === 'types') && (UPSCALE_APPLIED as readonly unknown[]).includes(upscale.applied)
       && Array.isArray(upscale.types) && upscale.types.length <= 8 && upscale.types.every(isUpscalerType);
@@ -4428,10 +4429,15 @@ ${target.identity.slug}`;
         sendJson(res, 200, this.runner.state());
         return true;
       case 'POST run/frame-governor': {
-        const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown }>(req);
-        if (typeof body?.projectId !== 'string' || typeof body.runEpoch !== 'string' || typeof body.enabled !== 'boolean')
-          throw new HttpError(400, 'Adaptive FPS needs the running project, run epoch and a boolean');
-        try { sendJson(res, 200, await this.runner.setFrameGovernor(body.projectId, body.runEpoch, body.enabled)); }
+        // Either the switch (`enabled`) or every stepper's value (`tuning`), for the run that drew the control.
+        const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown; tuning?: Record<string, unknown> }>(req);
+        const tuning = body?.tuning && typeof body.tuning === 'object' && !Array.isArray(body.tuning)
+          && Object.keys(body.tuning).length === GOVERNOR_TUNING.length && GOVERNOR_TUNING.every(setting => isGovernorTuning(setting, body.tuning![setting.key]))
+          ? body.tuning as GovernorTuning : null;
+        if (typeof body?.projectId !== 'string' || typeof body.runEpoch !== 'string' || (typeof body.enabled === 'boolean') === (body.tuning !== undefined)
+          || (body.tuning !== undefined && !tuning))
+          throw new HttpError(400, 'Sync render with tracking needs the running project, run epoch and a boolean or every stepper value');
+        try { sendJson(res, 200, tuning ? await this.runner.setFrameGovernorTuning(body.projectId, body.runEpoch, tuning) : await this.runner.setFrameGovernor(body.projectId, body.runEpoch, body.enabled as boolean)); }
         catch (error) { throw new HttpError(409, (error as Error).message); }
         return true;
       }

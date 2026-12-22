@@ -1,6 +1,7 @@
 // The portable Run payload shared by the new preset library and app working copies: what a person chose, per Run platform.
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
 import { isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, type CursorStyle, type QualityPreset, type RenderingChoice } from '@app/runtime';
+import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/frame-governor-tuning.js';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
 
@@ -14,8 +15,8 @@ export type PointerInput = 'mouse' | 'keyboard' | 'hand';
 export type HeadsetInput = 'hand' | 'controller';
 /** `perspective: true` is the perspective view: the inverse of the older `flat`. */
 export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[]; fullscreen?: boolean; perspective?: boolean }
-/** The desktop host's own switch: whether the page frame rate may drop while camera tracking falls behind. */
-export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean }
+/** The desktop host's own switch, whether the page frame rate may drop while camera tracking falls behind, and its steppers. */
+export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
 /** Hand ray and Controller models stay saved whatever the inputs are. */
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
@@ -68,10 +69,11 @@ const debug = required('layoutIds', (value, field) => {
   return ids.every(id => typeof id === 'string' && LAYOUT.test(id) && id !== 'none') ? [...new Set(ids as string[])].sort() : refuse(field);
 });
 const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), quality: rendering('quality'), preset: when(isQualityPreset) });
+const governorTuning = Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, when(value => isGovernorTuning(setting, value))]));
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
 const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
-  desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool }), mouse, hands, debug, render, plugins },
+  desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
   headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), plugins },
 };

@@ -40,8 +40,8 @@ test('isolated desktop job reaps abandoned descendants when a test fails', { ski
   assert.throws(() => process.kill(pid, 0), /ESRCH|no such process/);
 });
 
-// Live Adaptive FPS must work with the real Windows stdin handle, including a launch with timing disabled.
-test('managed desktop host confirms Adaptive FPS changes on the same process', { skip: !runner || !process.env.XRB_TEST_NATIVE_WORKSPACE, timeout: 45000 }, async t => {
+// Live Sync render with tracking must work with the real Windows stdin handle, including a launch with timing disabled.
+test('managed desktop host confirms Sync render with tracking changes on the same process', { skip: !runner || !process.env.XRB_TEST_NATIVE_WORKSPACE, timeout: 45000 }, async t => {
   await assertIsolatedWindowsDesktop();
   const entry = await temporaryDirectory(t, { prefix: 'adaptive-fps' });
   await fs.writeFile(path.join(entry, 'index.html'), '<title>Viewer</title>');
@@ -57,7 +57,7 @@ test('managed desktop host confirms Adaptive FPS changes on the same process', {
     for (const enabled of [true, false, true]) {
       const applied = await host.setFrameGovernor('viewer', capture!.epoch, enabled);
       assert.deepEqual([host.state().pid, applied.frameGovernor, applied.pageFpsCap], [pid, enabled, 60]);
-      t.diagnostic(`Adaptive FPS ${enabled ? 'On' : 'Off'}: ${applied.pageFpsCap} fps limit, same desktop process`);
+      t.diagnostic(`Sync render with tracking ${enabled ? 'On' : 'Off'}: ${applied.pageFpsCap} fps limit, same desktop process`);
     }
   } finally { await host.stop(); }
 });

@@ -2326,7 +2326,7 @@ A usable switch SHALL have a white thumb whether off or on; only a disabled swit
 - **THEN** it fades as a whole, its thumb stays white and the pointer keeps the default cursor
 
 #### Scenario: Switch words
-- **WHEN** the person turns Fullscreen, Adaptive FPS, Sound effects, Music or the debug Close button off or on
+- **WHEN** the person turns Fullscreen, Sync render with tracking, Sound effects, Music or the debug Close button off or on
 - **THEN** the word on the switch's right reads Off or On to match, before the panel saves
 
 #### Scenario: Switch with side labels
@@ -3480,45 +3480,6 @@ The Settings card SHALL show Anti-aliasing, Render scale, Quality (Low, Medium, 
 - **THEN** Off and Auto are the first two options without changing the current selection
 - **AND** Ambient Occlusion still offers Off, Half and Full
 
-### Requirement: Apps choose Upscale in Render
-
-The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50% of each eye's output, default Off) and Upscaler (Linear, default Linear) after Render scale for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Upscaler SHALL be disabled while Upscale is Off.
-
-#### Scenario: Both fields follow the other Render routes
-
-- **WHEN** Upscale or Upscaler is chosen
-- **THEN** it is saved as `rendering.upscale` or `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated, carried as `app-upscale` and `app-upscaler`, stamped as `__APP_RENDERING__`, served by `/api/app-rendering` and stored in a Run preset's render group
-
-#### Scenario: Run changes are temporary
-
-- **WHEN** the user changes either field during a run
-- **THEN** only that run changes, Clear override is offered, and nothing is saved
-
-#### Scenario: Upscaler types the app cannot run
-
-- **GIVEN** a running app whose baseline report lists the Upscaler types it runs
-- **THEN** a type outside that list is disabled
-
-#### Scenario: Upscale round trip
-
-- **WHEN** the user saves Upscale 50% for an idle app and runs it
-- **THEN** the run's launch carries `app-upscale=50`
-
-#### Scenario: Upscaler waits for Upscale
-
-- **WHEN** Upscale is Off
-- **THEN** Upscaler shows Linear disabled
-
-#### Scenario: A run that does not use Upscale says so
-
-- **GIVEN** a running app whose baseline report says Upscale is unused or reports nothing
-- **THEN** Render shows "Not used by this app"
-
-#### Scenario: Invalid values are refused
-
-- **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
-- **THEN** the panel refuses it and keeps the existing choices
-
 ### Requirement: Rebuild refreshes a workspace app's core copies
 
 Rebuild of a workspace app SHALL first bring every copy of the core runtime and component libraries that differs from
@@ -3778,7 +3739,7 @@ Render SHALL select known effective values without inheritance wrappers or show 
 
 #### Scenario: A single field can still follow its source
 
-- **WHEN** the user chooses Clear override for one overridden rendering field
+- **WHEN** the user chooses Default for one overridden rendering field
 - **THEN** that field follows its Quality preset or the app again without clearing other choices
 
 #### Scenario: No separate reset during a run
@@ -4274,7 +4235,7 @@ The app's lower Runtime card SHALL be drawn from a registry of sections, each wi
 #### Scenario: A switch placed in Render
 
 - **WHEN** the active platform is Desktop
-- **THEN** Render shows Adaptive FPS after its dropdowns and General does not show it
+- **THEN** Render shows Sync render with tracking in its Adaptive FPS section after its dropdowns, beside Tracking target, Render target and Rate step, and General does not show them
 
 ### Requirement: Settings keep focus through a redraw
 
@@ -4624,12 +4585,12 @@ Runtime and Application section tabs SHALL show a pointing cursor outside a drag
 - **WHEN** the person hovers a settings section tab and then drags it
 - **THEN** the cursor is a pointing finger on hover and grabbing during the drag
 
-### Requirement: Live Adaptive FPS for a desktop run
+### Requirement: Live Sync render with tracking for a desktop run
 
-The panel SHALL let a person switch Adaptive FPS in a matching running desktop app using the existing Runtime switch. The panel SHALL reflect host confirmation, leave saved values and presets unchanged and discard live state at Stop. This SHALL NOT change the performance badge thresholds.
+The panel SHALL let a person switch Sync render with tracking and change its steppers in a matching running desktop app using the Runtime controls. The panel SHALL reflect host confirmation, leave saved values and presets unchanged and discard live state at Stop. This SHALL NOT change the performance badge thresholds.
 
 #### Scenario: Compare in the same scene
-- **WHEN** a person turns Adaptive FPS off and back on during a desktop run
+- **WHEN** a person turns Sync render with tracking off and back on during a desktop run
 - **THEN** the same running host confirms the applied state and page limit without a relaunch or settings save
 
 #### Scenario: A run cannot accept a change
@@ -4639,6 +4600,14 @@ The panel SHALL let a person switch Adaptive FPS in a matching running desktop a
 #### Scenario: Stop after an override
 - **WHEN** the app stops with a live override different from its launch setting
 - **THEN** the switch shows the saved value again and a new run uses that value
+
+#### Scenario: Steppers during a run
+- **WHEN** a person sets Render target to 45 fps during a desktop run whose host reports all three stepper values
+- **THEN** the same running host confirms 45 fps with the current tracking target and rate step without a relaunch or settings save
+
+#### Scenario: A host without stepper values
+- **WHEN** the running host does not report every stepper value
+- **THEN** the steppers are disabled with a tooltip saying to stop the app to change them
 
 ### Requirement: Standard panel action buttons share a minimum width
 
@@ -4699,3 +4668,67 @@ The Apps page shell SHALL use React components for its sidebar, header docks, me
 #### Scenario: Extensions mount
 - **WHEN** an existing panel extension mounts in its slot
 - **THEN** its DOM mount contract remains available
+
+### Requirement: Render has an Adaptive FPS section
+
+For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers in one row for Tracking target, fps (20 to 60, default 45), Render target, fps (20 to 60, default 30) and Rate step, fps (5 to 15, default 15), each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
+
+#### Scenario: Saved for the next run
+- **WHEN** a person sets Render target to 45 fps for an idle desktop app and runs it
+- **THEN** it is saved as `general.frameGovernorMinFps` beside `general.frameGovernorTargetHz` and `general.frameGovernorStepFps`, and the run's host config carries `frameGovernorMinFps: 45` in its `plugins.desktop` block
+
+#### Scenario: Switch off
+- **WHEN** Sync render with tracking is off
+- **THEN** the three steppers are disabled and their tooltip says to turn it on
+
+#### Scenario: Values the steppers cannot hold
+- **WHEN** a save, Run preset or live update carries a 47 fps render target, a 65 Hz tracking target, a 7 fps or 20 fps rate step, or a value that is not a number
+- **THEN** the panel refuses it and keeps the existing values
+
+#### Scenario: Packaged app
+- **WHEN** a desktop app with saved stepper values is built with another display
+- **THEN** the packaged host config keeps all three values at its top level
+
+### Requirement: Apps choose Upscale down to 25% in Render
+
+The Render section of the Runtime card SHALL show Upscale (Off, 75%, 67%, 50%, 40%, 33%, 25% of each eye's output, default Off) and Upscaler (Linear, default Linear) after Render scale for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Upscaler SHALL be disabled while Upscale is Off.
+
+#### Scenario: Both fields follow the other Render routes
+
+- **WHEN** Upscale or Upscaler is chosen
+- **THEN** it is saved as `rendering.upscale` or `rendering.upscaler` in `app.json`, accepted in `renderingDefaults`, validated, carried as `app-upscale` and `app-upscaler`, stamped as `__APP_RENDERING__`, served by `/api/app-rendering` and stored in a Run preset's render group
+
+#### Scenario: Run changes are temporary
+
+- **WHEN** the user changes either field during a run
+- **THEN** only that run changes, Default is offered, and nothing is saved
+
+#### Scenario: Upscaler types the app cannot run
+
+- **GIVEN** a running app whose baseline report lists the Upscaler types it runs
+- **THEN** a type outside that list is disabled
+
+#### Scenario: Upscale round trip
+
+- **WHEN** the user saves Upscale 50% for an idle app and runs it
+- **THEN** the run's launch carries `app-upscale=50`
+
+#### Scenario: Shares below half
+
+- **WHEN** the user opens Upscale
+- **THEN** it offers Off, 75%, 67%, 50%, 40%, 33% and 25% in that order, and 25% saves as `rendering.upscale` `25`
+
+#### Scenario: Upscaler waits for Upscale
+
+- **WHEN** Upscale is Off
+- **THEN** Upscaler shows Linear disabled
+
+#### Scenario: A run that does not use Upscale shows no label
+
+- **GIVEN** a running app whose baseline report says Upscale is unused or reports nothing
+- **THEN** Render shows Upscale and Upscaler without a label about it
+
+#### Scenario: Invalid values are refused
+
+- **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
+- **THEN** the panel refuses it and keeps the existing choices

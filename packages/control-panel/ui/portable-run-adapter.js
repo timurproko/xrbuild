@@ -1,5 +1,6 @@
 // The portable Run values beside the manifest the app was made with: how a saved choice shows and runs, and which preset it
 // equals. Pure and shared by the panel server and the page; stores, devices and libraries are the caller's.
+import { GOVERNOR_TUNING } from './frame-governor-tuning.js';
 import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
 import { platformChoiceOf, selectPlatform, switchRunSettings } from './platform-choice.js';
 import { renderIntent, withRenderIntent } from './render-settings.js';
@@ -92,6 +93,7 @@ export function projectPortableValues(platform, manifest, values = {}, { display
   const { monitor: _monitor, ...desktop } = next.plugins?.desktop ?? {};
   if (general.fullscreen !== undefined) desktop.fullscreen = general.fullscreen;
   if (platform === 'desktop' && general.frameGovernor !== undefined) desktop.frameGovernor = general.frameGovernor;
+  if (platform === 'desktop') for (const { key } of GOVERNOR_TUNING) if (general[key] !== undefined) desktop[key] = general[key];
   if (next.plugins?.desktop || Object.keys(desktop).length) next.plugins = { ...next.plugins, desktop };
   return { manifest: next, flat: general.perspective === undefined ? undefined : !general.perspective, fullscreen: general.fullscreen };
 }

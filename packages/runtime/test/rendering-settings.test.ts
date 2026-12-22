@@ -191,6 +191,10 @@ test('the per-eye scene size is the eye drawing size times Upscale, never below 
   assert.deepEqual(upscaledSceneSize(eye, '75'), { width: 2880, height: 1620 });
   assert.deepEqual(upscaledSceneSize(eye, '67'), { width: 2573, height: 1447 });
   assert.deepEqual(upscaledSceneSize(eye, '50'), { width: 1920, height: 1080 });
+  // Shares below 50% were asked for by the owner.
+  assert.deepEqual(upscaledSceneSize(eye, '40'), { width: 1536, height: 864 });
+  assert.deepEqual(upscaledSceneSize(eye, '33'), { width: 1267, height: 713 });
+  assert.deepEqual(upscaledSceneSize(eye, '25'), { width: 960, height: 540 });
   assert.deepEqual(upscaledSceneSize({ width: 1, height: 1 }, '50'), { width: 1, height: 1 });
 });
 

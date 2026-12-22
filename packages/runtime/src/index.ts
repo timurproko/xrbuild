@@ -1255,7 +1255,7 @@ export class Runtime {
 
   /**
    * Declares who applies `runtime.rendering.upscale`: the runtime's own scene pass or the app (`'app'`, with the Upscaler
-   * types it implements). The panel disables types an app cannot run, and shows "Not used by this app" while nothing applies it.
+   * types it implements). The panel disables types an app cannot run.
    */
   reportUpscale(applied: UpscaleApplied, types: readonly UpscalerType[] = applied === 'unused' ? [] : ['linear']): void {
     const next: UpscaleReport = { applied, types: applied === 'unused' ? [] : [...types] };
