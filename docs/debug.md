@@ -211,8 +211,8 @@ so a switch turned on after launch changes the limits only; a switch turned off 
 the page limit. With the switch off at launch, or with no hand input, the page keeps the browser's own 60 Hz timer and the host blocks in Present as before. Each input is judged on its own, as the governor judges it: the slowest starved input is the one followed.
 
 The host issues frames on a clock at the page limit. When a live tracker (a pass within 250 ms) stays below the
-**Tracking target** while busy for a second, it instead starts one page frame per tracking pass, no closer than the page
-limit allows and never later than the **Render target** allows, so a frame and a tracking pass stop overlapping on the GPU.
+tracking target while busy for a second, it instead starts one page frame per tracking pass, no closer than the page
+limit allows and never later than the render target allows, so a frame and a tracking pass stop overlapping on the GPU.
 It keeps that only if tracking gains at least 3 Hz within three seconds, then retries after a backoff of 6 seconds that
 doubles to 60. Tracking at 58 Hz or more for five seconds returns it to the clock, and the next probe waits 30 seconds.
 The governor holds new cuts while the host waits to follow and through the first 3.5 seconds of following. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
