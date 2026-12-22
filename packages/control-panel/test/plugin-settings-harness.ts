@@ -1,8 +1,7 @@
 // Test-only adapter over the actual UI functions, without evaluating the app's startup code.
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import ts from 'typescript';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { appSource } from './app-source.ts';
 import { loadReactIn } from './helpers/react-markup.ts';
 
@@ -40,7 +39,7 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
     if (assigned) return assigned;
     throw new Error(`Plugin settings testing adapter needs an update: missing UI declaration ${name}`);
   };
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-settings-harness-'));
+  const directory = await temporaryDirectory(undefined, { prefix: 'plugin-settings' });
   const markup = await loadReactIn<{ form(...args: unknown[]): string; control(...args: unknown[]): string }>(directory, settingsEntry);
   const status = { hidden: true, textContent: '', className: '' };
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
