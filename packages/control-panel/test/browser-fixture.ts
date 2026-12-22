@@ -122,7 +122,10 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       assert.fail(`Page not ready: ${url}`);
     };
     // Collect Network events without making their acknowledgement another readiness gate.
-    if (trace) void send('Network.enable').catch(() => trace.networkUnavailable());
+    if (trace) {
+      void send('Network.enable').catch(() => trace.networkUnavailable());
+      void send('Log.enable').catch(() => undefined);
+    }
     await send('Page.enable');
     await send('Page.bringToFront');
     startup.remaining('initial CDP readiness');

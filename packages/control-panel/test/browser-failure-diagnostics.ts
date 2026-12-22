@@ -14,6 +14,34 @@ type DiagnosticRequest = (method: string, params: object, timeoutMs: number) => 
 type BrowserMilestone = 'debuggingPortMs' | 'targetRequestedMs' | 'targetHeadersMs' | 'firstTargetMs' | 'targetConnectedMs';
 type HttpEvent = { request: IncomingMessage; response: ServerResponse };
 type HttpRequest = { path: string; method: string | null; receivedMs: number; finishedMs: number | null; status: number | null };
+/** Chrome's own account of one request, from its Network events: where a request that never reached the server stopped. */
+type ChromeRequest = {
+  url: string; type: string | null; priority: string | null; initiator: string | null;
+  // The page asked for it; the network stack sent its headers; the response headers arrived; the body ended or failed.
+  requestedMs: number; sentMs: number | null; responseMs: number | null; finishedMs: number | null; failedMs: number | null;
+  status: number | null; fromCache: boolean; connectionId: number | null; connectionReused: boolean | null;
+  error: string | null; canceled: boolean | null; blockedReason: string | null;
+};
+type LogEntry = { ms: number; source: string; level: string; text: string };
+
+const HTTP_ROWS = 64, CHROME_ROWS = 256, LOG_ROWS = 32;
+/** Adds a row to a bounded log; a full log gives up its oldest settled row, never one still open. */
+function keep<T>(rows: T[], row: T, limit: number, settled: (row: T) => boolean): boolean {
+  if (rows.length >= limit) {
+    const index = rows.findIndex(settled);
+    if (index < 0) return false;
+    rows.splice(index, 1);
+  }
+  rows.push(row);
+  return true;
+}
+/** A request's address without its query: a path on the tested origin, otherwise origin and path. */
+function requestAddress(href: string, origin: string | undefined) {
+  const parsed = URL.parse(href);
+  if (!parsed) return '[unparsed]';
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(parsed.protocol)) return parsed.protocol;
+  return (parsed.origin === origin ? parsed.pathname : parsed.origin + parsed.pathname).slice(0, 512);
+}
 
 export function observeBrowserFailure(now = () => performance.now()) {
   const started = now();
@@ -26,6 +54,8 @@ export function observeBrowserFailure(now = () => performance.now()) {
   function observeNavigation(url: URL | null) {
     const requests: HttpRequest[] = [], documents: HttpRequest[] = [];
     const outstanding = new WeakMap<IncomingMessage, HttpRequest>();
+    const chrome = new Map<string, ChromeRequest>(), chromeRows: ChromeRequest[] = [], log: LogEntry[] = [];
+    const dropped = { http: 0, chrome: 0, log: 0 };
     const browser = { requestedMs: null as number | null, firstResponseMs: null as number | null, status: null as number | null };
     const beganMs = elapsed();
     let navigateSentMs: number | null = null, navigateRepliedMs: number | null = null;
@@ -39,16 +69,14 @@ export function observeBrowserFailure(now = () => performance.now()) {
         outstanding.set(req, row);
         // Keep the first document requests even when their assets and API calls fill the recent log.
         if (pathname === url?.pathname && documents.length < 8) documents.push(row);
-        else {
-          requests.push(row);
-          if (requests.length > 64) requests.shift();
-        }
+        else if (!keep(requests, row, HTTP_ROWS, request => request.finishedMs !== null)) dropped.http++;
       },
       finish(req: IncomingMessage, res: ServerResponse) {
         const row = outstanding.get(req);
         if (row) { row.status = res.statusCode; row.finishedMs = elapsed(); }
       },
       event(method: string | undefined, params: any) {
+        this.chromeEvent(method, params);
         if (method === 'Network.requestWillBeSent' && params.type === 'Document' && browser.requestedMs === null) {
           const requested = URL.parse(params.request.url);
           if (url && requested?.origin === url.origin && requested.pathname === url.pathname) {
@@ -61,13 +89,53 @@ export function observeBrowserFailure(now = () => performance.now()) {
           browser.status = params.response.status;
         }
       },
+      /** Records requests this navigation started, and settles them even after a later navigation began. */
+      chromeEvent(method: string | undefined, params: any) {
+        if (method === 'Network.requestWillBeSent') {
+          if (!this.current() || chrome.has(params.requestId)) return;
+          const row: ChromeRequest = {
+            url: requestAddress(params.request?.url ?? '', url?.origin), type: params.type ?? null,
+            priority: params.request?.initialPriority ?? null, initiator: params.initiator?.type ?? null,
+            requestedMs: elapsed(), sentMs: null, responseMs: null, finishedMs: null, failedMs: null, status: null,
+            fromCache: false, connectionId: null, connectionReused: null, error: null, canceled: null, blockedReason: null,
+          };
+          if (keep(chromeRows, row, CHROME_ROWS, request => request.finishedMs !== null || request.failedMs !== null)) chrome.set(params.requestId, row);
+          else dropped.chrome++;
+          return;
+        }
+        if (method === 'Log.entryAdded') {
+          if (!this.current()) return;
+          const entry = params.entry ?? {};
+          const text = String(entry.text ?? '').replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, match => requestAddress(match, url?.origin)).slice(0, 300);
+          if (log.length < LOG_ROWS) log.push({ ms: elapsed(), source: String(entry.source ?? ''), level: String(entry.level ?? ''), text });
+          else dropped.log++;
+          return;
+        }
+        const row = chrome.get(params?.requestId);
+        if (!row) return;
+        if (method === 'Network.requestWillBeSentExtraInfo') row.sentMs ??= elapsed();
+        else if (method === 'Network.requestServedFromCache') row.fromCache = true;
+        else if (method === 'Network.responseReceived') {
+          row.responseMs ??= elapsed();
+          row.status = params.response?.status ?? null;
+          row.fromCache ||= !!params.response?.fromDiskCache || !!params.response?.fromPrefetchCache;
+          row.connectionId = params.response?.connectionId ?? null;
+          row.connectionReused = params.response?.connectionReused ?? null;
+        } else if (method === 'Network.loadingFinished') row.finishedMs = elapsed();
+        else if (method === 'Network.loadingFailed') {
+          row.failedMs = elapsed();
+          row.error = params.errorText ?? null; row.canceled = params.canceled ?? null;
+          row.blockedReason = params.blockedReason ?? params.corsErrorStatus?.corsError ?? null;
+        }
+      },
+      current: () => false,
       sent() { navigateSentMs = elapsed(); },
       replied() { navigateRepliedMs = elapsed(); },
       snapshot() {
         return {
           path: url?.pathname ?? null, beganMs, navigateSentMs, navigateRepliedMs, browser: { ...browser },
           http: [...documents, ...requests].sort((a, b) => a.receivedMs - b.receivedMs).map(row => ({ ...row })),
-
+          chrome: chromeRows.map(row => ({ ...row })), log: log.map(entry => ({ ...entry })), dropped: { ...dropped },
         };
       },
     };
@@ -85,11 +153,16 @@ export function observeBrowserFailure(now = () => performance.now()) {
   return {
     mark(name: BrowserMilestone) { startup[name] = elapsed(); },
     navigation(url: URL | null) {
-      currentNavigation = observeNavigation(url);
+      const navigation = observeNavigation(url);
+      navigation.current = () => currentNavigation === navigation;
+      currentNavigation = navigation;
       firstNavigation ??= currentNavigation;
       return currentNavigation;
     },
-    event(method: string | undefined, params: any) { currentNavigation?.event(method, params); },
+    event(method: string | undefined, params: any) {
+      currentNavigation?.event(method, params);
+      if (firstNavigation !== currentNavigation) firstNavigation?.chromeEvent(method, params);
+    },
     networkUnavailable() { networkError = 'Could not enable Chrome Network events'; },
     snapshot(stderr: string, exitCode: number | null, signalCode: string | null) {
       return {

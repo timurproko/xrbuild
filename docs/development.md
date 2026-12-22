@@ -245,8 +245,10 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
   The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
-  records Chrome's first test target and document response, matching loopback HTTP request and finish times, and a
-  bounded Chrome stderr tail. Times are relative to browser launch. Request records omit queries, headers and bodies.
+  records Chrome's first test target and document response, matching loopback HTTP request and finish times, Chrome's
+  own Network events for each request of the navigation (requested, sent, response, finished, or failed with Chrome's
+  error), Chrome's console and network log entries, and a bounded Chrome stderr tail. Times are relative to browser
+  launch. Request records omit queries, headers and bodies.
   The fixture does not retry the test or extend its deadlines.
   A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
   on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
