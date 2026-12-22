@@ -10,6 +10,7 @@
 ## 3. Missing numbers
 
 - [x] 3.1 Show -- for every missing number in the widgets, the meters and the header badges.
+- [x] 3.2 Draw the header badges' idle -- in their fps label's color, and their live rates in whole numbers.
 
 ## 4. Custom dot
 

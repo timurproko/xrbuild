@@ -221,7 +221,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // order, shifted; no visible text, imports or URLs. Setup has no presets button.
   // The status bar's reload spinner takes the place of an item's dot, so its label starts where the item's did: the four added
   // markers are the dot size custom property --xrb-status-dot (1145 -> 1149); no visible text, imports or URLs. Setup has no status bar.
-  'design-system.css': ['99fa619129f7bdf28f308de9dde5eef04f4fc84759a3d2b9b14a48f0aecbff19', 1149, 'ee98905b1c09b312f618b240ec836ce7951de5cee1be6370e59180d442af1987'],
+  // An idle header rate's -- takes its unit's grey: one added rule with no markers, so the same 1149 markers in the same order,
+  // shifted; no visible text, imports or URLs. Setup has no header rates.
+  'design-system.css': ['a7def33cce6f21ebad07b53efaafda92fbe2ae70c5414463b348fcaa335f0365', 1149, '4d3360798c46961fd69414ae5716b9a5b80b2883b89aae24cf74d346002e8ad7'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

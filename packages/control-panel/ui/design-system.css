@@ -643,6 +643,8 @@ button.xrb-search-close { margin-left: auto; }
 .stats-dock .stat.good { background: var(--ok-soft); color: var(--ok); }
 .stats-dock .stat.warn { background: var(--warn-soft); color: var(--warn); }
 .stats-dock .stat.bad { background: var(--err-soft); color: var(--err); }
+/* Only a live rate carries a tone, so a rate without one reads -- and takes the unit's grey. */
+.stats-dock .stat:not(.good, .warn, .bad) b { color: var(--muted); }
 
 /* Reusable sidebar and content primitives */
 .xrb-sidebar-content { min-height: 0; overflow: auto; margin-inline: calc(-1 * var(--card-inline)); padding: 16px var(--card-inline) 0; }
