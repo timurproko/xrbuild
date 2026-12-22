@@ -51,9 +51,15 @@ const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE K
  * Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics.
  * `_strict` is kept for existing callers: every marker scan is strict, with no host or plugin exception.
  */
+/**
+ * What a hash-pinned vendor file is excused from; the caller pins the exact bytes. `marker`: the product-name marker
+ * is not searched in the content (the file name is still checked). `pathInventory`: no per-string author-path inventory,
+ * which is quadratic on very large binaries; protected author roots are still searched byte-wise by the backstop.
+ */
+export interface PinnedVendorScan { marker?: boolean; pathInventory?: boolean }
 /** `range` scans one stored member of an archive as the file it stands for; offsets are relative to its start. */
-export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = [], range?: { offset: number; size: number }) {
-  const backstop = detailed ? authorRootBackstop(protectedRoots) : undefined;
+export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = [], range?: { offset: number; size: number }, pinned?: PinnedVendorScan) {
+  const backstop = detailed || pinned ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
   let marker = MARKER.test(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
   const carry = Math.max(16384, backstop?.overlap ?? 0);
@@ -80,11 +86,9 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
         }));
     }
     for (const { text, width, start } of texts(bytes)) {
-      marker ||= MARKER.test(text);
-      if (detailed) {
-        sensitive ||= SENSITIVE_CONTENT.test(text);
-        protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
-      }
+      if (!pinned?.marker) marker ||= MARKER.test(text);
+      if (detailed || pinned) sensitive ||= SENSITIVE_CONTENT.test(text);
+      if (detailed && !pinned?.pathInventory) protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
       if (!detailed && (author || pixels)) continue;
       for (const candidate of pathCandidates(text, binary)) {
         const offset = base + start + candidate.index * width;

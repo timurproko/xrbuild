@@ -6,37 +6,34 @@ import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, parseHostLine, taskkill } from '../src/host-runner.ts';
 
-test('graceful Stop closes a hidden owned window without a force timeout', { skip: process.platform !== 'win32', timeout: 30000 }, async () => {
-  const script = `Add-Type -ReferencedAssemblies System.Windows.Forms @'
-using System;
-using System.Windows.Forms;
-public static class HiddenHostFixture {
-  public static void Run() {
-    var window = new Form();
-    var handle = window.Handle;
-    window.FormClosed += (sender, args) => Application.ExitThread();
-    Console.WriteLine("@ready " + window.Visible);
-    Application.Run();
-    window.Dispose();
-    Console.WriteLine("@closed");
-  }
-}
-'@
-[HiddenHostFixture]::Run()`;
+// Intent (docs/debug.md): Stop closes the hidden host through normal window shutdown rather than waiting for forced termination.
+// The start-up and exit limits bound only Windows PowerShell's own speed: on a loaded CI runner the fixture once took
+// over 10 s to start. The limits only end a stuck run; graceful closure is proven by exit code 0 and the @closed line.
+test('graceful Stop closes a hidden owned window without a force timeout', { skip: process.platform !== 'win32', timeout: 90_000 }, async () => {
+  // The fixture loads WinForms instead of compiling C# with Add-Type: under CPU contention the compile made start-up
+  // 1.5 to 2 times slower.
+  const script = `Add-Type -AssemblyName System.Windows.Forms
+$window = New-Object System.Windows.Forms.Form
+$null = $window.Handle
+$window.add_FormClosed({ [System.Windows.Forms.Application]::ExitThread() })
+[Console]::Out.WriteLine("@ready " + $window.Visible)
+[System.Windows.Forms.Application]::Run()
+$window.Dispose()
+[Console]::Out.WriteLine("@closed")`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
   const exited = new Promise<number | null>(resolve => child.once('close', resolve));
   let output = '', errorOutput = '';
   child.stderr.on('data', bytes => { errorOutput += bytes; });
   try {
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Hidden fixture did not initialize: ' + errorOutput)), 10000);
+      const timer = setTimeout(() => reject(new Error('Hidden fixture printed no @ready within 30 s: ' + errorOutput)), 30_000);
       child.once('error', error => { clearTimeout(timer); reject(error); });
       child.stdout.on('data', bytes => { output += bytes; if (output.includes('@ready False')) { clearTimeout(timer); resolve(); } });
       child.once('close', code => { clearTimeout(timer); reject(new Error(`Fixture exited early (${code}): ${errorOutput}`)); });
     });
     await taskkill(child.pid!, false, true);
     const code = await new Promise<number | null>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Graceful Stop failed to close the hidden window')), 8000);
+      const timer = setTimeout(() => reject(new Error('Graceful Stop failed to close the hidden window within 15 s')), 15_000);
       void exited.then(code => { clearTimeout(timer); resolve(code); });
     });
     assert.equal(code, 0, errorOutput);

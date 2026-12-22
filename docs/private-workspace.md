@@ -94,8 +94,11 @@ currentness: only a successful fresh fetch can produce the job's already-up-to-d
 Update can recover an independent workspace on a branch with missing, removed or unsuitable upstream tracking. It
 selects the advertised default branch and sets up its matching origin tracking only after checking that the workspace
 has no uncommitted changes and both the current and local default histories are included in the freshly fetched default.
-It leaves the original branch in place. If recovery would change protected data, overwrite an ignored file or disturb
-another Git operation, it refuses; the attention dialog explains what to resolve. The running core still requires a
+It leaves the original branch in place. A workspace with uncommitted changes or commits missing from the fetched
+default stays on its branch, untouched; that does not fail Update, so the panel still restarts for new core code, and a
+dismissible notice and Logs name the branch, while **Details** gives the recovery steps. If recovery would change
+protected data, overwrite an ignored file or disturb another Git operation, it refuses; the attention dialog explains
+what to resolve. The running core still requires a
 correctly tracked default branch. Update never stashes, resets, forces refs or reconciles divergence.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,

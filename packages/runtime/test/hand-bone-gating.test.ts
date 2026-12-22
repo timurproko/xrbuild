@@ -44,6 +44,14 @@ test('consistent current articulation can release a wrong hold without a frame-b
   }
   assert.ok(r.available);assert.equal(r.reasons[8],'persistent-recovery');
 });
+test('a consistent articulation is released after the same time at tracking 30 fps as at 60 (XR2-332: timers count time, not poses)',()=>{
+  let r=stabilizeHandStep(frame());assert.ok(r.available);let state=r.state;
+  for(const t of [33,66]) {
+    const raw=frame(t), joints=raw.joints.map(p=>[...p] as [number,number,number]);joints[8][1]-=.038;
+    r=stabilizeHandStep({...raw,joints},state);assert.ok(r.available);state=r.state;
+    assert.equal(r.accepted[8],t===66);
+  }
+});
 test('whole-digit corruption is rejected without learning its root shift',()=>{
   const a=stabilizeHandStep(frame());assert.ok(a.available);
   const raw=frame(16), joints=raw.joints.map((p,j)=>j>=5 && j<=8?add(p,[.08,0,0]):p);

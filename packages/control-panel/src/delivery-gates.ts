@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
-import { scanDeliveryFile, containsDeliveryPath, MARKER } from './delivery-scan.ts';
+import { scanDeliveryFile, containsDeliveryPath, MARKER, type PinnedVendorScan } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
@@ -25,6 +25,20 @@ export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Ob
   'runtime/libcef.dll': '5f2ffb8f622bfb50caeb565d0e3ce205a4a64af95a8e3e4d34bf71f94d2650bf',
   'runtime/dxil.dll': '0850398076e9e30cd9ac28fc7d56a7d350ea755b0f3b6b2fc8f35a930888c845',
 });
+
+/**
+ * NVIDIA's TensorRT 10.16.1.11 runtime files, pinned by SHA-256 and file name; they ship in builds that select TensorRT.
+ * nvinfer_10.dll is too large for the author-path inventory; the GPU builder resource contains the letters of the
+ * product-name marker by chance. Our own files never qualify, and no other bytes do: any other hash is scanned in full.
+ */
+export const PINNED_VENDOR_SCANS: Readonly<Record<string, { name: string; scan: PinnedVendorScan }>> = Object.freeze({
+  'd952ff9cfc9d6a0f7f545fdc38a2122eda3de1042658e6973d96bad93d280510': { name: 'nvinfer_10.dll', scan: { pathInventory: true } },
+  'd97cf6c3a0ef02c277970aa5b0aa605852eb762d501431006fb71f21dcbef2d5': { name: 'nvinfer_builder_resource_sm89_10.dll', scan: { marker: true } },
+});
+export function pinnedVendorScan(relative: string, hash: string | undefined): PinnedVendorScan | undefined {
+  const pin = hash ? PINNED_VENDOR_SCANS[hash] : undefined;
+  return pin && /^(?:native\/)?plugins\//.test(relative) && path.posix.basename(relative).toLowerCase() === pin.name ? pin.scan : undefined;
+}
 
 /** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
 async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink, entries?: Map<string, string>): Promise<DeliveryFinding[]> {
@@ -63,7 +77,9 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       if (archived && relative === MESH_ARCHIVE) return { findings, hash, used, size: progress ? (await fs.stat(file)).size : 0 };
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
-      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : [], member);
+      const pinned = member ? undefined : pinnedVendorScan(relative, hash);
+      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review || pinned ? reviews.protectedRoots : [], member, pinned);
+      if (pinned && (leaks.protectedAuthor || leaks.sensitive)) findings.push({ path: relative, reason: 'protected author path or credential content in a pinned vendor file' });
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
@@ -83,7 +99,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
         if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
         if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });
       }
-      const builtIn = !review && REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash;
+      const builtIn = !review && (REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash || !!pinned?.pathInventory);
       if ((view === undefined ? leaks.author : containsDeliveryPath(view)) && !reviewed && !builtIn) findings.push({ path: relative, reason: 'absolute author path' });
       if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
         try {

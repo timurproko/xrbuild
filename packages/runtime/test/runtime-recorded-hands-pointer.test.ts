@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Runtime } from '../src/index.ts';
 import { DEFAULT_DISPLAY } from '../src/host.ts';
+import { advanceFrame, installFrameClock } from './frame-clock.ts';
+
+installFrameClock();
 import { decodeMessage } from '../src/protocol.ts';
 import { PinchTarget, GrabTarget, VolumeTarget, PokeTarget } from '../src/interaction/core/targets.ts';
 import { pointerProvenance } from '../src/pointer.ts';
@@ -66,6 +69,7 @@ function fixture(t: any, options: ConstructorParameters<typeof Runtime>[1] = { h
       await request('control', { action });
     },
     async live(pinch: boolean, grab = false) {
+      advanceFrame();
       socket.onmessage({ data: handsMessage([{ id: 1, pinch, grabbing: grab, ...(pose ? { keypoints: pose(pinch) } : {}) }], performance.now(), ++liveSequence, 60, pose ? { capabilities: 0 } : {}) }); await flush(); draw();
     },
   };

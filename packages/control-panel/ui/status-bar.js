@@ -10,6 +10,7 @@ import { openFloating } from './design-system.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
+import { showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from './toast.js';
 import { RELOADING_LABEL, watchingRestart } from './panel-away.js';
 import { rememberUiRevision, swapPage } from './panel-swap.js';
@@ -339,11 +340,16 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
-      activation?.dispose(); activation = observeUpdateActivation(doc, source, ping => swapPage(source, ping, doc));
+      activation?.dispose(); activation = observeUpdateActivation(doc, source, async ping => {
+        const outcome = await swapPage(source, ping, doc);
+        // A reloaded page shows the Update's notice from its own first read below; a resumed one shows it here.
+        if (outcome === 'resumed') showCarriedUpdateNotice(doc, source, { onLogged: entry => drawer?.addActivity(entry) });
+        return outcome;
+      });
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
       // The first read waits for the page's own content (whenPageReady): it must never queue behind these routes.
       // The panel's uiRevision at load is what a later restart compares against to decide whether this page can stay.
-      void whenPageReady(doc).then(() => { void read('/api/ping').then(ping => rememberUiRevision(doc, ping)); return refresh(); });
+      void whenPageReady(doc).then(() => { showCarriedUpdateNotice(doc, source, { onLogged: entry => drawer?.addActivity(entry) }); void read('/api/ping').then(ping => rememberUiRevision(doc, ping)); return refresh(); });
     }
   };
   let mounts = 0;

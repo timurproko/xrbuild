@@ -86,7 +86,7 @@ export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:numbe
     const consistent=old && raw.captureTimeMs-previous!.captureTimeMs<=50 && old.directions.length===directions.length && directions.every((d,i)=>
       dot(d,old.directions[i])>=Math.cos(20*Math.PI/180) && Math.abs(lengths[i]-old.lengths[i])<=Math.max(.003,old.lengths[i]*.1));
     const candidate={directions,lengths,sinceMs:consistent?old.sinceMs:raw.captureTimeMs,count:consistent?old.count+1:1};
-    if(candidate.count>=3 && raw.captureTimeMs-candidate.sinceMs>=30) {rejected[j]=false;reasons[j]='persistent-recovery';}
+    if(candidate.count>=2 && raw.captureTimeMs-candidate.sinceMs>=30) {rejected[j]=false;reasons[j]='persistent-recovery';}
     else candidates[j]=candidate;
   }
   if(rejected[0]) return null;
