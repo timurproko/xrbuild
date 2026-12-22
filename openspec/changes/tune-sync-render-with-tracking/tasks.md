@@ -1,14 +1,15 @@
-## 1. Governor floor and tracking target
+## 1. Governor render target, tracking target and rate step
 
-- [x] 1.1 Replace the fixed 20 fps bottom and 45 Hz line with a clamped tuning pair, building the ladder from the floor.
-- [x] 1.2 Read the pair from the host config's top level and `plugins.desktop` block, and report it in status lines.
-- [x] 1.3 Accept `t<floor>,<target>` lines on the governor control pipe beside `0` and `1`.
-- [x] 1.4 Cover defaults, floors, targets, clamping, config reading and status keys in the host tests.
+- [x] 1.1 Replace the fixed 20 fps bottom, 45 Hz line and fixed ladder with a clamped tuning of floor, target and step, building the ladder from 60 fps down by the step to the floor.
+- [x] 1.2 Read the three values from the host config's top level and `plugins.desktop` block, and report them in status lines.
+- [x] 1.3 Accept `t<floor>,<target>,<step>` lines on the governor control pipe beside `0` and `1`.
+- [x] 1.4 Cover defaults, floors, targets, steps, clamping, config reading and status keys in the host tests.
+- [x] 1.5 Re-pin the reviewed host source fingerprint in the prerequisite producer.
 
-## 2. Sync render sliders in Render
+## 2. Adaptive FPS section in Render
 
-- [x] 2.1 Define Lowest render rate and Tracking target once for the Render model, Run values, packaging and the live route.
-- [x] 2.2 Draw both sliders under the switch on Desktop, greyed while the switch is off or the run's host cannot take them.
+- [x] 2.1 Define Tracking target, Render target and Rate step once for the Render model, Run values, packaging and the live route.
+- [x] 2.2 Draw the Adaptive FPS section on Desktop: the switch, then the three steppers in one row, greyed while the switch is off or the run's host cannot take them.
 - [x] 2.3 Save them with the Desktop Run settings, carry them into packaged host configs and send them live to a running host.
 
 ## 3. Rename Adaptive FPS

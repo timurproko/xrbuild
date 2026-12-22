@@ -5,25 +5,25 @@
 
 ## ADDED Requirements
 
-### Requirement: Sync render with tracking has sliders in Render
+### Requirement: Render has an Adaptive FPS section
 
-For a Desktop app, Render SHALL show Lowest render rate (20 to 60 fps, default 30) and Tracking target (20 to 60 Hz, default 45) in steps of 5 under the Sync render with tracking switch. They SHALL be saved with the Desktop Run settings as `general.frameGovernorMinFps` and `general.frameGovernorTargetHz`, reach the host config's `plugins.desktop` block and a package's top level, and be disabled with a tooltip while the switch is off.
+For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers in one row for Tracking target, fps (20 to 60, default 45), Render target, fps (20 to 60, default 30) and Rate step, fps (5 to 15, default 15), each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
 
 #### Scenario: Saved for the next run
-- **WHEN** a person sets Lowest render rate to 45 fps for an idle desktop app and runs it
-- **THEN** the run's host config carries `frameGovernorMinFps: 45`
+- **WHEN** a person sets Render target to 45 fps for an idle desktop app and runs it
+- **THEN** it is saved as `general.frameGovernorMinFps` beside `general.frameGovernorTargetHz` and `general.frameGovernorStepFps`, and the run's host config carries `frameGovernorMinFps: 45` in its `plugins.desktop` block
 
 #### Scenario: Switch off
 - **WHEN** Sync render with tracking is off
-- **THEN** both sliders are disabled and their tooltip says to turn it on
+- **THEN** the three steppers are disabled and their tooltip says to turn it on
 
-#### Scenario: Values the sliders cannot hold
-- **WHEN** a save, Run preset or live update carries 47 fps, 65 Hz or a value that is not a number
+#### Scenario: Values the steppers cannot hold
+- **WHEN** a save, Run preset or live update carries a 47 fps render target, a 65 Hz tracking target, a 7 fps or 20 fps rate step, or a value that is not a number
 - **THEN** the panel refuses it and keeps the existing values
 
 #### Scenario: Packaged app
-- **WHEN** a desktop app with saved slider values is built with another display
-- **THEN** the packaged host config keeps both values at its top level
+- **WHEN** a desktop app with saved stepper values is built with another display
+- **THEN** the packaged host config keeps all three values at its top level
 
 ### Requirement: Apps choose Upscale down to 25% in Render
 
@@ -181,11 +181,11 @@ The app's lower Runtime card SHALL be drawn from a registry of sections, each wi
 #### Scenario: A switch placed in Render
 
 - **WHEN** the active platform is Desktop
-- **THEN** Render shows Sync render with tracking after its dropdowns, with Lowest render rate and Tracking target under it, and General does not show them
+- **THEN** Render shows Sync render with tracking in its Adaptive FPS section after its dropdowns, beside Tracking target, Render target and Rate step, and General does not show them
 
 ### Requirement: Live Sync render with tracking for a desktop run
 
-The panel SHALL let a person switch Sync render with tracking and move its sliders in a matching running desktop app using the Runtime controls. The panel SHALL reflect host confirmation, leave saved values and presets unchanged and discard live state at Stop. This SHALL NOT change the performance badge thresholds.
+The panel SHALL let a person switch Sync render with tracking and change its steppers in a matching running desktop app using the Runtime controls. The panel SHALL reflect host confirmation, leave saved values and presets unchanged and discard live state at Stop. This SHALL NOT change the performance badge thresholds.
 
 #### Scenario: Compare in the same scene
 - **WHEN** a person turns Sync render with tracking off and back on during a desktop run
@@ -199,10 +199,10 @@ The panel SHALL let a person switch Sync render with tracking and move its slide
 - **WHEN** the app stops with a live override different from its launch setting
 - **THEN** the switch shows the saved value again and a new run uses that value
 
-#### Scenario: Sliders during a run
-- **WHEN** a person sets Lowest render rate to 45 fps during a desktop run whose host reports the slider values
-- **THEN** the same running host confirms 45 fps and the current tracking target without a relaunch or settings save
+#### Scenario: Steppers during a run
+- **WHEN** a person sets Render target to 45 fps during a desktop run whose host reports all three stepper values
+- **THEN** the same running host confirms 45 fps with the current tracking target and rate step without a relaunch or settings save
 
-#### Scenario: A host without slider values
-- **WHEN** the running host does not report the slider values
-- **THEN** the sliders are disabled with a tooltip saying to stop the app to change them
+#### Scenario: A host without stepper values
+- **WHEN** the running host does not report every stepper value
+- **THEN** the steppers are disabled with a tooltip saying to stop the app to change them

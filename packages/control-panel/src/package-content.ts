@@ -382,7 +382,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     // The app's cursor style and scale (Runtime > Mouse), so the packaged app starts with them.
     ...(isCursorStyle(start.cursor) ? { cursor: start.cursor } : {}), ...(isCursorScale(start.cursorScale) ? { cursorScale: start.cursorScale } : {}),
     // The saved Sync render with tracking (frame-rate governor) choices survive packaging whatever display is selected: the desktop block is
-    // dropped for other providers, so its off switch and slider values are carried at the top level, where the host reads them too.
+    // dropped for other providers, so its off switch and stepper values are carried at the top level, where the host reads them too.
     ...(start.frameGovernor === false || desktop?.frameGovernor === false ? { frameGovernor: false as const } : {}),
     ...Object.fromEntries(GOVERNOR_TUNING.flatMap(setting => {
       const value = desktop?.[setting.key] ?? (start as Record<string, unknown>)[setting.key];
