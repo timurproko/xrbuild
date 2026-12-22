@@ -514,6 +514,9 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
   const renderer='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay-dom.ts'),'utf8')).replace('./debug-overlay.ts',model)).toString('base64');
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
+    // Chrome reads reduced motion from the system, and Windows Server runners turn animation effects off, so the moving steps
+    // pin the preference rather than inherit the machine's.
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     await navigate(server.url+'debug/',`!!document.querySelector('#debug-root')&&!document.querySelector('#debug-root').hidden`);
     await evaluate(`Promise.all([import(${JSON.stringify(model)}),import(${JSON.stringify(renderer)})]).then(([model,dom])=>{
       const config=(id,name,cards)=>({shortcut:'Ctrl+KeyD',module:location.origin+'/debug/tools/cards.mjs',charts:location.origin+'/charts/index.js',preset:{id,name,cards,overlay:{position:'top',size:'medium',opacity:.7}}});
