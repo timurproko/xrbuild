@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
+import type { Job } from '../src/jobs.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+/** The panel on a workspace holding one app whose Desktop package is at version 0.1.3, its 0.1.2 already built. */
+async function versionFieldPanel(t: TestContext, prefix: string) {
   const repo = path.resolve(import.meta.dirname, '../../..');
-  const workspace = await temporaryDirectory(t, { prefix: 'version-field-browser' });
+  const workspace = await temporaryDirectory(t, { prefix });
   const project = path.join(workspace, 'projects/Apps/version-field');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Version field', kind: 'app', entry: 'dist', display: 'desktop', inputs: [],
@@ -23,6 +25,11 @@ test('a package version set by hand stays through redraws and is saved for its p
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   const saved = async () => JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8')).plugins['desktop-package'].version;
+  return { server, project, saved };
+}
+
+test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server, saved } = await versionFieldPanel(t, 'version-field-browser');
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
@@ -56,4 +63,36 @@ test('a package version set by hand stays through redraws and is saved for its p
       assert.equal(await saved(), '0.1.0');
     });
   } finally { await server.close(); }
+});
+
+// Reported bug: after a package build the Package version box kept the version just built, and showed the next one only
+// once the platform tab was switched away and back.
+test('a finished package build shows the next package version on the Build tab without a tab switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server, project } = await versionFieldPanel(t, 'version-after-build');
+  // The page's real Build request reaches the panel; only the build itself is stood in for. It waits for the test, then
+  // leaves app.json as a finished build does: lastPackaged is the version built and version the next one.
+  let release!: () => void, job: Job | undefined;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  server.panel.packageBuild = async p => (job = server.panel.jobs.start('package', p.id, 'build and package: VersionField 0.1.3', async () => {
+    await released;
+    const manifest = JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8'));
+    manifest.plugins['desktop-package'] = { ...manifest.plugins['desktop-package'], lastPackaged: '0.1.3', version: '0.1.4' };
+    await fs.writeFile(path.join(project, 'app.json'), JSON.stringify(manifest));
+  }));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const until = async (expression: string, message: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Version field').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`document.querySelector('#act-version')?.value === '0.1.3' && document.querySelector('#act-package')?.disabled === false`, 'the stored version shows beside Build');
+      await evaluate(`document.querySelector('#act-package').click()`);
+      for (let i = 0; i < 200 && !job; i++) await sleep(50);
+      assert.ok(job, 'Build asks the panel to build the package');
+      release();
+      assert.equal((await server.panel.jobs.wait(job)).state, 'done');
+      await until(`document.querySelector('#act-version').value === '0.1.4'`, 'the next version shows once the build has finished');
+      assert.equal(await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')`), 'true', 'the Build tab stays the one shown');
+    });
+  } finally { release?.(); await server.close(); }
 });
