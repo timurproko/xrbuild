@@ -28,6 +28,9 @@ test('a duplicate section name needs acknowledgement and cannot be dismissed wit
     await evaluate(`document.querySelector('[data-name-input]').value='Demos';document.querySelector('[data-name-apply]').click()`);
     await until(`document.querySelector('#ask').open`);
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-title').textContent, document.querySelector('#ask-message').textContent, document.querySelector('#ask-cancel').hidden, document.activeElement.id]`), ['Section exists', 'There is already a section named "demos".', true, 'ask-ok']);
+    // Chrome only lets a dialog veto Escape after a real user gesture on the page.
+    const title = await evaluate(`(() => { const r = document.querySelector('#ask-title').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...title, button: 'left', clickCount: 1 });
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     assert.equal(await evaluate(`document.querySelector('#ask').open`), true, 'Escape does not dismiss the notice');

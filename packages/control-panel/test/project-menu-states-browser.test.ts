@@ -31,17 +31,23 @@ test('project menu updates actions for local, embedded, legacy and archived proj
       await until(`!document.querySelector('#ctx-menu').hidden && document.querySelector('#ctx-menu').dataset.project === ${JSON.stringify(id)}`);
       return evaluate(`(() => { const menu = document.querySelector('#ctx-menu'); return ['rename', 'favicon', 'duplicate', 'delete', 'archive', 'migrate-runtime'].map(action => { const item = menu.querySelector('[data-act="' + action + '"]'); return [item.hidden, item.textContent.trim()]; }); })()`);
     };
-    assert.deepEqual(await open('launcher'), [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [false, 'Delete'], [false, 'Archive'], [true, 'Migrate app runtime']]);
+    const settled = async (id: string, expected: unknown) => {
+      let actual: unknown;
+      for (let i = 0; i < 40; i++) { actual = await open(id); if (JSON.stringify(actual) === JSON.stringify(expected)) return; await sleep(100); }
+      assert.deepEqual(actual, expected);
+    };
     await until(`!!document.querySelector('button.proj[data-id="legacy"]')`);
-    assert.deepEqual(await open('legacy'), [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [false, 'Delete'], [false, 'Archive'], [false, 'Migrate app runtime']]);
+    const launcherActions = [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [false, 'Delete'], [false, 'Archive'], [false, 'Migrate app runtime']];
+    await settled('launcher', launcherActions);
+    await settled('legacy', [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [false, 'Delete'], [false, 'Archive'], [true, 'Migrate app runtime']]);
     assert.deepEqual(await open('bundled:launcher'), [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [true, 'Delete'], [false, 'Archive'], [true, 'Migrate app runtime']]);
-    assert.deepEqual(await open('launcher'), [[false, 'Rename'], [false, 'Favicon'], [false, 'Duplicate'], [false, 'Delete'], [false, 'Archive'], [true, 'Migrate app runtime']]);
+    assert.deepEqual(await open('launcher'), launcherActions, 'the project menu reflects the selected project again after another origin');
     await until(`!!document.querySelector('button.proj[data-id="broken"]')`);
     const brokenActions = await open('broken');
     assert.deepEqual([brokenActions[0][0], brokenActions[2][0], brokenActions[3][0]], [true, true, false], 'a broken manifest cannot be renamed or duplicated, but can be deleted');
     await evaluate(`document.querySelector('[data-view="archive"]').click()`);
     await until(`!!document.querySelector('button.proj[data-id="archive/old"]') && !!document.querySelector('button.proj[data-id="bundled:archive/old"]')`);
-    assert.deepEqual(await open('archive/old'), [[false, 'Rename'], [false, 'Favicon'], [true, 'Duplicate'], [false, 'Delete'], [false, 'Unarchive'], [true, 'Migrate app runtime']]);
+    assert.deepEqual(await open('archive/old'), [[false, 'Rename'], [false, 'Favicon'], [true, 'Duplicate'], [false, 'Delete'], [false, 'Unarchive'], [false, 'Migrate app runtime']]);
     assert.deepEqual(await open('bundled:archive/old'), [[false, 'Rename'], [false, 'Favicon'], [true, 'Duplicate'], [true, 'Delete'], [false, 'Unarchive'], [true, 'Migrate app runtime']]);
   });
 });

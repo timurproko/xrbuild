@@ -42,6 +42,9 @@ test('New project shows progress on its confirmation while the request is pendin
     for (let i = 0; i < 100 && !pausedRequest; i++) await sleep(50);
     assert.ok(pausedRequest, 'the real creation request is pending');
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-ok').textContent, document.querySelector('#ask-ok').getAttribute('aria-busy'), document.querySelector('#ask-ok').disabled, document.querySelector('#ask-cancel').disabled]`), ['Creating…', 'true', true, true]);
+    // Chrome only lets a dialog veto Escape after a real user gesture on the page.
+    const title = await evaluate(`(() => { const r = document.querySelector('#ask-title').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as { x: number; y: number };
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...title, button: 'left', clickCount: 1 });
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     assert.equal(await evaluate(`document.querySelector('#ask').open`), true, 'Escape cannot dismiss a pending creation');

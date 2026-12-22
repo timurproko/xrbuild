@@ -57,9 +57,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /groupSwitches: !core/);
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
-  assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
+  assert.match(html, /<div id="display-menu" class="menu xrb-menu" role="menu" aria-label="Display actions" hidden><\/div>/);
+  assert.match(await fs.readFile(new URL('../ui/react/page-menus.tsx', import.meta.url), 'utf8'), /data-act="refresh-displays" onClick=\{[^}]*\}>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
-  assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*renderDetail\(false\);/);
+  assert.match(app, /mountDisplayMenu\(\$\('#display-menu'\)[\s\S]*await loadMonitors\(\);[\s\S]*renderDetail\(false\);/);
   assert.doesNotMatch(app, /refreshedDesktopDisplay/, 'refreshing the displays never replaces the chosen one');
   assert.match(app, /viewSwitchable: started && !!run\.channelUrl && \(!run\.switchView \|\| !!run\.switchable\)/);
   assert.match(declarations, /Camera projection is perspective when on and orthographic \(flat\) when off\./);
@@ -76,7 +77,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
   // Run's one Start/Stop is the header's: disabled while the run starts or stops.
-  assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*btn\.disabled = pending \|\|/);
+  assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*disabled: pending \|\|/);
   assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/preview`, \{ receipt, mode, token \}\)\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
   // The Browser preview's window is launched from its own module (moved out of panel.ts).
@@ -96,8 +97,11 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
   assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: 4/);
-  assert.match(html, /id="run-dock"[\s\S]*class="run-project xrb-run-control" data-panel-run-control><button type="button" class="xrb-run-button"><\/button><button type="button" class="xrb-run-button xrb-run-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="run-state" class="xrb-run-status" role="status">Ready<\/span>/,
+  const runDock = await fs.readFile(new URL('../ui/react/run-dock.tsx', import.meta.url), 'utf8');
+  assert.match(html, /<div id="run-dock" class="run-dock" hidden><\/div>/);
+  assert.match(runDock, /className="run-project xrb-run-control" data-panel-run-control="">[\s\S]*className="xrb-run-button"[\s\S]*className="xrb-run-button xrb-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="xrb-run-status" role="status">Ready<\/span>/,
     'the selected app header retains Start/Stop, Pause and status inside the neutral contribution mount');
-  assert.match(app, /setRunButtonLabel\(btn, running \? 'Stop' : 'Start'\);[\s\S]*btn\.disabled = pending \|\|/,
-    'the header icon flips at once and stays disabled while starting or stopping, never showing "..."');
+  assert.match(runDock, /const label = model\.running \? 'Stop' : 'Start';/, 'the header icon flips at once with the run state');
+  assert.match(app, /updateRunDock\(\{ running, hidden: !running && !runnable, title,\s*disabled: pending \|\|/,
+    'the header button stays disabled while starting or stopping');
 });
