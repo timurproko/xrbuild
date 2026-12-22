@@ -268,7 +268,10 @@ export const REVIEWED_PREREQUISITE_PRODUCER = 'a81517899715492af4510572ffe784ca1
 // like the older members, so pre-1.4 plugins load unchanged); host/src/{page_frame_turn.h,presenter.cpp,presenter.h,
 // providers.cpp,providers.h,main.cpp} queue one D3D11 event query per page frame after the copy and report it to the
 // running inputs that set the callback, with a 100 ms limit and a 1 ms loop wake while a frame is in flight; the
-// plugin SDK test plugin opts in under a config flag. No recipe change.
+// plugin SDK test plugin opts in under a config flag, and host/tests/host_tests.cpp checks the queue and runs the real
+// app-host once with it. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins,
+// build recipe and admission checks are unchanged. Restoring these inputs and host_tests.cpp reproduces the producer
+// fingerprint be0756719f2dd7feb5138c243607faf191e2c02109961a8d7338c663f84e0fd9 of the review above. No recipe change.
 export const REVIEWED_PREREQUISITE_PRODUCER = 'bc525bd92e6ddb0394180b299776065a8978e1ecd6e6488b6ca106afebe4e0b8';
 >>>>>>> 2c5cb318 (fix(host): move the reviewed prerequisite producer pin for the page-frame signal)
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
