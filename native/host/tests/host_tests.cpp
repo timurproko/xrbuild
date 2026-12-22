@@ -11,6 +11,8 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <filesystem>
+#include <vector>
 
 #include "app_icon.h"
 #include "debug_topics.h"
@@ -373,7 +375,14 @@ static void testPageFrameTurn() {
   EXPECT(XRB_ABI_MINOR == 4 && offsetof(XrbInputApi, page_frame_done) == offsetof(XrbInputApi, destroy) + sizeof(void*));
 }
 
-// The real host, page and presenter with the test input opted in to page_frame_done (XR2-339's review, real-host check): its
+static std::wstring testExeDir() {
+  wchar_t p[MAX_PATH];
+  GetModuleFileNameW(nullptr, p, MAX_PATH);
+  std::wstring s(p);
+  return s.substr(0, s.find_last_of(L"\\/"));
+}
+
+// The real host, page and presenter with the test input opted in to page_frame_done: its
 // log shows the ids the presenter produced, in order, and no call after the input stopped. Software frames (--gpu=0), as the
 // portable-install smoke run uses: a CI runner has no GPU for the shared-texture path, so only the query after the software copy is observed.
 static std::string runHostCapture(const std::wstring& commandLine, DWORD timeoutMs, bool* ok) {
@@ -416,12 +425,32 @@ static void testRealHostPageFrames() {
     } else std::puts("Real-host page-frame check skipped: no app-host.exe beside host-tests");
     return;
   }
+  // The child host keeps its log and browser cache in a folder under the run's managed test root, never in the user's profile, and
+  // two hosts cannot run at once (one instance mutex), so a held mutex or a missing root skips the check unless CI requires it.
+  const bool required = GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0) != 0;
+  wchar_t testRoot[1024]{};
+  const DWORD rootLen = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  HANDLE other = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\XRHostRuntime");
+  if (other) CloseHandle(other);
+  if (!rootLen || rootLen >= _countof(testRoot) || other) {
+    const char* why = other ? "another host is running (instance mutex held)" : "APP_TEST_ROOT is not set";
+    if (required) { std::fprintf(stderr, "Real-host page-frame check cannot run: %s\n", why); EXPECT(false); }
+    else std::printf("Real-host page-frame check skipped: %s\n", why);
+    return;
+  }
+  const std::wstring dataDir = std::wstring(testRoot) + L"\\page-frames-" + std::to_wstring(GetCurrentProcessId());
+  std::filesystem::create_directories(dataDir);
+  SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", dataDir.c_str());
   bool exited = false;
   const std::string log = runHostCapture(L"\"" + dir + L"\\app-host.exe\" --gpu=0 --window=640x480 --exit-after=5 --input=tinput --plugin-dir=\"" + dir +
                                          L"\\test-plugins\" --plugin.tinput.pageFrames=true", 60000, &exited);
+  SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr);
+  std::error_code removed;
+  std::filesystem::remove_all(dataDir, removed);
   EXPECT(exited);
   EXPECT(log.find("first page frame") != std::string::npos && log.find("shutting down") != std::string::npos);
   unsigned expectedId = 1, done = 0;
+  std::vector<double> delays;
   for (size_t at = log.find("[tinput] page frame "); at != std::string::npos; at = log.find("[tinput] page frame ", at + 1)) {
     unsigned id = 0, status = 99;
     double delay = -1;
@@ -429,10 +458,13 @@ static void testRealHostPageFrames() {
     EXPECT(id == expectedId++);
     EXPECT(delay >= 0);
     done += status == XRB_PAGE_FRAME_DONE;
+    if (status == XRB_PAGE_FRAME_DONE) delays.push_back(delay);
   }
   EXPECT(expectedId > 3 && done > 0);  // several frames of a painting page, the finished ones DONE
   EXPECT(log.find("[tinput error]") == std::string::npos);  // no out-of-order id and no call after stop()
-  std::printf("real host page frames: %u reported, %u done\n", expectedId - 1, done);
+  std::sort(delays.begin(), delays.end());
+  std::printf("real host page frames: %u reported, %u done, done_ms minus submitted_ms median %.2f ms, largest %.2f ms\n", expectedId - 1, done,
+              delays.empty() ? 0.0 : delays[delays.size() / 2], delays.empty() ? 0.0 : delays.back());
 }
 
 // The plugin ABI header means the same layouts to a C plugin and to the C++ host.
@@ -449,13 +481,6 @@ static void testPluginAbi() {
   EXPECT(providers::pointerSpansPanel(d));
   d.size = (uint32_t)offsetof(XrbDisplayInfo, pointer_spans_panel);  // a 1.1 plugin's struct
   EXPECT(!providers::pointerSpansPanel(d));
-}
-
-static std::wstring testExeDir() {
-  wchar_t p[MAX_PATH];
-  GetModuleFileNameW(nullptr, p, MAX_PATH);
-  std::wstring s(p);
-  return s.substr(0, s.find_last_of(L"\\/"));
 }
 
 // Discovery against the test plugins (C, /MD) built next to host-tests.
