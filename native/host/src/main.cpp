@@ -312,7 +312,7 @@ int main() {
     // The frame-rate governor: on unless --frame-governor=off, or the Run setting / config file says "frameGovernor": false.
     governor.setEnabled(hostcfg::frameGovernorEnabled(fileCfg, args));
     governor.setTuning(hostcfg::frameGovernorTuning(fileCfg));
-    LOGI("[host] frame governor %s, lowest %d fps, tracking target %d Hz, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
+    LOGI("[host] frame governor %s, lowest %d fps, tracking target %d fps, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
     if (iconRender) {
       sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
       sel.view = args.view;
@@ -593,7 +593,7 @@ int main() {
     wi.external_begin_frame_enabled = externalFrames;
     // The loop sleeps for the time left to the next frame, a few milliseconds at most; the default 15.6 ms timer would turn that into skipped frames.
     if (externalFrames) timeBeginPeriod(1);
-    LOGI("[host] page frames %s", externalFrames ? "driven by the host: one per tracking pass while tracking is starved, else on a 60 Hz clock" : "driven by the browser's own 60 Hz timer");
+    LOGI("[host] page frames %s", externalFrames ? "driven by the host: one per published hand frame while that beats the clock, else on a 60 fps clock" : "driven by the browser's own 60 Hz timer");
     const int pageLimitFps = framegov::kTopFps;
     CefBrowserSettings bs;
     // With host-driven frames the pacer alone limits the page; the browser's own setting must not drop what it starts.
@@ -898,6 +898,11 @@ int main() {
         combined.hands = hands.data();
         combined.count = (uint32_t)hands.size();
         publishHands(combined, sourceId, publication);
+        // The page frame that follows this pass draws this pose, so it starts only now, not at the pass's timing event.
+        if (externalFrames) {
+          pacer.passPublished(sourceId);
+          if (pacer.following()) SetEvent(trackerWake.handle);
+        }
       };
       source->hands = rawhands::beforeLive(rawObserver, sourceId, live);
       if (timeline) {
@@ -919,7 +924,7 @@ int main() {
           const double now = channel::hostTimeMs();
           governor.inference(sourceId, now, event.end_ms - event.time_ms);
           if (externalFrames) {
-            pacer.passEnded(now, event.end_ms - event.time_ms, sourceId);
+            pacer.passTimed(now, event.end_ms - event.time_ms, sourceId);
             if (pacer.following()) SetEvent(trackerWake.handle);
           }
         }
@@ -1071,7 +1076,7 @@ int main() {
           if (!PeekNamedPipe(governorPipe, nullptr, 0, nullptr, &available, nullptr)) governorPipe = nullptr;
           else if (available && ReadFile(governorPipe, bytes, (std::min)(available, DWORD(sizeof(bytes))), &read, nullptr) && read > 0) {
             governorCommands.append(bytes, read);
-            // '0' and '1' switch the governor; "t<floor fps>,<target Hz>,<step fps>\n" tunes it. Anything else is skipped.
+            // '0' and '1' switch the governor; "t<floor fps>,<target fps>,<step fps>\n" tunes it. Anything else is skipped.
             for (bool applied = false;; applied = false) {
               if (governorCommands.empty()) break;
               const char command = governorCommands.front();
@@ -1095,14 +1100,16 @@ int main() {
                 governorCommands.erase(0, 1);
               }
               if (applied) {
-                LOGI("[host] frame governor %s, lowest %d fps, tracking target %d Hz, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
+                LOGI("[host] frame governor %s, lowest %d fps, tracking target %d fps, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
                 nextStatusMs = nextSessionMs = GetTickCount64();
               }
             }
           }
         }
         framegov::Change change;
-        const bool moved = governor.enabled() && governor.tick(channel::hostTimeMs(), &change, externalFrames && pacer.tryingToFollow());
+        const double tickAt = channel::hostTimeMs();
+        const bool moved = governor.enabled() && governor.tick(tickAt, &change, framegov::Pacing{externalFrames && pacer.following(), externalFrames && pacer.holdsCuts()});
+        if (externalFrames) for (const auto& [id, fps] : governor.baselines()) pacer.setBaseline(id, fps);
         if (client->browser().get() != cappedBrowser) cappedBrowser = client->browser().get(), appliedFps = pageLimitFps;
         const int target = governor.enabled() ? governor.fps() : pageLimitFps;
         if (target != appliedFps) {
@@ -1114,10 +1121,12 @@ int main() {
       }
       if (externalFrames && client->browser()) {
         const double now = channel::hostTimeMs();
-        if (pacer.due(now, governor.enabled(), paceLimits)) client->browser()->GetHost()->SendExternalBeginFrame();
+        framepace::Limits dueLimits = paceLimits;
+        dueLimits.cutTrial = governor.enabled() && governor.judging();
+        if (pacer.due(now, governor.enabled(), dueLimits)) client->browser()->GetHost()->SendExternalBeginFrame();
         framepace::Report report;
         if (pacer.report(now, 5000, &report) && (report.frames || report.passes))
-          LOGI("[host] pacing (%s): page %.1f fps, tracking %.1f Hz, pass %.1f ms", report.following ? "one frame per tracking pass" : "clock", report.pageFps, report.trackingHz, report.passMs);
+          LOGI("[host] pacing (%s): page %.1f fps, tracking %.1f fps, pass %.1f ms", report.following ? "one frame per tracking pass" : "clock", report.pageFps, report.trackingHz, report.passMs);
       }
       if (slot) {
         display.api->poll_eyes(display.self, &eyes);
@@ -1138,7 +1147,7 @@ int main() {
           const long long painted = presenter.sharedFrames() + presenter.softwareFrames();
           const ULONGLONG at = GetTickCount64();
           if (paintLogAtMs && painted > paintedBefore)
-            LOGI("[host] page painted %.1f fps, tracking %.0f Hz", double(painted - paintedBefore) * 1000.0 / double(at - paintLogAtMs), handsHz.load());
+            LOGI("[host] page painted %.1f fps, tracking %.0f fps", double(painted - paintedBefore) * 1000.0 / double(at - paintLogAtMs), handsHz.load());
           paintedBefore = painted;
           paintLogAtMs = at;
           nextPaintLogMs = at + 5000;
@@ -1150,7 +1159,7 @@ int main() {
             std::lock_guard<std::mutex> g(pageMutex);
             fps = pageReport.fps;
           }
-          LOGI("[host] page %.1f fps, hands %.0f Hz, %d channel client(s)", fps, handsHz.load(), chan.clientCount());
+          LOGI("[host] page %.1f fps, hands %.0f fps, %d channel client(s)", fps, handsHz.load(), chan.clientCount());
         }
         const ULONGLONG nowMs = GetTickCount64();
         const bool statusDue = statusOut && nowMs >= nextStatusMs;

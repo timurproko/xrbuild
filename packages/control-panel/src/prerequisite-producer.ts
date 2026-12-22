@@ -246,7 +246,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // drives page frames; host_tests.cpp tests the clock through late wakes. The prerequisite dialog, its capability, consumers,
 // audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these three inputs
 // alone reproduces the previous producer fingerprint 13d08a9a64b394d305fa4f5354af9926787dc36ce4b23bc75f2d395c0806d8e5.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8';
+// Reviewed for the Sync render guard: frame_governor.h measures a per-input baseline and judges cuts on 3 s windows, frame_pacer.h
+// starts page frames at hand publication and keeps following only while it beats the clock, main.cpp wires both and names tracking
+// readings in fps, and CMakeLists.txt builds the new standalone frame-governor-tests, whose sources move the governor and pacer
+// tests out of host_tests.cpp. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build
+// recipe and admission checks are unchanged. Removing the two new test files and restoring these four inputs and host_tests.cpp
+// reproduces the previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
+export const REVIEWED_PREREQUISITE_PRODUCER = '97b18e80ce8fb8845a81ecba274047822fe3b3e9b6bea45da247d5641dd341b8';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

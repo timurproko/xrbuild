@@ -14,13 +14,21 @@
 namespace framegov {
 
 inline constexpr int kTopFps = 60;
+// A tracker beside a drawing page gives 55 to 59.5 fps even when the camera gives 60 (lab, XR2-313). A Tracking target above
+// this counts as reached at this rate, or pressure would never end.
+inline constexpr int kReachedFps = 58;
+// A cut is judged on a window this long, once the page has been at its new limit for kSettleMs.
+inline constexpr double kJudgeMs = 3000, kSettleMs = 1000;
+// Results are whole counts over a window, so a rate this much under the baseline is not a loss.
+inline constexpr double kBaselineSlackFps = 1;
 // Tuning bounds and defaults. The panel's Render steppers offer this range in 5-unit steps and start from these defaults.
 inline constexpr int kMinFloorFps = 20, kMaxFloorFps = 60, kDefaultFloorFps = 30;
 inline constexpr int kMinTargetHz = 20, kMaxTargetHz = 60, kDefaultTargetHz = 45;
 inline constexpr int kMinStepFps = 5, kMaxStepFps = 15, kDefaultStepFps = 15;
 
-// floorFps: the lowest page limit the governor may set. targetHz: the tracking rate below which busy inference counts as
-// pressure; a higher target keeps tracking ready at more cost to the page rate. stepFps: how far each cut lowers the page
+// floorFps: the lowest page limit the governor may set. targetHz: the tracking fps below which busy inference counts as
+// pressure (a target above kReachedFps counts as reached at kReachedFps); a higher target keeps tracking ready at more cost
+// to the page rate. stepFps: how far each cut lowers the page
 // limit; the default 15 gives the original 60, 45, 30, 20 rungs.
 struct Tuning {
   int floorFps = kDefaultFloorFps, targetHz = kDefaultTargetHz, stepFps = kDefaultStepFps;
@@ -38,11 +46,20 @@ struct Change {
 
 // The page, input providers and host loop have different clocks of work. All timestamps below
 // are on the host's monotonic millisecond clock, including the raw sensor arrival timestamp.
+// What the frame pacer is doing, which the governor must neither disturb nor be fooled by. following: frames follow tracking
+// passes, so tracking is not what the clock at the page limit gives. hold: the pacer is judging that, or probing the clock,
+// so no new page-rate trial starts.
+struct Pacing {
+  bool following = false, hold = false;
+};
+
 class Governor {
   struct Event { double at, value; };
   struct Source {
     bool running = false;
     std::deque<Event> inference, publications;
+    // Result times of the last kRecentMs, for rates over a 3 s window; `inference` only holds the last second.
+    std::deque<double> recent;
     double first = -1, last = -1, slowSince = -1, reportedHz = 0;
   };
   struct Timing {
@@ -82,7 +99,10 @@ class Governor {
   void running(uint32_t id, bool value) {
     std::lock_guard lock(mutex_);
     auto& s = sources_[id];
-    if (!value) s = {};
+    if (!value) {
+      s = {};
+      baseline_.erase(id);
+    }
     s.running = value;
   }
 
@@ -109,12 +129,29 @@ class Governor {
       s.slowSince = -1;
     }
     append(s.inference, now, duration);
+    while (!s.recent.empty() && s.recent.front() <= now - kRecentMs) s.recent.pop_front();
+    if (s.recent.size() == 1024) s.recent.pop_front();
+    s.recent.push_back(now);
     s.last = now;
   }
 
-  // hold: the host is trying a gentler fix (frames that follow tracking passes), so no new cut starts; a trial already
-  // running still ends.
-  bool tick(double now, Change* out, bool hold = false) {
+  // The tracking fps each input gave with the page at the full limit and frames on the clock, which is what Sync off gives,
+  // over the last clean 3 s window. It stays put while a cut or following changes things; a cut or following mode whose own
+  // 3 s window ends below it is undone.
+  std::optional<double> baseline(uint32_t id) const {
+    std::lock_guard lock(mutex_);
+    const auto it = baseline_.find(id);
+    if (it == baseline_.end()) return std::nullopt;
+    return it->second;
+  }
+  std::map<uint32_t, double> baselines() const { std::lock_guard lock(mutex_); return baseline_; }
+  // A cut is being judged. The pacer starts no following trial meanwhile, so the two never share a window.
+  bool judging() const { std::lock_guard lock(mutex_); return trial_.has_value(); }
+
+  // pacing.hold: the host is judging frames that follow tracking passes, so no new trial starts; a trial already running
+  // still ends.
+  bool tick(double now, Change* out, Pacing pacing = {}) {
+    const bool hold = pacing.hold;
     std::lock_guard lock(mutex_);
     if (!enabled() || now < nextSample_) return false;
     nextSample_ = now + 200;
@@ -145,11 +182,13 @@ class Governor {
       else if (now - s.slowSince >= 1000 && (!slow || t.hz < current.at(*slow).hz)) slow = id;
     }
     if (!live) {
+      cleanSince_ = -1;
       trial_.reset();
       resetRetries();
       nextLower_ = 1;
       return level_ != 0 && change(now, 0, "tracker idle", out);
     }
+    measureBaseline(now, pacing);
     if (trial_) return evaluate(now, current, out);
     if (now < settleUntil_ || current.empty()) {
       recoveredSince_ = -1;
@@ -163,7 +202,8 @@ class Governor {
       retryLowerAt_ = 0;
     }
 
-    if (slow && !hold && now >= retryLowerAt_ && freshPage(now)) {
+    // The first cut waits for the baseline: without what the full limit gives there is nothing to judge a cut against.
+    if (slow && !hold && now >= retryLowerAt_ && freshPage(now) && (level_ > 0 || baseline_.count(*slow))) {
       // A limit above what the app already draws frees no render time. Skip it,
       // and leave a page already at the bottom of the ladder alone.
       int target = (std::max)(level_ + 1, nextLower_);
@@ -171,12 +211,12 @@ class Governor {
       if (target < levels()) {
         trial_ = Trial{level_, *slow, now, page_.value, current};
         char why[120];
-        std::snprintf(why, sizeof(why), "trial: tracking %.0f Hz, input %u, page %.1f fps", current.at(*slow).hz, *slow, page_.value);
+        std::snprintf(why, sizeof(why), "trial: tracking %.0f fps, input %u, page %.1f fps", current.at(*slow).hz, *slow, page_.value);
         return change(now, target, why, out);
       }
     }
     // Even when green is unreachable, recheck whether a previously useful cap still helps.
-    if (level_ > 0 && !warming && now >= retryHigherAt_ &&
+    if (level_ > 0 && !warming && !hold && now >= retryHigherAt_ &&
         ((recovered && now - recoveredSince_ >= 2000) || now >= recheckAt_)) {
       trial_ = Trial{level_, 0, now, page_.value, current};
       return change(now, level_ - 1, "recovery trial", out);
@@ -192,7 +232,8 @@ class Governor {
   }
 
  private:
-  double green() const { return tuning_.targetHz; }
+  static constexpr double kRecentMs = 3500;
+  double green() const { return (std::min)(tuning_.targetHz, kReachedFps); }
   bool pressure(const Timing& t) const { return t.hz < green() && t.busy >= 0.5; }
   int levels() const { return static_cast<int>(ladder_.size()); }
   // Rungs from 60 fps down by the step while above the floor, then the floor itself: step 15 with a 40 fps floor gives
@@ -214,8 +255,32 @@ class Governor {
     level_ = 0;
     lastText_.clear();
     nextSample_ = settleUntil_ = recheckAt_ = 0;
-    recoveredSince_ = -1;
+    recoveredSince_ = cleanSince_ = -1;
+    baseline_.clear();
     resetRetries();
+  }
+  // Tracking fps over the 3 s window that ends now and begins no earlier than `from`; -1 while that is shorter than the window.
+  static double fpsSince(const Source& s, double now, double from) {
+    const double begin = (std::max)(from, now - kJudgeMs);
+    const double span = now - begin;
+    if (span < kJudgeMs - 250) return -1;
+    return static_cast<double>(std::count_if(s.recent.begin(), s.recent.end(), [&](double at) { return at > begin; })) * 1000 / span;
+  }
+  // The baseline is read only where nothing has moved the page limit or the frame start: the full limit, no trial or settling,
+  // frames on the clock, three seconds in a row. A clock probe of the pacer qualifies; it holds trials, not this reading.
+  void measureBaseline(double now, Pacing pacing) {
+    const bool clean = level_ == 0 && !trial_ && !pacing.following && now >= settleUntil_;
+    if (!clean) {
+      cleanSince_ = -1;
+      return;
+    }
+    if (cleanSince_ < 0) cleanSince_ = now;
+    if (now - cleanSince_ < kJudgeMs) return;
+    for (const auto& [id, s] : sources_) {
+      if (s.last < 0 || now - s.last >= 1000 || now - s.first < kJudgeMs) continue;
+      const double fps = fpsSince(s, now, cleanSince_);
+      if (fps >= 0) baseline_[id] = fps;
+    }
   }
   static void trim(std::deque<Event>& events, double now) {
     while (!events.empty() && events.front().at <= now - 1000) events.pop_front();
@@ -272,10 +337,19 @@ class Governor {
       if (after.hz < green() && better(after, before)) harmed = true;
     }
     const bool effective = freshPage(now) && page_.at >= test.start + 1000 && page_.value <= test.pageFps - 1;
-    if (down && !harmed && !effective && now - test.start < 2600) return false;
+    // A cut is kept or undone on the 3 s after it has settled, so a one-second wobble decides nothing. Plain harm ends it sooner.
+    if (down && !harmed && now - test.start < kSettleMs + kJudgeMs) return false;
     const int previous = test.previous;
     if (down) {
-      const bool helped = !missing && !harmed && effective && better(test.baseline.at(test.source), current.at(test.source));
+      bool helped = false;
+      if (!missing && !harmed && effective) {
+        Timing after = current.at(test.source);
+        const double fps = fpsSince(sources_.at(test.source), now, test.start + kSettleMs);
+        if (fps >= 0) after.hz = fps;
+        const auto base = baseline_.find(test.source);
+        const bool below = fps >= 0 && base != baseline_.end() && fps < base->second - kBaselineSlackFps;
+        helped = fps >= 0 && !below && better(test.baseline.at(test.source), after);
+      }
       trial_.reset();
       if (!helped) {
         // An intermediate limit can be useless even when the next one helps.
@@ -319,6 +393,8 @@ class Governor {
   std::atomic<bool> enabled_{true};
   mutable std::mutex mutex_;
   std::map<uint32_t, Source> sources_;
+  std::map<uint32_t, double> baseline_;
+  double cleanSince_ = -1;
   Tuning tuning_;
   std::vector<int> ladder_;
   Event page_{-1, 0};
