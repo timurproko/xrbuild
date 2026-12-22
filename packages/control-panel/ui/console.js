@@ -491,6 +491,13 @@ export function mountConsole(doc = document, { barView = null, origin = location
     for (const fn of runLogListeners) fn(null);
     renderLogs();
   });
+  function addActivity(entry) {
+    if (activity.some(e => e.id === entry.id)) return;
+    activity.push(entry);
+    if (activity.length > KEEP_LINES) activity.splice(0, activity.length - KEEP_LINES);
+    if (entry.level === 'err') alertError();
+    renderLogs();
+  }
   const readActivity = () => get('/api/activity').then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); });
   const jobsReady = pageReady.then(readJobs);
   jobsReady.catch(() => {});
@@ -542,13 +549,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       for (const fn of runLogListeners) fn(text);
       renderLogs();
     });
-    on('activity', (entry) => {
-      if (activity.some(e => e.id === entry.id)) return;
-      activity.push(entry);
-      if (activity.length > KEEP_LINES) activity.splice(0, activity.length - KEEP_LINES);
-      if (entry.level === 'err') alertError();
-      renderLogs();
-    });
+    on('activity', addActivity);
     on('run', (r) => {
       // A new run starts with an empty log, as the host does.
       if (r.phase === 'starting' && r.startedMs !== run?.startedMs) runLines = [];
@@ -598,6 +599,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
       return latest;
     },
     jobsReady, runReady, activityReady, refreshData,
+    /** Lists a line this page just added to /api/activity: it can land between the first read and the stream's connection. */
+    addActivity,
     debug,
     get open() { return open; },
     get tab() { return tab; },

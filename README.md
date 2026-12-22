@@ -283,8 +283,10 @@ and 3D, shows the input provider's camera view and renders app icons.
 `origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
 in place. Workspace settings and user projects always stay local, including when upstream changes those paths;
 skipped defaults are reported for explicit adoption. A workspace with unsuitable upstream tracking can return to
-origin's default branch when it has no uncommitted changes or commits outside that branch. When it cannot recover
-safely, the dialog explains why. The other checkout is still attempted, and any failure shows both results.
+origin's default branch when it has no uncommitted changes or commits outside that branch. Otherwise Update leaves it
+on its branch without failing: a dismissible notice and Logs say why, and **Details** lists the recovery steps. When
+it cannot recover safely for another reason, the dialog explains why. The other checkout is still attempted, and any
+failure shows both results.
 The compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.
 A workspace with only unpublished commits has nothing to pull and does not block Update. The panel prepares changed

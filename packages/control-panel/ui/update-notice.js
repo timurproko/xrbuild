@@ -1,0 +1,79 @@
+// An Update that left the workspace on its branch (uncommitted changes or unmerged commits) is not a failed Update:
+// the page shows one dismissible notice with Details, and the same text goes to Logs. When the Update restarts the
+// panel, the notice is carried across that restart's page reload and shown again on the page that started it.
+import { showErrorDialog } from './error-dialog.js';
+import { toast } from './toast.js';
+
+export const UPDATE_NOTICE_ID = 'update-notice';
+const CARRY_KEY = 'panel.updateNotice';
+// The restart waits for an app run or recording to stop; a notice older than this belongs to an earlier Update.
+const CARRY_MS = 30 * 60_000;
+
+const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+
+/** Every repository's full revisions and problem, then unfinished steps: the copyable block of an Update result. */
+export function updateDetails(result, error = '') {
+  const repos = result?.repositories ?? [];
+  const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)) ?? [];
+  const lines = repos.flatMap(repo => {
+    const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
+    const problem = repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
+    return [`${repoLabel(repo)}: ${revision}${problem ? `; ${problem}` : ''}`,
+      ...(repo.blockingFiles ?? []).map(file => `  ${JSON.stringify(file)}`),
+      ...(repo.retained?.length ? ['  Kept local defaults:', ...repo.retained.map(file => `  ${JSON.stringify(file)}`)] : [])];
+  });
+  for (const step of pending) lines.push(`Pending: ${step.label} (${step.state})${step.reason ? ` — ${step.reason}` : ''}`);
+  if (result?.restartRequired) lines.push('Restart to load updated code.');
+  if (error) lines.push(error);
+  return lines;
+}
+
+/** The notice for a finished Update that kept the workspace on its branch, or null for any other job. */
+export function keptWorkspaceNotice(job) {
+  if (job?.kind !== 'update' || job.state !== 'done') return null;
+  const result = job.result, kept = result?.repositories?.find(repo => repo.state === 'failed' && repo.recoveryBlock);
+  if (!kept) return null;
+  // The server's sentence names the branch and why ("Branch x has uncommitted changes and was left in place"); its
+  // recovery instruction after the semicolon stays in Details.
+  const reason = (kept.error ?? '').replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '').split('; ')[0].replace(/\.$/, '').trim();
+  const deferred = result.steps?.some(step => step.id === 'workspace-build' && step.state === 'deferred');
+  const message = [`${reason || 'Update left the workspace on its branch to keep local work'}.`, deferred ? 'Workspace plugins were not rebuilt.' : '']
+    .filter(Boolean).join(' ');
+  // The panel restarts by itself, and the notice is shown again after that restart: never ask for a manual one.
+  return { title: 'Workspace stayed on its branch', message, details: updateDetails({ ...result, restartRequired: false }).join('\n') };
+}
+
+/** Shows the toast and adds the notice to Logs. Resolves the Logs entry, or null when it could not be added. */
+function showNotice(notice, doc, origin) {
+  toast({ id: UPDATE_NOTICE_ID, tone: 'warn', title: notice.title, message: notice.message,
+    actions: [{ label: 'Details', onClick: () => showErrorDialog({ title: notice.title, message: notice.message, details: notice.details }, { doc }) }] }, doc);
+  if (!origin) return Promise.resolve(null);
+  return doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ source: 'panel', level: 'warn', text: `${notice.title}: ${notice.message}\n${notice.details}` }) })
+    .then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
+}
+
+/** Shows the notice for a finished Update job, and keeps it for the page that loads after the Update's restart. */
+export function announceUpdateNotice(job, { doc = globalThis.document, origin = null } = {}) {
+  const notice = keptWorkspaceNotice(job);
+  if (!notice || !doc) return null;
+  if (job.result?.restartRequired === true) {
+    try { doc.defaultView.sessionStorage.setItem(CARRY_KEY, JSON.stringify({ at: Date.now(), ...notice })); } catch { /* Shown now only. */ }
+  }
+  void showNotice(notice, doc, origin);
+  return notice;
+}
+
+/** After a restart: shows a notice the page kept before it, once. `onLogged` receives its Logs entry. */
+export function showCarriedUpdateNotice(doc = globalThis.document, origin = null, { onLogged } = {}) {
+  let carried = null;
+  try {
+    const storage = doc.defaultView.sessionStorage, raw = storage.getItem(CARRY_KEY);
+    storage.removeItem(CARRY_KEY);
+    carried = raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+  if (!carried || !(Date.now() - carried.at < CARRY_MS) || typeof carried.title !== 'string') return null;
+  const notice = { title: carried.title, message: String(carried.message ?? ''), details: String(carried.details ?? '') };
+  void showNotice(notice, doc, origin).then(entry => { if (entry) onLogged?.(entry); });
+  return notice;
+}

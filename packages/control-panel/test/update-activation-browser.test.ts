@@ -23,7 +23,8 @@ async function activationFixture(t: TestContext) {
   const make = () => {
     const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
     server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
-    server.panel.desktopSetup = { isBusy: async () => false } as never;
+    // The page's Update reads the desktop setup checklist first; a ready one lets it start.
+    server.panel.desktopSetup = { isBusy: async () => false, check: async () => ({ canBuild: true }) } as never;
     server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
       rebuild: async (_pluginsOnly, _ctx, scope) => { builds.push(scope!); return []; } };
     server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
@@ -68,7 +69,7 @@ async function activationFixture(t: TestContext) {
     assert.equal((end.result as { state: string }).state, 'pending-activation');
     return f.calls.filter(call => call.args[0] === 'fetch').length;
   };
-  return { ...f, url, original, builds, posts, stopped, request, replace, start, oldRestarts: () => oldRestarts,
+  return { ...f, url, original, builds, posts, stopped, request, replace, start, setRun, oldRestarts: () => oldRestarts,
     replacementRestarts: () => replacementRestarts, replacement: () => replacement };
 }
 
@@ -274,6 +275,46 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       const stale = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
       assert.equal(stale.status, 409); assert.equal(f.replacementRestarts(), 0);
     }
+  });
+});
+
+// Reported defect: every Update that kept the workspace on its branch ended in "Update needs attention" with Restart.
+// It now restarts like any core Update (after the app run, if one is going) and leaves a dismissible notice and a Logs line.
+for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the workspace on its branch restarts by itself and leaves a notice: ${mode}`, options, async t => {
+  const f = await activationFixture(t), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/local-settings');
+  await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
+  const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+  const before = workspace();
+  const kept = `document.querySelector('[data-toast-id="update-notice"]')`;
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+    await evaluate(`window.__updateOldDocument = true; ${olderFiles};
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
+    await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    if (mode === 'app run') {
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed') && !!${kept}`), 'both notices while the app runs');
+      assert.equal(f.oldRestarts(), 0, 'the panel waits for the app run');
+      const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
+    }
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar && !!${kept}`), 'the reloaded page shows the notice');
+    assert.equal(await evaluate(`${kept}.dataset.tone`), 'warn');
+    assert.match(await evaluate(`${kept}.textContent`),
+      /Workspace stayed on its branch.*Branch feature\/local-settings has uncommitted changes and was left in place\. Workspace plugins were not rebuilt\..*Details/);
+    assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace stayed on its branch')`), 'Logs lists the notice');
+    await evaluate(`Array.from(${kept}.querySelectorAll('button')).find(b => b.textContent === 'Details').click()`);
+    await until(() => evaluate(`!!document.querySelector('[data-xrb-error-dialog][open]')`), 'Details opens');
+    assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`),
+      /switch safely to main tracking origin\/main, then retry Update/);
+    assert.equal(f.oldRestarts(), 1);
+    assert.deepEqual(f.stopped, mode === 'app run' ? [77] : []);
+    assert.deepEqual(workspace(), before);
   });
 });
 
