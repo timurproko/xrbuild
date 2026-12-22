@@ -6,10 +6,10 @@
 // The status bar's Jobs, Logs and Debug items open it on that tab. Every chip group filters the same way: nothing
 // selected shows everything; selected chips show only their items (OR within a group, AND across groups).
 // The console owns the jobs store; a page (Apps) passes its own Map so both read and write one set of jobs.
-import { iconSvg } from './design-system.js';
-import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
+import { requireConsoleViews } from './console-views.js';
+import { jobLogCopyHandler, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
-import { applyTabOrder, navigateTab } from './tab-reorder.js';
+import { navigateTab } from './tab-reorder.js';
 import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, pipelineStage, queuedJobText } from './job-lines.js';
 
 // A list/clear reply can arrive after a newer stream event, including a later state of the same job.
@@ -61,17 +61,11 @@ const ERROR_TEXT = /\b(error|crash|failed|fail:)\b/i;
 
 /** A log row's source tag: the first letter capitalised, the rest as is. */
 const tagText = (badge) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const dur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(0)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour12: false });
 const read = (key, fallback = null) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
 const readSet = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []); } catch { return new Set(); } };
-/** Sets a chip's count, keeping room for the most digits it has shown so the chip row never shifts. */
-function setCount(element, value) {
-  const text = String(value), digits = Math.max(Number(element.dataset.digits) || 1, text.length);
-  element.textContent = text; element.dataset.digits = String(digits); element.style.minWidth = `${digits}ch`;
-}
 export const jobState = (job) => (job.cancelled ? 'cancelled' : job.state);
 /** Inverted filters: an empty selection lets everything through; otherwise only selected values pass. */
 export const passes = (selected, value) => selected.size === 0 || selected.has(value);
@@ -150,108 +144,11 @@ export function jobLogEntries(jobs, since = 0) {
 }
 
 /**
- * The list item every job uses: a coloured stripe, a title with a small detail line under it, the state with Cancel
- * and the time on the right, and the output below (HTML strings, already escaped by the caller).
+ * Mounts the console once per document beside the status bar. Options: `barView` (the bar's view, which draws the
+ * console's tabs), `jobs` (a Map to share as the jobs store), `events` (false: the page hands over its own EventSource
+ * with useEvents). Returns the console API, also available as `document.xrbConsole`.
  */
-function item({ tone, title, detail = '', value = '', note = '', body = '' }) {
-  return `<div class="item tone-${tone}">
-      <span class="stripe"></span>
-      <div class="main"><div class="title">${title}</div>${detail ? `<div class="detail">${detail}</div>` : ''}</div>
-      <div class="aside">${value ? `<div class="value">${value}</div>` : ''}${note ? `<div class="detail">${note}</div>` : ''}</div>
-      ${body ? `<div class="body">${body}</div>` : ''}
-    </div>`;
-}
-
-/**
- * Reconciles the job list with new markup, keyed by job id: unchanged parts stay the same elements, changed text is
- * replaced in place, and a log follows new output only while it was already scrolled to its end. Returns the
- * elements that are new (cards, or a card's replaced action buttons) so their handlers are wired once.
- */
-function patchJobCards(list, markup) {
-  const template = list.ownerDocument.createElement('template');
-  template.innerHTML = markup;
-  const next = [...template.content.children], wire = [];
-  const key = el => el.querySelector?.('details[data-job]')?.dataset.job ?? null;
-  const old = new Map([...list.children].map(el => [key(el), el]).filter(([k]) => k));
-  const swap = (a, b) => { a.replaceWith(b); wire.push(b); };
-  const kept = next.map(card => {
-    const previous = old.get(key(card));
-    if (!previous || previous.className !== card.className) {
-      wire.push(card);
-      const pre = card.querySelector('pre.log'); if (pre) requestAnimationFrame(() => followLog(pre).toEnd());
-      return card;
-    }
-    const main = [previous.querySelector('.main'), card.querySelector('.main')];
-    if (main[0].innerHTML !== main[1].innerHTML) swap(...main);
-    const aside = [previous.querySelector('.aside'), card.querySelector('.aside')];
-    const value = [aside[0].querySelector('.value'), aside[1].querySelector('.value')];
-    const pill = value.map(v => v?.querySelector('.state')?.outerHTML), x = value.map(v => v?.querySelector('[data-job-cancel]'));
-    if (pill[0] !== pill[1] || !!x[0] !== !!x[1]) swap(aside[0], aside[1]);
-    else {
-      // Same status: keep the cancel button element (and its hover); copy its state; update the duration text.
-      if (x[0] && x[1]) { x[0].disabled = x[1].disabled; x[0].dataset.tooltip = x[1].dataset.tooltip; }
-      const note = [aside[0].querySelector(':scope > .detail'), aside[1].querySelector(':scope > .detail')];
-      if (note[0] && note[1] && note[0].textContent !== note[1].textContent) note[0].textContent = note[1].textContent;
-    }
-    const pre = previous.querySelector('pre.log'), text = card.querySelector('pre.log')?.textContent ?? '';
-    // New output is followed only while the log is at its end; scrolled up, its arrow jumps back to the latest line.
-    if (pre && pre.textContent !== text) followLog(pre).show(text);
-    return previous;
-  });
-  if (!next.length) { list.innerHTML = markup; return { querySelectorAll: () => [] }; }
-  // Put the cards in order without moving the ones already in place.
-  kept.forEach((card, index) => { if (list.children[index] !== card) list.insertBefore(card, list.children[index] ?? null); });
-  while (list.children.length > kept.length) list.lastElementChild.remove();
-  return { querySelectorAll: selector => wire.flatMap(el => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)]) };
-}
-
-const chip = (attrs, inner, kind = '') => `<button type="button" class="log-filter ${kind}xrb-filter-chip" aria-pressed="false" ${attrs}>${inner}</button>`;
-const counted = (label = '') => `${label ? `<span class="xrb-filter-label">${label}</span>` : '<span class="ico xrb-filter-indicator" aria-hidden="true"></span>'}<span class="n xrb-filter-count">0</span>`;
-// Logs chips: the sources first, then a wider gap, then Messages, Warnings and Errors.
-const levelChips = levels => levels.map(([level, tone, name]) => chip(`data-level="${level}"${tone ? ` data-tone="${tone}"` : ''} aria-label="Only ${name}" data-tooltip="Only ${name}"`, counted())).join('');
-function drawerMarkup() {
-  return `<div class="xrb-console-resize" role="separator" aria-orientation="horizontal" aria-label="Resize console" tabindex="0"></div>
-    <div class="xrb-tab-toolbar">
-      <span class="xrb-console-title"></span>
-      <div class="xrb-tab-toolbar-center">
-        <div id="activity-log-filters" class="log-filters xrb-console-filters" hidden>
-          <div id="log-sources" class="xrb-filter-group" role="group" aria-label="Log sources">${LOG_SOURCES.map(([id, label]) => chip(`data-source="${id}" aria-label="Only ${label}" data-tooltip="Only ${label}"`, counted(label))).join('')}<span id="log-debug" class="log-debug" role="group" aria-label="Plugin debug messages" hidden></span></div>
-          <div class="xrb-filter-group" role="group" aria-label="Log levels">${levelChips(LEVELS)}</div>
-        </div>
-        <div id="activity-debug-filters" class="log-filters xrb-console-filters" hidden><span id="run-debug-profile"></span></div>
-        <div id="activity-jobs-filters" class="log-filters xrb-filter-group" role="group" aria-label="Jobs by status" hidden>${JOB_STATES.map(s => chip(`data-state="${s}" data-tone="${JOB_TONES[s]}" aria-label="Only ${JOB_LABELS[s]} jobs" data-tooltip="Only ${JOB_LABELS[s]} jobs"`, counted(), 'job-filter ')).join('')}</div>
-      </div>
-      <div class="xrb-tab-toolbar-end">
-        <span id="activity-log-actions" hidden><button type="button" class="xrb-icon-button xrb-console-clear log-clear" id="log-clear" aria-label="Clear logs" data-tooltip="Clear" aria-disabled="true">${iconSvg('close')}</button></span>
-        <span id="activity-debug-actions" hidden></span>
-        <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button xrb-console-clear" id="jobs-clear" aria-label="Clear jobs" data-tooltip="Clear">${iconSvg('close')}</button></span>
-        <button type="button" class="xrb-icon-button card-collapse xrb-console-close" aria-label="Hide console" data-tooltip="Hide"><span class="card-chevron" aria-hidden="true"></span></button>
-      </div>
-    </div>
-    <div class="xrb-console-body">
-      <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden><div id="jobs" class="list"></div></div>
-      <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab" hidden>
-        <div id="run-log" class="console" role="log" aria-live="off" hidden></div>
-        <div id="log-empty" class="empty-note">No logs yet.</div>
-      </div>
-      <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden>
-        <div id="run-card" class="xrb-console-debug-card" hidden>
-          <div id="run-warning" class="warning" hidden></div>
-          <p id="run-note" class="empty-note" hidden></p>
-          <div id="run-debug" class="run-debug app-debug-grid"></div>
-          <p id="run-debug-empty" class="empty-note" hidden></p>
-        </div>
-        <p id="run-debug-none" class="empty-note">${DEBUG_IDLE_TEXT}</p>
-      </div>
-    </div>`;
-}
-
-/**
- * Mounts the console once per document beside the status bar `bar`. Options: `jobs` (a Map to share as the jobs
- * store), `events` (false: the page hands over its own EventSource with useEvents). Returns the console API, also
- * available as `document.xrbConsole`.
- */
-export function mountConsole(doc = document, { bar = null, origin = location.origin, jobs = new Map(), events = true } = {}) {
+export function mountConsole(doc = document, { barView = null, origin = location.origin, jobs = new Map(), events = true } = {}) {
   if (doc.xrbConsole) return doc.xrbConsole;
   // Only panel pages that mount the drawer need this layout; keep it out of packaged setup's audited cascade.
   if (!doc.head.querySelector('link[data-xrb-console-layout]')) {
@@ -260,12 +157,13 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     layout.setAttribute('data-xrb-console-layout', ''); doc.head.append(layout);
   }
   const win = doc.defaultView;
-  const tabs = [...CONSOLE_TABS], labels = { ...TAB_LABELS }, contributions = new Map();
-  const $ = (sel) => drawer.querySelector(sel);
+  const tabs = [...CONSOLE_TABS], labels = { ...TAB_LABELS }, contributions = new Set();
   const drawer = doc.createElement('section');
+  const $ = (sel) => drawer.querySelector(sel);
+  const tabButton = (id) => doc.getElementById(`activity-${id}-tab`);
   drawer.id = 'xrb-console'; drawer.className = 'xrb-console'; drawer.hidden = true;
   drawer.setAttribute('aria-label', 'Console');
-  drawer.innerHTML = drawerMarkup();
+  drawer.setAttribute('data-react-root', '');
   doc.body.append(drawer);
 
   // ---- state ------------------------------------------------------------------------------------------------------
@@ -279,54 +177,78 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   let sourcePreset = null, sourcesTemporary = false;
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
+  const cancelPending = new Set();
   const jobListeners = new Set(), runLogListeners = new Set();
-  const debug = createConsoleDebug({ origin, elements: { box: $('#run-debug'), profile: $('#run-debug-profile'), empty: $('#run-debug-empty'), card: $('#run-card'), none: $('#run-debug-none'), warn: $('#run-warning'), note: $('#run-note') } });
+  let jobsPart = null, logsPart = null;
+  let debug = null;
+
+  // ---- view -------------------------------------------------------------------------------------------------------
+  const maxHeight = () => Math.max(CONSOLE_MIN_HEIGHT, Math.round(win.innerHeight * CONSOLE_MAX_SHARE));
+  /** Everything the drawer shows; the Jobs and Logs parts are rebuilt only by their own render. */
+  function publish() {
+    view.publish({ tab, title: labels[tab], heightMin: CONSOLE_MIN_HEIGHT, heightMax: maxHeight(), heightNow: height,
+      extensions: [...contributions].map(id => ({ id, labelledBy: `activity-${id}-tab` })),
+      jobs: jobsPart, logs: logsPart, debugIdleText: DEBUG_IDLE_TEXT });
+  }
+  const handlers = {
+    hide: () => hide(),
+    chip(group, id) { toggleChip(group, id); if (group === 'jobStates') renderJobs(); else renderLogs(); },
+    clearLogs: () => clearLogs(),
+    clearJobs: () => clearJobs(),
+    async cancelJob(id) {
+      cancelPending.add(id); renderJobs();
+      try { await post(`/api/jobs/${id}/cancel`); } catch (error) { cancelPending.delete(id); renderJobs(); report(error); return; }
+      cancelPending.delete(id);
+    },
+    jobToggled(id, isOpen) {
+      if (!isOpen) return;
+      openJob = id;
+      // The jobs list sends each job's last lines only: an opened card reads its whole log once.
+      const job = jobs.get(id); if (!job || job.fullLog) return;
+      readJobLog(origin, job).then((text) => {
+        const current = jobs.get(id);
+        if (current && text.split('\n').length >= (current.lines?.length ?? 0)) { jobs.set(id, { ...current, lines: text.split('\n'), fullLog: true }); jobsChanged(); }
+      }).catch(() => { /* the card keeps the lines it has */ });
+    },
+    copyJob: (button, event, id) => jobLogCopyHandler(button, () => readJobLog(origin, jobs.get(id)))(event),
+    resizeStart(e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const handle = e.currentTarget;
+      try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
+      const startY = e.clientY, startHeight = height;
+      doc.body.classList.add('xrb-console-resizing');
+      const move = (ev) => applyHeight(startHeight + (startY - ev.clientY));
+      const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); doc.body.classList.remove('xrb-console-resizing'); applyHeight(height, true); };
+      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+    },
+    resizeKey(e) {
+      const step = { ArrowUp: 16, ArrowDown: -16, PageUp: 80, PageDown: -80 }[e.key];
+      if (step) { e.preventDefault(); applyHeight(height + step, true); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); applyHeight(e.key === 'Home' ? maxHeight() : CONSOLE_MIN_HEIGHT, true); }
+    },
+    resizeReset: () => applyHeight(DEFAULT_HEIGHT, true),
+  };
+  const view = requireConsoleViews().drawConsole(drawer, handlers);
 
   // ---- status bar items -------------------------------------------------------------------------------------------
-  const items = new Map();
-  const tablist = doc.createElement('div');
-  tablist.className = 'xrb-console-tabs';
-  tablist.setAttribute('role', 'tablist'); tablist.setAttribute('aria-label', 'Console');
-  // Keep the drawer's existing cross-page order, including temporarily absent contributions.
-  tablist.dataset.xrbTabsOrder = 'console'; tablist.dataset.xrbTabsOrderShared = ''; tablist.dataset.xrbKeepHiddenOrder = '';
-  function addTab(id) {
-    const button = doc.createElement('button');
-    button.type = 'button'; button.className = 'xrb-status-item xrb-console-item';
-    button.id = `activity-${id}-tab`; button.dataset.consoleItem = button.dataset.tab = id;
-    button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', `activity-${id}`);
-    const label = doc.createElement('span'); label.textContent = labels[id];
-    button.append(label);
-    if (id === 'jobs') { const count = doc.createElement('span'); count.className = 'xrb-console-count'; count.hidden = true; button.append(count); }
-    if (id === 'log') { const dot = doc.createElement('span'); dot.className = 'xrb-console-alert'; dot.hidden = true; dot.setAttribute('aria-hidden', 'true'); button.append(dot); }
-    button.addEventListener('click', () => toggle(id));
-    button.addEventListener('keydown', (event) => {
+  const barHandlers = {
+    tab: (id) => toggle(id),
+    tabKey(event, button) {
       const next = navigateTab(event, button);
       if (!next) return;
       if (open) selectTab(next.dataset.tab); else show(next.dataset.tab);
       next.focus();
-    });
-    items.set(id, button); tablist.append(button);
-    return button;
-  }
-  for (const id of tabs) addTab(id);
-  applyTabOrder(tablist);
-  if (bar) {
-    const spacer = doc.createElement('span'); spacer.className = 'xrb-status-spacer'; spacer.setAttribute('aria-hidden', 'true');
-    bar.append(spacer, tablist);
-  }
+    },
+  };
   function syncItems() {
-    for (const [id, button] of items) {
+    const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
+    barView?.publishTabs(tabs.map((id) => {
       const shown = open && tab === id;
-      button.setAttribute('aria-selected', String(shown));
-      button.tabIndex = tab === id ? 0 : -1;
-      button.dataset.tooltip = `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`;
-    }
-    const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length, count = items.get('jobs')?.querySelector('.xrb-console-count');
-    if (count) { count.hidden = !busy; count.textContent = String(busy); }
-    items.get('jobs')?.setAttribute('aria-label', busy ? `Jobs (${busy} active)` : 'Jobs');
-    const dot = items.get('log')?.querySelector('.xrb-console-alert');
-    if (dot) dot.hidden = !logAlert;
-    items.get('log')?.setAttribute('aria-label', logAlert ? 'Logs (new errors)' : 'Logs');
+      return { id, label: labels[id], selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
+        ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
+        busy: id === 'jobs' ? busy : undefined, alert: id === 'log' ? logAlert : undefined };
+    }));
     // Maintenance items are disabled while a job or the running app blocks them.
     doc.xrbStatusBar?.syncBlocked?.();
   }
@@ -334,11 +256,10 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   function alertError() { if (open && tab === 'log') return; logAlert = true; syncItems(); }
 
   // ---- drawer: open, close, tabs, height --------------------------------------------------------------------------
-  const maxHeight = () => Math.max(CONSOLE_MIN_HEIGHT, Math.round(win.innerHeight * CONSOLE_MAX_SHARE));
   function applyHeight(value, save = false) {
     height = Math.round(Math.min(maxHeight(), Math.max(CONSOLE_MIN_HEIGHT, value)));
     doc.documentElement.style.setProperty('--xrb-console-h', `${height}px`);
-    $('.xrb-console-resize').setAttribute('aria-valuenow', String(height));
+    publish();
     if (save) write(CONSOLE_KEYS.height, String(height));
   }
   function selectTab(name, focus = false) {
@@ -350,18 +271,12 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   function displayTab(name, focus = false) {
     if (tab === 'jobs' && open) jobsScroll = $('#activity-jobs').scrollTop;
     tab = name;
-    $('.xrb-console-title').textContent = labels[name];
-    for (const id of tabs) {
-      $(`#activity-${id}`).hidden = id !== name;
-      const group = $(`#activity-${id}-filters`); if (group) group.hidden = id !== name;
-      $(`#activity-${id}-actions`).hidden = id !== name;
-      if (contributions.has(id)) contributions.get(id).strip.hidden = id !== name;
-    }
+    publish();
     if (name === 'log') { logAlert = false; renderLogs(); }
     if (name === 'jobs') { renderJobs(); $('#activity-jobs').scrollTop = jobsAtEnd ? 0 : jobsScroll; }
-    if (name === 'debug') { void debug.ensure(); debug.render(); }
+    if (name === 'debug') { void debug?.ensure(); debug?.render(); }
     syncItems();
-    if (focus) items.get(name).focus();
+    if (focus) tabButton(name)?.focus();
   }
   function setWorkspaceScroll(opening) {
     if (doc.body.classList.contains('xrb-console-open') === opening) return;
@@ -397,38 +312,18 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     // A temporary (page preset) source selection ends with this opening.
     if (sourcesTemporary) { filters.sources = readSet(CONSOLE_KEYS.sources); sourcesTemporary = false; }
     syncItems();
-    if (restoreFocus) items.get(tab)?.focus();
+    if (restoreFocus) tabButton(tab)?.focus();
   }
   /** A status item: opens on its tab, or closes when its tab is already open. */
   function toggle(name) { if (open && tab === name) hide(); else show(name); }
 
-  $('.xrb-console-close').addEventListener('click', hide);
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
     // Esc belongs to an open dialog, menu or dropdown first.
     if (doc.querySelector('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
     e.preventDefault(); hide();
   });
-  // Drag the top edge to resize; arrows resize from the keyboard. The height is remembered.
-  const handle = $('.xrb-console-resize');
-  handle.setAttribute('aria-valuemin', String(CONSOLE_MIN_HEIGHT));
-  handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault(); try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
-    const startY = e.clientY, startHeight = height;
-    doc.body.classList.add('xrb-console-resizing');
-    const move = (ev) => applyHeight(startHeight + (startY - ev.clientY));
-    const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); doc.body.classList.remove('xrb-console-resizing'); applyHeight(height, true); };
-    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
-  });
-  handle.addEventListener('keydown', (e) => {
-    const step = { ArrowUp: 16, ArrowDown: -16, PageUp: 80, PageDown: -80 }[e.key];
-    if (step) { e.preventDefault(); applyHeight(height + step, true); }
-    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); applyHeight(e.key === 'Home' ? maxHeight() : CONSOLE_MIN_HEIGHT, true); }
-  });
-  handle.addEventListener('dblclick', () => applyHeight(DEFAULT_HEIGHT, true));
-  win.addEventListener('resize', () => { handle.setAttribute('aria-valuemax', String(maxHeight())); if (open) applyHeight(height); });
-  handle.setAttribute('aria-valuemax', String(maxHeight()));
+  win.addEventListener('resize', () => { if (open) applyHeight(height); else publish(); });
 
   // ---- filter chips -----------------------------------------------------------------------------------------------
   /** One click toggles a chip in or out of its group's selection, which is saved (unless a page preset is active). */
@@ -438,71 +333,44 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     if (group === 'sources' && sourcesTemporary) return;
     write(CONSOLE_KEYS[group], JSON.stringify([...set]));
   }
-  drawer.addEventListener('click', (e) => {
-    const button = e.target.closest('.log-filter');
-    if (!button || !drawer.contains(button)) return;
-    if (button.dataset.state) { toggleChip('jobStates', button.dataset.state); renderJobs(); }
-    else if (button.dataset.level) { toggleChip('levels', button.dataset.level); renderLogs(); }
-    else if (button.dataset.source) { toggleChip('sources', button.dataset.source); renderLogs(); }
-  });
 
   // ---- Jobs -------------------------------------------------------------------------------------------------------
-  function renderJobs() {
-    // Each tab's panel is its one scroll container, between the toolbar and the status bar.
-    const list = $('#jobs'), scroller = $('#activity-jobs');
-    const visible = open && tab === 'jobs';
-    const scroll = visible ? scroller.scrollTop : jobsScroll;
-    const atEnd = visible ? scroll <= 4 : jobsAtEnd;
+  function buildJobs() {
     const all = [...jobs.values()].filter(j => j && Number.isFinite(j.id)).sort((a, b) => b.id - a.id);
-    for (const button of drawer.querySelectorAll('.job-filter[data-state]')) {
-      const status = button.dataset.state;
-      setCount(button.querySelector('.n'), all.filter((j) => jobState(j) === status).length);
-      button.setAttribute('aria-pressed', String(filters.jobStates.has(status)));
-    }
+    const states = JOB_STATES.map((status) => ({ id: status, tone: JOB_TONES[status], ariaLabel: `Only ${JOB_LABELS[status]} jobs`, tooltip: `Only ${JOB_LABELS[status]} jobs`,
+      count: all.filter((j) => jobState(j) === status).length, pressed: filters.jobStates.has(status) }));
     const shown = all.filter((j) => passes(filters.jobStates, jobState(j))).slice(0, SHOW_JOBS);
     const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
     const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
-    const markup = shown.length ? shown.map((j) => item({
-      tone: tone[jobState(j)],
-      title: esc(j.title),
-      // One short line on the card; the whole message is the tooltip and the end of the output below.
-      detail: j.error ? `<span class="job-error ${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}" title="${esc(j.error)}">${esc(j.error)}</span>`
-        // A queued job names the job it waits for.
-        : j.state === 'queued' ? `<span class="job-error muted" data-job-queued title="${esc(queuedJobText(j))}">${esc(queuedJobText(j))}</span>` : '',
-      // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
-      value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}`,
-      note: j.startedMs ? dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',
-      body: `<details ${j.id === openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
-        <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
-        <pre class="log">${esc((j.lines ?? []).join('\n'))}</pre></div></details>`,
-    })).join('') : `<div class="empty-note">${all.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
-    // Update cards in place: output arrives many times a second, and rebuilding every card would reset hovers (the
-    // cancel X flickers), tooltips, and each log's scroll position.
-    const fresh = patchJobCards(list, markup);
-    const clear = $('#jobs-clear'), none = !all.some((j) => ['done', 'failed', 'cancelled'].includes(j.state));
-    clear.disabled = none; clear.setAttribute('aria-disabled', String(none));
+    const cards = shown.map((j) => {
+      const state = jobState(j), active = ['running', 'queued'].includes(j.state);
+      return {
+        id: j.id, tone: tone[state], title: String(j.title ?? ''), open: j.id === openJob, stateClass: pill[state], stateText: state,
+        // One short line on the card; the whole message is the tooltip and the end of the output below.
+        detail: j.error ? { text: String(j.error), className: state === 'cancelled' ? 'muted' : 'field-error', queued: false }
+          // A queued job names the job it waits for.
+          : j.state === 'queued' ? { text: queuedJobText(j), className: 'muted', queued: true } : null,
+        // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
+        cancel: active ? { disabled: !(j.cancellable && !j.cancelling) || cancelPending.has(j.id),
+          tooltip: j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled' } : null,
+        note: j.startedMs ? dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',
+        lines: (j.lines ?? []).join('\n'),
+      };
+    });
+    return { states, cards, emptyText: all.length ? 'No jobs match these filters.' : 'No jobs yet.', clearDisabled: !all.some((j) => ['done', 'failed', 'cancelled'].includes(j.state)) };
+  }
+  function renderJobs() {
+    // Each tab's panel is its one scroll container, between the toolbar and the status bar.
+    const scroller = $('#activity-jobs');
+    const visible = open && tab === 'jobs';
+    const scroll = visible ? scroller.scrollTop : jobsScroll;
+    const atEnd = visible ? scroll <= 4 : jobsAtEnd;
+    jobsPart = buildJobs();
+    if (!logsPart) logsPart = buildLogs();
+    publish();
     // Newest first: a list scrolled to its top stays there as new jobs arrive.
     if (visible) scroller.scrollTop = atEnd ? 0 : scroll;
     jobsScroll = visible ? scroller.scrollTop : scroll; jobsAtEnd = atEnd;
-    fresh.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      button.disabled = true;
-      try { await post(`/api/jobs/${button.dataset.jobCancel}/cancel`); } catch (error) { report(error); }
-    }));
-    fresh.querySelectorAll('details').forEach((d) => {
-      d.addEventListener('toggle', async () => {
-        if (!d.open) return;
-        const id = openJob = Number(d.dataset.job);
-        // The jobs list sends each job's last lines only: an opened card reads its whole log once.
-        const job = jobs.get(id); if (!job || job.fullLog) return;
-        try {
-          const text = await readJobLog(origin, job);
-          const current = jobs.get(id);
-          if (current && text.split('\n').length >= (current.lines?.length ?? 0)) { jobs.set(id, { ...current, lines: text.split('\n'), fullLog: true }); jobsChanged(); }
-        } catch { /* the card keeps the lines it has */ }
-      });
-      installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(origin, jobs.get(Number(d.dataset.job))));
-    });
     syncItems();
   }
   let jobsFrame = 0;
@@ -510,9 +378,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
   let maintenance = null, clearGeneration = 0;
   const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
-  $('#jobs-clear').addEventListener('click', async (e) => {
-    e.preventDefault();
-    if (e.currentTarget.disabled) return;
+  async function clearJobs() {
     try {
       const r = await post('/api/jobs/clear');
       clearGeneration++;
@@ -522,7 +388,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       jobs.clear(); for (const [id, job] of keep) jobs.set(id, job);
       renderJobs(); renderLogs();
     } catch (error) { report(error); }
-  });
+  }
   /** Shows the console on Jobs with that job's output open, scrolled into view. */
   function showJob(id) {
     const job = jobs.get(Number(id));
@@ -550,60 +416,54 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     merged.forEach((e, i) => { e.seq = i; });
     return merged.sort((a, b) => a.at - b.at || a.seq - b.seq);
   }
-  function renderLogs() {
-    const el = $('#run-log'), scroller = $('#activity-log');
-    // Logs stays pinned to its newest line while it was already at the end.
-    const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20;
+  function buildLogs() {
     const all = allLogEntries();
     // Keep a configured input plugin's chip visible even before it emits anything (e.g. display startup failed).
     // Hand-related plugins log under the one Hands chip; other plugins' debug output gets a chip each.
     const configured = (hooks.debugSources?.() ?? []).filter(name => !isHandsSource(name)).map(name => `${name} debug`);
     const observed = all.filter((e) => e.debug && e.source !== 'hands').map((e) => e.source);
     const debugSources = [...new Set([...configured, ...observed])];
-    const group = $('#log-debug');
-    group.hidden = debugSources.length === 0;
-    for (const button of group.querySelectorAll('button')) if (!debugSources.includes(button.dataset.source)) button.remove();
-    for (const source of debugSources) {
-      if ([...group.querySelectorAll('button')].some((b) => b.dataset.source === source)) continue;
-      group.insertAdjacentHTML('beforeend', chip(`data-source="${esc(source)}" aria-label="Only ${esc(debugSourceLabel(source))}"`, counted(esc(debugSourceLabel(source)))));
-      const added = group.lastElementChild;
-      added.dataset.tooltip = `Only ${debugSourceLabel(source)}${observed.includes(source) ? '' : ' (none yet; the host must start successfully)'}`;
-    }
     // Counts follow the other group's selection, so each chip says how many lines it would show.
     const byLevel = all.filter((e) => passes(filters.sources, e.source)), bySource = all.filter((e) => passes(filters.levels, e.level));
-    for (const b of drawer.querySelectorAll('.log-filter[data-level]')) {
-      setCount(b.querySelector('.n'), byLevel.reduce((n, e) => n + (e.level === b.dataset.level ? e.count : 0), 0));
-      b.setAttribute('aria-pressed', String(filters.levels.has(b.dataset.level)));
-    }
-    for (const b of drawer.querySelectorAll('.log-filter[data-source]')) {
-      setCount(b.querySelector('.n'), bySource.reduce((n, e) => n + (e.source === b.dataset.source ? e.count : 0), 0));
-      b.setAttribute('aria-pressed', String(filters.sources.has(b.dataset.source)));
-    }
+    const sourceCount = (id) => bySource.reduce((n, e) => n + (e.source === id ? e.count : 0), 0);
     const entries = all.filter((e) => passes(filters.levels, e.level) && passes(filters.sources, e.source)).slice(-SHOW_ENTRIES);
-    // Row tags start with a capital letter (Host, Panel, Dev, Hands, Jobs), the rest kept as the source names it.
-    el.innerHTML = entries.map((e) => `<div class="entry ${e.level}" data-source="${esc(e.source)}">
-      <span class="src">${e.badge ? `<span class="badge">${esc(tagText(e.badge))}</span>` : ''}</span>
-      <span class="msg">${esc(e.text)}${e.count > 1 ? ` <span class="count">×${e.count}</span>` : ''}</span>
-      <span class="time">${esc(clock(e.last ?? e.at))}</span>
-    </div>`).join('');
-    el.hidden = entries.length === 0;
-    $('#log-empty').hidden = entries.length > 0;
-    $('#log-empty').textContent = all.length ? 'No log entries match these filters.' : 'No logs yet.';
-    // Clear stays in place and is disabled while there is nothing to clear, so the toolbar never shifts.
-    const empty = all.length === 0, clear = $('#log-clear');
-    clear.disabled = empty; clear.setAttribute('aria-disabled', String(empty));
+    return {
+      sources: LOG_SOURCES.map(([id, label]) => ({ id, label, ariaLabel: `Only ${label}`, tooltip: `Only ${label}`, count: sourceCount(id), pressed: filters.sources.has(id) })),
+      debugSources: debugSources.map((id) => ({ id, label: debugSourceLabel(id), ariaLabel: `Only ${debugSourceLabel(id)}`,
+        tooltip: `Only ${debugSourceLabel(id)}${observed.includes(id) ? '' : ' (none yet; the host must start successfully)'}`, count: sourceCount(id), pressed: filters.sources.has(id) })),
+      levels: LEVELS.map(([id, tone, name]) => ({ id, tone: tone || undefined, ariaLabel: `Only ${name}`, tooltip: `Only ${name}`,
+        count: byLevel.reduce((n, e) => n + (e.level === id ? e.count : 0), 0), pressed: filters.levels.has(id) })),
+      // Row tags start with a capital letter (Host, Panel, Dev, Hands, Jobs), the rest kept as the source names it.
+      rows: entries.map((e) => ({ level: e.level, source: e.source, badge: e.badge ? tagText(e.badge) : '', text: e.text, count: e.count, time: clock(e.last ?? e.at) })),
+      emptyText: all.length ? 'No log entries match these filters.' : 'No logs yet.',
+      // Clear stays in place and is disabled while there is nothing to clear, so the toolbar never shifts.
+      clearDisabled: all.length === 0,
+    };
+  }
+  function renderLogs() {
+    const scroller = $('#activity-log');
+    // Logs stays pinned to its newest line while it was already at the end.
+    const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20;
+    logsPart = buildLogs();
+    if (!jobsPart) jobsPart = buildJobs();
+    publish();
     if (atEnd) scroller.scrollTop = scroller.scrollHeight;
   }
-  $('#log-clear').addEventListener('click', async (e) => {
-    e.preventDefault();
-    if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
+  async function clearLogs() {
     // Clears at once; the server is told afterwards and the lines come back only if that fails.
     const previous = { runLines, activity, cleared };
     runLines = []; activity = []; cleared = Date.now(); write(CONSOLE_KEYS.cleared, String(cleared));
     renderLogs();
     try { await Promise.all([post('/api/run/clear-log'), post('/api/activity/clear')]); }
     catch (error) { runLines = [...previous.runLines, ...runLines]; activity = [...previous.activity, ...activity]; renderLogs(); report(error); }
-  });
+  }
+
+  // The first drawing exists before the Debug tab adopts its nodes.
+  jobsPart = buildJobs(); logsPart = buildLogs();
+  publish();
+  debug = createConsoleDebug({ origin, elements: { box: $('#run-debug'), profile: $('#run-debug-profile'), empty: $('#run-debug-empty'), card: $('#run-card'), none: $('#run-debug-none'), warn: $('#run-warning'), note: $('#run-note') } });
+  barView?.setHandlers?.(barHandlers);
+
 
   // ---- data and live events ---------------------------------------------------------------------------------------
   async function get(route) { const r = await fetch(new URL(route, origin), { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }
@@ -718,19 +578,15 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     /** Owned contribution mounts; only core controls drawer state and focus. */
     registerTab({ id, label }) {
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
-      tabs.push(id); labels[id] = label;
-      const button = addTab(id);
-      const panel = doc.createElement('div'); panel.id = `activity-${id}`; panel.className = 'xrb-extension-panel'; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', button.id); $('.xrb-console-body').append(panel);
-      const actions = doc.createElement('span'); actions.id = `activity-${id}-actions`; $('.xrb-console-close').before(actions);
-      const strip = doc.createElement('div'); strip.className = 'xrb-extension-strip'; $('.xrb-console-body').before(strip);
-      contributions.set(id, { strip }); applyTabOrder(tablist);
-      panel.hidden = actions.hidden = strip.hidden = true;
+      tabs.push(id); labels[id] = label; contributions.add(id);
+      publish();
+      const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), strip = $(`[data-console-strip="${id}"]`);
       if (preferredTab === id) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, strip, show: () => show(id), dispose() {
         if (!contributions.has(id)) return;
-        if (tab === id) displayTab('log', doc.activeElement === button || drawer.contains(doc.activeElement));
-        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); items.delete(id);
-        button.remove(); panel.remove(); actions.remove(); strip.remove(); syncItems();
+        if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
+        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);
+        publish(); syncItems();
       } };
     },
     /** The jobs store, shared with the page that passed it. */
@@ -779,8 +635,8 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     disposed = true;
     detach(); own?.close(); own = null; drawer.remove();
     setWorkspaceScroll(false);
-    tablist.remove();
-    bar?.querySelector(':scope > .xrb-status-spacer')?.remove();
+    view.dispose();
+    barView?.publishTabs(null);
     delete doc.xrbConsole;
   };
   doc.xrbConsole = api;

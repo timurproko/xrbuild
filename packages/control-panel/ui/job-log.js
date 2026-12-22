@@ -90,12 +90,16 @@ export async function copyWithStatus(button, read) {
     showCopyStatus(button, true); return true;
   } catch { showCopyStatus(button, false); return false; }
 }
-export function installJobLogCopy(button, read) {
-  const copy = async event => {
+/** The click handler of a job log's copy button: copies what `read` returns and confirms it with the shared status pill. */
+export function jobLogCopyHandler(button, read) {
+  return async event => {
     event.preventDefault();
     button.disabled = true;
     try { await copyWithStatus(button, read); } finally { button.disabled = false; }
   };
+}
+export function installJobLogCopy(button, read) {
+  const copy = jobLogCopyHandler(button, read);
   button.addEventListener('click', copy);
   return () => {button.removeEventListener('click', copy);};
 }

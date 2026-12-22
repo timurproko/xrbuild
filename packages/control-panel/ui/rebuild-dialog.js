@@ -1,5 +1,6 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-system.js';
+import {sentenceText, setProgressTitle, stepProgress} from './design-system.js';
+import {requireConsoleViews} from './console-views.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from './error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
@@ -252,21 +253,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   dialog.dataset.xrbRebuildDialog = '';
   dialog.setAttribute('aria-labelledby', `${idPrefix}-rebuilding-title`);
   dialog.setAttribute('aria-describedby', `${idPrefix}-rebuilding-message`);
-  dialog.innerHTML = `<div class="xrb-progress-status"><span class="xrb-progress-status-icon" data-xrb-rebuild-status data-state="running" aria-hidden="true">
-    <span class="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
-    <span class="xrb-progress-check">${iconSvg('check-circle')}</span>
-    <span class="xrb-progress-error">${iconSvg('error-circle')}</span>
-  </span><div><h3 id="${idPrefix}-rebuilding-title" data-xrb-rebuild-title>Rebuilding</h3>
-    <p id="${idPrefix}-rebuilding-message" class="muted" data-xrb-rebuild-message role="status">Starting update…</p></div>
-    <button type="button" data-xrb-rebuild-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
-  <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-xrb-rebuild-copy aria-label="Copy job log">${iconSvg('copy')}</button>
-    <pre class="log" data-xrb-rebuild-output aria-label="Build output">Waiting for build output…</pre></div>
-  <div class="row ask-buttons is-building" data-xrb-rebuild-actions><label class="toggle"><input type="checkbox" data-xrb-rebuild-autoclose> Autoclose on finish</label><span class="spacer"></span>
-    <button type="button" class="action-button" data-xrb-rebuild-cancel disabled>Cancel</button>
-    <button type="button" class="action-button" data-xrb-rebuild-retry hidden>Retry</button>
-    <button type="button" class="action-button primary" data-xrb-rebuild-restart hidden>Restart</button>
-    <button type="button" class="action-button primary" data-xrb-rebuild-close data-away-safe>Close</button>
-  </div>`;
+  const disposeMarkup = requireConsoleViews().drawRebuildDialog(dialog, idPrefix);
   const status = dialog.querySelector('[data-xrb-rebuild-status]');
   const title = dialog.querySelector('[data-xrb-rebuild-title]');
   const message = dialog.querySelector('[data-xrb-rebuild-message]');
@@ -389,7 +376,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     },
     /** `restart: false` closes without the close-time restart (the caller restarts the panel itself). */
     close({ restart = true } = {}) { if (!restart && dialog.open) skipCloseRestart = true; if (dialog.open) dialog.close(); },
-    dispose() { disposeCopy();dialog.remove();controllers.delete(container); },
+    dispose() { disposeCopy();disposeMarkup();dialog.remove();controllers.delete(container); },
   };
   controllers.set(container, controller);
   return controller;
