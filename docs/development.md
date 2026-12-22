@@ -240,6 +240,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
+  Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
+  local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
+  which left a panel page without one of its modules. Windows' own port choice does not fail this way.
   A shard fails before running tests if Chrome is missing. All four shard jobs remain required.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.

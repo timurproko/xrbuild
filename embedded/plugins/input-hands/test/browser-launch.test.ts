@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const alive = () => ({ exitCode: null, signalCode: null });
 const ready = '4567\n/devtools/browser/owner-fixture\n';
@@ -34,4 +34,13 @@ test('a failed owner browser is never restarted or admitted from a stale endpoin
   const time = clock(); let reads = 0;
   await assert.rejects(waitForBrowserPort({ ...time, state: () => ({ exitCode: 23, signalCode: null }), stderr: () => 'fixture exit', readPort: async () => { reads++; return ready; } }), /exited before readiness \(code 23/);
   assert.equal(reads, 0); assert.equal(time.elapsed(), 0);
+});
+
+// Bug: on hosted Windows Server 2025 runners Chrome's random local port for a loopback connect sometimes fails with
+// net::ERR_NO_BUFFER_SPACE, and the calibration page loses that request.
+test('owner Chrome lets Windows choose its local TCP ports, with no later switch turning that back on', () => {
+  const args = browserArguments('C:/profile', 'http://127.0.0.1:4000/');
+  const disabled = args.filter(arg => arg.startsWith('--disable-features='));
+  assert.equal(disabled.length, 1);
+  assert.ok(disabled[0].slice('--disable-features='.length).split(',').includes('TcpPortRandomizationWin'));
 });
