@@ -25,8 +25,15 @@ frame to its pose arriving on the page. Tracking at 26 to 32 fps with a page bes
 the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 
 - **Predict** (the `gaps` default): the newest pose is extrapolated at its velocity. The look-ahead keeps its speed until the next
-  pose is due (measured delay plus one interval, never below 50 ms), then fades out over half an interval; the limit is the delay
-  plus 1.5 intervals, at most 120 ms. At tracking 60 fps the limit stays at 50 ms and the output is the same as before.
+  pose is half an interval overdue (measured delay plus 1.5 intervals, never below 50 ms), then fades out over one interval; the
+  limit is the delay plus 2.5 intervals, at most 150 ms. At tracking 60 fps the output is the same as with the old 50 ms limit.
+- **A new pose glides in.** While a hand accelerates, each pose puts it further along than the look-ahead drawn before it. Applied
+  at once, that correction landed in the one draw after the pose and the draw between two poses moved little, so at tracking
+  28 fps a fast hand advanced in short and long steps and looked stuck. A pose now moves each drawn joint from where the last
+  draw showed it to the pose's own look-ahead over one tracker interval. The glide covers at most twice the joint's own movement
+  since the previous pose, so a hand that stopped still ends its look-ahead at once. It needs a draw within one interval before
+  the pose arrived: a page that draws slower than the tracker, and tracking at 60 fps, show each pose at once as before.
+  Pinch and grab events still carry the pose as captured.
 - **Interpolate**: the hand is drawn one tracker interval late, blended between the last two poses. The newest pose is held when the next is late.
 - A hand missing from the newest pose (coasting) keeps its look-ahead and fades it out over one tracker interval, instead of stopping at once.
 - Timers count time, so they behave the same at any tracking fps: velocity restarts after 100 ms without a pose, pinch and grab

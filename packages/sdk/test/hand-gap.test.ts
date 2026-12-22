@@ -173,8 +173,117 @@ test('a hand missing from the newest pose keeps a look-ahead that fades out over
   const first = ahead(arrived + 1), half = ahead(arrived + interval / 2), after = ahead(arrived + interval + 1);
   assert.equal(first.coasting, true);
   assert.ok(first.metres > 0.05, `kept look-ahead ${first.metres} m`);
-  assert.ok(half.metres > 0 && half.metres < first.metres * 0.6, `fading ${half.metres} m`);
+  // Half an interval after the newest pose arrived, the hand's own pose is 80 ms old (33.3 + 30 + 16.7) and half its look-ahead is left: 0.5 x 0.080 s x 0.99 m/s.
+  assert.ok(Math.abs(half.metres - 0.0396) < 0.002, `fading ${half.metres} m`);
   assert.equal(after.metres, 0);
+});
+
+// The hand must not stick while it moves at medium to high speed with tracking near 28 fps: the report from a rig whose
+// tracker shared the GPU with the page (hands 28 fps beside render 60 fps).
+
+/**
+ * The recording as the tracker loop publishes it: cameras deliver 60 fps, each pass takes the newest camera frame when
+ * it starts and its pose arrives `passMs` later, so at 35 ms passes the capture intervals alternate between 33 and 50 ms.
+ */
+function trackerLoop(frames: HandsMessage[], passMs: number): { pose: HandsMessage; arrival: number }[] {
+  const camera = resample(frames, 60), out: { pose: HandsMessage; arrival: number }[] = [];
+  let free = camera[0].captureTimeMs, newest = 0, used = -1;
+  for (;;) {
+    while (newest + 1 < camera.length && camera[newest + 1].captureTimeMs <= free) newest++;
+    const taken = Math.max(newest, used + 1);
+    if (taken >= camera.length) return out;
+    const start = Math.max(free, camera[taken].captureTimeMs);
+    out.push({ pose: camera[taken], arrival: start + passMs });
+    used = taken; free = start + passMs;
+  }
+}
+
+/** The recorded wrist of hand `id` at `t`, or null across a tracking gap. */
+function recordedWrist(frames: HandsMessage[], id: number, t: number, from: { i: number }): Vec3 | null {
+  while (from.i + 2 < frames.length && frames[from.i + 1].captureTimeMs <= t) from.i++;
+  const a = frames[from.i], b = frames[from.i + 1];
+  const p = a.hands.find(h => h.id === id), q = b.hands.find(h => h.id === id);
+  if (!p || !q || t < a.captureTimeMs || t > b.captureTimeMs || b.captureTimeMs - a.captureTimeMs > 50) return null;
+  return lerp(p.keypoints[KP.WRIST], q.keypoints[KP.WRIST], (t - a.captureTimeMs) / (b.captureTimeMs - a.captureTimeMs));
+}
+
+/**
+ * How unevenly the drawn wrist advances while the recorded one moves faster than `minSpeed`: the root mean square
+ * change of its step along the recorded direction of travel from one 60 fps draw to the next, in metres. The recorded
+ * wrist's own value is its acceleration; steps that alternate short and long add to it.
+ */
+function stepUnevenness(frames: HandsMessage[], passMs: number, id: number, minSpeed: number): { steps: number; drawn: number; recorded: number } {
+  const poses = trackerLoop(frames, passMs), input = new HandInput(), cursor = { i: 0 };
+  let next = 0, steps = 0, drawn2 = 0, recorded2 = 0;
+  let before: { drawn: Vec3; recorded: Vec3 } | null = null, last: { drawn: number; recorded: number } | null = null;
+  for (let draw = poses[0].arrival; draw < frames[frames.length - 1].captureTimeMs - AHEAD_MS; draw += DRAW_MS) {
+    while (next < poses.length && poses[next].arrival <= draw) { const p = poses[next++]; input.push(p.pose, p.pose.captureTimeMs, undefined, undefined, p.arrival); }
+    const hand = input.sample(draw + AHEAD_MS).find(h => h.id === id), recorded = recordedWrist(frames, id, draw + AHEAD_MS, cursor);
+    const now = hand && !hand.coasting && recorded ? { drawn: hand.keypoints[KP.WRIST], recorded } : null;
+    const from = before, real = now && from ? dist(now.recorded, from.recorded) : 0;
+    before = now;
+    if (!now || !from || real / (DRAW_MS / 1000) < minSpeed) { last = null; continue; }
+    const along = [0, 1, 2].reduce((sum, a) => sum + (now.drawn[a] - from.drawn[a]) * (now.recorded[a] - from.recorded[a]) / real, 0);
+    if (last) { steps++; drawn2 += (along - last.drawn) ** 2; recorded2 += (real - last.recorded) ** 2; }
+    last = { drawn: along, recorded: real };
+  }
+  return { steps, drawn: Math.sqrt(drawn2 / steps), recorded: Math.sqrt(recorded2 / steps) };
+}
+
+test('tracking 28 fps: a wrist faster than 0.3 m/s advances in even steps, not short and long ones', () => {
+  const m = stepUnevenness(RECORDING, 35, HAND_ID, 0.3);
+  console.log(`28 fps: ${m.steps} fast steps, step change ${(m.drawn * 1000).toFixed(2)} mm drawn, ${(m.recorded * 1000).toFixed(2)} mm recorded`);
+  assert.ok(m.steps > 100, `the recording has fast motion: ${m.steps}`);
+  assert.ok(m.drawn < 0.0055, `${(m.drawn * 1000).toFixed(2)} mm`);
+});
+
+/** A hand moving along +x, a pose every 33.3 ms that arrives 40 ms after its capture. `metres[i]` is the wrist's x at pose i. */
+function sweep(metres: number[], input: HandInput, from = 0): { capture: number; arrival: number } {
+  let capture = 0;
+  for (let i = from; i < metres.length; i++) {
+    capture = 1000 + i * (1000 / 30);
+    input.push(decodeMessage(handsMessage([{ id: 1, keypoints: openHand([0, 0, 0.15]).map(p => [p[0] + metres[i], p[1], p[2]] as Vec3) }], capture)) as HandsMessage, capture, undefined, undefined, capture + 40);
+  }
+  return { capture, arrival: capture + 40 };
+}
+const wristX = (input: HandInput, t: number) => input.sample(t)[0].keypoints[KP.WRIST][0] - openHand([0, 0, 0.15])[KP.WRIST][0];
+
+test('a new pose moves the drawn hand to its own look-ahead over one tracker interval, starting from the last draw', () => {
+  // Six poses at 0.6 m/s, then the hand sped up: the seventh is 4 cm on, further than the look-ahead drawn before it.
+  const steady = [0, 0.02, 0.04, 0.06, 0.08, 0.1], faster = [...steady, 0.14], interval = 1000 / 30;
+  const drawn = new HandInput({ smoothing: false }), undrawn = new HandInput({ smoothing: false });
+  sweep(steady, drawn); sweep(steady, undrawn);
+  const lastDraw = 1000 + 6 * interval + 40 - 5;
+  const before = wristX(drawn, lastDraw);
+  sweep(faster, drawn, 6); sweep(faster, undrawn, 6);
+  // `undrawn` had no draw before the pose, so it shows the pose's own look-ahead.
+  const own = [0, interval / 2, interval].map(later => wristX(undrawn, lastDraw + later));
+  assert.ok(own[0] - before > 0.02, `the pose corrects the drawn wrist by ${own[0] - before} m`);
+  assert.ok(Math.abs(wristX(drawn, lastDraw) - before) < 1e-9, 'the draw the pose arrives after is where the glide starts');
+  assert.ok(Math.abs(wristX(drawn, lastDraw + interval / 2) - (own[1] - 0.5 * (own[0] - before))) < 1e-9, 'half the correction is left half an interval later');
+  assert.ok(Math.abs(wristX(drawn, lastDraw + interval) - own[2]) < 1e-9, 'none is left one interval later');
+});
+
+test('dropping lost hands with expire is not a draw: the next pose still glides from the last sample', () => {
+  const steady = [0, 0.02, 0.04, 0.06, 0.08, 0.1], interval = 1000 / 30, input = new HandInput({ smoothing: false });
+  sweep(steady, input);
+  const lastDraw = 1000 + 6 * interval + 40 - 5;
+  const before = wristX(input, lastDraw);
+  // The Smoothing-place stage drops lost hands at each capture time, 40 ms before the pose reaches the page.
+  input.expire(1000 + 6 * interval);
+  sweep([...steady, 0.14], input, 6);
+  assert.ok(Math.abs(wristX(input, lastDraw) - before) < 1e-9, `the glide starts ${wristX(input, lastDraw) - before} m from the last draw`);
+});
+
+test('a late pose: the look-ahead keeps its speed until the pose is half a tracker interval overdue, then fades out over one interval', () => {
+  const input = new HandInput({ smoothing: false });
+  // 1 m/s: 33.3 mm per pose. The next pose is due 73.3 ms after the last capture (40 ms delay plus one interval).
+  const { capture } = sweep(Array.from({ length: 9 }, (_, i) => i / 30), input);
+  const ahead = (age: number) => wristX(input, capture + age) - 8 / 30;
+  assert.ok(Math.abs(ahead(90) - 0.090) < 0.0005, `90 ms after capture, half an interval overdue: ${ahead(90)} m`);
+  // Fading from 1 m/s to rest over 33.3 ms adds half of it: 90 + 16.7 ms of travel, reached 123.3 ms after capture.
+  assert.ok(Math.abs(ahead(123.4) - 0.1067) < 0.0005, `at the limit: ${ahead(123.4)} m`);
+  assert.ok(Math.abs(ahead(200) - 0.1067) < 0.0005, `past the limit: ${ahead(200)} m`);
 });
 
 test('a pinch starts once its distance held for 8 ms of capture time, at tracking 30, 60 and 120 fps alike', () => {

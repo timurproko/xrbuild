@@ -18,7 +18,7 @@ export interface HandInputOptions {
   /** show the hand between tracker poses: predict forward to display time or interpolate (see `gaps`) */
   prediction?: boolean;
   /**
-   * Least look-ahead the prediction may reach, ms. The limit follows the measured capture-to-arrival delay plus 1.5
+   * Least look-ahead the prediction may reach, ms. The limit follows the measured capture-to-arrival delay plus 2.5
    * tracker intervals, so at tracking 26 to 32 fps (a pose arrives 35 to 61 ms after its camera frame) it grows past this.
    */
   maxPredictionMs?: number;
@@ -26,7 +26,8 @@ export interface HandInputOptions {
   maxPredictionCeilingMs?: number;
   /**
    * What fills the time between two tracker poses. 'predict': extrapolate the newest pose at its velocity; the
-   * look-ahead keeps its speed for one tracker interval after the next pose is due, then fades out.
+   * look-ahead keeps its speed until the next pose is half a tracker interval overdue, then fades out over one
+   * interval, and a new pose moves the drawn hand to its own look-ahead over one interval instead of at once.
    * 'interpolate': draw the hand one tracker interval late, blended between the last two poses.
    */
   gaps?: 'predict' | 'interpolate';
@@ -75,7 +76,7 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   smoothing: { minCutoff: 1.5, beta: 40, dCutoff: 3 },
   prediction: true,
   maxPredictionMs: 50,
-  maxPredictionCeilingMs: 120,
+  maxPredictionCeilingMs: 150,
   gaps: 'predict',
   predictionVelocity: 'window',
   rigid: true,
@@ -252,6 +253,10 @@ interface Track {
   intervalKnown: boolean;
   /** the previous pose's filtered joints, which 'interpolate' blends from */
   previousSmoothed: Vec3[] | null;
+  /** Per joint, where the newest draw showed it minus the newest pose's own look-ahead at that time (limited): added to the drawn joints and faded out over `glideMs` from `glideStart`; null: none */
+  glide: Vec3[] | null;
+  glideStart: number;
+  glideMs: number;
   confidence: (number | null)[];
   supportedAt: (number | null)[];
   lastSeen: number;
@@ -275,6 +280,22 @@ const NOMINAL_INTERVAL_MS = 1000 / 60;
 const MAX_PLAUSIBLE_DELAY_MS = 200;
 const MAX_INTERVAL_MS = 100;
 const TIMING_SMOOTHING = 0.25;
+/**
+ * A pose is late once the measured delay plus one interval passed since its predecessor's capture. The look-ahead keeps
+ * its speed for this many intervals more and then fades out over LATE_POSE_FADE_INTERVALS. Passes of a tracker that
+ * shares the GPU with the page vary (seen: 95th percentile about twice the median), so a hold of zero slowed a moving
+ * hand at most poses; each interval held adds one interval of travel past a stop that falls on a late pose.
+ */
+const LATE_POSE_HOLD_INTERVALS = 0.5;
+const LATE_POSE_FADE_INTERVALS = 1;
+/**
+ * A new pose may glide the drawn joint from where it was drawn by at most this many times the joint's own movement
+ * since the previous pose; the rest moves at once. A hand that stopped has not moved, so its look-ahead still ends at
+ * once, while a moving hand's correction (about one interval of travel when it accelerates) fits.
+ */
+const GLIDE_REACH = 2;
+/** A newest draw further than this past a pose's arrival is not the draw before it (a seek, another clock), ms. */
+const MAX_DRAW_AHEAD_MS = 50;
 const zeros = (n: number) => Array.from({ length: n }, () => [0, 0, 0] as Vec3);
 
 /**
@@ -310,6 +331,8 @@ export class HandInput {
   /** arrival page time of the newest HANDS message; a hand missing from it fades its look-ahead from here */
   private newestArrival = -Infinity;
   private newestInterval = NOMINAL_INTERVAL_MS;
+  /** display time of the newest `sample`, which a new pose glides from */
+  private lastDraw = -Infinity;
   /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
   finalizer: HandFinalizer | null = null;
 
@@ -329,6 +352,8 @@ export class HandInput {
    */
   push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection, observation?: number, arrivalPageMs?: number): void {
     const arrival = arrivalPageMs !== undefined && arrivalPageMs - capturePageMs >= 0 && arrivalPageMs - capturePageMs <= MAX_PLAUSIBLE_DELAY_MS ? arrivalPageMs : capturePageMs;
+    // Read before this pose changes which hands are the newest: a hand missing from it fades its look-ahead.
+    const drawn = this.drawnBefore(msg, capturePageMs, arrival === arrivalPageMs ? arrival : null);
     if (capturePageMs >= this.newestCapture) this.newestArrival = arrival;
     this.newestCapture = Math.max(this.newestCapture, capturePageMs);
     const caps: HandCapabilities = msg.capabilities ?? ALL_CAPABILITIES;
@@ -340,7 +365,7 @@ export class HandInput {
         t = {
           id: wire.id, handedness: wire.handedness, filters: [], rigid: null, raw: [], measured: [], smoothed: [],
           velocity: zeros(NUM_KEYPOINTS), windowVelocity: zeros(NUM_KEYPOINTS),
-          captureTime: capturePageMs, arrivalTime: capturePageMs, delayMs: 0, delayKnown: false, intervalMs: NOMINAL_INTERVAL_MS, intervalKnown: false, previousSmoothed: null, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
+          captureTime: capturePageMs, arrivalTime: capturePageMs, delayMs: 0, delayKnown: false, intervalMs: NOMINAL_INTERVAL_MS, intervalKnown: false, previousSmoothed: null, glide: null, glideStart: 0, glideMs: 0, confidence: Array(NUM_KEYPOINTS).fill(null), supportedAt: Array(NUM_KEYPOINTS).fill(null),
           lastSeen: capturePageMs, nativePinch: false, grab: false, nativeGrab: false,
           distancePinch: false, pinchSince: null, curlGrab: false, grabSince: null, pinching: false, grabbing: false,
           edges: this.edgeTotals.get(wire.id) ?? this.newEdgeTotals(wire.id),
@@ -390,6 +415,7 @@ export class HandInput {
         if (raw2) track.raw = raw2;
         if (smoothed2) track.smoothed = smoothed2; else if (own) track.smoothed = track.raw;
       }
+      this.startGlide(track, drawn.get(wire.id));
       track.nativePinch = caps.pinch && wire.pinch[0];
       this.updateDistancePinch(track);
       this.updateCurlGrab(track);
@@ -406,14 +432,9 @@ export class HandInput {
    */
   sample(displayPageMs: number, observe?: HandObservationSink): Hand[] {
     const out: Hand[] = [];
+    if (Number.isFinite(displayPageMs)) this.lastDraw = displayPageMs;
     for (const [id, t] of this.tracks) {
-      if (displayPageMs - t.lastSeen > this.opts.graceMs) {
-        this.tracks.delete(id);
-        if (t.pinching) this.emit({ type: 'pinchend', hand: this.view(t, displayPageMs) });
-        if (t.grabbing) this.emit({ type: 'grabend', hand: this.view(t, displayPageMs) });
-        this.emit({ type: 'lost', hand: this.view(t, displayPageMs) });
-        continue;
-      }
+      if (this.expired(id, t, displayPageMs)) continue;
       if (observe && t.observation) {
         const coasting = t.lastSeen < this.newestCapture;
         const faded = coasting && displayPageMs >= this.newestArrival + this.newestInterval;
@@ -424,6 +445,20 @@ export class HandInput {
       out.push(this.view(t, displayPageMs));
     }
     return out;
+  }
+
+  /** Drops hands past the grace period at `pageMs`, emitting `lost`. Unlike `sample` it is not a draw: the next pose still glides from the newest `sample`. */
+  expire(pageMs: number): void {
+    for (const [id, t] of this.tracks) this.expired(id, t, pageMs);
+  }
+
+  private expired(id: number, t: Track, pageMs: number): boolean {
+    if (pageMs - t.lastSeen <= this.opts.graceMs) return false;
+    this.tracks.delete(id);
+    if (t.pinching) this.emit({ type: 'pinchend', hand: this.view(t, pageMs) });
+    if (t.grabbing) this.emit({ type: 'grabend', hand: this.view(t, pageMs) });
+    this.emit({ type: 'lost', hand: this.view(t, pageMs) });
+    return true;
   }
 
   /** Genuine neutral observation for an opt-in discontinuity barrier, not debounce's initial false.
@@ -504,15 +539,54 @@ export class HandInput {
 
   /**
    * Where the look-ahead's full speed ends and where its limit is, ms after capture. The velocity keeps its speed until
-   * the next pose is due (the measured delay plus one tracker interval, never before `maxPredictionMs`), then fades out
-   * over half an interval: the limit is the delay plus 1.5 intervals, up to `maxPredictionCeilingMs`. A pose that is
-   * late then slows the hand down instead of freezing it, and at 60 fps the floor keeps the old 50 ms look-ahead.
+   * the next pose is half an interval overdue (the measured delay plus 1.5 tracker intervals, never before
+   * `maxPredictionMs`), then fades out over one interval: the limit is the delay plus 2.5 intervals, up to
+   * `maxPredictionCeilingMs`. A pose that is late then slows the hand down instead of freezing it, and at 60 fps the
+   * floor keeps the old 50 ms look-ahead.
    */
   private predictionWindow(t: Track): { limit: number; fadeStart: number } {
-    const o = this.opts, half = 0.5 * t.intervalMs;
+    const o = this.opts, fade = LATE_POSE_FADE_INTERVALS * t.intervalMs;
     const ceiling = Math.max(o.maxPredictionMs, o.maxPredictionCeilingMs);
-    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + t.intervalMs), ceiling - half));
-    return { limit: Math.min(fadeStart + half, ceiling), fadeStart };
+    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + (1 + LATE_POSE_HOLD_INTERVALS) * t.intervalMs), ceiling - fade));
+    return { limit: Math.min(fadeStart + fade, ceiling), fadeStart };
+  }
+
+  /**
+   * The joints each hand of `msg` had at the newest draw, for the hands a new pose may glide: the pose follows its
+   * predecessor, its arrival is known and a draw happened within one tracker interval before it. Slower draws, a
+   * hidden page or a recording without arrival times leave the map empty and the pose applies at once, as it does
+   * with `gaps: 'interpolate'`, which already moves between poses.
+   */
+  private drawnBefore(msg: HandsMessage, capturePageMs: number, arrival: number | null): Map<number, Vec3[]> {
+    const drawn = new Map<number, Vec3[]>();
+    if (arrival === null || !this.opts.prediction || this.opts.gaps !== 'predict' || this.opts.maxPredictionMs <= 0) return drawn;
+    for (const wire of msg.hands) {
+      const t = this.tracks.get(wire.id);
+      if (!t || capturePageMs <= t.captureTime || capturePageMs - t.captureTime > MAX_INTERVAL_MS) continue;
+      if (this.lastDraw < arrival - t.intervalMs || this.lastDraw > arrival + MAX_DRAW_AHEAD_MS) continue;
+      drawn.set(wire.id, this.shown(t, this.lastDraw));
+    }
+    return drawn;
+  }
+
+  /**
+   * A new pose replaces the look-ahead the hand was drawn with. Applied at once, that correction lands in one draw
+   * and the draws until the next pose move by less than the hand did: at tracking 28 fps a fast hand advances in
+   * short and long steps and reads as sticking. So the drawn joints start from where the newest draw had them and
+   * reach the new look-ahead over one tracker interval, which is when the next pose is due.
+   */
+  private startGlide(t: Track, drawn: Vec3[] | undefined): void {
+    t.glide = null;
+    const previous = t.previousSmoothed;
+    if (!drawn || !previous || t.correction?.policy === 'owns-smoothing' || drawn.length !== t.smoothed.length || previous.length !== t.smoothed.length) return;
+    t.glide = this.shown(t, this.lastDraw).map((now, i) => {
+      const back: Vec3 = [drawn[i][0] - now[0], drawn[i][1] - now[1], drawn[i][2] - now[2]];
+      const length = Math.hypot(back[0], back[1], back[2]), reach = GLIDE_REACH * dist(t.smoothed[i], previous[i]);
+      const kept = length > reach ? reach / length : 1;
+      return [back[0] * kept, back[1] * kept, back[2] * kept] as Vec3;
+    });
+    t.glideStart = this.lastDraw;
+    t.glideMs = t.intervalMs;
   }
 
   /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
@@ -551,12 +625,12 @@ export class HandInput {
     if (pinching !== t.pinching) {
       t.pinching = pinching;
       t.edges[pinching ? 'pinchStarts' : 'pinchEnds']++;
-      this.emit({ type: pinching ? 'pinchstart' : 'pinchend', hand: this.view(t, now) });
+      this.emit({ type: pinching ? 'pinchstart' : 'pinchend', hand: this.view(t, now, false) });
     }
     if (t.grab !== t.grabbing) {
       t.grabbing = t.grab;
       t.edges[t.grab ? 'grabStarts' : 'grabEnds']++;
-      this.emit({ type: t.grab ? 'grabstart' : 'grabend', hand: this.view(t, now) });
+      this.emit({ type: t.grab ? 'grabstart' : 'grabend', hand: this.view(t, now, false) });
     }
   }
 
@@ -572,7 +646,8 @@ export class HandInput {
     return t.smoothed.map((p, i) => { const q = t.previousSmoothed![i]; return [q[0] + (p[0] - q[0]) * s, q[1] + (p[1] - q[1]) * s, q[2] + (p[2] - q[2]) * s] as Vec3; });
   }
 
-  private view(t: Track, displayPageMs: number): Hand {
+  /** The filtered joints as drawn at `displayPageMs`: predicted or interpolated to it, plus what is left of the newest pose's glide. */
+  private shown(t: Track, displayPageMs: number, gliding = true): Vec3[] {
     const coasting = t.lastSeen < this.newestCapture;
     const predicting = this.opts.prediction && t.correction?.policy !== 'owns-smoothing';
     const interpolating = predicting && this.opts.gaps === 'interpolate';
@@ -581,7 +656,18 @@ export class HandInput {
     const k = predicting && !interpolating && this.opts.maxPredictionMs > 0 ? this.effectiveLead(t, displayPageMs - t.captureTime) * coastFade : 0;
     const shift = t.rigid && k > 0 ? t.rigid.offsets(k) : null;
     const base = interpolating && !coasting && t.previousSmoothed?.length === t.smoothed.length ? this.interpolated(t, displayPageMs) : t.smoothed;
-    const filtered = base.map((p, i) => shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] as Vec3 : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
+    const left = gliding && t.glide && t.glideMs > 0 ? Math.min(1, Math.max(0, 1 - (displayPageMs - t.glideStart) / t.glideMs)) : 0;
+    return base.map((p, i) => {
+      const q: Vec3 = shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k];
+      if (left > 0) { const g = t.glide![i]; q[0] += g[0] * left; q[1] += g[1] * left; q[2] += g[2] * left; }
+      return q;
+    });
+  }
+
+  /** `gliding` false: the pose as captured, which a gesture event reports, not the draw moving toward it. */
+  private view(t: Track, displayPageMs: number, gliding = true): Hand {
+    const coasting = t.lastSeen < this.newestCapture;
+    const filtered = this.shown(t, displayPageMs, gliding);
     const keypoints = t.correction?.policy === 'pre-filter' ? restoreHandBoneLengths(filtered, t.raw) : filtered;
     const a = keypoints[KP.THUMB_TIP], b = keypoints[KP.INDEX_TIP];
     const { pinchOpenM: open, pinchEnterM: enter } = this.opts;
