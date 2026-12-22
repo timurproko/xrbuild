@@ -59,14 +59,16 @@ test('core Hands compiles the hand shaders before the first hand is drawn', { sk
   await withBrowser(async ({ send, navigate, evaluate }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.linkedPrograms=0;for(const C of [WebGLRenderingContext,WebGL2RenderingContext]){const link=C.prototype.linkProgram;C.prototype.linkProgram=function(program){linkedPrograms++;return link.call(this,program)};}` });
     await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready'`);
-    const first = await evaluate(`(async () => {
+    const { first, compileMs, renderer } = await evaluate(`(async () => {
       const view = (await import('/hands.js')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
       await nextFrame(); await nextFrame();
       const idle = view.handsCompiled;
       if (!await view.setProfile({ sizeFactor: 1, offsetMm: { x: 0, y: 0, z: 0 } })) throw Error('Hands did not apply the profile');
       if (!view.beginSession({ epoch: 'shaders', source: { owner: 'core', id: 'test' } })) throw Error('Hands did not start the session');
+      const compileStart = performance.now();
       while (!view.handsCompiled) await nextFrame();
       await view.handsCompiled;
+      const compileMs = Math.round(performance.now() - compileStart);
       await nextFrame(); await nextFrame();
       const linked = linkedPrograms;
       // A frame that samples a hand also draws it; the view may hold the first captures back to pace them.
@@ -75,8 +77,10 @@ test('core Hands compiles the hand shaders before the first hand is drawn', { sk
         if (!view.pushFrame({ epoch: 'shaders', sequence, frame: capture, capturePageMs: at })) throw Error('Hands rejected capture ' + sequence);
         await nextFrame();
       }
-      return { idle, hands: view.currentHands.length, linked: linkedPrograms - linked };
+      const gl = document.getElementById('hands-canvas').getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
+      return { first: { idle, hands: view.currentHands.length, linked: linkedPrograms - linked }, compileMs, renderer: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL) };
     })()`);
+    t.diagnostic(`hand shaders compiled ${compileMs} ms after the session started, on ${renderer}`);
     assert.deepEqual(first, { idle: null, hands: 1, linked: 0 }, 'no compile before a session; drawing the first hand links no shader program');
   });
 });

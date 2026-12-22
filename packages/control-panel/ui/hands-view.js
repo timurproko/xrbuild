@@ -213,13 +213,10 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     else if (!frozen) { const hands = ingress.layerSample(now); layerVisual.visible = hands.length > 0; layerVisual.update(hands, panel); }
     if (meshClient && !frozen && !inputReplay) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible, ingress.jointFrameSample), panel);
     if (!sized) fit();
-    if (sized) {
-      renderer.render(scene, camera); axes.render(renderer, camera);
-      // Only a hand session draws hands, so a page that never starts one never pays for their shaders. Started after a
-      // drawn frame, so the view's own shaders compile first.
-      if (stream.active) handsCompiled ??= compileHandVisuals(renderer, scene, camera);
-    }
-    ticks++;
+    if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
+    // Only a hand session draws hands, so a page that never starts one never pays for their shaders. Started after a
+    // drawn frame, so the view's own shaders compile first.
+    if (sized && stream.active) handsCompiled ??= compileHandVisuals(renderer, scene, camera);
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
     schedule();
   }
