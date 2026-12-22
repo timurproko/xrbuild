@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { iconSvg } from '../ui/design-system.js';
 import { navigateTab } from '../ui/tab-reorder.js';
-import { appSourceSync } from './app-source.ts';
+import { appSourceSync, pluginPagesSourceSync } from './app-source.ts';
 
 const read = (name: string) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
 const app = appSourceSync();
@@ -46,7 +46,7 @@ test('column headings share responsive sticky offsets and section-label alignmen
   assert.match(shared, /\.xrb-sidebar-list-section > \.xrb-sidebar-list-label \{\s*position: sticky; top: 0;/, 'section headings stick to the list scrollport');
   assert.doesNotMatch(app, /<span>Plugins<\/span><\/div>/, 'the Plugins sidebar starts with its Core and Custom sections');
   assert.doesNotMatch(app, /<span>Module<\/span>/, 'the Settings sidebar starts with All and its Core and Custom sections');
-  assert.match(app, /class="settings-owner-heading xrb-card-heading"/);
+  assert.match(pluginPagesSourceSync(), /className="settings-owner-heading xrb-card-heading"/);
   assert.doesNotMatch(css, /^\.settings-owner-heading \{[^}]*align-items: center/m, 'outside a card the owner heading keeps baseline alignment');
   assert.match(css, /\.nav-tabs\.xrb-section-label \{ flex: none; \}/);
 });

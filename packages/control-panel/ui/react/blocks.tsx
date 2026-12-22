@@ -41,6 +41,8 @@ export interface SelectModel {
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
   attributes?: Attrs;
+  /** Attributes of the dropdown's button, beside those of the hidden input in `attributes`. */
+  buttonAttributes?: Attrs;
   error?: string | null;
   /** A save is under way (aria-busy). */
   busy?: boolean;
@@ -71,7 +73,7 @@ export function Select(model: SelectModel) {
       <input type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
         ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} disabled><span className="xrb-option-label">{busyLabel}</span></button>
-        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} />}
+        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}
     </div>
   );
 }
