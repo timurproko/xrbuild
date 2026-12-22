@@ -150,7 +150,7 @@ export class HandFrameIngress {
     this.correction?.close(); this.correction = null; this.configuration++; this.offViewer = null; this.layerViewer = null;
     this.correctionModule = module; this.correctionSettingsVersion = settingsVersion;
     this.boundary();
-    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); }, this.budget);
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.expire(at); }, this.budget);
     this.installFinalizer();
   }
   private resetInput(now: number): void {
