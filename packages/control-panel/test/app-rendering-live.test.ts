@@ -70,7 +70,7 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
     assert.deepEqual((await edit({ renderScale: 1.5 })).json.rendering, { preset: 'medium', renderScale: 1.5 });
     assert.deepEqual((await edit({ renderScale: 1 })).json.rendering, { preset: 'medium' });
     assert.deepEqual((await edit({ preset: 'high' })).json.rendering, { preset: 'high' });
-    assert.deepEqual((await f.request('GET', native)).json, { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-4', renderScale: 1.25 });
+    assert.deepEqual((await f.request('GET', native)).json, { quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'full' });
     assert.deepEqual((await edit({ preset: null })).json.rendering, {});
     assert.equal((await f.get('launcher')).manifest.renderingPreset, undefined);
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
