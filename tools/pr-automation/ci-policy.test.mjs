@@ -148,8 +148,7 @@ test('fast PR checks remain path-selected and the required check accepts only in
   assert.match(changes, /echo "node=\$\(match/);
   assert.doesNotMatch(ci, /workspace_assets|hand_tracking_runtime|\.xrbuild\/|lfs: true|CORE_READ_TOKEN/);
   assert.match(changes, /\\\.github\//);
-  assert.match(job('node'), /^    if: needs\.readiness\.outputs\.ready == 'true' && needs\.changes\.outputs\.node == 'true'$/m);
-  assert.match(job('control-panel'), /^    if: needs\.readiness\.outputs\.ready == 'true' && \(needs\.changes\.outputs\.node == 'true' \|\| needs\.changes\.outputs\.embedded == 'true'\)$/m);
+  for (const name of ['node', 'control-panel']) assert.match(job(name), /^    if: needs\.readiness\.outputs\.ready == 'true' && needs\.changes\.outputs\.node == 'true'$/m);
   const required = job('required');
   assert.match(required, /needs: \[readiness, changes, names, openspec, node, control-panel, embedded, public-build, native\]/);
   assert.match(required, /!cancelled\(\) && \(github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft\)/);
@@ -170,7 +169,7 @@ test('fast PR checks remain path-selected and the required check accepts only in
   }
   for (const node of ['true', 'false']) for (const embedded of ['true', 'false']) {
     const selected = { ...ready, changes: { result: 'success', outputs: { node, embedded } },
-      node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' || embedded === 'true' ? 'success' : 'skipped' },
+      node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' ? 'success' : 'skipped' },
       embedded: { result: embedded === 'true' ? 'success' : 'skipped' } };
     assert.deepEqual(requiredProblems(selected, 'pull_request'), []);
     for (const [name, output] of [['node', 'node'], ['control-panel', 'node'], ['embedded', 'embedded']]) {

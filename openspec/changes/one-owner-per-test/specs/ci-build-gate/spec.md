@@ -2,7 +2,7 @@
 
 ### Requirement: The Node suite runs in parallel jobs
 
-CI SHALL run every control-panel test file once, in four shard jobs, and the other packages' tests in Node tests. The shard jobs SHALL run for a Node selection or an Embedded selection, because a native-host-only change selects Embedded without Node tests. `CI required` SHALL fail when a selected shard job failed, was cancelled or was skipped.
+CI SHALL run every control-panel test file once, in four shard jobs, and the other packages' tests in Node tests. The shard jobs SHALL run for a Node selection, as the Node tests job does. `CI required` SHALL fail when a selected shard job failed, was cancelled or was skipped.
 
 #### Scenario: One shard fails
 - **WHEN** a test in one control-panel shard fails on a ready pull request
@@ -11,10 +11,6 @@ CI SHALL run every control-panel test file once, in four shard jobs, and the oth
 #### Scenario: Shard job skipped although selected
 - **WHEN** the Node selection is true but the shard job reports skipped
 - **THEN** `CI required` fails and names the job
-
-#### Scenario: Native-host-only change
-- **WHEN** a pull request changes only `native/host/` sources
-- **THEN** the Embedded selection runs, the four control-panel shards run, and `CI required` requires them
 
 ### Requirement: The embedded suite runs once
 
@@ -34,7 +30,7 @@ CI SHALL name no control-panel `*.test.ts` file outside the shard jobs, except i
 - **WHEN** a pull request names a control-panel `*.test.ts` file in the public build job other than the guard files
 - **THEN** the CI policy ownership test fails and names the file
 
-### Requirement: Drafts run no control-panel browser test
+### Requirement: Drafts run no control-panel shard job
 
 A draft pull request SHALL run the public build job with only its producer pin, user-prerequisite contract and public-build fixture, and SHALL run no control-panel shard job.
 

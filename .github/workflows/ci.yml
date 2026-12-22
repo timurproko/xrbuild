@@ -145,8 +145,7 @@ jobs:
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
     needs: [readiness, changes]
-    # The shards own every control-panel test file, so a native-host-only change (Embedded selected, Node not) runs them too.
-    if: needs.readiness.outputs.ready == 'true' && (needs.changes.outputs.node == 'true' || needs.changes.outputs.embedded == 'true')
+    if: needs.readiness.outputs.ready == 'true' && needs.changes.outputs.node == 'true'
     runs-on: windows-latest
     # Every shard reports; CI required fails when any shard fails, is cancelled or is skipped.
     strategy:

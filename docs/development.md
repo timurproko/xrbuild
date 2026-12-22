@@ -144,9 +144,9 @@ XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/contro
 ```
 
 It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
-documented fallback) that is removed afterwards. Missing configuration,
-failed tests or any skipped test refuse acceptance. The existing Windows public-build job runs it with installed
-browser selection and runner-temporary scratch, alongside its unchanged prerequisite, recorder and leak gates.
+documented fallback) that is removed afterwards. Missing configuration, failed tests or any skipped test refuse acceptance
+when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel shards, so the
+exact four-pass check is a developer command only.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
 For adding parameters, see the [declaration-only recipe](embedded-extensions.md#adding-a-run-parameter-declaration-only).
 
@@ -237,7 +237,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. They are the only CI jobs that run `packages/control-panel/test/*.test.ts`, each file once, on ready pull requests whose changes select Node tests or Embedded.
+  The four hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. On ready pull requests whose changes select Node tests, they run every `packages/control-panel/test/*.test.ts` file once. Two guard files also run in the public build job, and the nightly native lane names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
