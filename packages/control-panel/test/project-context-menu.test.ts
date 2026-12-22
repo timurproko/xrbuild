@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { appSourceSync } from './app-source.ts';
 
-const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const app = appSourceSync();
 const openMenu = app.slice(app.indexOf('function openMenu('), app.indexOf('// A dropdown\'s option list closes itself:'));
 
 test('shared project menu recomputes Delete visibility for embedded, ordinary, archived and running projects', () => {

@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { iconSvg } from '../ui/design-system.js';
 import { navigateTab } from '../ui/tab-reorder.js';
+import { appSourceSync } from './app-source.ts';
 
 const read = (name: string) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
-const app = read('app.js');
+const app = appSourceSync();
 const css = read('style.css');
 const shared = read('design-system.css');
 

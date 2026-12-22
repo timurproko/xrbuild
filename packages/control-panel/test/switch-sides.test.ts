@@ -6,9 +6,10 @@ import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
 import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runFields } from '../ui/run-model.js';
 import { runFieldValues } from '../ui/run-settings-state.js';
+import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const system = read('../ui/design-system.js'), app = read('../ui/app.js'), css = read('../ui/design-system.css');
+const system = read('../ui/design-system.js'), app = appSourceSync(), css = read('../ui/design-system.css');
 
 function switchWithSides(input: string, options: { off?: string; on?: string; reversed?: boolean }): string {
   const line = system.split(/\r?\n/).find(text => text.startsWith('export function switchWithSides('))!;

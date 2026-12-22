@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { compareVersions, nextPublicationVersion } from '../ui/package-version.js';
+import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
 test('the next publication version follows the highest retained version, including after a rollback', () => {
@@ -18,7 +19,7 @@ test('the next publication version follows the highest retained version, includi
 });
 
 test('release-capable publishers get Update, a confirmed secondary Unpublish, Next version actions and release history', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const css = await fs.readFile(path.join(ui, 'style.css'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   const shared = await fs.readFile(path.join(ui, 'design-system.js'), 'utf8');

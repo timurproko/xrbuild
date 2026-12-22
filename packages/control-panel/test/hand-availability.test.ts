@@ -6,6 +6,7 @@ import { handAvailability, handAvailabilityByPlatform } from '../ui/hand-availab
 import { resolveHandInput, type HandsState } from '../src/hands-state.ts';
 import { HostRunner } from '../src/host-runner.ts';
 import type { HandProvider, HandRegistry } from '../src/hand-providers.ts';
+import { appSource } from './app-source.ts';
 
 const nativePlugin: HandProvider = { owner: 'workspace:example', id: 'tracker', label: 'Example', transport: 'native', runtimeName: 'tracker', purpose: 'tracked', available: true, reason: 'Not started', aliases: [] };
 const webxr: HandProvider = { owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr', purpose: 'tracked', available: true, reason: 'Requires a supported browser', aliases: [] };
@@ -65,7 +66,7 @@ test('a browser preview starts and shows its panel notices once, first in its lo
 
 test('the app Hands preset carries no long unavailability sentence under it; its status pill explains', async () => {
   const fs = await import('node:fs/promises'), path = await import('node:path');
-  const app = await fs.readFile(path.resolve(import.meta.dirname, '../ui/app.js'), 'utf8');
+  const app = await appSource();
   assert.doesNotMatch(app, /runs here without hand input/);
   const section = await fs.readFile(path.resolve(import.meta.dirname, '../ui/react/sections/hands.tsx'), 'utf8');
   assert.doesNotMatch(section, /<SelectField label="Preset"[^\n]*hint=/);

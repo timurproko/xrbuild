@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { appSource } from './app-source.ts';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 
 test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async () => {
   const [html, app, navigation, style, design, panel, server, fullscreenHtml, fullscreenApp] = await Promise.all([
-    ...['index.html', 'app.js', 'navigation.js', 'style.css', 'design-system.css'].map((file) => fs.readFile(path.join(ui, file), 'utf8')),
+    ...['index.html', 'app.js', 'navigation.js', 'style.css', 'design-system.css'].map((file) => /^app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
     fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8'),
     fs.readFile(path.resolve(import.meta.dirname, '../src/server.ts'), 'utf8'),
     fs.readFile(path.join(ui, 'fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'fullscreen-preview.js'), 'utf8'),
   ]);
   // Run's own fields (Display, Input, Fullscreen, Camera Projection, Dev server) are declared data drawn by one renderer.
-  const [declarations, page] = await Promise.all(['platform-declarations.js', 'run-page-model.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
+  const [declarations, page] = await Promise.all(['platform-declarations.js', 'run-page-model.js'].map((file) => /^app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(html, /id="global-settings"/);
   assert.match(navigation, /id:'settings',label:'Settings'/);
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);

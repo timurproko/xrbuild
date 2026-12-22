@@ -3,9 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platformFlow = createPlatformAdapters'));
   // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
@@ -119,7 +120,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');
 });
 test('eligible project context menus force rebuild and record its job without opening Activity', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'react', 'page-menus.tsx'), 'utf8');
   assert.match(index, /data-act="rebuild-app" onClick=\{[^}]*\}>Rebuild<\/button>/);
   assert.match(index, /data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick=\{[^}]*\}>Favicon<\/button>/, 'the row menu offers the icon actions under Favicon');
@@ -171,7 +172,7 @@ test('eligible project context menus force rebuild and record its job without op
 });
 
 test('publication is offered only on the selected local project Publish surface', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   assert.doesNotMatch(index, /id="public-apps-open"/);
   assert.doesNotMatch(app, /remote-publications|renderRemoteDetail|\bloadRemote(?!Updates\b)\w*\b/);
@@ -179,7 +180,7 @@ test('publication is offered only on the selected local project Publish surface'
 });
 
 test('project fields share responsive columns and stack only at the narrow breakpoint', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const css = await fs.readFile(path.join(ui, 'style.css'), 'utf8');
   const shared = await fs.readFile(path.join(ui, 'design-system.css'), 'utf8');
   assert.match(css, /\.publication-config \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Publisher and App slug use two equal columns like Display and Input');

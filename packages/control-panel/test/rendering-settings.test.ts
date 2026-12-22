@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
 import { matchingQuality, patchRenderIntent, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
+import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
@@ -16,7 +17,7 @@ test('manifest validation keeps preset intent, app defaults and overrides distin
 });
 
 test('the panel choices and complete recipes agree with the runtime', () => {
-  const app = read('../ui/app.js');
+  const app = appSourceSync();
   const list = (name: string) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);\\n`).exec(app)![1].replace(/'/g, '"'));
   assert.deepEqual(list('ANTIALIAS_CHOICES'), ANTIALIAS_MODES.map(mode => [mode, ANTIALIAS_LABELS[mode]]));
   const values: number[] = [];

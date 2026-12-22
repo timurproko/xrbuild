@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import ts from 'typescript';
 import { renderField } from '../ui/design-system.js';
+import { appSource } from './app-source.ts';
 
 export interface PluginSettingsHarnessOptions {
   plugin: Record<string, any>;
@@ -12,7 +13,7 @@ export interface PluginSettingsHarnessOptions {
 }
 /** Isolated settings HTML + autosave. Call dispose() to release status timers. Config forms are not settings. */
 export async function createPluginSettingsHarness(options: PluginSettingsHarnessOptions) {
-  const text = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const text = appSource();
   const source = ts.createSourceFile('app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const declaration = (name: string): string => {
     for (const statement of source.statements) {

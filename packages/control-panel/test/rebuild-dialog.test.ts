@@ -8,6 +8,7 @@ import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/navigation.js';
 import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
+import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
@@ -94,7 +95,7 @@ test('setup action descriptions use sentence capitalization without changing job
 
 test('all host rebuild entry points consume one full dialog component',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(component,/data-xrb-rebuild-autoclose> Autoclose on finish/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close data-away-safe>Close/);
