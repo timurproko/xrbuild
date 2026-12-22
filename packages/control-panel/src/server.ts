@@ -57,6 +57,7 @@ import { listProviders } from './host-build.ts';
 import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
+import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { DebugSession } from './debug-session.ts';
@@ -376,6 +377,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   let server: http.Server;
   let closing = false;
   const activeMutations = new Set<IncomingMessage>();
+  // A handler outlives its connection when the page disconnects, so close() waits on these, not on server.close().
+  const handlers = new Map<IncomingMessage, Promise<unknown>>();
+  async function settleHandlers(requests: Iterable<IncomingMessage>, what: string): Promise<void> {
+    const running = [...requests].flatMap(req => handlers.get(req) ?? []);
+    if (!running.length) return;
+    // Bounded like the panel's other shutdown waits, so a stuck request cannot keep Quit or Restart waiting.
+    await within(Promise.allSettled(running), panel.serviceCloseMs, what).catch(error => log(`[panel] Shutdown: ${(error as Error).message}`));
+  }
   const discoveryReaders = new Set<ServerResponse>();
   async function waitForPluginRead(res: ServerResponse, options?: Parameters<Panel['readPluginServices']>[0]) {
     if (res.destroyed) return null;
@@ -1101,12 +1110,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('access-control-allow-origin', localRead && req.headers.origin === 'https://app.local' ? 'https://app.local' : loopbackOrigin);
       res.setHeader('vary', 'Origin');
     }
-    route(req, res).catch((e: unknown) => {
+    handlers.set(req, route(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
-    }).finally(() => { if (mutation) activeMutations.delete(req); });
+    }).finally(() => { if (mutation) activeMutations.delete(req); handlers.delete(req); }));
   });
   let retirement: Promise<void> | null = null;
   server.once('listening', () => {
@@ -1126,6 +1135,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       hub.closeAll();
       // A stalled discovery must not keep Restart/Quit or client disconnects waiting indefinitely.
       for (const res of discoveryReaders) res.destroy();
+      // A change already admitted, such as a save, finishes before the services it uses close, even if its page is gone.
+      await settleHandlers(activeMutations, 'Changes in progress');
       await retirement;
       await managedTools.close();
       await handsTools.close();
@@ -1133,6 +1144,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await debugSession.close();
       await debugTools.close();
       await panel.dispose();
+      // Other requests, such as a read that waited for a job dispose cancelled, end before close() reports the panel closed.
+      await settleHandlers(handlers.keys(), 'Requests in progress');
       server.closeIdleConnections();
       await closed;
     })();
