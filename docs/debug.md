@@ -218,7 +218,11 @@ doubles to 60. Tracking at 58 Hz or more for five seconds returns it to the cloc
 The governor holds new cuts while the host waits to follow and through the first 3.5 seconds of following. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
 page frames issued per second, tracking passes per second and mean pass time; `[host] page painted` gives the painted
 rate. The clock does not wait for display slots, so a display slower than the page limit does not halve the page, and the
-host asks Windows for 1 ms timer resolution while it drives frames. If frames still overlap passes because of the browser's
+host asks Windows for 1 ms timer resolution while it drives frames. The browser's own frame rate setting is twice the page limit while the
+host drives frames: the browser drops a frame that reaches it sooner than one period of that setting after the last frame
+it kept, and it times each frame by the moment the host started it, so a setting at the page limit would drop the frames
+that the loop's wake-up jitter starts a little early. The clock catches up after a late wake but never starts two frames closer than
+half a page interval. If frames still overlap passes because of the browser's
 frame latency, the tracker would have to wait for the frame to finish, which is a tracker change.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,

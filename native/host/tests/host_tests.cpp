@@ -368,6 +368,7 @@ struct PacerRun {
   std::function<double(bool following)> period = [](bool) { return 0.0; };  // 0: no tracker
   std::vector<double> frames, passEnds;
   double followingFrom = -1, followingUntil = -1, wakeMs = 1;
+  double stallEvery = 0, stallMs = 0;  // the loop does not look for stallMs at the start of every stallEvery
   std::vector<double> followingStarts;
   void run(double from, double to) {
     double nextPass = period(false) > 0 ? from + 5 : 1e18;
@@ -378,7 +379,8 @@ struct PacerRun {
         passEnds.push_back(now);
         nextPass = now + period(pacer.following());
       }
-      if (std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now);
+      const bool stalled = stallEvery > 0 && std::fmod(now, stallEvery) < stallMs;
+      if (!stalled && std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now);
       if (pacer.following() && followingFrom < 0) followingFrom = now;
       if (pacer.following() != wasFollowing) {
         wasFollowing = pacer.following();
@@ -456,6 +458,21 @@ static void testFramePacer() {
     r.wakeMs = 8;
     r.run(0, 3000);
     EXPECT(r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 63);
+  }
+  {  // Source: a light tracked scene keeps the browser timer's 60 fps. The browser drops a host-started frame that reaches it
+     // sooner than 1 / browserFrameRate() after the last one it kept, and the lab trace of a light scene showed the loop
+     // waking 14 ms late now and then (30 ms between two frames, then 3 ms to the next). The clock still keeps 60 fps, and
+     // no two frames come closer than the browser keeps.
+    PacerRun r;
+    r.passMs = 6;
+    r.period = [](bool) { return 1000.0 / 60; };
+    r.stallEvery = 233;  // not a multiple of the 16.7 ms interval, so the stalls land at every phase of it
+    r.stallMs = 14;
+    r.run(0, 4000);
+    EXPECT(r.followingFrom < 0 && r.framesIn(1000, 2000) >= 59 && r.framesIn(1000, 2000) <= 61);
+    double closest = 1e9;
+    for (size_t k = 1; k < r.frames.size(); ++k) closest = (std::min)(closest, r.frames[k] - r.frames[k - 1]);
+    EXPECT(closest >= 1000.0 / framepace::browserFrameRate(r.limits.maxFps));
   }
   {  // The switch is off: a starved tracker's passes are ignored and frames stay on the clock.
     PacerRun r;
