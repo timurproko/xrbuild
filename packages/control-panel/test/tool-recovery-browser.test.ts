@@ -38,7 +38,7 @@ test('browser returns from changed source/old route through one non-modal idle r
       await fetch(base + '/api/navigation');
       const redirected = await fetch(base + '/fixture/', { redirect: 'manual' });
       assert.equal(redirected.status, 303); assert.equal(redirected.headers.get('location'), '/tool-recovery.html?tool=fixture');
-      const embedded = await evaluate(`new Promise(resolve=>{const frame=document.createElement('iframe');frame.src='/tool-recovery.html?tool=fixture';frame.onload=()=>setTimeout(()=>{const text=frame.contentDocument.querySelector('#tool-recovery-status')?.textContent;frame.remove();resolve(text)},300);document.body.append(frame)})`);
+      const embedded = await evaluate(`new Promise(resolve=>{const frame=document.createElement('iframe');frame.src='/tool-recovery.html?tool=fixture';frame.onload=async()=>{const read=()=>frame.contentDocument.querySelector('#tool-recovery-status')?.textContent;for(let i=0;i<100&&(!read()||read().startsWith('Checking'));i++)await new Promise(r=>setTimeout(r,50));const text=read();frame.remove();resolve(text)};document.body.append(frame)})`);
       assert.match(embedded, /Open this tool directly from Apps/); assert.equal(restarts, 0, 'embedding a recovery URL cannot trigger an automatic restart');
       await navigate(base + '/fixture/', `document.querySelector('#fixture-ready')?.textContent==='replacement-source'`);
       assert.equal(await evaluate('location.pathname'), '/updated/');
