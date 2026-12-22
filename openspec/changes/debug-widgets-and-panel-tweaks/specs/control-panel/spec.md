@@ -41,3 +41,17 @@ Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle 
 #### Scenario: Other core page headers
 - **WHEN** Debug, Cameras, Plugins, Settings or Design opens
 - **THEN** it retains its current header without adding an fps or Hz dock
+
+### Requirement: Restarts are quiet
+
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading...` SHALL appear beside More, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+
+#### Scenario: Restart shows a label, not a dialog
+- **WHEN** the user restarts the panel
+- **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
+- **AND** the label uses the console labels’ text size, with a square spinner sized to one em
+
+#### Scenario: Reloading takes the maintenance item's place
+- **GIVEN** the status bar shows Update with its dot and label
+- **WHEN** the panel restarts and the bar shows Reloading... instead
+- **THEN** the spinner is centered where the dot was and the Reloading... text starts where the Update label did

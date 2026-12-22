@@ -2,11 +2,11 @@
 
 The overlay (`debug-overlay-dom.ts`) draws its toolbar and widget cards in a shadow root and sets CSS variables on the overlay root from Opacity: `--overlay-surface` and `--overlay-border` for backgrounds, and `--fg` and `--muted` moving toward white below half Opacity. The cards library (`cards.mjs`) is shared by the panel's Debug page and the overlay. It draws the Camera image area in its own fixed colors and dims a widget with no readings to 45 percent.
 
-The header badges on Apps and Hands read their idle text from `IDLE_RATE` in `header-rates.js`; the charts' meter has its own fallback. The presets icon's Custom dot is one rule in `design-system.css`, drawn in the muted grey, which the Apps Runtime card overrode with the accent in `style.css`.
+The header badges on Apps and Hands read their idle text from `IDLE_RATE` in `header-rates.js`; the charts' meter has its own fallback. The presets icon's Custom dot is one rule in `design-system.css`, drawn in the muted grey, which the Apps Runtime card overrode with the accent in `style.css`. The status bar draws a maintenance item as a 7 px dot and a label, and Reloading... as a one-em spinner and a label, with the same padding and gap.
 
 ## Goals / Non-Goals
 
-**Goals:** Keep the toolbar solid while widgets follow Opacity. Leave no widget text grey or dimmed at Opacity 0. Lay out the FPS readings like the Session widget's rows. Show -- for every missing number. Draw the Custom dot the same on every page.
+**Goals:** Keep the toolbar solid while widgets follow Opacity. Leave no widget text grey or dimmed at Opacity 0. Lay out the FPS readings like the Session widget's rows. Show -- for every missing number. Draw the Custom dot the same on every page. Put Reloading... where the maintenance item it replaces was.
 
 **Non-goals:** Change the overlay's text whitening above 0 or for the toolbar's text. Change state colors. Change the Debug page's own widget colors at full Opacity.
 
@@ -18,3 +18,4 @@ The header badges on Apps and Hands read their idle text from `IDLE_RATE` in `he
 - **FPS readings reuse the Session widget's record list** (`dl.app-debug-record`), so their size and alignment follow Session's by construction. The group labels drop their smaller size and extra fade.
 - **One no-value string per owner.** The cards library's `NO_VALUE`, the meter's fallback and `IDLE_RATE` all read `--`; tests derive from the owners.
 - **The Custom dot rule uses the accent in `design-system.css`,** and the Runtime card's override goes, so every page draws it from one rule.
+- **The reload spinner keeps its one-em size but takes the dot's width in the row.** Negative side margins of half the difference center it where the dot is, so the label starts at the same place; the dot size is one custom property, `--xrb-status-dot`, that both read.

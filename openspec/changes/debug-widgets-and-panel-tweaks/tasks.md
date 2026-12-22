@@ -15,7 +15,11 @@
 
 - [x] 4.1 Draw the presets icon's Custom dot in the accent from the one shared rule on every page.
 
-## 5. Tests and documents
+## 5. Reloading
 
-- [x] 5.1 Cover the solid toolbar, the Camera image area, white text at 0, the FPS rows and the Custom dot in browser tests.
-- [x] 5.2 Update the Debug, Hands and design system guides.
+- [x] 5.1 Center the status bar's reload spinner on the maintenance item's dot and start its label where the item's did.
+
+## 6. Tests and documents
+
+- [x] 6.1 Cover the solid toolbar, the Camera image area, white text at 0, the FPS rows, the Custom dot and the Reloading place in browser tests.
+- [x] 6.2 Update the Debug, Hands and design system guides.
