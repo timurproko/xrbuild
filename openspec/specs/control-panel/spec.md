@@ -950,11 +950,11 @@ Rebuild and Update in the status bar, the manual Restart action in More and ever
 
 ### Requirement: Rate widgets stay in the header
 
-On Apps and Hands, the header's frame-rate and hand-tracking widgets SHALL stay visible beside the run control when nothing runs, reading a dash instead of disappearing, so the header keeps one layout.
+On Apps and Hands, the header's frame-rate and hand-tracking widgets SHALL stay visible beside the run control when nothing runs, reading a dash instead of disappearing, so the header keeps one layout. Both SHALL read in fps, the render widget with a screen icon and the tracking widget with the hand icon, in the unit's muted grey.
 
 #### Scenario: Nothing running
 - **WHEN** no app or Hands session runs
-- **THEN** the header still shows the fps and Hz widgets with a dash
+- **THEN** the header still shows the render and tracking fps widgets, each with its icon, and a dash
 
 ### Requirement: App item run dot and Preset label
 
@@ -1265,7 +1265,7 @@ An application component or embedded operation lock whose recorded process is no
 
 ### Requirement: Run rates show once the run has started
 
-The header fps and Hz meters SHALL read – while no app runs and SHALL stay – when a run starts until the app has drawn frames steadily for one second, never showing the previous run's or warm-up values. Hz SHALL also wait for hand tracking to run; failed hand states SHALL still show at once.
+The header render and tracking fps meters SHALL read – while no app runs and SHALL stay – when a run starts until the app has drawn frames steadily for one second, never showing the previous run's or warm-up values. Tracking fps SHALL also wait for hand tracking to run; failed hand states SHALL still show at once.
 
 #### Scenario: Starting an app
 - **WHEN** an app starts after a previous run and first reports warm-up rates
@@ -1964,11 +1964,11 @@ On Windows, development startup and in-place Restart SHALL spawn serving childre
 
 ### Requirement: Shared idle header-rate widgets
 
-Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle fps and Hz values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
+Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle render and tracking fps values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
 
 #### Scenario: Idle Apps and Hands
 - **WHEN** both pages are idle under the same viewport and theme
-- **THEN** their corresponding fps and Hz chips have exactly equal computed styling and sizes, identical value markup and U+2013 placeholders
+- **THEN** their corresponding render and tracking chips, both in fps with their icons, have exactly equal computed styling and sizes, identical value markup and U+2013 placeholders
 
 #### Scenario: Live rates update
 - **WHEN** current rates change without changing the displayed rate set

@@ -331,7 +331,7 @@ test('widget headers show titles without source subtitles and retain grouping me
     assert.ok(CORE_TOPICS[topic].group, 'source metadata remains available to the library');
   }
   client.emit('core.frame', { declaration: { ...CORE_TOPICS['core.frame'], group: 'Changed source' } });
-  assert.equal(root.children[0].children[0].textContent, 'Frame', 'live declarations cannot restore subtitles');
+  assert.equal(root.children[0].children[0].textContent, 'FPS', 'live declarations cannot restore subtitles');
   view.dispose();
 });
 
@@ -346,12 +346,13 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   const frame = CORE_TOPICS['core.frame'];
   client.emit('core.frame', { declaration: frame, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: null } });
   const frameText = card('core.frame').textContent;
-  assert.match(frameText, /59\.6/); assert.match(frameText, /1% low/); assert.match(frameText, /41\.0 fps/); assert.match(frameText, /20\.0 fps/);
+  assert.match(frameText, /59\.6/); assert.match(frameText, /1% low/); assert.match(frameText, /41\.0 fps/); assert.match(frameText, /16\.8 ms/); assert.match(frameText, /Frame time/); assert.match(frameText, /Render time/); assert.match(frameText, /3\.2 ms/);
+  assert.doesNotMatch(frameText, /0\.1% low/); assert.doesNotMatch(frameText, /ms per frame/);
   const tones = card('core.frame').all().filter((e: any) => /app-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
-  assert.deepEqual(tones, ['app-debug-good', 'app-debug-good', 'app-debug-good', 'app-debug-warn', 'app-debug-bad', 'app-debug-good'], 'fps, frame time, average, lows and render retain their declared threshold colors');
+  assert.deepEqual(tones, ['app-debug-good', 'app-debug-good', 'app-debug-warn', 'app-debug-good', 'app-debug-good'], 'render fps, average, 1% low, frame time and render time retain their declared threshold colors');
   client.emit('core.frame', { declaration: frame, values: { fps: 60, frameMs: 16, avgFps: 60, low1: 60, low01: 60 } });
   const headline = card('core.frame').byClass('app-debug-headline-stat');
-  assert.deepEqual(headline.map((p: any) => p.children.map((c: any) => c.textContent)), [['fps', '60.0'], ['ms per frame', '16.0']]);
+  assert.deepEqual(headline.map((p: any) => p.children.map((c: any) => c.textContent)), [['Render, fps', '60.0'], ['Tracking, fps', '–']]);
   assert.equal(formatValue(60, 'fps'), '60.0 fps');
   const temps = { op: 'declare', topic: 'app.temps', title: 'Temps', group: 'App', kind: 'metrics', fields: [{ key: 'gpu', label: 'GPU', unit: '°C', good: 60, warn: 80 }] };
   client.emit('app.temps', { declaration: temps, values: { gpu: 72.5 } });
@@ -367,6 +368,29 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   view.dispose();
   assert.equal(root.children.length, 0);
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'disposing unsubscribes every card');
+});
+
+test('FPS card shows the host session tracking rate beside the page fps, whichever runtime declared the frame topic', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc();
+  const view = lib.mountCards(root, ['core.frame'], { client });
+  const card = root.children[0];
+  const olderRuntime = { ...CORE_TOPICS['core.frame'], title: 'Frame', fields: CORE_TOPICS['core.frame'].fields.map((f: any) => f.key === 'fps' ? { ...f, label: 'fps' } : f.key === 'renderMs' ? { ...f, label: 'Render' } : f) };
+  client.emit('core.frame', { declaration: olderRuntime, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: 30 } });
+  assert.equal(card.children[0].textContent, 'FPS', 'the library names the card even when the app declares Frame');
+  const stats = () => card.byClass('app-debug-headline-stat').map((p: any) => [p.children[0].textContent, p.children[1].textContent, p.children[1].className.split(' ').at(-1)]);
+  assert.deepEqual(stats(), [['Render, fps', '59.6', 'app-debug-good'], ['Tracking, fps', '–', 'app-debug-value']], 'no tracking value before the session topic reports');
+  const session = (values: any) => client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values });
+  session({ handState: 'running', handsHz: 44.96 });
+  assert.deepEqual(stats()[1], ['Tracking, fps', '45.0', 'app-debug-good'], 'green from 45');
+  session({ handState: 'running', handsHz: 44.4 });
+  assert.deepEqual(stats()[1], ['Tracking, fps', '44.4', 'app-debug-warn'], 'amber just below 45');
+  session({ handState: 'running', handsHz: 17.04 });
+  assert.deepEqual(stats()[1], ['Tracking, fps', '17.0', 'app-debug-warn'], 'amber below 45, never red');
+  session({ handState: 'off', handsHz: 0 });
+  assert.deepEqual(stats()[1], ['Tracking, fps', '–', 'app-debug-value'], 'hands off shows an en dash');
+  assert.match(card.textContent, /Render time/, 'the card words do not depend on the app runtime');
+  view.dispose();
+  assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'the session subscription is released with the card');
 });
 
 test('camera preview keeps camera and image-mode choices separate, never falling back to another stream', () => {

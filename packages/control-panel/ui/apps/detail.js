@@ -399,10 +399,16 @@ async function openHandsAdjust(presetId, presetName) {
   if (!dialog.isConnected) return;
   // Choosing a preset runs in the write queue, after any save already started, so its reads and refresh are the last thing the editors
   // adopt. From the choice until then the layer editors take no new edit: one made now would capture the old preset.
-  let switching = 0;
-  function usePreset(id, name, options) {
+  // The choice starts at the row's click (`choosing`), not once the presets menu's list read still out has answered.
+  let switching = 0, choosing = null;
+  const holdEdits = () => {
     switching += 1; document.xrbHandsSwitching = true;
-    const run = async () => { try { await applyPreset(id, name, options); } finally { if (--switching === 0) document.xrbHandsSwitching = false; } };
+    let held = true;
+    return () => { if (!held) return; held = false; if (--switching === 0) document.xrbHandsSwitching = false; };
+  };
+  function usePreset(id, name, options) {
+    const release = holdEdits(); choosing?.(); choosing = null;
+    const run = async () => { try { await applyPreset(id, name, options); } finally { release(); } };
     return queue = queue.then(run, run);
   }
   async function applyPreset(id, name, { save = true } = {}) {
@@ -484,6 +490,7 @@ async function openHandsAdjust(presetId, presetName) {
     const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
     const slot = dialog.querySelector('.hands-adjust-presets');
     presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', confirmDelete: true, onError: report, load: listed, waitForInitialLoad: true,
+      onChoose: () => (choosing = holdEdits()),
       disabledReason: () => projectRunning(selected()) ? 'Locked while the app runs' : null,
       mutate: async (operation, args, state) => {
         const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;

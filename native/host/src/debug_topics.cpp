@@ -24,7 +24,7 @@ std::string sessionDeclaration() {
                        {"group", "Host"},
                        {"kind", "record"},
                        {"fields", json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
-                                               field("handState", "Hand state", nullptr), field("handsHz", "Tracking rate", "Hz"),
+                                               field("handState", "Hand state", nullptr), field("handsHz", "Tracking, fps", nullptr),
                                                field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
                                                field("latencyMs", "Hand latency", "ms"),
                                                field("pageFpsCap", "Page rate limit", "fps"),
