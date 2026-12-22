@@ -601,7 +601,7 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--xrb-interactive); text
 /* Custom (the values in use match no preset) is checked like a selected preset; with nothing to drag, its label starts where Save preset… does. */
 .xrb-preset-menu [data-preset-custom] { cursor: default; }
 [data-presets-button].xrb-presets-custom { position: relative; }
-[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--xrb-radius-round); background: var(--xrb-text-secondary); }
+[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--xrb-radius-round); background: var(--xrb-interactive); }
 dialog.xrb-preset-save { width: min(420px, calc(100vw - 32px)); }
 dialog.xrb-preset-save [data-preset-save-name-field][hidden] { display: none; }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
@@ -778,6 +778,8 @@ button.xrb-search-close { margin-left: auto; }
 .stats-dock .stat.good { background: var(--xrb-success-subtle); color: var(--xrb-success); }
 .stats-dock .stat.warn { background: var(--xrb-warning-subtle); color: var(--xrb-warning); }
 .stats-dock .stat.bad { background: var(--xrb-error-subtle); color: var(--xrb-error); }
+/* Only a live rate carries a tone, so a rate without one reads -- and takes the unit's grey. */
+.stats-dock .stat:not(.good, .warn, .bad) b { color: var(--xrb-text-secondary); }
 
 /* Reusable sidebar and content primitives */
 .xrb-sidebar-content { min-height: 0; overflow: auto; margin-inline: calc(-1 * var(--card-inline)); padding: var(--xrb-space-16) var(--card-inline) 0; }
@@ -1044,7 +1046,10 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 /* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
    subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
 body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }
-.xrb-status-item { display: inline-flex; align-items: center; gap: var(--xrb-space-6); height: 22px; padding: 0 var(--xrb-space-8); border: 0; border-radius: var(--xrb-radius-md); background: transparent; color: var(--xrb-text-secondary); font: inherit; font-weight: var(--xrb-font-weight-semibold); cursor: pointer; }
+/* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
+   fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
+body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
+.xrb-status-item { --xrb-status-dot: 7px; display: inline-flex; align-items: center; gap: var(--xrb-space-6); height: 22px; padding: 0 var(--xrb-space-8); border: 0; border-radius: var(--xrb-radius-md); background: transparent; color: var(--xrb-text-secondary); font: inherit; font-weight: var(--xrb-font-weight-semibold); cursor: pointer; }
 .xrb-status-item:hover, .xrb-status-item:focus-visible { background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
 /* Not clickable now (not needed, or blocked by other work): dimmed further than idle grey, no hover; the reason shows on hover. */
 .xrb-status-item[aria-disabled="true"], .xrb-status-item[aria-disabled="true"]:is(:hover, :focus-visible) { opacity: var(--xrb-opacity-disabled); cursor: default; background: transparent; color: var(--xrb-text-secondary); }
@@ -1056,10 +1061,11 @@ body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-
 /* Reload feedback is not a control, so it has no hover or pointer. */
 .xrb-status-reloading { cursor: default; color: var(--xrb-text-secondary); }
 .xrb-status-reloading:hover { background: transparent; color: var(--xrb-text-secondary); }
-.xrb-status-reloading-spinner { width: 1em; height: 1em; flex: none; border-radius: var(--xrb-radius-round); border: 2px solid var(--xrb-border-default); border-top-color: var(--xrb-interactive); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
+/* The spinner stands where an item's dot does: centered on it and as wide in the row, so the label starts where the item's did. */
+.xrb-status-reloading-spinner { width: 1em; height: 1em; margin-inline: calc((var(--xrb-status-dot) - 1em) / 2); flex: none; border-radius: var(--xrb-radius-round); border: 2px solid var(--xrb-border-default); border-top-color: var(--xrb-interactive); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 /* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
 html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled); cursor: default; }
-.xrb-status-item-dot { width: 7px; height: 7px; border-radius: var(--xrb-radius-round); background: currentColor; opacity: var(--xrb-opacity-disabled); }
+.xrb-status-item-dot { width: var(--xrb-status-dot); height: var(--xrb-status-dot); border-radius: var(--xrb-radius-round); background: currentColor; opacity: var(--xrb-opacity-disabled); }
 .xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
 .xrb-status-item[data-needed="true"][data-status-item="rebuild"] { color: var(--xrb-rebuild); background: var(--xrb-rebuild-subtle); }
 .xrb-status-item[data-needed="true"][data-status-item="update"] { color: var(--xrb-info); background: var(--xrb-info-subtle); }

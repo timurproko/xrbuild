@@ -215,7 +215,7 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (design tokens): the three stylesheets now take every colour, space, type size, radius, shadow, opacity, duration and layer
 // from three token tiers declared at the top of design-system.css, and the console and Settings rules that named page classes moved
 // out of design-system.css (the console ones into console-layout.css, which the setup view does not load). The added markers are
-// only --xrb-* custom property names and var() references (1145 -> 2611 in design-system.css, 92 -> 381 in style.css, 53 -> 164 in
+// only --xrb-* custom property names and var() references (1145 -> 2620 in design-system.css, 92 -> 379 in style.css, 53 -> 164 in
 // hands.css, which also gains the mesh setup link rule). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
 // motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
@@ -223,14 +223,22 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['66ac678908f2e1bb5ee4dadcf46400d3e56f46f6f49ce5f8e44c0f74c0da76e3', 2611, '54c666ba07e3fe5d90559e8be2cde3a01703b889ab76bff0514c7d7d3e04744e'],
+  // A presets button's Custom dot takes the accent on every page: one color in one rule. The same 1145 markers in the same
+  // order, shifted; no visible text, imports or URLs. Setup has no presets button.
+  // The status bar's reload spinner takes the place of an item's dot, so its label starts where the item's did: the four added
+  // markers are the dot size custom property --xrb-status-dot (1145 -> 1149); no visible text, imports or URLs. Setup has no status bar.
+  // An idle header rate's -- takes its unit's grey: one added rule with no markers, so the same 1149 markers in the same order,
+  // shifted; no visible text, imports or URLs. Setup has no header rates.
+  'design-system.css': ['1c500ec54c85e1925d77f5a8cefe85ecd218dc8616c7887b536e53ab9403cdb1', 2620, 'c99161150ab3999462417baa6cbc65d84ae795645441f9b98fc83d105a1514d1'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
   // No marker is added or removed (still 91, same order); setup has no App card.
   // Render's Adaptive FPS section lays its three steppers in one row (.governor-steppers, .governor-stepper). The one added
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
-  'style.css': ['87572fd90dcbbb164d6cfc6524add9208f9f6fe6c2e5b83870595d97bdd1f06d', 381, '7982475d2844d3c166c7492bf605f99833d404bf2ddd9e1f61fdafa9df28f063'],
+  // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
+  // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
+  'style.css': ['4a503bef55411460e59da979121e9a8be4916a668c1c78c52a413e502c7704af', 379, '2d63b2308b3aa16dc81b9b22de85c21b57f04bd8d340fff0feb1b5e8cff8786b'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

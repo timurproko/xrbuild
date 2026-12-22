@@ -450,7 +450,7 @@ The **Public build targets and leak gates** Windows job runs on every PR, includ
 and on main pushes. It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
 fixture-native payloads, and rebuilds extracted source exports with frozen dependencies. It starts no host or device;
 it is not a real native build. It also checks the reviewed prerequisite producer pin, so a native host change that
-does not move the pin fails before merge. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
+does not move the pin fails before merge. The control-panel browser tests run once each in the four control-panel shard jobs on ready PRs, not on drafts. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
 for coverage, the focused command and timing.
 Pushes to `main` also omit the several-minute host lane. The full Windows host build and native tests run on the scheduled
 nightly CI for `main`, or when CI is manually dispatched from Actions for a chosen ref before merging a sensitive

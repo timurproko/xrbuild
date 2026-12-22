@@ -160,3 +160,31 @@ test('the fade above the status bar reaches over its top line and draws that lin
     assert.ok(off<=2,`the status bar line still shows in the line colour over the white page (largest channel difference ${off})`);
   });
 });
+
+// Asked for: while the panel reloads, Reloading... sits where the Update label was and its spinner where the dot was, so the
+// swap moves nothing.
+test('the Reloading label takes the Update item\'s place: spinner centered on the dot, text where the label starts', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const root=await temporaryDirectory(t,{prefix:'status-reloading'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
+  await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects'),{recursive:true});
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async({send,navigate,evaluate})=>{
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+      if(route==='/api/panel')return Promise.resolve(Response.json({outdated:false}));
+      if(route==='/api/host')return Promise.resolve(Response.json({exists:true,outdated:false}));
+      if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
+      return original(url,init);};}`});
+    const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
+    await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbStatusBar && !!document.xrbConsole`,{loading:true});
+    await until(`(()=>{const u=document.querySelector('[data-status-item="update"]');return !!u&&!u.hidden&&u.dataset.needed==='true';})()`);
+    const place=(mark:string,text:string)=>evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(mark)}).getBoundingClientRect(),l=document.querySelector(${JSON.stringify(text)}).getBoundingClientRect();
+      return {markX:(m.left+m.right)/2,markY:(m.top+m.bottom)/2,textLeft:l.left};})()`);
+    const update=await place('[data-status-item="update"] .xrb-status-item-dot','[data-status-item="update"] .xrb-status-item-dot + span');
+    await evaluate(`import('/panel-away.js').then(m=>m.beginAway(document))`);
+    await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading...'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
+    const reloading=await place('.xrb-status-reloading-spinner','.xrb-status-reloading-spinner + span');
+    // Within a quarter pixel: layout rounds to its own sub-pixel units; the reported shift was 2.7 px for the spinner and 5.5 px for the text.
+    for(const key of ['markX','markY','textLeft'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is centered where the dot was and Reloading... starts where Update did ${JSON.stringify({update,reloading})}`);
+  });
+});

@@ -455,7 +455,6 @@ dialog.ask .log { max-height: 200px; }
 /* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */
 .settings-owner-heading > .run-presets-menu, .settings-owner-heading > .run-presets { display: flex; flex: none; align-items: center; margin-left: auto; font-size: var(--xrb-font-size-md); font-weight: var(--xrb-font-weight-regular); letter-spacing: normal; text-transform: none; }
 .settings-owner-heading > .run-presets:empty { display: none; }
-.component-settings-card .run-presets [data-presets-button].xrb-presets-custom::after { background: var(--xrb-interactive); }
 .component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
 .settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: var(--xrb-space-8); }
 /* Compact tabs scroll sideways. Include the heading divider in the scrollport so it cannot clip the underline. */

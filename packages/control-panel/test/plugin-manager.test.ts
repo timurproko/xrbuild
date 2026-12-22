@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { freePort } from '../src/host-runner.ts';
 import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
+import { createServer } from '../src/server.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 import { hostSelection } from './host-selection.ts';
 import { appSource, pluginPagesSourceSync } from './app-source.ts';
@@ -221,8 +224,29 @@ test('the panel keeps what a run reported in use and shows it right after the se
   const chips = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
   assert.match(chips, /data-hands-preset-status=\{presetId\}[\s\S]*status-chips-more[\s\S]*\{inUse\.map\(item => \(/, 'it shows right after the preset status');
   assert.match(chips, /<span key=\{item\.text\} className=\{`state \$\{item\.running \? 'ok' : 'neutral'\}`\} data-hands-in-use/, 'the Ready/Running chip style: neutral when selected, green while running');
-  assert.match(panel, /reported \? \{ text: reported, running: true \} : \{ text: field\.inUse!\.text\.replace\('\{1\}', String\(values\[field\.key\]\)\), running: false \}/, 'the selected value shows before any run');
   assert.match(panel, /if \(s\.phase === 'idle' && this\.settingsInUse\.size\) \{\s*this\.settingsInUse\.clear\(\);/, 'what a run used ends with the run');
   assert.match(app, /on\('hands-in-use', \(data\) => \{/);
   assert.match(pluginPagesSourceSync(), /const after = setting\.inUseText \? <span className="muted settings-in-use" data-setting-in-use="">\{setting\.inUseText\}<\/span> : undefined;\s*return <SelectField label=\{setting\.label\} name=\{setting\.key\} value=\{value \?\? ''\} options=\{options\} labels=\{labels\} disabled=\{disabled\} hint=\{setting\.hint\} after=\{after\}/);
+});
+
+// The Hands section shows each selected value before any run; a backend reads as its label spells it ("TensorRT", "CUDA"), not as stored.
+test('before a run, the Hands section shows the selected values, a backend in its label spelling', async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'xrb-hands-in-use' }));
+  const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'plugins', 'input-tracker');
+  await fs.mkdir(core); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Pose Input', type: 'input', version: '0.1.0', settings: [
+    { key: 'profile', label: 'Tracking library', type: 'select', default: '2.0.0', options: [{ value: '2.0.0', label: '2.0.0 (current)' }, { value: '1.2.1', label: '1.2.1 (old)' }],
+      inUse: { pattern: '^TrackLib (\\d+\\.\\d+\\.\\d+) loaded$', text: 'TrackLib {1}' } },
+    { key: 'inference', label: 'Inference', type: 'select', default: 'cuda', options: [{ value: 'cuda', label: 'CUDA (default)' }, { value: 'tensorrt', label: 'TensorRT (experimental)' }],
+      inUse: { pattern: '^Hand models run on (CUDA|TensorRT|TensorRT \\(partly\\))$', text: '{1}' } },
+  ] }));
+  const port = await freePort(), app = createServer({ repo: core, workspace, port }), base = `http://127.0.0.1:${port}`;
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
+  t.after(() => app.close());
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  const chips = async () => (await fetch(`${base}/api/plugins`).then(r => r.json())).handsInUse;
+  assert.deepEqual(await chips(), [{ text: 'TrackLib 2.0.0', running: false }, { text: 'CUDA', running: false }]);
+  const saved = await fetch(`${base}/api/plugins/manage/input-tracker`, { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ settings: { inference: 'tensorrt' } }) });
+  assert.equal(saved.status, 200, await saved.text());
+  assert.deepEqual(await chips(), [{ text: 'TrackLib 2.0.0', running: false }, { text: 'TensorRT', running: false }]);
 });

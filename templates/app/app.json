@@ -4,7 +4,7 @@
   "kind": "app",
   "entry": "dist",
   "inputs": ["mouse"],
-  "renderingDefaults": { "ambientOcclusion": "off", "antialias": "auto", "renderScale": 1 },
+  "renderingDefaults": { "ambientOcclusion": "off", "antialias": "off", "renderScale": 1 },
   "scripts": {
     "build": "build",
     "dev": "dev"

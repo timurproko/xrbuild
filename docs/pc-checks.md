@@ -24,9 +24,11 @@ The window stays open until you press a key.
 | 2 | `delay` | Runs the app with the 60-second hand timeline ([Debug](debug.md)) and summarises each step from camera to display | 2 min | the log and `…-hand-timeline.json` |
 | 3 | `sync` | **Sync render with tracking** on for 60 s, then off for 40 s, with the hand timeline during the first part | 3 min | the log and `…-hand-timeline.json` |
 | 4 | `record` | Closes the app and records the cameras for 20 s with the workspace's `pnpm bench:hands record`, while you hold a hand still, then move it slowly, then fast | 2 min | the log and a `…-recording` folder |
+| 5 | `eyewidth` | Runs the app at **Eye width** Full for 40 s, then Panel for 40 s, while you move a hand, and records page and hand rates and how wide each eye is drawn. It then keeps Panel on screen and asks what you see at thin edges, small text and the hand: press Enter alone to switch between Panel and Full, then type your answer | 3 min | `pc-check-eyewidth-<time>.txt` |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
-settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** for that run only. The
+settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** and **Eye width** for that
+run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. The
 camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
 When no panel answers, the script opens XR Build with its Start menu shortcut.
 
@@ -48,6 +50,9 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
 - Every check that needs the PC with the cameras uses this script. Pick the check, then ask the person to update XR
   Build and run it: for example "double-click `tools\pc-checks\pc-checks.cmd` and type `3`". Never hand over a new
   script for a PC check.
+- A check that compares settings (A against B, such as Eye width Full and Panel, or Sync render with tracking on and
+  off) switches every variant itself during one run and writes one log covering all of them. Never ask the person to
+  switch a setting by hand between runs.
 - The log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
   the steps with a time each, the results (rates, pacing and the hand timeline summary), the per-second samples, the
   panel's lines of the run and the run's `host.log`.
