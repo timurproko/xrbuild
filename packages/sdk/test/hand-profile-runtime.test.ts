@@ -17,7 +17,9 @@ test('managed native runtime gates initial frames, preserves appearance holds an
   const socket = FakeSocket.all[0]; socket.open();
   const profile = (sequence: number, p = handProfile()) => socket.receive(encodeProfileControl(MSG_HAND_PROFILE, { version: 1, runId, sequence, revision: 'b'.repeat(64), profile: p }));
   const points = openHand([0, 0, .1]);
-  const push = () => { socket.receive(handsMessage([{ id: 1, keypoints: points }], performance.now())); app.xrb.render(app.scene, app.camera); };
+  // The pinch debounce counts capture time, so each pushed frame has to land a frame's time after the last.
+  const realNow = performance.now.bind(performance); let skew = 0; performance.now = () => realNow() + skew;
+  const push = () => { skew += 1000 / 60; socket.receive(handsMessage([{ id: 1, keypoints: points }], performance.now())); app.xrb.render(app.scene, app.camera); };
   try {
     push(); assert.equal(app.xrb.currentHands.length, 0, 'no unadjusted startup contact');
     profile(0); app.xrb.render(app.scene, app.camera); push(); push();
@@ -42,5 +44,5 @@ test('managed native runtime gates initial frames, preserves appearance holds an
       FakeSocket.all.at(-1)!.receive(handsMessage([{ id: 1 }], performance.now())); oldHostApp.xrb.render(oldHostApp.scene, oldHostApp.camera);
       assert.equal(oldHostApp.xrb.currentHands.length, 0, 'an old host cannot silently bypass managed adjustments; rebuild required');
     } finally { oldHostApp.dispose(); }
-  } finally { app.dispose(); for (const [k, v] of Object.entries(previous)) { if (v === undefined) delete g[k]; else g[k] = v; } }
+  } finally { performance.now = realNow; app.dispose(); for (const [k, v] of Object.entries(previous)) { if (v === undefined) delete g[k]; else g[k] = v; } }
 });

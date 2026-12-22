@@ -19,6 +19,7 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
         { key: 'ackDelay', label: 'Delay', type: 'number', min: 0, max: 500, default: 0, changeMode: 'live' }] }) };
   const descriptor = await run.start(p), renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
   let app: ReturnType<typeof createXrbApp> | null = null;
+  const realNow = performance.now.bind(performance);
   try {
     Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?app-hand=native' },
       __XRB_HOST__: { version: 2, stereo: false, handMeshRuntimeJson: JSON.stringify(descriptor), display: { widthM: .6, heightM: .34, tiltRad: 0, pixelsW: 1280, pixelsH: 720 }, eye: { width: 1280, height: 720 }, channel: { url: 'ws://fake' }, hostNow: () => performance.now() },
@@ -27,7 +28,9 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
     const makeApp = (handVisual = true) => createXrbApp(renderer, { autoStart: false, handVisual, xrb: { pointer: false, hands: { smoothing: false, prediction: false } } });
     app = makeApp(); let socket = FakeSocket.all.at(-1)!; socket.open();
     const points = openHand([0, 0, .1]);
-    const render = () => { socket.receive(handsMessage([{ id: 1, keypoints: points }], performance.now())); app!.xrb.render(app!.scene, app!.camera); };
+    // The pinch debounce counts capture time, so each rendered frame has to land a frame's time after the last.
+    let skew = 0; performance.now = () => realNow() + skew;
+    const render = () => { skew += 1000 / 60; socket.receive(handsMessage([{ id: 1, keypoints: points }], performance.now())); app!.xrb.render(app!.scene, app!.camera); };
     const meshCount = () => ((app!.xrb.handsObject.getObjectByName('app-hand-mesh')?.children[0] as THREE.Mesh | undefined)?.geometry.getAttribute('position').count ?? 0);
     const until = async (condition: () => boolean) => { for (let i = 0; i < 250; i++) { render(); if (condition()) return; await wait(5); } assert.fail(JSON.stringify(run.state())); };
     await until(() => meshCount() === 3);
@@ -64,7 +67,7 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
     await run.stop(); for (let i = 0; i < 10; i++) { render(); await wait(5); }
     assert.deepEqual(app.xrb.currentHands[0].keypoints, before);
   } finally {
-    app?.dispose(); await run.stop();
+    performance.now = realNow; app?.dispose(); await run.stop();
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete g[key]; else g[key] = value; }
   }
 });

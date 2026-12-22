@@ -195,8 +195,8 @@ export class HandFrameIngress {
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
     const corrected = this.correction?.output, policy = this.correction?.policy;
     if (corrected && policy && policy !== 'post-filter') this.input.push(prepared, capturePageMs, { policy,
-      held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
-    else this.input.push(prepared, capturePageMs, undefined, observation);
+      held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) }, undefined, this.inputNow());
+    else this.input.push(prepared, capturePageMs, undefined, observation, this.inputNow());
     return true;
   }
   /** Constraints first: each hand of a measured frame with the joints the layer makes of it; a hand it leaves alone stays as measured. */
