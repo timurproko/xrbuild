@@ -53,6 +53,7 @@ import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appLaunchContextFromLocation, appResumeProjectionFromLocation, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 import { loadReturnOverlay } from './return-overlay.ts';
 import { mountDebugCloseButton } from './debug-close-button.ts';
+import { closeCursorOverlay } from './debug-close-cursor.ts';
 import { markAppOverlay, suspendAppUi, suspendDomUi, suspendOverlays, type AppUiLayer } from './app-ui-scope.ts';
 import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
@@ -265,6 +266,8 @@ export class Runtime {
   private readonly appUiLayers = new Set<THREE.Object3D>();
   private readonly domUiLayers = new Map<HTMLElement, (() => void) | null>();
   private debugOverlay: DebugOverlay | null = null;
+  /** The cursor drawn over the debug overlay's toolbar, which is DOM above the canvas and its scene cursor. */
+  private debugOverlayCursor: ReturnType<typeof closeCursorOverlay> | null = null;
   private stopLiveDebugOverlay: (() => void) | null = null;
   private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
@@ -526,7 +529,8 @@ export class Runtime {
       let config: DebugOverlayConfig | null = null;
       try { config = this.host.debugJson ? JSON.parse(this.host.debugJson) as DebugOverlayConfig : null; }
       catch (error) { console.warn('[debug] Invalid launch configuration', error); }
-      this.debugOverlay = new DebugOverlay(config, this.host.channel.url, this._stereo);
+      this.debugOverlay = new DebugOverlay(config, this.host.channel.url, this._stereo, undefined,
+        { spansPanel: this.pointerSpansPanel, onPointer: event => this.debugOverlayPointer(event) });
       this.channel.onDebugOverlay(message => { void this.debugOverlay?.hostVisible(message.visible).catch(error => console.warn('[debug] Overlay unavailable', error)); });
       this.channel.onView(view => this.debugOverlay?.setStereo(view.stereo));
       if (typeof document !== 'undefined') {
@@ -843,6 +847,15 @@ export class Runtime {
   /** The display's window shows the whole panel (host capability); false in a browser and on ordinary displays. */
   get pointerSpansPanel(): boolean {
     return this.host?.display?.pointerSpansPanel === true;
+  }
+
+  /** The mouse over the debug overlay's toolbar leaves the canvas, whose scene cursor then hides: draw it above the toolbar. */
+  private debugOverlayPointer(event: PointerEvent | null): void {
+    const display = this.host?.display;
+    if (!event || !display || !this.realMouse(event) || typeof document === 'undefined') { this.debugOverlayCursor?.hide(); return; }
+    this.debugOverlayCursor ??= closeCursorOverlay(document, display);
+    this.debugOverlayCursor.sync({ x: event.clientX, y: event.clientY }, { style: this.effectiveCursorStyle, scale: this.cursorScale },
+      this.stereo && this.pointerSpansPanel ? 2 : 1);
   }
 
   private emitView(): void {
@@ -1582,6 +1595,7 @@ export class Runtime {
     this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
     this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();
+    this.debugOverlayCursor?.dispose(); this.debugOverlayCursor = null;
     this.resumeCover?.remove();
     this.resumeCover = null;
     this.frameTopic?.dispose();
