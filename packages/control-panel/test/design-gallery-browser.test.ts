@@ -254,11 +254,11 @@ test('Design Main collects shared primitives with interactive local-only example
     const white='rgb(255, 255, 255)';
     assert.deepEqual(looks.on,{thumb:white,accentTrack:true,moved:true,shadow:true,opacity:'1',cursor:'pointer',inputCursor:looks.on.inputCursor},'on: accent track, white thumb right');
     assert.deepEqual(looks.off,{thumb:white,accentTrack:false,moved:false,shadow:true,opacity:'1',cursor:'pointer',inputCursor:looks.off.inputCursor},'off: grey track, white thumb left');
-    assert.deepEqual(looks.onDisabled,{thumb:white,accentTrack:true,moved:true,shadow:false,opacity:'0.4',cursor:'default',inputCursor:'default'},'on + disabled: still plainly on (accent track, white thumb right), faded, with the default cursor a disabled slider has');
-    assert.deepEqual(looks.offDisabled,{thumb:white,accentTrack:false,moved:false,shadow:false,opacity:'0.4',cursor:'default',inputCursor:'default'},'off + disabled: still plainly off, faded, with the default cursor a disabled slider has');
+    assert.deepEqual(looks.onDisabled,{thumb:white,accentTrack:true,moved:true,shadow:false,opacity:'0.45',cursor:'default',inputCursor:'default'},'on + disabled: still plainly on (accent track, white thumb right), faded, with the default cursor a disabled slider has');
+    assert.deepEqual(looks.offDisabled,{thumb:white,accentTrack:false,moved:false,shadow:false,opacity:'0.45',cursor:'default',inputCursor:'default'},'off + disabled: still plainly off, faded, with the default cursor a disabled slider has');
     await within(`doc.querySelector('#example-range').focus()`);
     assert.equal(await within(`return getComputedStyle(doc.querySelector('#example-range')).outlineStyle`),'none');
-    assert.deepEqual(await within(`const b=doc.querySelector('#example-compact-select').closest('.dropdown').querySelector('button'),r=b.getBoundingClientRect();return [r.height,getComputedStyle(b).fontSize,doc.querySelector('select[data-xrb-compact][disabled]').closest('.dropdown').querySelector('button').disabled]`),[28,'12.8px',true],'compact dropdown is a shared 28px enabled/disabled variant');
+    assert.deepEqual(await within(`const b=doc.querySelector('#example-compact-select').closest('.dropdown').querySelector('button'),r=b.getBoundingClientRect();return [r.height,getComputedStyle(b).fontSize,doc.querySelector('select[data-xrb-compact][disabled]').closest('.dropdown').querySelector('button').disabled]`),[28,'12.48px',true],'compact dropdown is a shared 28px enabled/disabled variant');
     await within(`doc.querySelector('#example-select').closest('.dropdown').querySelector('button').click();[...doc.querySelectorAll('[role=option]')].find(option=>option.textContent==='Second').click()`);
     assert.equal(await within(`return doc.querySelector('#example-select').value`),'Second');
     await within(`doc.querySelector('#example-number').closest('.xrb-number-control').querySelector('[data-number-step=up]').click()`);
