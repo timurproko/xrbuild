@@ -22,7 +22,8 @@ async function disconnectedSave(t: TestContext) {
     if (method !== 'PUT') return save(method, p, rest, body);
     const edit = await body();
     entered.resolve();
-    if (!await hold.promise) throw new HttpError(503, 'The panel is restarting');
+    // A held save that is given up ends as a refusal, which the panel does not log as a failure.
+    if (!await hold.promise) throw new HttpError(409, 'The held save was given up');
     const saved = await save(method, p, rest, async () => edit);
     events.push('save finished');
     return saved;
