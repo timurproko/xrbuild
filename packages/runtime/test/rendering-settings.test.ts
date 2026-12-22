@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize } from '../src/index.ts';
+import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
-const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear' } as const;
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear', eyeWidth: 'full' } as const;
 
 test('only managed launch context reports app-owned rendering inputs', t => {
   const requests: { url: string; init?: RequestInit }[] = [];
@@ -314,4 +314,53 @@ test('Off chosen live on a context made with the browser\'s multisampling draws 
     if (original.width === undefined) delete g.innerWidth; else g.innerWidth = original.width;
     if (original.height === undefined) delete g.innerHeight; else g.innerHeight = original.height;
   }
+});
+
+// Intent: Eye width (Full, Panel) reaches every route the other Render fields use (XR2-362 part panel-width-eyes).
+test('Eye width validates, travels as a launch parameter and is stamped into built pages', () => {
+  assert.deepEqual(renderingChoiceErrors({ eyeWidth: 'panel' }), []);
+  assert.deepEqual(renderingChoiceErrors({ eyeWidth: null }, true), []);
+  assert.deepEqual(renderingChoiceErrors({ eyeWidth: 'half' }).map(e => e.field), ['rendering.eyeWidth']);
+  const choice = { eyeWidth: 'panel' } as const;
+  assert.deepEqual(renderingLaunchParameters(choice), [['app-eye-width', 'panel']]);
+  const launched = new Map(renderingLaunchParameters(choice));
+  assert.deepEqual(renderingFromLaunch(name => launched.get(name) ?? null), choice);
+  assert.match(renderingDocument('<html><head></head></html>', choice), /__APP_RENDERING__=\{"eyeWidth":"panel"\}/);
+  assert.deepEqual(patchRendering({ eyeWidth: 'panel' }, { eyeWidth: null }), {});
+  assert.equal(resolveRendering().eyeWidth, 'full', 'Full is the default');
+  assert.equal(resolveRendering({ quality: 'low' }).eyeWidth, 'full', 'a preset leaves Eye width alone');
+  assert.equal(resolveRendering({ eyeWidth: 'panel' }).eyeWidth, 'panel');
+});
+
+test('Eye width Panel narrows the drawing only where the window shows less than the page', () => {
+  assert.equal(eyeWidthShare('panel', { page: 3840, shown: 1920 }), .5, 'a 3D display shows 1920 of a 3840-pixel eye');
+  assert.equal(eyeWidthShare('full', { page: 3840, shown: 1920 }), null);
+  assert.equal(eyeWidthShare('panel', { page: 1920, shown: 1920 }), null, 'a display that does not squeeze has nothing to narrow');
+  assert.equal(eyeWidthShare('panel', null), null, 'a browser or an older host does not say');
+  assert.ok(isEyeWidthReport({ page: 3840, shown: 1920 }));
+  for (const bad of [{ page: 3840 }, { page: 3840, shown: 0 }, { page: 3840, shown: 1920.5 }, { page: 3840, shown: 1920, extra: 1 }, null, []]) assert.equal(isEyeWidthReport(bad), false);
+});
+
+test('Panel draws each eye at the shown width in its own viewport while the canvas box and viewSize keep the page width', () => {
+  const calls: unknown[][] = [];
+  const style: Record<string, string> = {};
+  const renderer = {
+    domElement: { style },
+    setScissorTest() {}, setPixelRatio: (r: number) => calls.push(['ratio', r]), setSize: (...a: unknown[]) => calls.push(['size', ...a]),
+    setViewport: (...a: unknown[]) => calls.push(['viewport', ...a]), setScissor() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  const view = new StereoRenderer(renderer, { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 3840, pixelsH: 2160 }, true, { width: 3840, height: 2160 }, { resolutionScale: 1.25 });
+  view.setWidthShare(.5);
+  view.applyCanvasSize();
+  assert.deepEqual(calls, [['ratio', 1.25], ['size', 3840, 2160, false]], 'two eyes of 1920 units at the resolution scale');
+  assert.deepEqual([style.width, style.height, style.imageRendering], ['7680px', '2160px', 'pixelated']);
+  assert.deepEqual(view.viewSize(), { width: 3840, height: 2160 });
+  assert.deepEqual(view.drawingSize(), { width: 2400, height: 2700 }, '1920 x 1.25 by 2160 x 1.25');
+  calls.length = 0;
+  view.render(new THREE.Scene(), new THREE.PerspectiveCamera(), { left: [-.03, 0, .6], right: [.03, 0, .6] });
+  assert.deepEqual(calls.filter(c => c[0] === 'viewport'), [['viewport', 0, 0, 1920, 2160], ['viewport', 1920, 0, 1920, 2160], ['viewport', 0, 0, 3840, 2160]]);
+  view.setWidthShare(null);
+  view.applyCanvasSize();
+  assert.equal(style.imageRendering, '', 'Full returns to ordinary sampling');
+  assert.deepEqual(view.drawingSize(), { width: 4800, height: 2700 });
 });

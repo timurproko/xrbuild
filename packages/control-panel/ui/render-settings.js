@@ -1,8 +1,8 @@
 // Saved intent is sparse; only delivery expands a complete preset into runtime choices.
 export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale'];
-/** Render choices the Low, Medium and High presets leave alone; their defaults are Off and Linear. */
-export const UPSCALE_FIELDS = ['upscale', 'upscaler'];
-export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear' });
+/** Render choices the Low, Medium and High presets leave alone; their defaults are Off, Linear and Full. */
+export const UPSCALE_FIELDS = ['upscale', 'upscaler', 'eyeWidth'];
+export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear', eyeWidth: 'full' });
 export const RENDER_RECIPES = Object.freeze({
   low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'auto', renderScale: .75 }),
   medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 }),

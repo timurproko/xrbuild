@@ -158,6 +158,8 @@ export class StereoRenderer {
   hideOverlays: (() => SuspendedOverlays) | null = null;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly display: DisplayInfo;
+  /** Share of the page's eye width that is drawn (Eye width Panel, where the display's window shows less); null draws all of it. */
+  private widthShare: number | null = null;
   private _stereo: boolean;
   private eyeW: number;
   private eyeH: number;
@@ -192,11 +194,37 @@ export class StereoRenderer {
     this.eyeH = height;
   }
 
+  /**
+   * Draws each eye at `share` of the page's eye width (before the resolution scale), or at all of it for null. Call
+   * applyCanvasSize() afterwards. The canvas keeps its CSS size, so layout and pointer mapping do not change.
+   */
+  setWidthShare(share: number | null): void {
+    this.widthShare = share;
+  }
+
+  /** One eye's drawing size in device pixels: what its viewport, anti-aliasing and ambient occlusion passes and Upscale work from. */
+  drawingSize(): { width: number; height: number } {
+    return { width: Math.max(1, Math.round(this.drawW * this.resolutionScale)), height: Math.max(1, Math.round(this.eyeH * this.resolutionScale)) };
+  }
+
+  private get drawW(): number {
+    return this.widthShare !== null && this.widthShare > 0 && this.widthShare < 1 ? Math.max(1, Math.round(this.eyeW * this.widthShare)) : this.eyeW;
+  }
+
   /** Sizes the canvas: 2 x eye width in stereo, the eye size otherwise. */
   applyCanvasSize(): void {
-    const w = this._stereo ? this.eyeW * 2 : this.eyeW;
+    const eyes = this._stereo ? 2 : 1;
+    const style = this.renderer.domElement?.style;
     this.renderer.setPixelRatio(this.resolutionScale);
-    this.renderer.setSize(w, this.eyeH, true);
+    if (this.drawW === this.eyeW) {
+      this.renderer.setSize(eyes * this.eyeW, this.eyeH, true);
+      if (style) style.imageRendering = '';
+      return;
+    }
+    // The buffer is narrower than the canvas's CSS box. Nearest sampling enlarges it exactly, so a host that squeezes the
+    // page back down by the same factor receives the drawn pixels, not a blend of neighbours.
+    this.renderer.setSize(eyes * this.drawW, this.eyeH, false);
+    if (style) { style.width = `${eyes * this.eyeW}px`; style.height = `${this.eyeH}px`; style.imageRendering = 'pixelated'; }
   }
 
   /**
@@ -215,14 +243,14 @@ export class StereoRenderer {
   /** One eye into the current viewport: through the anti-aliasing passes when the app chose some. */
   private draw(scene: THREE.Scene, camera: THREE.Camera, foreground?: (camera: THREE.Camera) => void): void {
     if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);
-    else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
+    else if (this.passes) this.passes.render(scene, camera, this.drawW, this.eyeH);
     else this.renderer.render(scene, camera);
     foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
   }
 
   /** The scene at the reduced size, enlarged into the eye; then only the overlays, at full output, over it. */
   private drawUpscaled(pass: EyeScenePass, hide: () => SuspendedOverlays, sizeOf: NonNullable<StereoRenderer['upscaledSize']>, scene: THREE.Scene, camera: THREE.Camera): void {
-    const size = sizeOf({ width: Math.max(1, Math.round(this.eyeW * this.resolutionScale)), height: Math.max(1, Math.round(this.eyeH * this.resolutionScale)) });
+    const size = sizeOf(this.drawingSize());
     const overlays = hide();
     try { pass.render(scene, camera, size.width, size.height); } finally { overlays.restore(); }
     if (!overlays.roots.size) return;
@@ -241,10 +269,11 @@ export class StereoRenderer {
   /** Renders both eyes, or the configured orthographic camera directly in mono. */
   render(scene: THREE.Scene, head: AppCamera, eyes: EyePair, foreground?: (camera: THREE.Camera) => void): void {
     this.syncHeadCamera(head);
+    const dw = this.drawW;
     const r = this.renderer;
     if (!this._stereo && (head as THREE.OrthographicCamera).isOrthographicCamera) {
       r.setScissorTest(false);
-      r.setViewport(0, 0, this.eyeW, this.eyeH);
+      r.setViewport(0, 0, dw, this.eyeH);
       this.onBeforePass?.();
       this.draw(scene, head, foreground);
       this.onPass?.();
@@ -254,7 +283,7 @@ export class StereoRenderer {
       const mid: Vec3 = [(eyes.left[0] + eyes.right[0]) / 2, (eyes.left[1] + eyes.right[1]) / 2, (eyes.left[2] + eyes.right[2]) / 2];
       placeEyeCamera(this.leftCamera, mid, this.panel, this.display, head.near, head.far);
       r.setScissorTest(false);
-      r.setViewport(0, 0, this.eyeW, this.eyeH);
+      r.setViewport(0, 0, dw, this.eyeH);
       this.onBeforePass?.();
       this.draw(scene, this.leftCamera, foreground);
       this.onPass?.();
@@ -263,17 +292,17 @@ export class StereoRenderer {
     placeEyeCamera(this.leftCamera, eyes.left, this.panel, this.display, head.near, head.far);
     placeEyeCamera(this.rightCamera, eyes.right, this.panel, this.display, head.near, head.far);
     r.setScissorTest(true);
-    r.setViewport(0, 0, this.eyeW, this.eyeH);
-    r.setScissor(0, 0, this.eyeW, this.eyeH);
+    r.setViewport(0, 0, dw, this.eyeH);
+    r.setScissor(0, 0, dw, this.eyeH);
     this.onBeforePass?.();
     this.draw(scene, this.leftCamera, foreground);
     this.onPass?.();
-    r.setViewport(this.eyeW, 0, this.eyeW, this.eyeH);
-    r.setScissor(this.eyeW, 0, this.eyeW, this.eyeH);
+    r.setViewport(dw, 0, dw, this.eyeH);
+    r.setScissor(dw, 0, dw, this.eyeH);
     this.onBeforePass?.();
     this.draw(scene, this.rightCamera, foreground);
     this.onPass?.();
     r.setScissorTest(false);
-    r.setViewport(0, 0, this.eyeW * 2, this.eyeH);
+    r.setViewport(0, 0, dw * 2, this.eyeH);
   }
 }

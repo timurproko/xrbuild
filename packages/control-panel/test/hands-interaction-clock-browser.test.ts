@@ -6,6 +6,8 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
+// Intent: the recorded-input spec's shared isolated replay clock - replay release grace follows the shared replay
+// position, not wall time, and the live input clock returns once replay is released.
 for (const pause of [true, false]) {
   test(`actual Hands interaction grace follows frozen input during ${pause ? 'Pause/Resume' : 'buffering'} and restores the live clock`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
     const home = await temporaryDirectory(t, { prefix: 'hands-clock-home' });
@@ -14,11 +16,17 @@ for (const pause of [true, false]) {
     onTeardown(t, async () => { await app.close(); });
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(app.url + 'hands/', `document.body?.dataset.handsView==='ready'`);
-      await evaluate(`(async () => { window.view = (await import('/hands.js')).handsPage.view; window.requestAnimationFrame = () => 0; })()`);
+      await evaluate(`(async () => { window.view = (await import('/hands.js')).handsPage.view; })()`);
+      // The view admits a session only after a drawn frame applies the page's hand profile. On a loaded runner that
+      // frame comes after the view reports ready, so frames are parked only once the profile is applied.
+      const profiled = () => evaluate('view.profile !== null');
+      for (let n = 0; n < 200 && !await profiled(); n++) await sleep(50);
+      assert.equal(await profiled(), true, 'the page applies its hand profile before frames are parked');
+      await evaluate('window.requestAnimationFrame = () => 0');
       await sleep(100); // Park the one already-scheduled frame; input processing is not a render clock.
       await evaluate(`(async () => {
         const THREE = await import('three'), { PinchTarget } = await import('/sdk/interaction/core/targets.js');
-        view.beginSession({ epoch: 'synthetic', source: { owner: 'fixture', id: 'hands' } });
+        if (!view.beginSession({ epoch: 'synthetic', source: { owner: 'fixture', id: 'hands' } })) throw new Error('The Hands view refused the session');
         view.beginRecorded(0, 'fixture'); view.completeRecorded();
         view.testTargets.forEach(target => target.enabled = false);
         window.ix = view.interaction; window.target = ix.add(new PinchTarget(new THREE.Object3D(), { radius: .05 }));

@@ -192,8 +192,8 @@ test('Render shows Upscale down to 25% and Upscaler after Render scale, with no 
       await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
       await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
       await until(`!!document.querySelector('[name="rendering.upscaler"]')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-3)`),
-        ['rendering.renderScale', 'rendering.upscale', 'rendering.upscaler'], 'Upscale and Upscaler follow Render scale');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-4)`),
+        ['rendering.renderScale', 'rendering.eyeWidth', 'rendering.upscale', 'rendering.upscaler'], 'Eye width, Upscale and Upscaler follow Render scale');
       assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Upscaler waits for Upscale');
       await evaluate(`${dropdown('upscale')}.querySelector('button').click()`);
       assert.deepEqual(await evaluate(`${options}.map(o=>o.textContent.trim())`), ['Off', '75%', '67%', '50%', '40%', '33%', '25%']);
@@ -215,6 +215,46 @@ test('Render shows Upscale down to 25% and Upscaler after Render scale, with no 
       await report({ applied: 'unused', types: [] });
       await until(`${unrunnable} === ''`);
       assert.doesNotMatch(await evaluate(`document.querySelector('.rendering-settings-group').textContent`), /Not used by this app/);
+    });
+  } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
+});
+
+// Intent: Eye width offers Full and Panel before a run, and a run on a display that does not squeeze shows the one value.
+test('Eye width shows Full and Panel without a run, and one value when the run reports a display that does not squeeze', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
+  const panel = f.server.panel as any, idle = panel.runner.state();
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+      const dropdown = `document.querySelector('[name="rendering.eyeWidth"]').closest('.dropdown')`;
+      const shown = () => evaluate(`${dropdown}.querySelector('.xrb-option-label').textContent.trim()`);
+      const options = async () => {
+        await evaluate(`${dropdown}.querySelector('button').click()`);
+        const labels = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`);
+        await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+        return labels;
+      };
+      await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
+      await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+      await until(`!!document.querySelector('[name="rendering.eyeWidth"]')`);
+      assert.equal(await shown(), 'Full');
+      assert.deepEqual(await options(), ['Full', 'Panel'], 'no run: the display is unknown, so both stay');
+      await evaluate(`${dropdown}.querySelector('button').click(); [...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()==='Panel').click()`);
+      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.eyeWidth !== 'panel'; i++) await sleep(50);
+      assert.deepEqual((await client.view('launcher')).values.render, { eyeWidth: 'panel' });
+
+      const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+      panel.runner.s = run; f.server.hub.send('run', run);
+      panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'eye-width-run' }, close() {} };
+      const endpoint = new URL('/api/app-rendering?project=launcher&run=eye-width-run', f.server.url);
+      const report = async (eyeWidth: object) => assert.equal((await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' },
+        body: JSON.stringify({ authored: {}, eyeWidth }) })).status, 204);
+      await report({ page: 3840, shown: 1920 });
+      await until(`${dropdown}.querySelector('button') && !${dropdown}.querySelector('button').disabled`);
+      assert.deepEqual(await options(), ['Full', 'Panel', 'Default'], 'a display that squeezes keeps both, and Default clears the chosen Panel');
+      await report({ page: 1920, shown: 1920 });
+      await until(`${dropdown}.querySelector('button').disabled`);
+      assert.equal(await shown(), 'Full', 'a display that does not squeeze shows the one value');
     });
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
 });
