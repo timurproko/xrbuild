@@ -243,7 +243,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
   local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
   which left a panel page without one of its modules. Windows' own port choice does not fail this way.
-  A shard fails before running tests if Chrome is missing. All six shard jobs remain required.
+  A shard fails before running tests if Chrome is missing. All six shard jobs remain required. To rebalance them, measure per-file durations from a CI run and rewrite `tools/pr-automation/control-panel-shards.json`; a new test file must be added to it.
   On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
