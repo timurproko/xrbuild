@@ -1,6 +1,6 @@
 import { menuKeyboard } from './navigation.js';
 import { bumpPackageVersion } from './package-version.js';
-import { mountVersionMenu } from './react/page-menus.tsx';
+import { mountVersionMenu, updateVersionMenu } from './react/page-menus.tsx';
 
 export function createVersionMenu(menu, { closeMenu, placeMenu, selectedId }) {
   let target = { input: null, commit: 'input', selector: '', projectId: null };
@@ -12,8 +12,10 @@ export function createVersionMenu(menu, { closeMenu, placeMenu, selectedId }) {
   }
   function open(input, commit, at) {
     if (!input || !bumpPackageVersion(input.value, 'patch')) return false;
-    menu.querySelectorAll('[data-version-bump]').forEach((item) => {
-      item.querySelector('.version-next').textContent = bumpPackageVersion(input.value, item.dataset.versionBump) ?? '';
+    updateVersionMenu({
+      patch: bumpPackageVersion(input.value, 'patch') ?? '',
+      minor: bumpPackageVersion(input.value, 'minor') ?? '',
+      major: bumpPackageVersion(input.value, 'major') ?? '',
     });
     closeMenu();
     target = { input, commit, selector: input.id ? `#${CSS.escape(input.id)}` : `#detail [name="${CSS.escape(input.name)}"]`, projectId: selectedId() };

@@ -6,6 +6,7 @@ import { useStore } from './store.ts';
 
 export type ProjectToolsModel = { folder: { id: string; label: string } | null; hasManifest: boolean; disabled: boolean; bundled: boolean; manifestUrl: string; onChoose: (action: string, element: HTMLElement) => void };
 export type IconMenuModel = { custom: boolean; color: string; hasModel: boolean };
+export type VersionMenuModel = { patch: string; minor: string; major: string };
 let toolsRoot: Root | null = null;
 let toolsContainer: HTMLElement | null = null;
 
@@ -30,10 +31,19 @@ export function mountDisplayMenu(menu: HTMLElement, onRefresh: () => void) {
   return drawInto(menu, <button type="button" role="menuitem" data-act="refresh-displays" onClick={onRefresh}>Refresh displays</button>);
 }
 
+function VersionMenu({ onBump }: { onBump: (kind: 'patch' | 'minor' | 'major') => void }) {
+  const { model } = useStore(panelStore.versionMenu);
+  return <>
+    {(['patch', 'minor', 'major'] as const).map(kind => <button key={kind} type="button" role="menuitem" data-version-bump={kind} onClick={() => onBump(kind)}><span>{kind[0].toUpperCase() + kind.slice(1)}</span><span className="version-next" aria-hidden="true">{model?.[kind] ?? ''}</span></button>)}
+  </>;
+}
+
 export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'minor' | 'major') => void) {
-  return drawInto(menu, <>
-    {(['patch', 'minor', 'major'] as const).map(kind => <button key={kind} type="button" role="menuitem" data-version-bump={kind} onClick={() => onBump(kind)}><span>{kind[0].toUpperCase() + kind.slice(1)}</span><span className="version-next" aria-hidden="true" /></button>)}
-  </>);
+  return drawInto(menu, <VersionMenu onBump={onBump} />);
+}
+
+export function updateVersionMenu(model: VersionMenuModel) {
+  flushSync(() => panelStore.versionMenu.publish(model));
 }
 
 function IconMenu({ onChoose }: { onChoose: (button: HTMLButtonElement) => void }) {
