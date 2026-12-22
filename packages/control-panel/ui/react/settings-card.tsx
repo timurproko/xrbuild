@@ -11,10 +11,11 @@ import { useFoldingTabs } from './folding-tabs.ts';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';
 import './sections/index.ts';
-import { createStore, useStore } from './store.ts';
+import { useStore } from './store.ts';
+import { panelStore } from './panel-store.ts';
 import type { Recovery, SettingsModel } from './types.ts';
 
-export const settingsStore = createStore<SettingsModel>();
+export const settingsStore = panelStore.settings;
 
 /** RUN became GENERAL; any other tab that is gone falls back to the first one. */
 const migrated = (stored: string | null) => stored === 'run' ? 'general' : undefined;

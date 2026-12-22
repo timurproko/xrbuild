@@ -1,0 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+
+// The Apps page script is split into modules under ui/apps/, listed in the order app.js starts them. Source-reading
+// tests treat the concatenation as the page's script; `export` keywords and hoisted-name declarations are dropped
+// so declarations read as they did in one file.
+const modules = ['core', 'api', 'loading', 'projects-list', 'sections', 'menus', 'detail', 'run-params', 'workflow', 'host-run', 'debug', 'icon-studio', 'plugin-manager', 'header', 'live-events', 'run-dock'];
+const urls = ['../ui/app.js', ...modules.map(name => `../ui/apps/${name}.js`)].map(file => new URL(file, import.meta.url));
+const join = (texts: string[]) => texts.join('\n').replace(/\r\n/g, '\n').replace(/^export let [^\n]*;\r?\n/gm, '').replace(/^export (?=(?:async )?function\b|const\b|let\b)/gm, '');
+
+export const appSourceSync = () => join(urls.map(url => readFileSync(url, 'utf8')));
+export const appSource = async () => join(await Promise.all(urls.map(url => readFile(url, 'utf8'))));
+
+const withoutImports = (text: string) => text.replace(/^import\b[^;]*?from\s+['"][^'"]+['"];[ \t]*\r?\n/gm, '');
+/** The same script with its import statements removed, for tests that evaluate slices of it as a function body. */
+export const appCode = async () => withoutImports(await appSource());

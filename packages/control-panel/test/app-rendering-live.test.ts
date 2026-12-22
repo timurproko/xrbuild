@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { watchAppRendering } from '@app/runtime';
+import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
@@ -78,7 +79,7 @@ test('live Render settings: run-scoped, temporary during the run, and the runnin
 });
 
 test('the Render dropdowns stay editable during a run, and the runtime re-applies scale and passes live', () => {
-  const app = read('../ui/app.js'), runtime = read('../../runtime/src/index.ts');
+  const app = appSourceSync(), runtime = read('../../runtime/src/index.ts');
   assert.match(app, /const LIVE_SETTINGS = .*antialias\|renderScale\|quality\|ambientOcclusion/);
   // During a run the edit goes to that run only; idle, it is saved in the app's Run settings (Render).
   assert.match(app, /if \(projectRunning\(p\)\) return applyRunOverride\(p, 'rendering', patch\);/);

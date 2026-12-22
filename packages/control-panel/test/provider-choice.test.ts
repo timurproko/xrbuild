@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import { logicalInputNames } from '../ui/provider-choice.js';
+import { appSource } from './app-source.ts';
 
 test('input choices retain hand values while collapsing all saved provider names', () => {
   assert.deepEqual(logicalInputNames(['mouse', 'tracker', 'another', 'simulated', 'replay', 'keyboard']), ['mouse', 'hand', 'keyboard']);
@@ -11,7 +12,7 @@ test('input choices retain hand values while collapsing all saved provider names
 });
 
 test('Apps labels the retained hand value Hands and offers it only where it runs', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const app = await appSource();
   const declarations = await fs.readFile(new URL('../ui/platform-declarations.js', import.meta.url), 'utf8');
   assert.match(declarations, /options: \[\{ value: 'mouse', label: 'Mouse' \}, \{ value: 'keyboard', label: 'Keyboard' \}, \{ value: 'hand', label: 'Hands', availableWhen: \{ equals: \[\{ fact: 'handsAvailable' \}, true\] \} \}\]/);
   assert.match(app, /handsAvailable: handsOffered\(p, m\)/);

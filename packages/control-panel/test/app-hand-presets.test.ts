@@ -8,6 +8,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { listedPresets } from '../ui/hands-presets.js';
+import { appSource } from './app-source.ts';
 
 test('preset references are shape-validated and save without editing embedded sources', async t => {
   const f = await componentSettingsFixture(t);
@@ -105,7 +106,7 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
 });
 
 test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const app = await appSource();
   // Settings reads the manifest and platform the tab shows (sm, sp: the saved Build choice while Build is locked).
   // The Hands section is the declaration's `hands` feature (Desktop/Browser: hand input that runs here; the Headset
   // declaration has none, as a Headset tracks hands itself); run-declaration-parity.test.ts pins those answers.
@@ -127,7 +128,7 @@ test('the log names the tracker Hands', async () => {
 });
 
 test('the Hands dialog uses the shared editor with the app preset or its running copy', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const app = await appSource();
   assert.match(app, /async function openHandsAdjust\(presetId, presetName\)/);
   assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
@@ -137,7 +138,7 @@ test('the Hands dialog uses the shared editor with the app preset or its running
 });
 
 test('the Hands dialog adds the Layers tab, and clearing the log is instant', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const app = await appSource();
   assert.match(app, /mesh = mountHandLayers\(panel\.firstElementChild, \{/, 'the same Layers tab as the Hands page');
   assert.match(app, /textContent: 'Layers'/);
   // Log clear: the list empties before the server answers, and comes back only if the request fails.

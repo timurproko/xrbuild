@@ -5,8 +5,9 @@ import test from 'node:test';
 import { packager } from '@xr-build/desktop-package/testing';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { appSource } from './app-source.ts';
 
-const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+const app = await appSource();
 test('silent folder opening propagates errors while the default plugin-folder feedback remains unchanged', async () => {
   const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** This app\'s package build is queued'));
   const calls: unknown[][] = [];

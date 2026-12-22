@@ -8,6 +8,7 @@ import { handBuildReason } from '../ui/hand-package-support.js';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { appSource } from './app-source.ts';
 
 const raw = () => ({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'cpu1' }, capabilities: [], settingsVersion: 1,
   settings: [{ key: 'compute', label: 'Processor', type: 'select', default: 'threaded', options: [{ value: 'threaded', label: 'CPU' }, { value: 'accelerated', label: 'Other' }] }],
@@ -44,7 +45,7 @@ test('correction omission is separate from CPU policy and the pill has no packag
   const support = handPackageSupport(choice(), plugins);
   assert.match(portableCorrectionWarning({ version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} })!, /Correction core\/refiner is not carried/);
   assert.equal(handBuildReason({ usesHands: true, support }), null);
-  const source = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const source = await appSource();
   const readiness = source.slice(source.indexOf('function handPresetReadiness('), source.indexOf('const handPresetStatus'));
   assert.doesNotMatch(readiness, /packageSupport|Not supported|handBuildReason/);
   assert.match(source, /handPresetStatus\.get\(id\) !== request/);

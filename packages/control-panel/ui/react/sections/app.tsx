@@ -44,14 +44,16 @@ function LibraryControl({ field }: { field: LibraryField }) {
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
 /**
- * Fills the controller map island and wires it; the island's markup (its own Controllers heading included) and menus are
- * drawn by controller-mapping.js. React sets only the island's own attributes.
+ * Draws the Controllers heading and the island's attributes; controller-mapping.js appends the controller sections after
+ * the heading and draws their menus.
  */
 function Controllers({ model, frame }: { model: SettingsModel; frame: SectionFrame }) {
   const island = useRef<HTMLElement>(null);
   const { mountControllers } = model.actions;
   useLayoutEffect(() => (island.current ? mountControllers(island.current) : undefined), [mountControllers]);
-  return <section ref={island} {...frame} className={`${frame.className} controller-settings`} data-controller-group="" data-react-island="" />;
+  return <section ref={island} {...frame} className={`${frame.className} controller-settings`} data-controller-group="" data-react-island="">
+    <div className="settings-subgroup-heading"><h3 className="xrb-section-label" id="controller-settings-title">Controllers</h3><span className="controller-presets" data-controller-presets=""></span></div>
+  </section>;
 }
 
 interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean): ReactNode }

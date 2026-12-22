@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { validateManifest } from '../src/projects.ts';
 import { validateRunOverrides, withRunSettings } from '../src/project-run-settings.ts';
+import { appSourceSync } from './app-source.ts';
 
 const app = { name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse'] };
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -29,7 +30,7 @@ test('Close button turned off overrides an app whose own code turns it on: an ex
 });
 
 test('the Debug section offers Close button, and runs and packages carry the choice to the runtime', () => {
-  const ui = read('../ui/app.js'), panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts');
+  const ui = appSourceSync(), panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts');
   const section = read('../ui/react/sections/debug.tsx');
   assert.match(section, /registerSection\(\{ key: 'debug', title: 'Debug'/, 'in the Debug section');
   assert.match(section, /<SelectField label="Layouts"[\s\S]*?id="settings-debug-overlay"[\s\S]*?name="closeButton" id="settings-close-button"[^>]*defaultChecked=\{closeButton\}/, 'on the Debug row, after Layouts and Overlay');

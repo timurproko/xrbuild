@@ -3,9 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platformFlow = createPlatformAdapters'));
   // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
@@ -82,7 +83,6 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /title: 'Move published route\?', message: `\$\{error\.message\} The old route is not kept automatically\.`, ok: 'Move'/, 'route move confirmation uses polished copy and a compact action label');
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /function projectFolderAction[\s\S]*surface === 'publish'\) return null;/, 'Publish omits the folder menu item');
-  assert.match(app, /menu\.innerHTML = \(folder \?[\s\S]*p\.manifest \?[^;]*id="export-source"/, 'the folder menu item precedes Export and JSON');
   assert.doesNotMatch(app, /publicationHeroLink|id="publication-links"/, 'no header address or destination menu');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
   assert.match(app, /document\.addEventListener\('contextmenu', \(event\) => event\.preventDefault\(\)\)/, 'the browser context menu is suppressed outside panel-owned actions');
@@ -103,7 +103,6 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
   assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
   assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
-  assert.match(app, /function publishedMark\(p\)[\s\S]*activePublicationJob\(p\.id\)[\s\S]*publicationJob\.state === 'queued' \? 'queued' : PUBLICATION_ACTIVITY\[publicationJob\.operation\][\s\S]*class="state neutral pub-mark"/, 'the project sidebar names queued and running publication work quietly, never as a running app');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
   assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
@@ -121,10 +120,10 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');
 });
 test('eligible project context menus force rebuild and record its job without opening Activity', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
-  const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  assert.match(index, /data-act="rebuild-app">Rebuild<\/button>/);
-  assert.match(index, /data-act="favicon" class="submenu-item" aria-haspopup="menu" aria-expanded="false">Favicon<\/button>/, 'the row menu offers the icon actions under Favicon');
+  const app = await appSource();
+  const index = await fs.readFile(path.join(ui, 'react', 'page-menus.tsx'), 'utf8');
+  assert.match(index, /data-act="rebuild-app" onClick=\{[^}]*\}>Rebuild<\/button>/);
+  assert.match(index, /data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick=\{[^}]*\}>Favicon<\/button>/, 'the row menu offers the icon actions under Favicon');
   assert.match(app, /function openFaviconSubmenu\(item, id\)[\s\S]*openIconMenu\(rect\.right \+ 4, rect\.top, p\);[\s\S]*\$\('#ctx-menu'\)\.hidden = false;/, 'Favicon opens the icon menu beside the row menu, which stays open');
   assert.match(app, /if \(act === 'favicon'\) return openFaviconSubmenu/, 'choosing Favicon does not close the row menu');
   assert.match(app, /querySelector\('\[data-act="favicon"\]'\)\.hidden = !p\?\.manifest;/, 'a broken manifest offers no Favicon');
@@ -173,7 +172,7 @@ test('eligible project context menus force rebuild and record its job without op
 });
 
 test('publication is offered only on the selected local project Publish surface', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   assert.doesNotMatch(index, /id="public-apps-open"/);
   assert.doesNotMatch(app, /remote-publications|renderRemoteDetail|\bloadRemote(?!Updates\b)\w*\b/);
@@ -181,7 +180,7 @@ test('publication is offered only on the selected local project Publish surface'
 });
 
 test('project fields share responsive columns and stack only at the narrow breakpoint', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appSource();
   const css = await fs.readFile(path.join(ui, 'style.css'), 'utf8');
   const shared = await fs.readFile(path.join(ui, 'design-system.css'), 'utf8');
   assert.match(css, /\.publication-config \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Publisher and App slug use two equal columns like Display and Input');

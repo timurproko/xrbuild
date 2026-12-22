@@ -70,12 +70,14 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     assert.equal(await evaluate(`${projection}.nextElementSibling.textContent`), 'Perspective');
     assert.equal(await evaluate(`${projection}.closest('[data-tooltip]').dataset.tooltip`), hint);
     await evaluate(SAMPLER);
+    assert.equal(await evaluate(`document.querySelector('header .xrb-run-button').dataset.tooltip`), 'Start', 'the run dock names the available action');
     await evaluate(`[...document.querySelectorAll('header button')].find(b => b.getAttribute('aria-label') === 'Start' && b.offsetParent).click()`);
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the app starting');
     for (let i = 0; i < 40 && runner.state().phase !== 'running'; i++) await sleep(50);
     await sleep(600);
     await until(`document.querySelector('header .xrb-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .xrb-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .xrb-run-button')?.outerHTML.slice(0, 160)`));
     assert.equal(await evaluate(`${projection}.closest('[data-tooltip]').dataset.tooltip`), hint, 'the live switch keeps the projection hint');
+    assert.equal(await evaluate(`document.querySelector('header .xrb-run-button').dataset.tooltip`), 'Stop', 'the run dock names the action while running');
     await evaluate(`document.querySelector('header .xrb-run-button').click()`);
     await until(`!document.querySelector('[data-run-locked]')`, 'the page shows the app stopped');
     await sleep(400);

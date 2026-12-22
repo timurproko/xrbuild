@@ -8,14 +8,15 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { resumeAnimations, transitionPanelHeight } from '../design-system.js';
 import { CollapseButton, Field, Help, IconButton, SelectField, tip } from './blocks.tsx';
-import { createStore, useStore } from './store.ts';
+import { useStore } from './store.ts';
+import { panelStore } from './panel-store.ts';
 import type {
   ActionRowModel, BuildFormModel, BuildRowModel, BuildsModel, LiveRowModel, NoticeModel, PlatformModel, PublicationModel,
   PublicationResultModel, Surface, TextFieldModel, ToggleModel, WorkflowActions, WorkflowModel,
 } from './workflow-types.ts';
 
-export const workflowStore = createStore<WorkflowModel>();
-export const buildsStore = createStore<BuildsModel>();
+export const workflowStore = panelStore.workflow;
+export const buildsStore = panelStore.builds;
 
 const COLLAPSED = { builds: 'panel.buildsCollapsed', live: 'panel.liveCollapsed' } as const;
 const readCollapsed = (name: keyof typeof COLLAPSED) => { try { return localStorage.getItem(COLLAPSED[name]) === '1'; } catch { return false; } };

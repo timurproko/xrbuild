@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { rebuildPresentation, updateFailureNotice } from '../ui/rebuild-dialog.js';
 import { updateRebuildChip } from '../ui/design-system.js';
 import { withBrowser } from './browser-fixture.ts';
+import { appSource } from './app-source.ts';
 
 test('component refresh uses the existing Rebuild concept and truthful header state', () => {
   const chip = { className: '', textContent: '', hidden: true };
@@ -138,7 +139,7 @@ test('job dialogs offer Retry only after a failure or cancel, never after a succ
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
   // Build, Export, Publish and prepare use the package job dialog: its Retry shows only for a failure.
-  const app = await fs.readFile(path.resolve(import.meta.dirname, '../ui/app.js'), 'utf8');
+  const app = await appSource();
   assert.match(app, /\$\('#job-progress-retry'\)\.hidden = running \|\| !failed \|\| /, 'the package job dialog: Retry only when the job failed');
-  assert.match(app, /const failed = !!progressError \|\| job\?\.state === 'failed';/);
+  assert.match(app, /const failed = !!state\.progressError \|\| job\?\.state === 'failed';/);
 });

@@ -9,8 +9,9 @@ import { validateRunDeclaration } from '../ui/run-declaration.js';
 import { runPlatformOn } from '../ui/portable-run-adapter.js';
 import { logicalInputNames } from '../ui/provider-choice.js';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { appCode } from './app-source.ts';
 
-const source = await readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+const source = await appCode();
 const between = (start: string, end: string) => {
   const a = source.indexOf(start), b = source.indexOf(end, a);
   assert.ok(a >= 0 && b > a, `page seam ${start}`);
@@ -18,7 +19,7 @@ const between = (start: string, end: string) => {
 };
 const seams = between('/** Dev server is how this browser', '/** Launch backend: what the running app reports') +
   between('/**\n * Whether the fields Run shows', '// The runtime\'s cursor styles') +
-  between('const autoCursorFor =', '/**\n * The cursor itself');
+  between('const autoCursorFor =', '/**\n * Whether the Build tab packages');
 const models = { ...pageModel, ...runModel, runPlatformOn };
 
 /** The start seam over recorded requests: `saved` is what the app runs on, whatever tab the page shows. */

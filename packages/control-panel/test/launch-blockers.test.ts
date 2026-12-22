@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
 import { isRestartingResponse } from '../ui/navigation.js';
 import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/panel-availability.js';
+import { appSource } from './app-source.ts';
 
 test('no blocker when the panel is idle', () => {
   assert.equal(launchBlocker({}), null);
@@ -49,7 +50,7 @@ test('the panel no longer uses the generic launch refusal', async () => {
 });
 
 async function reportHarness() {
-  const app = (await fs.readFile(path.resolve(import.meta.dirname, '..', 'ui', 'app.js'), 'utf8')).replace(/\r\n/g, '\n');
+  const app = (await appSource()).replace(/\r\n/g, '\n');
   const start = app.indexOf('function report(e)');
   const source = app.slice(start, app.indexOf('\n}\n', start) + 2);
   const asked: Array<Record<string, unknown>> = [];

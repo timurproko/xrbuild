@@ -22,6 +22,7 @@ import type { Manifest } from '../src/projects.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, withReceipt } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { appSource } from './app-source.ts';
 
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'embedded-workflows' });
@@ -676,7 +677,7 @@ test('normal scripted builds keep editable inputs, frozen installation and pinne
 });
 
 test('Apps UI has no routine source-update explanation or acknowledgement control', async () => {
-  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const app = await appSource();
   assert.doesNotMatch(app, /sourceUpdate|keep-working-sources|Keep my working sources|Installed sources changed/);
 });
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {handsMarkup} from './helpers/hands-markup.ts';
 import {DEBUG_RUN_ID,appRunPresentation} from '../ui/app-run-header.js';
+import { appSource } from './app-source.ts';
 
 test('a running app is shown with its status and Stop; idle and Debug runs are not',()=>{
   assert.equal(appRunPresentation(null),null);
@@ -16,7 +17,7 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
 
 test('every page other than Apps mounts the running app header',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
-  const [navigation,app,css,header]=await Promise.all(['ui/navigation.js','ui/app.js','ui/design-system.css','ui/app-run-header.js'].map(file=>fs.readFile(path.join(root,file),'utf8')));
+  const [navigation,app,css,header]=await Promise.all(['ui/navigation.js','ui/app.js','ui/design-system.css','ui/app-run-header.js'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));
   assert.match(navigation,/maintenance && safe === location\.origin \? mountAppRunHeader\(button\.closest\('\.xrb-app-bar, \.top'\)\)/);
   assert.match(navigation,/disposeAppRun\(\)/);
   assert.match(app,/mountAppRunHeader\(document\.querySelector\('header\.top'\)\)/);
@@ -41,13 +42,13 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
 
 test('network failures do not erase the loaded plugins',async()=>{
   // Restart error routing is exercised by launch-blockers.test.ts and update-activation-browser.test.ts.
-  const app=await fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8');
+  const app=await appSource();
   assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
 });
 
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [app,style]=await Promise.all(['app.js','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  const [app,style]=await Promise.all(['app.js','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps, paused: r\.paused \}\)\)/);
   assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
@@ -55,7 +56,7 @@ test('the list bulb follows the header status in place and blinks only while sta
 
 test('Synthetic hands are offered on the Hands page and held still in an open pose',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
-  const [hands,providers,selection,native]=await Promise.all(['ui/hands.js','src/hand-providers.ts','src/hand-session-selection.ts','../../native/host/src/builtin_inputs.cpp'].map(file=>fs.readFile(path.join(root,file),'utf8')));
+  const [hands,providers,selection,native]=await Promise.all(['ui/hands.js','src/hand-providers.ts','src/hand-session-selection.ts','../../native/host/src/builtin_inputs.cpp'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));
   assert.match(hands,/p\.owner\.startsWith\('workspace:'\) \|\| key\(p\) === 'core\/simulated' \|\| key\(p\) === selected/);
   assert.match(providers,/\['simulated', 'Synthetic hands', 'synthetic'\]/);
   assert.match(selection,/export const SYNTHETIC_HANDS = Object\.freeze\(\{ hands: 2, motion: false \}\);/);
@@ -72,7 +73,7 @@ test('Pause holds a native run and every run control shows it',async()=>{
   const p=appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1,paused:true,channelUrl:'ws://127.0.0.1:1/?token=x'});
   assert.equal(p?.status,'Paused'); assert.equal(p?.paused,true); assert.equal(p?.pausable,true);
   const ui=path.resolve(import.meta.dirname,'../ui'), src=path.resolve(import.meta.dirname,'../src');
-  const [app,debug,hands,session,runner,panel]=await Promise.all([fs.readFile(path.join(ui,'app.js'),'utf8'),fs.readFile(path.join(ui,'debug.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'panel.ts'),'utf8')]);
+  const [app,debug,hands,session,runner,panel]=await Promise.all([appSource(),fs.readFile(path.join(ui,'debug.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'panel.ts'),'utf8')]);
   assert.match(app,/api\('POST', '\/api\/run\/pause', \{ paused: !r\.paused \}\)/);
   assert.match(debug,/id="debug-start-stop"[\s\S]*?data-run-pause[\s\S]*?id="debug-live-state"/);
   assert.match(hands,/session\.setPaused\(!session\.paused\)/);
@@ -98,7 +99,7 @@ test('the runtime holds animation frames while paused and runs them on resume',a
 
 test('a paused Hands session keeps its last hands on screen',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [view,session]=await Promise.all(['hands-view.js','hands-session.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  const [view,session]=await Promise.all(['hands-view.js','hands-session.js'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(view,/if \(!frozen\) \{ currentHands = stream\.active \? ingress\.sample\(now\) : \[\];/, 'pause gates the shared correction-aware sampler');
   assert.match(view,/setFrozen\(value\) \{ frozen = !!value && stream\.active; \}/);
   assert.match(session,/view\.setFrozen\?\.\(s\.paused\)/);

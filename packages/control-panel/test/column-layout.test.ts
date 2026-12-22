@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { iconSvg } from '../ui/design-system.js';
 import { navigateTab } from '../ui/tab-reorder.js';
+import { appSourceSync } from './app-source.ts';
 
 const read = (name: string) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
-const app = read('app.js');
+const app = appSourceSync();
 const css = read('style.css');
 const shared = read('design-system.css');
 
@@ -25,7 +26,7 @@ test('console labels and ordering match the visible actions', () => {
     assert.ok(prevented, `${key} does not scroll the page`);
   }
   // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start/Stop or why it cannot run.
-  assert.match(app, /btn\.title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : blocker \?\? 'Start';/);
+  assert.match(app, /const title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : blocker \?\? 'Start';/);
 });
 
 test('folder glyph is optically raised without moving its SVG container', () => {

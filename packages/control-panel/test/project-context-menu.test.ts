@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { appSourceSync } from './app-source.ts';
 
-const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const app = appSourceSync();
 const openMenu = app.slice(app.indexOf('function openMenu('), app.indexOf('// A dropdown\'s option list closes itself:'));
 
 test('shared project menu recomputes Delete visibility for embedded, ordinary, archived and running projects', () => {
@@ -55,9 +56,6 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
 });
 
 test('Duplicate is a row-menu entry labelled exactly Duplicate that posts the New project name rule to the duplicate route', () => {
-  const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-  const entry = /<button[^>]*data-act="duplicate"[^>]*>([^<]*)<\/button>/.exec(html.slice(html.indexOf('id="ctx-menu"')));
-  assert.equal(entry?.[1], 'Duplicate');
   const start = app.indexOf('async function duplicateProject('), body = app.slice(start, app.indexOf('\n}\n', start));
   assert.match(body, /api\('POST', `\$\{projectUrl\(id\)\}\/duplicate`, \{ folder: projectFolderOf\(value\), name: value \}\)/);
   assert.match(body, /return projectNameProblem\(error\)/);

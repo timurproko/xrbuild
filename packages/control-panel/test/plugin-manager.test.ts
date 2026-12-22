@@ -7,6 +7,7 @@ import { pluginBinDirs } from '../src/host-build.ts';
 import { Panel } from '../src/panel.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 import { hostSelection } from './host-selection.ts';
+import { appSource } from './app-source.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });
@@ -210,7 +211,7 @@ test('a runtime setting can show what the running app actually uses, read from i
 });
 
 test('the panel keeps what a run reported in use and shows it right after the setting dropdown', async () => {
-  const [panel, app] = await Promise.all([fs.readFile(new URL('../src/panel.ts', import.meta.url), 'utf8'), fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8')]);
+  const [panel, app] = await Promise.all([fs.readFile(new URL('../src/panel.ts', import.meta.url), 'utf8'), appSource()]);
   assert.match(panel, /const status = handStatusText\(String\(text\)\);\s*if \(status\) void this\.noteSettingsInUse\(status\)/);
   assert.equal(handStatusText('    4.512 [hands] Pose Input: TrackLib 2.0.0 loaded'), 'TrackLib 2.0.0 loaded', 'the host prefixes its seconds');
   assert.equal(handStatusText('[hands] tracker: TrackLib 1.2.1 loaded\r'), 'TrackLib 1.2.1 loaded');

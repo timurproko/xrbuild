@@ -3,10 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { restartReason, visibleMaintenance } from '../ui/status-bar.js';
+import { appCode } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
 test('panel freshness selects Restart alone while outdated, then lets the next needed action appear', async () => {
-  const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
+  const app = await appCode();
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   const navigation = await fs.readFile(path.join(ui, 'navigation.js'), 'utf8');
   assert.doesNotMatch(index, /data-maintenance=/, 'no header maintenance chips');
@@ -16,7 +17,7 @@ test('panel freshness selects Restart alone while outdated, then lets the next n
 
   // Run the real render function against a stand-in status bar.
   const start = app.indexOf('function renderPanelFreshness()');
-  const source = app.slice(start, app.indexOf('\nfunction tile(', start));
+  const source = app.slice(start, app.indexOf('\nfunction ', start + 1));
   const shown: Record<string, { needed: boolean; reason: string }> = {};
   const statusBar = { set: (id: string, value: { needed: boolean; reason: string }) => { shown[id] = value; } };
   const state: { panel: unknown } = { panel: null };

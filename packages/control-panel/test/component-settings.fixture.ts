@@ -6,6 +6,13 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 
+export async function copyPanelRuntimeModules(core: string) {
+  for (const file of ['interaction/core/cursor-drawing.ts', 'controller-mapping.ts', 'controller-schemas.ts'].map(name => `packages/runtime/src/${name}`)) {
+    await fs.mkdir(path.dirname(path.join(core, file)), { recursive: true });
+    await fs.copyFile(path.join(REPO, file), path.join(core, file));
+  }
+}
+
 export async function componentSettingsFixture(t: TestContext, options: { libraryName?: string; launcher?: object; bundled?: object; plain?: object } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'component-settings' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
@@ -26,10 +33,7 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries, ...hands, ...options.bundled });
   // The core serves the runtime's cursor drawing to the Mouse section's preview under /sdk/, as the real core does.
   // So are the controller mapping rules, which Application > Controllers reads.
-  for (const file of ['interaction/core/cursor-drawing.ts', 'controller-mapping.ts', 'controller-schemas.ts'].map(name => `packages/runtime/src/${name}`)) {
-    await fs.mkdir(path.dirname(path.join(core, file)), { recursive: true });
-    await fs.copyFile(path.join(REPO, file), path.join(core, file));
-  }
+  await copyPanelRuntimeModules(core);
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());

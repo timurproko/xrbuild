@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import ts from 'typescript';
 import { renderField } from '../ui/design-system.js';
+import { appSource } from './app-source.ts';
 
 export interface PluginSettingsHarnessOptions {
   plugin: Record<string, any>;
@@ -12,7 +13,7 @@ export interface PluginSettingsHarnessOptions {
 }
 /** Isolated settings HTML + autosave. Call dispose() to release status timers. Config forms are not settings. */
 export async function createPluginSettingsHarness(options: PluginSettingsHarnessOptions) {
-  const text = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const text = await appSource();
   const source = ts.createSourceFile('app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const declaration = (name: string): string => {
     for (const statement of source.statements) {
@@ -20,6 +21,15 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
       if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations)
         if (ts.isIdentifier(item.name) && item.name.text === name) return `const ${item.getText(source)};`;
     }
+    // A value built at load time is declared `export let x;` and assigned in the page's init function.
+    let assigned: string | null = null;
+    const visit = (node: ts.Node) => {
+      if (assigned === null && ts.isExpressionStatement(node) && ts.isBinaryExpression(node.expression)
+        && node.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.expression.left) && node.expression.left.text === name) assigned = `const ${name} = ${node.expression.right.getText(source)};`;
+      else ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (assigned) return assigned;
     throw new Error(`Plugin settings testing adapter needs an update: missing UI declaration ${name}`);
   };
   const status = { hidden: true, textContent: '', className: '' };
