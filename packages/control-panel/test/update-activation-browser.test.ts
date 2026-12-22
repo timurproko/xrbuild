@@ -294,7 +294,10 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
       new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
+    const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
     await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    // The Update's own Git work can outlast until's bound on a busy computer; only the restart that follows it is bounded.
+    assert.equal((await updated).state, 'done');
     if (mode === 'app run') {
       await until(() => evaluate(`${notice}?.textContent.includes('Update installed') && !!${kept}`), 'both notices while the app runs');
       assert.equal(f.oldRestarts(), 0, 'the panel waits for the app run');
