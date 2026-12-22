@@ -531,6 +531,8 @@ export class Panel {
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
   awaitPublicationStatus = false;
+  /** how many `publication-status` events this panel has sent; see publicationStatusRevision */
+  private publicationStatusChanges = 0;
   /**
    * Per-job staging (publication, source and package inputs): the cleanup ledger that records stages a job could not
    * remove, the removal and owner probe (fixtures inject failures), and the explicit debug keep (`XRB_KEEP_STAGING=1`).
@@ -2331,6 +2333,16 @@ ${slug}`)?.catalog ?? null;
   }
 
   /**
+   * Names the publication statuses served now; it changes with every `publication-status` event, and with the panel
+   * instance. A page opens its event stream only after its first reads, so a status refresh can end and be announced
+   * before it connects: the page hands back the revision its project list was read at, and a different one means it
+   * missed an announcement (see the `events` route).
+   */
+  get publicationStatusRevision(): string {
+    return `${this.instanceId}:${this.publicationStatusChanges}`;
+  }
+
+  /**
    * A publication's status without waiting for its publisher: a status may read remote state (seconds per
    * project), which held the whole project list. Returns the last known status, or `checking` before the first
    * one; a missing or stale entry is read in the background and announced with `publication-status`.
@@ -2364,7 +2376,7 @@ ${slug}`)?.catalog ?? null;
         if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
-        if (changed) this.hub.send('publication-status', { publisher: publisher.name, id: identity.id });
+        if (changed) { this.publicationStatusChanges++; this.hub.send('publication-status', { publisher: publisher.name, id: identity.id }); }
       });
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;

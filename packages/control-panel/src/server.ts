@@ -768,7 +768,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (is('GET', 'events')) {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
-      hub.attach(res);
+      // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision).
+      const seen = url.searchParams.get('publicationStatus');
+      hub.attach(res, seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : []);
       hub.send('run', panel.runner.state());
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
       const activation = panel.updateActivation();
@@ -819,6 +821,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return sendJson(res, 200, resolveAppSettings(p.manifest.appSettings, panel.runtimeSettings(p.id)?.appSettings, p.manifest.appSettingValues));
     }
     if (is('GET', 'projects')) {
+      // Read before any status: an announcement made while the list is composed then reaches the page on connect.
+      const publicationStatusRevision = panel.publicationStatusRevision;
       const catalog = await discoverProjectCatalog(core, workspace, projects);
       const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
       const archived = catalog.projects.map(record => record.project).filter(p => isArchivedId(p.id));
@@ -830,6 +834,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         layout: await readLayout(projects, liveProjects),
         problems: catalog.problems,
         unregistered: await unregisteredApps(projects),
+        publicationStatusRevision,
       });
     }
     if (is('GET', 'layout', 'platform-slots')) return sendJson(res, 200, await readPlatformSlots(projects));

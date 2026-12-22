@@ -113,19 +113,23 @@ export function serveStatic(res: ServerResponse, root: string, urlPath: string):
   fs.createReadStream(file).pipe(res);
 }
 
+const eventMessage = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+
 /** Server-Sent Events: every connected UI gets every event. */
 export class EventHub {
   private readonly clients = new Set<ServerResponse>();
 
-  attach(res: ServerResponse): void {
+  /** `missed`: events for this page alone, about what changed before it connected. */
+  attach(res: ServerResponse, missed: Array<{ type: string; data: unknown }> = []): void {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     res.write(': connected\n\n');
+    for (const { type, data } of missed) res.write(eventMessage(type, data));
     this.clients.add(res);
     res.on('close', () => this.clients.delete(res));
   }
 
   send(type: string, data: unknown): void {
-    const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    const msg = eventMessage(type, data);
     for (const c of this.clients) c.write(msg);
   }
 

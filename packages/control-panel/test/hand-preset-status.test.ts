@@ -60,7 +60,7 @@ test('Apps and managed Hands follow the native provider across live transitions'
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.EventSource = class extends EventSource {
       constructor(url) {
         super(url);
-        if (url === '/api/events') this.addEventListener('status', event => {
+        if (new URL(url, location.href).pathname === '/api/events') this.addEventListener('status', event => {
           if (JSON.parse(event.data).runEpoch === window.staleEpoch && window.staleEpoch)
             setTimeout(() => { window.staleStatusIgnored = ${badgeIs('Ready', 'neutral')}; }, 0);
         });
