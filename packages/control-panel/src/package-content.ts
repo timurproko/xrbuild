@@ -375,6 +375,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
   }
   // How the package starts (its Run preset's 2D view and camera) and the desktop fallback when its display is missing.
+  const desktop = o.config.plugins.desktop as Record<string, unknown> | undefined;
   const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; frameGovernor?: unknown };
   const startup = { ...(start.view === '2d' || start.view === '3d' ? { view: start.view } : {}), ...(start.cameraProjection === 'perspective' || start.cameraProjection === 'orthographic' ? { cameraProjection: start.cameraProjection } : {}),
     ...(start.displayFallback === 'desktop' && selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}),
@@ -382,9 +383,9 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     ...(isCursorStyle(start.cursor) ? { cursor: start.cursor } : {}), ...(isCursorScale(start.cursorScale) ? { cursorScale: start.cursorScale } : {}),
     // The saved Sync render with tracking (frame-rate governor) choices survive packaging whatever display is selected: the desktop block is
     // dropped for other providers, so its off switch and slider values are carried at the top level, where the host reads them too.
-    ...(start.frameGovernor === false || (o.config.plugins.desktop as { frameGovernor?: unknown } | undefined)?.frameGovernor === false ? { frameGovernor: false as const } : {}),
+    ...(start.frameGovernor === false || desktop?.frameGovernor === false ? { frameGovernor: false as const } : {}),
     ...Object.fromEntries(GOVERNOR_TUNING.flatMap(setting => {
-      const value = (o.config.plugins.desktop as Record<string, unknown> | undefined)?.[setting.key] ?? (start as Record<string, unknown>)[setting.key];
+      const value = desktop?.[setting.key] ?? (start as Record<string, unknown>)[setting.key];
       return isGovernorTuning(setting, value) ? [[setting.key, value]] : [];
     })),
     // The package version it is built with, for the app to show (host info `appVersion`).
