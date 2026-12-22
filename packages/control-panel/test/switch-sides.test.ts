@@ -31,13 +31,13 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.equal(css.match(/\.xrb-switch-side[\s{,\[]/g)?.length, 1, 'one side-label rule');
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
   // Mirroring keeps the standard look: the thumb on the right shows the accent track, on the left the grey one.
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--accent\); border-color: var\(--accent\); \}/);
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--surface-2\); border-color: var\(--line\); \}/);
+  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--xrb-interactive\); border-color: var\(--xrb-interactive\); \}/);
+  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--xrb-surface-subtle\); border-color: var\(--xrb-border-default\); \}/);
   assert.match(css, /\.xrb-switch\.xrb-switch-reversed:hover input\[type="checkbox"\]:not\(:disabled\)/);
   // The sided switch adds no track, thumb or size rules of its own beyond the mirror: sizes stay the standard switch's.
   assert.doesNotMatch(css, /\.xrb-switch-sides[^{]*input[^{]*\{[^}]*(width|height|::before)/);
   // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.
-  assert.match(css, /\.xrb-switch-side \{ font-size: \.72rem; font-weight: 400; line-height: 1; color: var\(--muted\);/);
+  assert.match(css, /\.xrb-switch-side \{ font-size: var\(--xrb-font-size-xs\); font-weight: var\(--xrb-font-weight-regular\); line-height: var\(--xrb-line-height-none\); color: var\(--xrb-text-secondary\);/);
   assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);

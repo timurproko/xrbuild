@@ -21,3 +21,26 @@ body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
   top: 0;
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }
+
+/* Console drawer rules moved from the design system: they name the console's own ids and classes. */
+/* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
+   fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
+body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
+.xrb-console #activity-debug-actions { min-width: 0; }
+.xrb-console .log-debug { display: inline-flex; gap: var(--xrb-space-4); }
+.xrb-console .log-debug[hidden] { display: none; }
+.xrb-console #run-log { border: 0; border-radius: 0; background: transparent; }
+.xrb-console #run-log { max-height: none; overflow: visible; }
+.xrb-console #jobs { max-height: none; overflow: visible; }
+/* An open job output keeps the same space below the log as at its right edge. */
+#jobs .item:has(> .body > details[open]) { padding-bottom: var(--xrb-space-12); }
+.xrb-console #run-debug:empty { display: none; }
+.xrb-console #activity-debug .empty-note { margin: 0; }
+.xrb-console #run-note.app-error { cursor: pointer; }
+.xrb-console .log-clear[aria-disabled="true"], .xrb-console #jobs-clear:disabled { opacity: var(--xrb-opacity-disabled); cursor: default; }
+.xrb-console #log-empty, .xrb-console #run-debug-none { flex: 1 1 auto; margin: 0; }
+.xrb-console #jobs:has(> .empty-note:only-child) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.xrb-console #jobs > .empty-note:only-child { flex: 1 1 auto; }
+/* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
+.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+#run-debug-profile { display: flex; justify-content: center; min-width: 0; }

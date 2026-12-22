@@ -212,23 +212,29 @@ import { digest, plainPath } from './package-content.ts';
 // The header rate badges gain an icon: design-system.js adds a screen icon to the shared icon table that the bundled setup
 // view carries, and design-system.css adds the .stat-icon rules under .stats-dock. The setup view draws no header rates. No
 // visible text, import or URL is added and no marker (still 63 in setup.mjs, 1145 in design-system.css, same identities).
+// Re-pinned (design tokens): the three stylesheets now take every colour, space, type size, radius, shadow, opacity, duration and layer
+// from three token tiers declared at the top of design-system.css, and the console and Settings rules that named page classes moved
+// out of design-system.css (the console ones into console-layout.css, which the setup view does not load). The added markers are
+// only --xrb-* custom property names and var() references (1145 -> 2613 in design-system.css, 92 -> 386 in style.css, 53 -> 163 in
+// hands.css). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
+// motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['13e2a0cf2b2c1e70fdc5b03f52dbe03f8d907da0d5b88ea4e104381cf891653f', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
+  'setup.mjs': ['9df80b3e6d7fa07de609ac9d2ea2ebebb2b1f97c7ddc34c1c41c1300151407d3', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['c7c4a691dbe49d4c17d6a2e68dc52e298c0c3962cc6658810d318c51f2136e5c', 1145, '6049b9511fa076a42cf8faac27a4832dac00d76c8de716660726b8025773eab6'],
+  'design-system.css': ['9bab89027c39a71162d8cac13bd874d804f7de641274e15209a8b55f39c54a02', 2613, '97ccc02b764c8424caf49e9baa82bc774bd71c85198f6f6368cb5ab59f7f261b'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
   // No marker is added or removed (still 91, same order); setup has no App card.
   // Render's Adaptive FPS section lays its three steppers in one row (.governor-steppers, .governor-stepper). The one added
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
-  'style.css': ['1d97b32e22ef01cd9fe331d554f0fdd1cb99842f57c1114da5efe127c554b649', 92, '22ac1c1717ca06e8974ced07379a6bf7a32719bac803bd411b64daa42e9afb7f'],
+  'style.css': ['05a1ec44c6aea7f9a15178d3b83483494f4ca8313980114333d530ef8d8fd3a6', 386, '4326c5028c7dafcc045a8b7ab413428e896bd3d7051864121daacbae480e3439'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['56882ffc0f9684d2c9fc7b705faea702312301c67d7028c64268e3545139f24e', 53, 'ec1e480ba8f4c47d2250956a89c4311cd0abd63ce384b1f6375dcf8be0483a86'],
+  'hands.css': ['38a991d3041d313cae0690fc07d2fdde974f00d6492330cd2d73f4b8228e0969', 163, '0a3f839e1ca96a529fde03aaa3e4d2dbbc593c08b6d5cfbc0804d2e5b0df2647'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

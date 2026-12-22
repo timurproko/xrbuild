@@ -181,8 +181,8 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
   assert.match(js, /onActivity: activity =>/);
   const css = await fs.readFile(path.join(ui, 'hands.css'), 'utf8');
-  assert.match(css, /\.hands-display-choices > \.hands-display-check \{[^}]*background: color-mix\(in srgb, var\(--fg\) 5%, transparent\); \}/, 'Display rows are banded across the card');
-  assert.match(css, /\.hands-display-state\[data-tone="neutral"\] \{ background: var\(--surface-2\); color: var\(--muted\); \}/);
+  assert.match(css, /\.hands-display-choices > \.hands-display-check \{[^}]*background: color-mix\(in srgb, var\(--xrb-text-primary\) 5%, transparent\); \}/, 'Display rows are banded across the card');
+  assert.match(css, /\.hands-display-state\[data-tone="neutral"\] \{ background: var\(--xrb-surface-subtle\); color: var\(--xrb-text-secondary\); \}/);
   assert.match(js, /onTracking: tracking =>[^\n]*displayTracking = tracking; renderDisplayChoices\(\);/, 'tracking state from the live controls reaches Display');
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
 });

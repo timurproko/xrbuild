@@ -188,7 +188,10 @@ const revealAnimations=new WeakMap();
 export function setRevealed(element,visible,{elapsed=0}={}){const next=visible?'1':'0';if(element.dataset.xrbRevealed===next)return;element.dataset.xrbRevealed=next;revealAnimations.get(element)?.cancel();revealAnimations.delete(element);if(matchMedia('(prefers-reduced-motion: reduce)').matches||element.closest('[data-page-pending]')){element.style.removeProperty('overflow');element.hidden=!visible;return;}if(visible)element.hidden=false;else if(element.hidden)return;const height=element.getBoundingClientRect().height,frames=visible?[{height:'0px',opacity:0,transform:'translateY(-6px)'},{height:`${height}px`,opacity:1,transform:'translateY(0)'}]:[{height:`${height}px`,opacity:1,transform:'translateY(0)'},{height:'0px',opacity:0,transform:'translateY(-6px)'}];element.style.overflow='hidden';const animation=element.animate(frames,{duration:180,easing:'cubic-bezier(.2,.8,.2,1)',fill:'both'});animation.currentTime=Math.max(0,Math.min(180,Number(elapsed)||0));revealAnimations.set(element,animation);void animation.finished.catch(()=>{}).then(()=>{if(revealAnimations.get(element)!==animation)return;revealAnimations.delete(element);element.style.removeProperty('overflow');animation.cancel();if(element.dataset.xrbRevealed==='0')element.hidden=true;});}
 export function stabilizePanelHeight(root,{selector=':scope > .card'}={}){[...root.querySelectorAll(selector)].forEach(element=>element.style.removeProperty('min-height'));}
 const panelHeightTransitions=new WeakMap();
-export function transitionPanelHeight(root,render,{selector=':scope > .card',duration=220,beforeHeight=null,onFinish=()=>{}}={}){
+/** A motion token's value from the page's design tokens; 0 ms and the browser's own easing where the page has none. */
+const tokenValue=name=>typeof getComputedStyle==='function'&&typeof document!=='undefined'?getComputedStyle(document.documentElement).getPropertyValue(name).trim():'';
+const tokenMs=name=>{const raw=tokenValue(name),number=parseFloat(raw);return Number.isFinite(number)?(raw.endsWith('ms')?number:number*1000):0;};
+export function transitionPanelHeight(root,render,{selector=':scope > .card',duration=tokenMs('--xrb-duration-medium'),beforeHeight=null,onFinish=()=>{}}={}){
  const elements=()=>selector===':scope'?[root]:[...root.querySelectorAll(selector)];
  const before=elements().map(element=>({className:element.className,height:beforeHeight??element.getBoundingClientRect().height}));
  render();const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let animated=false;
@@ -199,7 +202,7 @@ export function transitionPanelHeight(root,render,{selector=':scope > .card',dur
   animated=true;const transition=element.style.transition,height=element.style.height,overflow=element.style.overflow;let frame=null,timer=null;
   const finish=()=>{cancelAnimationFrame(frame);clearTimeout(timer);element.style.removeProperty('height');element.style.removeProperty('overflow');if(height)element.style.height=height;if(overflow)element.style.overflow=overflow;element.style.transition=transition;element.removeAttribute('data-xrb-height-animating');panelHeightTransitions.delete(element);onFinish(element);};
   panelHeightTransitions.set(element,finish);element.setAttribute('data-xrb-height-animating','');element.style.transition='none';element.style.height=`${previous.height}px`;element.style.overflow='hidden';void element.offsetHeight;
-  frame=requestAnimationFrame(()=>{element.style.transition=`height ${duration}ms cubic-bezier(.2,.7,.2,1)`;element.style.height=`${target}px`;timer=setTimeout(finish,duration);});
+  frame=requestAnimationFrame(()=>{element.style.transition=`height ${duration}ms ${tokenValue('--xrb-ease-emphasized')||'ease'}`;element.style.height=`${target}px`;timer=setTimeout(finish,duration);});
  });return animated?duration:0;
 }
 export function emojiFavicon(emoji,filter=''){const style=filter?` style="filter:${filter}"`:'';const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text y="50" x="32" text-anchor="middle" font-size="50"${style}>${emoji}</text></svg>`;return`data:image/svg+xml,${encodeURIComponent(svg)}`;}

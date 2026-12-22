@@ -33,10 +33,10 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.deepEqual(captions.map(runStatusTone),tones);
   assert.deepEqual(captions.map(caption=>runStatusTone(caption.toLowerCase())),tones,'tones match captions case-insensitively');
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
-  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
+  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 var\(--xrb-space-12\); text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
-  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--warn\);/);
+  assert.match(style,/\.run-dot\.launching \{ background: var\(--xrb-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--xrb-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--xrb-warning\);/);
   assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
@@ -51,7 +51,7 @@ test('the list bulb follows the header status in place and blinks only while sta
   const [app,style]=await Promise.all(['app.js','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps, paused: r\.paused \}\)\)/);
   assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
-  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
+  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--xrb-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });
 
 test('Synthetic hands are offered on the Hands page and held still in an open pose',async()=>{

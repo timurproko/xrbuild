@@ -75,8 +75,8 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.match(app, /open\.href = release\.url \|\| '#';\r?\n  open\.hidden = !release\.url;/, 'Open… is a new-tab link to that version');
   assert.doesNotMatch(app, /id="open-live"/, 'no separate open icon in the header: the address is the one way to open the app');
   assert.match(shared, / open:'<svg viewBox="0 0 16 16"/, 'the shared icon set has an open-link icon');
-  assert.match(css, /\.publication-live-section \.item \.value \{ display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; \}/, "the address sits on the row's right after its dot, as tall as a Builds row's button");
-  assert.match(css, /\.publication-live-link:hover, \.publication-live-link:focus-visible \{ color: var\(--accent\); outline: none; \}/, 'hover and keyboard focus highlight the live address alike');
+  assert.match(css, /\.publication-live-section \.item \.value \{ display: flex; align-items: center; justify-content: flex-end; gap: var\(--xrb-space-8\); min-height: 28px; \}/, "the address sits on the row's right after its dot, as tall as a Builds row's button");
+  assert.match(css, /\.publication-live-link:hover, \.publication-live-link:focus-visible \{ color: var\(--xrb-interactive\); outline: none; \}/, 'hover and keyboard focus highlight the live address alike');
   assert.doesNotMatch(css, /publication-hero-menu|#publication-links-menu/, 'no header destination menu styles remain');
   assert.match(app, /const publisherMarks = Object\.fromEntries\(publisherNames\.map\(\(name\) => \{[\s\S]*effectivePublicationStatus\(p, name, p\.publicationDestinations\?\.\[name\]\?\.status \?\? null\)[\s\S]*destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null/, 'each destination marks its option from its own effective status');
   assert.match(app, /optionLabels: publisherLabels, marks: publisherMarks/, 'the Publisher dropdown carries the marks');
@@ -84,12 +84,12 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.match(shared, /const marks=owner\.dataset\.marks\?JSON\.parse\(owner\.dataset\.marks\):null,details=owner\.dataset\.details\?JSON\.parse\(owner\.dataset\.details\):null;/, 'the shared dropdown reads data-marks and data-details');
   assert.match(shared, /function optionContent\(option,reserve=false\)[\s\S]*dot\.className=option\.mark\?`xrb-status-dot \$\{option\.mark\}`:'xrb-status-dot placeholder';dot\.setAttribute\('aria-hidden','true'\)/, 'marked options render the shared decorative status dot');
   assert.match(shared, /button\.replaceChildren\(\.\.\.optionContent\(\{label,mark,detail\}\)\)/, 'the closed button shows the selected option\'s dot and detail');
-  assert.match(sharedCss, /\.xrb-status-dot \{[^}]*background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/, 'the dot is green for a published destination');
-  assert.match(sharedCss, /\.xrb-status-dot\.warn \{[^}]*background: var\(--warn\)/, 'deployed but unreachable destinations use the warning tone');
+  assert.match(sharedCss, /\.xrb-status-dot \{[^}]*background: var\(--xrb-success\); box-shadow: var\(--xrb-shadow-halo-success\); \}/, 'the dot is green for a published destination');
+  assert.match(sharedCss, /\.xrb-status-dot\.warn \{[^}]*background: var\(--xrb-warning\)/, 'deployed but unreachable destinations use the warning tone');
   assert.doesNotMatch(css, /#act-unpublish/, 'no styles for a removed button');
   assert.match(css, /\.publication-version \{ display: grid; grid-template-columns: minmax\(145px, \.85fr\) minmax\(145px, \.85fr\);/, 'Next version and Live version share one row');
   assert.doesNotMatch(css, /@media \(max-width: 720px\)/, 'below the two-column minimum the page scrolls instead of restacking fields');
   assert.doesNotMatch(css, /release-row|release-history/, 'the old history block styles are gone');
-  assert.match(sharedCss, /\.xrb-option-detail \{ color: var\(--muted\); font-size: \.76rem; font-weight: 400;/, 'release creation time is smaller, lighter detail text');
+  assert.match(sharedCss, /\.xrb-option-detail \{ color: var\(--xrb-text-secondary\); font-size: var\(--xrb-font-size-sm\); font-weight: var\(--xrb-font-weight-regular\);/, 'release creation time is smaller, lighter detail text');
   assert.match(shared, /if\(option\.detail\)\{const detail=document\.createElement\('span'\);detail\.className='xrb-option-detail'/, 'the shared dropdown renders option details');
 });

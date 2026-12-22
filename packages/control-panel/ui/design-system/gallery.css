@@ -21,8 +21,20 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
   .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-item { width: auto; white-space: nowrap; }
 }
 /* Publisher account case: one card on the page background, like a Settings or Publish tab section. */
-.design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }
+.design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
 .design-publisher-preview .card { max-width: 760px; }
 .publication-result-list { display: grid; gap: var(--xrb-space-stack); }
-.design-controller-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--bg); }
+.design-controller-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
 .design-controller-preview .card { max-width: 1100px; }
+
+/* Design tokens case: each tier as names, the per-theme mapping and the value in use. */
+.design-tokens-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
+.design-token-grid { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 1fr) minmax(140px, 1fr) minmax(160px, 1fr); gap: var(--xrb-space-6) var(--xrb-space-12); align-items: center; }
+.design-token-head { font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); color: var(--xrb-text-secondary); text-transform: uppercase; letter-spacing: .08em; }
+.design-token-name, .design-token-map { font-size: var(--xrb-font-size-xs); overflow-wrap: anywhere; }
+.design-token-map { color: var(--xrb-text-secondary); }
+.design-token-value { display: flex; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
+.design-token-sample { flex: none; box-sizing: border-box; inline-size: var(--xrb-space-24); block-size: var(--xrb-space-24); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-sm); }
+.design-token-sample.is-space { block-size: var(--xrb-space-8); min-inline-size: 1px; border: 0; background: var(--xrb-interactive); border-radius: 0; }
+.design-token-sample.is-shape { background: var(--xrb-surface-raised); }
+.design-token-sample.is-type { border: 0; inline-size: auto; block-size: auto; line-height: var(--xrb-line-height-none); }

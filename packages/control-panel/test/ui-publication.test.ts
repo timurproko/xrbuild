@@ -186,8 +186,8 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(css, /\.publication-config \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Publisher and App slug use two equal columns like Display and Input');
   assert.match(css, /\.package-inline \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Package title and version use the same equal columns');
   assert.doesNotMatch(css, /\.runtime-settings > label \{ grid-column: 1 \/ -1;/, 'Display and Input keep the shared two-column grid');
-  assert.match(css, /\.publication-fields \{ display: flex; flex-direction: column; gap: 12px; \}/);
-  assert.match(css, /#build-settings\.has-package \.publication-fields \{ margin-top: 16px; \}/);
+  assert.match(css, /\.publication-fields \{ display: flex; flex-direction: column; gap: var\(--xrb-space-12\); \}/);
+  assert.match(css, /#build-settings\.has-package \.publication-fields \{ margin-top: var\(--xrb-space-16\); \}/);
   assert.match(shared, /--card-head-h: 28px;/, 'one heading height for every card');
   assert.match(shared, /\.xrb-card > \.row:first-child, \.card > \.row:first-child \{ min-height: var\(--card-head-h\); \}/, 'the project hero reserves the shared action-row height');
   assert.match(css, /#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live \{ width: var\(--action-button-w\);/, 'all primary project actions keep the shared fixed width');
@@ -195,12 +195,12 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /\.state\.live::before, \.state\.run::before \{[^}]*animation: xrb-blink/, 'sidebar running publication state reuses the shared animated job dot');
   assert.doesNotMatch(css, /\.proj \.published \.state\.(?:ok|busy) \{/, 'sidebar publication badges do not override shared semantic colors');
   assert.doesNotMatch(css, /publication-enter|publication-leave|@keyframes publication-/, 'product CSS does not duplicate shared reveal behavior');
-  assert.match(shared, /input\[aria-invalid="true"\], select\[aria-invalid="true"\] \{ border-color: var\(--err\); \}/, 'inputs keep their normal surface and use only the semantic error border');
-  assert.match(shared, /\.dropdown-btn\[aria-invalid="true"\] \{ border-color: var\(--err\); \}[\s\S]*\.dropdown-btn\[aria-expanded="true"\], \.dropdown-btn:focus-visible/, 'dropdown errors use the same red border while focus retains the shared accent treatment');
-  assert.match(shared, /\.xrb-help\.field-error \{ color: var\(--err\); \}/, 'field errors change only the semantic color');
-  assert.match(shared, /\.xrb-help\.field-error, \.xrb-dialog-caption \{ font-size: \.71rem; font-weight: 400; line-height: 1\.45; \}/, 'field errors retain the exact standard description typography shared with dialog captions');
-  assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--err-soft\)/, 'invalid fields do not use a red-filled background');
-  assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: \.4;/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
+  assert.match(shared, /input\[aria-invalid="true"\], select\[aria-invalid="true"\] \{ border-color: var\(--xrb-error\); \}/, 'inputs keep their normal surface and use only the semantic error border');
+  assert.match(shared, /\.dropdown-btn\[aria-invalid="true"\] \{ border-color: var\(--xrb-error\); \}[\s\S]*\.dropdown-btn\[aria-expanded="true"\], \.dropdown-btn:focus-visible/, 'dropdown errors use the same red border while focus retains the shared accent treatment');
+  assert.match(shared, /\.xrb-help\.field-error \{ color: var\(--xrb-error\); \}/, 'field errors change only the semantic color');
+  assert.match(shared, /\.xrb-help\.field-error, \.xrb-dialog-caption \{ font-size: var\(--xrb-font-size-xs\); font-weight: var\(--xrb-font-weight-regular\); line-height: var\(--xrb-line-height-snug\); \}/, 'field errors retain the exact standard description typography shared with dialog captions');
+  assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--xrb-error-subtle\)/, 'invalid fields do not use a red-filled background');
+  assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: var\(--xrb-opacity-disabled\);/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
   assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');
   assert.match(shared, /\.item \.xrb-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
   assert.match(css, /\.publication-live-link \{ flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline;[^}]*text-overflow: ellipsis; \}/, 'a long live address shortens instead of growing the row, underlined in the title colour');
@@ -208,7 +208,7 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(css, /\.publication-live-section \.item \.title \{ display: flex; min-width: 0; white-space: nowrap; \}/, 'the live title only lays out its address and tail: its text style is the Builds title');
   assert.match(css, /\.publication-config \{[^}]*align-items: start;/, 'publication field titles remain top-aligned when one field has an error');
   assert.doesNotMatch(css, /\.publication-action/, 'publication actions live in the hero instead of the fields grid');
-  assert.match(css, /\.settings-toolbar \+ \.runtime-settings \{ margin-top: 12px; \}/);
+  assert.match(css, /\.settings-toolbar \+ \.runtime-settings \{ margin-top: var\(--xrb-space-12\); \}/);
   assert.match(css, /\.package-history \{/);
   assert.doesNotMatch(css, /\.publication-history/, 'the URL is not repeated in a result block');
   assert.doesNotMatch(css, /@media \(max-width: 720px\)/, 'fields keep their columns; below the minimum width the page scrolls');
