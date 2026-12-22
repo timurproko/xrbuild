@@ -245,8 +245,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // least half an interval apart; main.cpp sets the browser's windowless frame rate to twice the page limit only while the host
 // drives page frames; host_tests.cpp tests the clock through late wakes. The prerequisite dialog, its capability, consumers,
 // audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these three inputs
-// alone reproduces the previous producer fingerprint 13d08a9a64b394d305fa4f5354af9926787dc36ce4b23bc75f2d395c0806d8e5.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8';
+// alone reproduces the previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
+// Reviewed for the FPS widget: debug_topics.cpp labels the Session card's handsHz field Tracking, fps and drops its Hz
+// unit, and host_tests.cpp pins that label. The prerequisite dialog, its capability, consumers, audited setup resources,
+// dependency pins, build recipe and admission checks are unchanged. Restoring these two inputs alone reproduces the
+// previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
+export const REVIEWED_PREREQUISITE_PRODUCER = '0b433c6d67f410f46524fcbbefda97d29490d377b78d4ff86a1b99847e4010cd';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -40,11 +40,15 @@ The host SHALL retain the newest declaration and value per topic, replay declara
 
 ### Requirement: Core publishes frame, session and camera topics
 
-Core SHALL publish a frame topic (fps, frame time, average, 1% low, 0.1% low, render time, hand latency), a session topic (uptime, clients, hand state, tracking rate, hand count, eye size, hand latency, page rate limit and the frame-rate governor's line with its last change, or off) and a camera topic with the input provider's image streams.
+Core SHALL publish a frame topic (render fps, frame time, average, 1% low, render time, hand latency), a session topic (uptime, clients, hand state, tracking fps, hand count, eye size, hand latency, page rate limit and the frame-rate governor's line with its last change, or off) and a camera topic with the input provider's image streams.
 
 #### Scenario: Frame lows
 - **WHEN** an app has rendered at least 1024 frames while the frame topic is watched
-- **THEN** the frame card shows average fps and the 1% and 0.1% lows of those frames, coloured by the declared thresholds
+- **THEN** the FPS card shows average fps and the 1% low of those frames, coloured by the declared thresholds, and no 0.1% low
+
+#### Scenario: Tracking fps beside render fps
+- **WHEN** the FPS card is shown and the session topic reports hands running at 44.96 fps
+- **THEN** its headline shows Render, fps and Tracking, fps 45.0 in green, amber below 45 and an en dash with hands off, for an app built with any runtime version
 
 #### Scenario: No camera stream
 - **WHEN** the input provider publishes no image for a stream
@@ -516,10 +520,10 @@ The Widgets palette SHALL allow repeated drag or keyboard additions with indepen
 
 ### Requirement: Debug widgets use consistent readouts and chart geometry
 
-Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL stack four full-width meters with distinct colors matching its history traces; numeric warnings SHALL remain visible. Frame SHALL show labeled, fixed-precision fps and frame-time values. Frame and Machine graphs SHALL align at the bottom. Unconstrained flat sparklines SHALL be centered, and Renderer charts SHALL share equal column widths.
+Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL stack four full-width meters with distinct colors matching its history traces; numeric warnings SHALL remain visible. FPS SHALL show labeled, fixed-precision Render, fps and Tracking, fps values, with frame time in its fact row. Frame and Machine graphs SHALL align at the bottom. Unconstrained flat sparklines SHALL be centered, and Renderer charts SHALL share equal column widths.
 
 #### Scenario: Frame readouts and graph spacing
-- **WHEN** fps or frame time changes between whole and fractional values
+- **WHEN** render or tracking fps changes between whole and fractional values
 - **THEN** both have matching labels above equal-size one-decimal values in stable columns, average and low FPS retain one decimal, and graphs have balanced padding
 
 #### Scenario: Machine series identity
