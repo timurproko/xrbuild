@@ -7,7 +7,7 @@ The control-panel tests run in four shard jobs, and the slowest shard takes abou
 ## What Changes
 
 - Set the control-panel shard matrix to 1 to 6, with job names `Node tests (control-panel N/6)`. Concurrency and each shard's setup stay as they are.
-- Balance the six shards by measured per-file duration instead of by file count. Node's `--test-shard` splits by index only, so each shard runs the files listed for it in `tools/pr-automation/control-panel-shards.json`, and `tools/pr-automation/control-panel-shards.mjs` refuses a map that leaves a test file out or lists it twice.
+- Balance the six shards by measured per-file duration instead of by file count. Node's `--test-shard` splits by index only, so each shard runs the files listed for it in `tools/pr-automation/control-panel-shards.json`, and `tools/pr-automation/control-panel-shards.mjs` refuses a map that lists a file twice or names a missing one. A test file the map does not list runs once in a hashed shard, so new files never fail the shards.
 - Derive the shard count in the policy test from the matrix length, so a job name or command that names a different count fails the policy test.
 - Update the CI documentation (`docs/ci-build-gates.md`, `docs/development.md`, README CI section) to say six shards.
 

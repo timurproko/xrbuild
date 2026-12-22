@@ -172,8 +172,8 @@ jobs:
       - run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
-      # The shard's files come from control-panel-shards.json, balanced by measured duration. The script fails when a
-      # test file is in no shard or in two, so a new file cannot be skipped silently.
+      # The shard's files come from control-panel-shards.json, balanced by measured duration. A test file the map does not
+      # list runs in the shard its path hashes to; the script fails only when a listed file is missing or listed twice.
       - name: Run the shard's control-panel test files
         shell: pwsh
         working-directory: packages/control-panel

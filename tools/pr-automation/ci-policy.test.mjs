@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { requiredProblems } from './required.mjs';
-import { discoverTests, planProblems, readMap } from './control-panel-shards.mjs';
+import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
@@ -196,7 +196,11 @@ test('control-panel runs one shard per matrix entry, each from its own balanced 
   // The map names the same shards as the matrix, and every control-panel test file is in exactly one of them.
   const map = readMap();
   assert.deepEqual(Object.keys(map), list.map(String), 'the shard map has one entry per matrix shard');
-  assert.deepEqual(planProblems(map, discoverTests()), [], 'every control-panel test file is in exactly one shard');
+  const testFiles = discoverTests();
+  assert.deepEqual(planProblems(map, testFiles), [], 'no listed file is listed twice or missing');
+  // Every test file, listed or not, runs in exactly one shard: the shards' own lists cover the package's files once.
+  const runs = Object.keys(map).flatMap(shard => shardFiles(map, shard, testFiles));
+  assert.deepEqual(runs.sort(), testFiles, 'every control-panel test file runs in exactly one shard');
   const step = [
     "      - name: Run the shard's control-panel test files",
     '        shell: pwsh',
@@ -316,4 +320,16 @@ test('every test file named in ci.yml exists, and only the native lane and two g
     }
   }
   assert.ok(named > 0, 'the scan found the named test files');
+});
+
+test('a control-panel test file the map does not list runs in a hashed shard and only warns for a refresh', t => {
+  const map = readMap();
+  const count = Object.keys(map).length;
+  const testFiles = discoverTests();
+  for (const file of unlistedFiles(map, testFiles)) {
+    // The warning is for a human to refresh the map; the file still runs, so this never fails the job.
+    t.diagnostic(`${file} is not in control-panel-shards.json; it runs in shard ${hashedShard(file, count)} until the map is refreshed`);
+  }
+  const hashed = testFiles.map(file => hashedShard(file, count));
+  assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
 });
