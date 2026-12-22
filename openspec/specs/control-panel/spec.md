@@ -4826,18 +4826,6 @@ The Rebuild needed toast of a Publish or Build locked until a rebuild SHALL appe
 - **WHEN** Restart is no longer needed and the bar shows Rebuild
 - **THEN** the Rebuild needed toast appears after the bar shows Rebuild
 
-### Requirement: Render and Tracking tooltips say what each setting does
-
-The Render, fps and Tracking, fps steppers SHALL each carry a tooltip. Render's SHALL say it is the lowest page frame rate Sync render may cut to, a floor and not a target. Tracking's SHALL say it is the tracking fps below which Sync render acts and that a value above 58 counts as reached at 58 fps. Neither SHALL read as part of one 60 fps budget.
-
-#### Scenario: Render tooltip
-- **WHEN** a person hovers Render, fps
-- **THEN** the tooltip says Sync render may cut the page frame rate down to it and no lower
-
-#### Scenario: Tracking tooltip
-- **WHEN** a person hovers Tracking, fps
-- **THEN** the tooltip says Sync render acts only while busy tracking runs below it, and that Render and Tracking do not add up to one 60 fps budget
-
 ### Requirement: Publication statuses announced before an Apps page connects
 
 An Apps page SHALL show a publication status that changed after its project list was read, even when the panel announced the change before the page opened its event stream. When the page connects, the panel SHALL announce such a change to it once, and the page SHALL read the project list again. A page whose statuses did not change in between SHALL connect without an extra project list read.
@@ -4853,3 +4841,15 @@ An Apps page SHALL show a publication status that changed after its project list
 - **GIVEN** no publication status changed between an Apps page's project list read and its event stream connecting
 - **WHEN** the page connects
 - **THEN** the panel announces no publication status change to it and the page does not read the project list again
+
+### Requirement: Render and Tracking tooltips say what each setting does
+
+The Render, fps and Tracking, fps steppers SHALL each carry a tooltip. Render's SHALL say it is the lowest page frame rate Sync render may cut to, a floor and not a target. Tracking's SHALL say it is the tracking fps below which Sync render acts and that a value above 58 counts as reached at 58 fps. Neither SHALL read as part of one 60 fps budget.
+
+#### Scenario: Render tooltip
+- **WHEN** a person hovers Render, fps
+- **THEN** the tooltip says Sync render may cut the page frame rate down to it and no lower
+
+#### Scenario: Tracking tooltip
+- **WHEN** a person hovers Tracking, fps
+- **THEN** the tooltip says Sync render acts only while busy tracking runs below it, and that Render and Tracking do not add up to one 60 fps budget

@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-sync-never-worse/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-sync-never-worse/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "a4d94c5d285bb2969cd0e143c34294f7b34fdae8",
+  "specBaseSha": "98ab6e1cb56bf72ca048cda6aee65b16516b94ff",
   "acceptanceScenarios": [
     "Sync on with a proxy tracker tracks at least as fast as Sync off in the three tunings tested.",
     "A Tracking value above 58 fps is reached at 58 fps, so a steady 58.5 fps tracker triggers no cut.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "The Render and Tracking tooltips say Render is a floor and Tracking is where Sync acts."
   ],
   "archiveDigest": "76ce4aac4fd32db5f89852fa8654c371bb704a81960e181375b62b41845ad878",
-  "specDigest": "434d23ad177f2c7e774e0769f6a37c6406f423910b45d6a2c01e6e2291363b0b",
+  "specDigest": "f1c27ce39eb1f3abb959ee118d7f0b47644e63c011e70ed21fa3e877ab212dbd",
   "tasksDigest": "074b1bd1240a4415bca76fbe1ae1ab7715c1f19ff51e7ab0a0b8727c118ab050",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
