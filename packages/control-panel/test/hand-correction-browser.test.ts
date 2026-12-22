@@ -281,6 +281,29 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     const grip = await box('#hands-constraints-root [data-layer-grip]'), target = await box('#hands-correction-root [data-correction-layer]');
     const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }, to = { x: from.x, y: target.y + 4 };
     assert.equal(await evaluate(`document.elementFromPoint(${from.x}, ${from.y})?.closest('[data-layer-grip]') === document.querySelector('#hands-constraints-root [data-layer-grip]')`), true, 'the grip is on screen');
+    // Each card re-reads the stack every second. Hosted runs failed when such a read began before the reorder was saved and
+    // answered after it, so the test forces that order: the save waits until a read has its answer, and the read's answer
+    // reaches the page only on release.
+    await evaluate(`(() => {
+      const fetch = window.fetch.bind(window), answered = Promise.withResolvers(), released = Promise.withResolvers(), delivered = Promise.withResolvers();
+      const probe = window.reorderProbe = { release: released.resolve, delivered: delivered.promise, heldOrder: null };
+      let phase = 'idle', held = 0, handed = 0;
+      window.fetch = async (url, options) => {
+        if (new URL(url, location.href).pathname !== '/api/hands/correction') return fetch(url, options);
+        const method = options?.method ?? 'GET';
+        if (method === 'PUT' && phase === 'idle' && JSON.parse(options.body).order) { phase = 'reading'; await answered.promise; phase = 'writing'; return fetch(url, options); }
+        if (method !== 'GET' || phase !== 'reading') return fetch(url, options);
+        held++;
+        const answer = await fetch(url, options), text = await answer.text();
+        probe.heldOrder ??= JSON.parse(text).choice?.layers?.map(layer => layer.key.id) ?? null;
+        answered.resolve();
+        await released.promise;
+        const response = new Response(text, { status: answer.status, headers: { 'content-type': 'application/json' } }), json = response.json.bind(response);
+        // The page takes the answer in microtasks after json(): a task queued once json() settles runs after the page took it.
+        response.json = () => json().finally(() => setTimeout(() => { if (++handed === held) delivered.resolve(); }));
+        return response;
+      };
+    })()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', clickCount: 1 });
     for (let i = 1; i <= 8; i++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y + (to.y - from.y) * i / 8, button: 'left', buttons: 1 });
@@ -288,7 +311,10 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     for (let i = 0; i < 100 && (await saved())[0] !== 'constraints'; i++) await sleep(30);
     assert.deepEqual(await saved(), ['constraints', 'experimental-refiner'], 'the preset keeps the dragged order');
     for (let i = 0; i < 100 && (await rows())[1] !== 'Constraints'; i++) await sleep(30);
+    assert.deepEqual(await evaluate('reorderProbe.heldOrder'), ['experimental-refiner', 'constraints'], 'a read begun before the save answered with the old order');
+    await evaluate('reorderProbe.release()'); await evaluate('reorderProbe.delivered');
     assert.deepEqual((await rows()).slice(1, 3), ['Constraints', 'Smoothing'], 'the Display rows follow the new run order');
+    assert.deepEqual((await cards()).map(([title]) => title), ['Constraints', 'Smoothing'], 'the dragged card stays first');
     assert.equal(await axesEnabled(), false, 'with Smoothing last, Joint axes is not offered');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
     await navigate(url, `document.body?.dataset.handsView==='ready' && document.querySelector('#hands-constraints-root [data-correction-layer]')?.hidden===false && document.querySelector('#hands-correction-root [data-correction-layer]')?.hidden===false`);
