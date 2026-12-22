@@ -158,13 +158,25 @@
 .hands-layers .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
 .hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .hands-mesh-layer { container-type: inline-size; }
-/* Reserve space above the header only when the grip can reorder the card. */
-.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; padding-block-start: 34px; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; }
 .hands-mesh-layer-header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }
-.hands-mesh-layer-header strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A layer's name reads like a Debug widget's title. */
+.hands-mesh-layer-header strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 /* Offset the chevron's button padding so the icon lines up with the content edge. */
 .hands-mesh-layer-header > button.hands-layer-collapse { margin: -4px -8px -4px -6px; }
-.hands-mesh-layer-header > .hands-layer-grip { position: absolute; inset-block-start: 2px; inset-inline: 0; margin-inline: auto; cursor: grab; touch-action: none; }
+/* The grip sits on the header row at the card's center, as a Debug widget's handle does: 10px down centers its 28px button on
+   the first row, which the 24px switch sets, below the card's 12px padding. */
+.hands-mesh-layer-header > .hands-layer-grip { position: absolute; inset-block-start: 10px; inset-inline: 0; margin-inline: auto; cursor: grab; touch-action: none; }
+/* The name stops a gap short of the grip: half the card's content, less the chevron and gap before the name (26px), half the grip
+   (14px) and a gap (4px). Its auto margin keeps the controls at the right edge once the name is capped. */
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header strong { max-width: calc(50cqi - 44px); margin-inline-end: auto; }
+/* With the grip shown, the state badge and Install take the second row at any width, as they do in a narrow card below, so the
+   first row holds only the name, grip, color, switch and remove, and nothing on it reaches the centered grip. */
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header { flex-wrap: wrap; row-gap: 0; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > .hands-mesh-layer-switch { order: 1; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > [data-correction-layer-remove] { order: 2; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header::after { content: ""; order: 3; flex: 0 0 100%; height: 0; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > :is([data-correction-install], [data-correction-ready], [data-correction-delivery-retry]) { order: 4; margin-top: 8px; }
 .hands-layers[data-layer-dragging], .hands-layers[data-layer-dragging] * { cursor: grabbing !important; user-select: none; }
 .hands-mesh-layer[data-collapsed] .hands-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 /* While a skeleton card is dragged it fades, and an accent line marks where it lands. */
