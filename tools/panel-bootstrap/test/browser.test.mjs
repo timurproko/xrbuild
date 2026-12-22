@@ -28,7 +28,9 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
     browserRef=browser;
     const targetBefore=(await browser.send('Target.getTargetInfo')).targetInfo.targetId;
     await browser.navigate(message.url,'document.querySelector("dialog")?.open');
-    await until(()=>browser.evaluate('document.querySelector("#startup-title").textContent'),s=>s==='Installing app dependencies');
+    // Like Updating, every phase is titled Starting with its step count and the line below names the step (the owner's ask).
+    await until(()=>browser.evaluate('document.querySelector("#startup-title").textContent'),s=>s==='Starting (2/4)');
+    assert.equal(await browser.evaluate('document.querySelector("#startup-message").textContent'),'Install app dependencies…');
     assert.equal(visibleBeforeInstall,true);assert.equal(attempts,1);
     assert.equal(await browser.evaluate('document.querySelector("#startup-close").disabled'),true);
     // Running progress carries no footer hint: nothing claims setup continues after the tab closes.

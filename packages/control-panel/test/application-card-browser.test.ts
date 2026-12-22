@@ -187,7 +187,9 @@ test('Sync render with tracking steppers change a running desktop app and return
     const post = (tuning: object) => request('POST', '/api/run/frame-governor', { projectId: 'launcher', runEpoch: capture!.epoch, tuning });
     assert.equal((await post({ frameGovernorMinFps: 47, frameGovernorTargetHz: 45, frameGovernorStepFps: 15 })).status, 400, 'a value the stepper cannot hold');
     assert.equal((await post({ frameGovernorMinFps: 45, frameGovernorTargetHz: 45 })).status, 400, 'some values without the rest');
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      // At this width the old Tracking target, fps and Render target, fps labels took two lines each.
+      await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
       const lowest = `document.querySelector('#settings-frameGovernorMinFps')`, target = `document.querySelector('#settings-frameGovernorTargetHz')`;
       const step = `document.querySelector('#settings-frameGovernorStepFps')`;
       const shows = async (expected: [string, string, string], running = true) => {
@@ -212,6 +214,19 @@ test('Sync render with tracking steppers change a running desktop app and return
       await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
       await shows(['30', '45', '15']);
       await evaluate(`document.querySelector('#settings-tab-render').click()`);
+      // Asked for: the row reads Render, then Tracking, then Rate step, and each label fits on one line.
+      const labels = await evaluate(`document.fonts.ready.then(() => new Promise(resolve => {
+        const end = performance.now() + 5000;
+        function sample() {
+          if (!document.querySelector('.adaptive-fps-settings')?.getClientRects().length && performance.now() < end) { requestAnimationFrame(sample); return; }
+          resolve([...document.querySelectorAll('.adaptive-fps-settings .governor-steppers [id$="-label"]')].map(label => {
+            const text = document.createRange(); text.selectNodeContents(label);
+            return [label.textContent, new Set([...text.getClientRects()].map(line => Math.round(line.top))).size];
+          }));
+        }
+        sample();
+      }))`);
+      assert.deepEqual(labels, [['Render, fps', 1], ['Tracking, fps', 1], ['Rate step, fps', 1]]);
       await type(lowest, '45');
       await shows(['45', '45', '15']);
       await type(target, '55');

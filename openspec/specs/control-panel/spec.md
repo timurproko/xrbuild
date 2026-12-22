@@ -1864,11 +1864,11 @@ A progress dialog for a rebuild, update, build or prerequisite install SHALL sho
 
 ### Requirement: Build dialogs show progress in their title
 
-While a package build, source export, package setup, rebuild or prerequisite install runs, its progress dialog SHALL show the step its own output reports after the title: the package pipeline stage as a step of four, or the latest counted install step. Percentages and times SHALL stay in the log. With no step of a known total the title SHALL show no progress, and a finished job SHALL show none.
+While a package build, source export, package setup, rebuild or prerequisite install runs, its progress dialog SHALL show the step its own output reports after the title: the package pipeline stage as a step of four, or the latest counted install step. Percentages and times SHALL stay in the log. With no step of a known total the title SHALL show no progress, and a finished job SHALL show none. A running package build SHALL be titled Building, like Starting and Updating.
 
 #### Scenario: Package build reaches a pipeline stage
 - **WHEN** a running package build logs its verify stage
-- **THEN** the dialog title reads Building package (3/4)
+- **THEN** the dialog title reads Building (3/4)
 
 #### Scenario: Output reports a percentage
 - **WHEN** the latest progress line of a running rebuild ends with (35%)
@@ -2058,7 +2058,7 @@ A package job SHALL keep its pipeline stage apart from its output lines, so its 
 
 #### Scenario: The packager writes one line per archive entry
 - **WHEN** a running package build in its target stage has logged thousands of archive entry lines since it entered that stage
-- **THEN** the dialog title still reads Building package (4/4)
+- **THEN** the dialog title still reads Building (4/4)
 
 ### Requirement: Long package passes report running progress
 Each package pass over many files SHALL log one-line progress in the archive line's order: activity, count of total, whole percent, MB, MB/s, time left, item. It SHALL log its first item at once, then a line each time the whole percent of its bytes (of its files when the bytes are unknown) goes up, and close with its files, MB and duration. Logging SHALL NOT change what a build reads, copies, hashes or verifies.
@@ -2087,7 +2087,7 @@ While a package build runs, its dialog subtitle SHALL name the activity its late
 
 #### Scenario: The packager writes the archive
 - **WHEN** the latest line of a running package build in its target stage is the archive entry `[17938/22186]  22.2%  839 MB  6 MB/s  ~490 s left  files/…`
-- **THEN** the subtitle reads Writing the archive: 17,938 of 22,186 and the title Building package (4/4)
+- **THEN** the subtitle reads Writing the archive: 17,938 of 22,186 and the title Building (4/4)
 
 ### Requirement: Long jobs keep their diagnostic lines
 A job SHALL keep at most its line limit, dropping its oldest ordinary lines first. Its plan, prerequisite decisions, warnings, pipeline and measurement lines, closure totals, closing pass lines, check timings and final error SHALL stay before ordinary output is trimmed, up to a quarter of the limit, the oldest of them going first beyond that. Open pages SHALL apply the same rule to the lines they receive.
@@ -4235,7 +4235,7 @@ The app's lower Runtime card SHALL be drawn from a registry of sections, each wi
 #### Scenario: A switch placed in Render
 
 - **WHEN** the active platform is Desktop
-- **THEN** Render shows Sync render with tracking in its Adaptive FPS section after its dropdowns, beside Tracking target, Render target and Rate step, and General does not show them
+- **THEN** Render shows Sync render with tracking in its Adaptive FPS section after its dropdowns, beside Render, fps; Tracking, fps; and Rate step, fps, and General does not show them
 
 ### Requirement: Settings keep focus through a redraw
 
@@ -4602,7 +4602,7 @@ The panel SHALL let a person switch Sync render with tracking and change its ste
 - **THEN** the switch shows the saved value again and a new run uses that value
 
 #### Scenario: Steppers during a run
-- **WHEN** a person sets Render target to 45 fps during a desktop run whose host reports all three stepper values
+- **WHEN** a person sets Render, fps to 45 during a desktop run whose host reports all three stepper values
 - **THEN** the same running host confirms 45 fps with the current tracking target and rate step without a relaunch or settings save
 
 #### Scenario: A host without stepper values
@@ -4671,10 +4671,10 @@ The Apps page shell SHALL use React components for its sidebar, header docks, me
 
 ### Requirement: Render has an Adaptive FPS section
 
-For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers in one row for Tracking target, fps (20 to 60, default 45), Render target, fps (20 to 60, default 30) and Rate step, fps (5 to 15, default 15), each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
+For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers in one row for Render, fps (20 to 60, default 30), Tracking, fps (20 to 60, default 45) and Rate step, fps (5 to 15, default 15), in that order, each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
 
 #### Scenario: Saved for the next run
-- **WHEN** a person sets Render target to 45 fps for an idle desktop app and runs it
+- **WHEN** a person sets Render, fps to 45 for an idle desktop app and runs it
 - **THEN** it is saved as `general.frameGovernorMinFps` beside `general.frameGovernorTargetHz` and `general.frameGovernorStepFps`, and the run's host config carries `frameGovernorMinFps: 45` in its `plugins.desktop` block
 
 #### Scenario: Switch off
@@ -4688,6 +4688,10 @@ For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns
 #### Scenario: Packaged app
 - **WHEN** a desktop app with saved stepper values is built with another display
 - **THEN** the packaged host config keeps all three values at its top level
+
+#### Scenario: Labels on one line
+- **WHEN** Render shows the Adaptive FPS row in a 1000 px wide window
+- **THEN** each stepper label, Render, fps; Tracking, fps; and Rate step, fps, fits on one line
 
 ### Requirement: Apps choose Upscale down to 25% in Render
 
