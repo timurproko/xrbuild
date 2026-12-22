@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { panelStore } from './panel-store.ts';
 import { useStore } from './store.ts';
+import { iconSvg } from '../design-system.js';
 
 type Rate = { value: string; tone: string; tooltip: string };
 export type HeaderRatesModel = { page: Rate; hands: Rate | null };
@@ -13,8 +14,8 @@ function HeaderRates() {
   if (!model) return null;
   const { page, hands } = model;
   return <>
-    <span className={`stat ${page.tone}`} data-stat="page" data-tooltip={page.tooltip}><b>{page.value}</b><small>fps</small></span>
-    {hands ? <span className={`stat ${hands.tone}`} data-stat="hands" data-tooltip={hands.tooltip}><b>{hands.value}</b><small>Hz</small></span> : null}
+    <span className={`stat ${page.tone}`} data-stat="page" data-tooltip={page.tooltip}><span className="stat-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('screen') }} /><b>{page.value}</b><small>fps</small></span>
+    {hands ? <span className={`stat ${hands.tone}`} data-stat="hands" data-tooltip={hands.tooltip}><span className="stat-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('hand') }} /><b>{hands.value}</b><small>fps</small></span> : null}
   </>;
 }
 

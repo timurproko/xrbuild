@@ -34,6 +34,17 @@ test('shared prerequisite fixtures include real browser checks even for draft he
   for (const file of ['browser-launch.test.ts', 'user-prerequisite.test.ts', 'setup-adapters.test.ts', 'setup-help.test.ts', 'setup-file-row-browser.test.ts', 'design-gallery-browser.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
 });
 
+// Native-only PRs skip Node tests; without this step a stale producer pin passes PR CI and fails main after merge.
+test('the public build job checks the reviewed prerequisite producer pin in an ungated step', () => {
+  const build = job('public-build');
+  const step = build.match(/- name: Reviewed prerequisite producer pin\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.ok(step, 'the pin check is its own step of the public build job');
+  assert.match(step, /^        run: node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/prerequisite-producer\.test\.ts$/m);
+  assert.doesNotMatch(step, /^        (?:if|continue-on-error):/m, 'a stale pin fails the job on every head');
+  assert.match(step, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/prerequisite-producer$/m);
+  assert.ok(build.indexOf('- run: pnpm install --frozen-lockfile --ignore-scripts') < build.indexOf('- name: Reviewed prerequisite producer pin'), 'dependencies are installed first');
+});
+
 test('sidebar, live Hands status and Update restart regressions run in the browser-enabled public build step', () => {
   const step = job('public-build').match(/- name: Shared prerequisite foundation fixtures\n([\s\S]*?)(?=      - name:)/)?.[1];
   assert.ok(step);

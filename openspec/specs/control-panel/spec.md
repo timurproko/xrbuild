@@ -950,11 +950,11 @@ Rebuild and Update in the status bar, the manual Restart action in More and ever
 
 ### Requirement: Rate widgets stay in the header
 
-On Apps and Hands, the header's frame-rate and hand-tracking widgets SHALL stay visible beside the run control when nothing runs, reading a dash instead of disappearing, so the header keeps one layout.
+On Apps and Hands, the header's frame-rate and hand-tracking widgets SHALL stay visible beside the run control when nothing runs, reading a dash instead of disappearing, so the header keeps one layout. Both SHALL read in fps, the render widget with a screen icon and the tracking widget with the hand icon, in the unit's muted grey.
 
 #### Scenario: Nothing running
 - **WHEN** no app or Hands session runs
-- **THEN** the header still shows the fps and Hz widgets with a dash
+- **THEN** the header still shows the render and tracking fps widgets, each with its icon, and a dash
 
 ### Requirement: App item run dot and Preset label
 
@@ -1265,7 +1265,7 @@ An application component or embedded operation lock whose recorded process is no
 
 ### Requirement: Run rates show once the run has started
 
-The header fps and Hz meters SHALL read – while no app runs and SHALL stay – when a run starts until the app has drawn frames steadily for one second, never showing the previous run's or warm-up values. Hz SHALL also wait for hand tracking to run; failed hand states SHALL still show at once.
+The header render and tracking fps meters SHALL read – while no app runs and SHALL stay – when a run starts until the app has drawn frames steadily for one second, never showing the previous run's or warm-up values. Tracking fps SHALL also wait for hand tracking to run; failed hand states SHALL still show at once.
 
 #### Scenario: Starting an app
 - **WHEN** an app starts after a previous run and first reports warm-up rates
@@ -1964,11 +1964,11 @@ On Windows, development startup and in-place Restart SHALL spawn serving childre
 
 ### Requirement: Shared idle header-rate widgets
 
-Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle fps and Hz values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
+Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle render and tracking fps values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
 
 #### Scenario: Idle Apps and Hands
 - **WHEN** both pages are idle under the same viewport and theme
-- **THEN** their corresponding fps and Hz chips have exactly equal computed styling and sizes, identical value markup and U+2013 placeholders
+- **THEN** their corresponding render and tracking chips, both in fps with their icons, have exactly equal computed styling and sizes, identical value markup and U+2013 placeholders
 
 #### Scenario: Live rates update
 - **WHEN** current rates change without changing the displayed rate set
@@ -4768,3 +4768,38 @@ The shared status bar, console drawer and rebuild dialog SHALL be drawn with Rea
 #### Scenario: Contributed tab
 - **WHEN** a panel extension registers a console tab
 - **THEN** its tab, body, toolbar and strip slots exist and are removed when it disposes
+
+### Requirement: Modal dialogs stay in front of toasts
+
+A modal dialog and its scrim SHALL always be drawn in front of toasts, whether a toast appeared before the dialog opened or while it was open, so no toast covers a dialog's text or buttons. When the last modal dialog closes, toasts SHALL return in front of the overlay scrollbars and their actions SHALL work.
+
+#### Scenario: Toast while a dialog is open
+
+- **WHEN** a Rebuild needed toast appears while Update needs attention is open
+- **THEN** the dialog and its scrim are drawn over the toast, and the toast does not cover Retry
+
+#### Scenario: Dialog opening over a toast
+
+- **WHEN** a modal dialog opens while a toast is showing
+- **THEN** the dialog and its scrim are drawn over the toast
+
+#### Scenario: Dialog closes
+
+- **WHEN** the last modal dialog closes while a toast is showing
+- **THEN** the toast is drawn in front again and its action works
+
+### Requirement: The Rebuild needed toast follows the status bar's Rebuild
+
+The Rebuild needed toast of a Publish or Build locked until a rebuild SHALL appear only once the status bar shows Rebuild, never before it. When the bar starts showing Rebuild while the selected app is locked, the toast SHALL appear then.
+
+#### Scenario: Saving a plugin setting that needs a rebuild
+
+- **GIVEN** the selected app shows Build on the Plugins page and the person saves a plugin setting after which the host needs a rebuild
+- **WHEN** the page learns a rebuild is needed before the status bar shows Rebuild
+- **THEN** no Rebuild needed toast appears until the status bar shows Rebuild, and the toast appears once it does
+
+#### Scenario: Rebuild hidden by a higher priority
+
+- **GIVEN** Build is locked until a rebuild while the status bar shows Restart instead of Rebuild
+- **WHEN** Restart is no longer needed and the bar shows Rebuild
+- **THEN** the Rebuild needed toast appears after the bar shows Rebuild

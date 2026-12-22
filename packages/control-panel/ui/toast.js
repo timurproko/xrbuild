@@ -15,13 +15,16 @@ function host(doc, root) {
     layer = doc.createElement('div'); layer.className = 'xrb-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
     if (typeof layer.showPopover === 'function') layer.setAttribute('popover', 'manual');
     (root === doc ? doc.body : root).append(layer);
-    // Stay visible over a fullscreen viewer, dialogs and the overlay scrollbars: a manual popover lives in the top
-    // layer, where the one shown last is in front, so the toasts move to the front again whenever another layer opens.
-    const show = () => { try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
+    // Stay visible over a fullscreen viewer and the overlay scrollbars: a manual popover lives in the top layer, where
+    // the one shown last is in front, so the toasts move to the front again whenever another layer opens.
+    // A modal dialog always stays in front of them: while one is open the toasts are not raised, so they wait under it
+    // and its scrim, and they come forward when the last one closes. A dialog's close event does not bubble, so the
+    // document hears it in the capture phase.
+    const show = () => { if (doc.querySelector('dialog:modal')) return; try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
     layer.xrbRaise = show;
     show(); doc.addEventListener('fullscreenchange', show);
-    doc.addEventListener('xrb-dialog-open', show);
     doc.addEventListener('xrb-layer-open', show);
+    doc.addEventListener('close', show, true);
   }
   return layer;
 }

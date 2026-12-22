@@ -638,6 +638,8 @@ button.xrb-search-close { margin-left: auto; }
 .stats-dock .stat { display: inline-flex; align-items: baseline; gap: 3px; height: var(--xrb-header-control-h); box-sizing: border-box; padding: 0 12px; line-height: var(--xrb-header-control-h); border-radius: 8px; background: var(--surface-2); font-weight: 600; font-size: .95rem; font-variant-numeric: tabular-nums; }
 .stats-dock .stat small { font-size: .72rem; font-weight: 500; color: var(--muted); }
 .stats-dock .stat b { font: inherit; }
+.stats-dock .stat .stat-icon { align-self: center; display: inline-flex; color: var(--muted); }
+.stats-dock .stat .stat-icon svg { width: 14px; height: 14px; }
 .stats-dock .stat.good { background: var(--ok-soft); color: var(--ok); }
 .stats-dock .stat.warn { background: var(--warn-soft); color: var(--warn); }
 .stats-dock .stat.bad { background: var(--err-soft); color: var(--err); }

@@ -762,12 +762,12 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
     await evaluate(`__emitWidget('core.machine',{cpu:93,gpu:25,memoryUsed:17179869184,memoryTotal:68719476736,videoMemoryUsed:1073741824,videoMemoryTotal:25769803776});for(let i=0;i<3;i++)__emitWidget('core.renderer',{calls:6+i,triangles:4644+i*12,geometries:2,textures:1,programs:2,eyeWidth:256,eyeHeight:256})`);
     let timingLeft: number | null = null;
     for (const fps of [60, 59.9, 120, 9.9]) {
-      await evaluate(`__emitWidget('core.frame',{fps:${fps},frameMs:1000/${fps},avgFps:${fps},low1:${fps},low01:${fps},renderMs:.1,latencyMs:null})`);
+      await evaluate(`__emitWidget('core.frame',{fps:${fps},frameMs:1000/${fps},avgFps:${fps},low1:${fps},low01:${fps},renderMs:.1,latencyMs:null});__emitWidget('core.session',{handState:'running',handsHz:${fps}/3})`);
       const headline = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-headline-stat'));return groups.map(g=>{const label=g.children[0],value=g.children[1],r=value.getBoundingClientRect();return {label:label.textContent,value:value.textContent,left:r.left,top:r.top,font:getComputedStyle(value).fontSize,labelAbove:label.getBoundingClientRect().bottom<=r.top}})})()`);
-      assert.deepEqual(headline.map((g: any) => g.label), ['fps', 'ms per frame']);
-      assert.deepEqual(headline.map((g: any) => g.value), [fps.toFixed(1), (1000/fps).toFixed(1)]);
+      assert.deepEqual(headline.map((g: any) => g.label), ['Render, fps', 'Tracking, fps']);
+      assert.deepEqual(headline.map((g: any) => g.value), [fps.toFixed(1), (fps/3).toFixed(1)]);
       assert.ok(headline.every((g: any) => g.labelAbove)); assert.equal(headline[0].font, headline[1].font); assert.equal(headline[0].top, headline[1].top);
-      if (timingLeft !== null) assert.equal(headline[1].left, timingLeft, 'changing digits never shifts frame time');
+      if (timingLeft !== null) assert.equal(headline[1].left, timingLeft, 'changing digits never shifts the tracking value');
       timingLeft = headline[1].left;
     }
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#widget-layout-fixture'),frame=r.querySelector('.app-debug-frame-chart').getBoundingClientRect(),machine=r.querySelector('.app-debug-machine-chart').getBoundingClientRect(),facts=r.querySelector('.app-debug-facts').getBoundingClientRect();const padding=parseFloat(getComputedStyle(r.querySelector('[data-topic="core.frame"]')).paddingBottom);return Math.abs(frame.bottom-machine.bottom)<1&&frame.height===machine.height&&Math.abs((frame.top-facts.bottom)-padding)<1})()`), 'Frame and Machine graphs align at the bottom with a clear gap above');

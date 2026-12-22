@@ -126,6 +126,7 @@ for (const late of [false, true]) test(`the real Apps Hands dialog adds Smoothin
 
 // Intent: two quick picks from a saved preset keep both layers (the captain asked for quick picks not to lose the first).
 // Review of the layer stack: a preset chosen while the reads that follow an earlier save are still out must be the last thing the dialog adopts.
+// Bug fix: a pick made after the click on a preset, while the choice still waited for the presets list read, was saved into the app's own values.
 for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Apps Hands dialog ${mode === 'retry' ? 'and pressing Retry on a failed save before the chosen preset shows queues no write' : mode === 'held' ? 'and picking a layer before the chosen preset shows takes no edit' : 'while the reads after an earlier save are out leaves the chosen preset on screen'}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const { app, workspace } = await start(t, 'layers-apps-choice', async w => {
     const dir = path.join(w, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
@@ -152,6 +153,9 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
     await slowSaves(evaluate);
     // The reads of the app's Custom values are the slow ones, so a choice made meanwhile reads faster and would be overtaken by them.
     await evaluate(`window.readDelay = url => url.includes('/presets') ? 200 : url.includes(${JSON.stringify(encodeURIComponent(showcase.selected))}) ? ${held ? 3500 : 200} : ${held ? 200 : 4500}`);
+    // A choice first waits for the presets list read still out at its click, which on a loaded runner can take a second. Here that read
+    // answers only once released below, so the pick or Retry is made in that wait as well as during the chosen preset's held reads.
+    if (held) await evaluate(`(() => { const inner = window.fetch; window.listHeld = new Promise(r => { window.releaseList = r; }); window.fetch = async (url, init) => { if (String(url).startsWith('/api/hands/presets') && (init?.method ?? 'GET') === 'GET') await window.listHeld; return inner(url, init); }; })()`);
     if (mode === 'retry') {
       // The first save fails, which raises the Retry alert; reads are slow from here on, as after an answered save.
       await evaluate(`(() => { const inner = window.fetch; window.wroteOnce = true; window.failedOnce = false; window.fetch = (url, init) => String(url).startsWith('/api/hands') && init?.method && init.method !== 'GET' && !window.failedOnce ? (window.failedOnce = true, Promise.reject(new Error('offline'))) : inner(url, init); })()`);
@@ -167,15 +171,20 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
     await evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-presets-button]').click()`);
     await waitFor('Showcase offered', () => evaluate(`!!document.querySelector(${JSON.stringify(showcaseRow)})`));
     await evaluate(`document.querySelector(${JSON.stringify(showcaseRow)}).click()`);
-    // While the chosen preset's reads are held the old layer controls are still on screen: a pick now must take no edit.
-    if (mode === 'held') { await sleep(600); await pick(evaluate, 'Skeleton: Constraints'); }
-    if (mode === 'retry') {
-      await sleep(600);
-      const before = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);
+    // Until the chosen preset shows, the old layer controls are still on screen: a pick now must take no edit, a Retry must send nothing.
+    const meanwhile = async () => {
+      if (mode === 'held') return pick(evaluate, 'Skeleton: Constraints');
       await evaluate(`[...document.querySelectorAll('.xrb-toast-actions button')].find(b => b.textContent === 'Retry').click()`);
       // A dismissed alert stays mounted for its leave animation, so the mark, not the button, shows the dismissal.
       assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-correction"] .xrb-toast-actions button') && !document.querySelector('[data-toast-id="hands-correction"]').hasAttribute('data-leaving')`), true, 'the Smoothing Retry alert stays up while the preset is being chosen');
-      writesBeforeDrain = before;
+    };
+    if (held) {
+      if (mode === 'retry') writesBeforeDrain = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);
+      // Once while the choice waits for the list read, once after the dialog names the chosen preset while its reads are held.
+      await meanwhile();
+      await evaluate(`window.releaseList()`);
+      await waitFor('the switch begun', () => evaluate(`document.querySelector('.hands-adjust-dialog[open] [data-hands-adjust-preset]').textContent.trim() === 'Showcase'`));
+      await meanwhile();
     }
     await sleep(7000);
     // The held reads have drained, so a write that Retry had queued behind the choice would have been sent by now.

@@ -209,12 +209,15 @@ import { digest, plainPath } from './package-content.ts';
 // .xrb-presets-custom selector. Setup has no Runtime card.
 // job-log.js splits its copy button's click handler into an exported helper (jobLogCopyHandler) that the bundled setup view
 // shares with the console; no text, import or URL is added, the same 63 markers, shifted.
+// The header rate badges gain an icon: design-system.js adds a screen icon to the shared icon table that the bundled setup
+// view carries, and design-system.css adds the .stat-icon rules under .stats-dock. The setup view draws no header rates. No
+// visible text, import or URL is added and no marker (still 63 in setup.mjs, 1145 in design-system.css, same identities).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['1c3df4e9a4a16c320270685f41845e569946819a338ae8a845197ceb033792eb', 63, '5b992c3c13f82468592bd89d7d4204071925e9a5cf6533b3cdfcf1fe77cd8df0'],
+  'setup.mjs': ['13e2a0cf2b2c1e70fdc5b03f52dbe03f8d907da0d5b88ea4e104381cf891653f', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
-  'design-system.css': ['7f847c6a508d6f4480304ffec40bb83b6486de48bc95374833be1ab29a785e0d', 1145, '639b14f6992ea0e7ccb77a4bcd4eb02ba2309e3c6466fcc59e559cd82f6c4610'],
+  'design-system.css': ['c7c4a691dbe49d4c17d6a2e68dc52e298c0c3962cc6658810d318c51f2136e5c', 1145, '6049b9511fa076a42cf8faac27a4832dac00d76c8de716660726b8025773eab6'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
