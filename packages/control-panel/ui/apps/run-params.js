@@ -1,7 +1,7 @@
 // Apps page script: run-params.
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceNames, runSettingsFeatures, runView } from '../run-page-model.js';
-import { runEntryFor } from '../run-model.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../run-page-model.js';
 import { platformChoiceOf, selectPlatform, switchRunSettings } from '../platform-choice.js';
+import { runEntryFor } from '../run-model.js';
 import { toast } from '../toast.js';
 import { runFieldValues } from '../run-settings-state.js';
 import { runPlatformOn } from '../portable-run-adapter.js';
@@ -9,20 +9,40 @@ import { mountRunPresets } from '../run-presets.js';
 import { matchingQuality, renderIntent, renderValues } from '../render-settings.js';
 import { fieldFocusSelector, refreshDropdown } from '../design-system.js';
 import { appSettingTabs } from '../app-setting-sections.js';
-import { controllerSettingsHtml, mountControllerSettings } from '../controller-mapping.js';
+import { fillControllerSettings, mountControllerSettings } from '../controller-mapping.js';
 import { platformCapabilities } from '../platform-declarations.js';
 import { hideSettingsCard, showSettingsCard } from '../react/settings-card.tsx';
 import { followStartedJobInPlace, reserveJobProgress } from '../rebuild-dialog.js';
 import { isRestartingResponse } from '../navigation.js';
 import { isPanelNetworkError } from '../panel-availability.js';
+import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selectControllerSchema, selected, watchStatusFields } from './detail.js';
 import { loadMonitors, loadProjects, loadRun, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
 import { $, state } from './core.js';
-import { currentHandPresetBadge, devPreference, devPreferenceKeys, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selectControllerSchema, selected, watchStatusFields } from './detail.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettings, runSettingsRecovery, settingsWriter } from './api.js';
 import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, renderDetailAfterPress, settingsRefreshPending } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { renderJobsSoon } from './debug.js';
 
+
+/** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */
+const devPreferenceKeys = (p) => runPreferenceKeys('dev', { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
+
+/** The Dev server choice saved in this browser (an older key is read once and kept under the app's), or undefined. */
+function devPreference(p) {
+  const keys = devPreferenceKeys(p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
+  if (resolved.copy) localStorage.setItem(resolved.copy.key, resolved.copy.value);
+  return resolved.value;
+}
+
+/** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
+const runPreference = (name, p) => {
+  const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
+  return param ? view.snapshot.stored[param.id] === true : false;
+};
+
+export const devMode = (p) => runPreference('dev', p);
+
+export const flatMode = (p) => runPreference('flat', p);
 
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
@@ -66,7 +86,7 @@ function pickedMonitor(p) {
 }
 
 /** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
-export function projectRunView(p, m = p?.manifest) {
+function projectRunView(p, m = p?.manifest) {
   if (!p || !m) return null;
   const registry = panelRunRegistry(), facts = runFacts(p, m);
   const entry = runEntryFor(registry, m);
@@ -939,7 +959,7 @@ settingsActions = {
   // The controller map stays imperative (controller-mapping.js): the island is filled and wired here, and undone on removal.
   mountControllers(island) {
     const { p, rp, hands } = settingsView;
-    island.innerHTML = `<div class="settings-subgroup-heading"><h3 class="xrb-section-label" id="controller-settings-title">Controllers</h3><span class="controller-presets" data-controller-presets></span></div>${controllerSettingsHtml(rp, { running: projectRunning(p), hands })}`;
+    fillControllerSettings(island, rp, { running: projectRunning(p), hands });
     void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(rp, id) });
     return () => { void mountControllerSettings(null, null, { api, report }); };
   },

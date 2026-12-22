@@ -45,7 +45,7 @@ test('correction omission is separate from CPU policy and the pill has no packag
   const support = handPackageSupport(choice(), plugins);
   assert.match(portableCorrectionWarning({ version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} })!, /Correction core\/refiner is not carried/);
   assert.equal(handBuildReason({ usesHands: true, support }), null);
-  const source = appSource();
+  const source = await appSource();
   const readiness = source.slice(source.indexOf('function handPresetReadiness('), source.indexOf('const handPresetStatus'));
   assert.doesNotMatch(readiness, /packageSupport|Not supported|handBuildReason/);
   assert.match(source, /handPresetStatus\.get\(id\) !== request/);

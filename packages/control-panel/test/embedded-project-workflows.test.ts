@@ -677,7 +677,7 @@ test('normal scripted builds keep editable inputs, frozen installation and pinne
 });
 
 test('Apps UI has no routine source-update explanation or acknowledgement control', async () => {
-  const app = appSource();
+  const app = await appSource();
   assert.doesNotMatch(app, /sourceUpdate|keep-working-sources|Keep my working sources|Installed sources changed/);
 });
 

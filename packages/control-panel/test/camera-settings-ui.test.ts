@@ -41,7 +41,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(app, /runParameterHtml\(p, \{ dialog: true \}\)/, 'no Run adjust dialog: Settings holds these fields');
   assert.match(app, /const surfaceKey = \(\) => 'panel\.surface'/);
   // Opening a tab goes through the platform flow, before any per-surface form handling, and saves no platform.
-  const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('/** Dev server is how this browser'));
+  const selectSurface = app.slice(app.indexOf('async function selectProjectSurface(p, surface) {'), app.indexOf('\n}\n', app.indexOf('async function selectProjectSurface(p, surface) {')));
   assert.match(app, /const choosePlatform = \(p, surface, choice\) => platformFlow\.press\(p, surface, choice\);/);
   assert.doesNotMatch(selectSurface, /choosePlatform\(|runSettings\./, 'opening Publish from a Headset app replaces no saved platform');
   assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);

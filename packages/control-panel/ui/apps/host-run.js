@@ -3,7 +3,7 @@ import { rebuildNeeded, rebuildReason, restartReason } from '../status-bar.js';
 import { runStatusTone, lifecycleStatusLabel } from '../design-system.js';
 import { setRunControlTarget } from '../run-control-target.js';
 import { setHeaderRunStatus as setRunStatus } from '../run-status.js';
-import { $, esc, state } from './core.js';
+import { $, state } from './core.js';
 import { servicesPending } from './loading.js';
 import { action, activity, api, statusBar } from './api.js';
 import { renderProjects } from './projects-list.js';
@@ -29,11 +29,6 @@ export function renderHost() {
 /** Panel server code changed after this process started: the chip and the Restart dot say a restart loads it. */
 export function renderPanelFreshness() {
   statusBar.set('restart', { needed: !!state.panel?.outdated, reason: restartReason(state.panel) });
-}
-
-
-function tile(k, v, cls = '') {
-  return `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
 }
 
 
@@ -63,8 +58,13 @@ export function renderRun() {
   const pageError = running && !s?.pageFps && activity.runLines().findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
   const warn = $('#run-warning');
   warn.hidden = !r?.warning;
-  warn.innerHTML = r?.warning ? esc(r.warning) + (r.foreign ?? []).map((f) => ` <button class="small" data-foreign="${f.pid}">Stop pid ${f.pid}</button>`).join('') : '';
-  warn.querySelectorAll('[data-foreign]').forEach((b) => b.addEventListener('click', action(() => api('POST', '/api/run/stop-foreign', { pid: Number(b.dataset.foreign) }))));
+  const stopButtons = (r?.foreign ?? []).map((f) => {
+    const button = Object.assign(document.createElement('button'), { className: 'small', textContent: `Stop pid ${f.pid}` });
+    button.dataset.foreign = String(f.pid);
+    button.addEventListener('click', action(() => api('POST', '/api/run/stop-foreign', { pid: f.pid })));
+    return [' ', button];
+  }).flat();
+  warn.replaceChildren(...(r?.warning ? [r.warning, ...stopButtons] : []));
   const note = $('#run-note');
   note.hidden = !pageError;
   note.textContent = pageError ? 'App error — see Logs.' : '';

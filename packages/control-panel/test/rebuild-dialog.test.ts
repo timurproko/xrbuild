@@ -104,7 +104,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
-  assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress,reserveJobProgress\} from '\.\/rebuild-dialog\.js'/);
+  for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
   assert.match(component,/data-xrb-rebuild-retry hidden>Retry/);
   assert.match(component,/data-xrb-rebuild-restart hidden>Restart/);
   assert.doesNotMatch(component,/The job could not start\./);

@@ -3,8 +3,8 @@ import { platformChoiceOf } from '../platform-choice.js';
 import { shared } from './core.js';
 import { $, state } from './core.js';
 import { renderStatsDock } from './debug.js';
-import { choicesForSurface, devMode, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
-import { runBlocker, stopManagedRun } from './run-params.js';
+import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
+import { devMode, runBlocker, stopManagedRun } from './run-params.js';
 import { api, updateRunDock } from './api.js';
 import { renderRun } from './host-run.js';
 

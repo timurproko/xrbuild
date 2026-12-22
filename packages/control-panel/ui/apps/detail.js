@@ -27,14 +27,13 @@ import { RUN_SLOTS, applicableValues, deliveryChoice, projectPortableValues, run
 import { runPlatformChoice, surfacePlatformChoice } from '../platform-state.js';
 import { emptySaveState, enqueueEdits, overlayManifest } from '../settings-save-state.js';
 import { createPlatformAdapters } from '../platform-adapters.js';
-import { runPreferenceKeys, runPreferenceRead } from '../run-page-model.js';
 import { shared } from './core.js';
 import { allProjects, componentsPending, loadProjects, pluginsView } from './loading.js';
 import { $, esc, projectUrl, state } from './core.js';
 import { action, api, ask, busyFields, fieldBusy, report, runSettings, settingsWriter, withRunReceipt } from './api.js';
 import { platformChoiceManifest, rebasePlatformChoice, refreshWorkflow, renderDetail, renderDetailAfterPress, saveSettings, showFieldErrors, workflowCtx } from './workflow.js';
-import { previewTokenKey, projectRunView, refreshSettings, renderSettingsRollback, restoreNumberSlider, saveRunChoice, startManagedRun, vscodeLink } from './run-params.js';
-import { managerIcon } from './plugin-manager.js';
+import { devMode, flatMode, previewTokenKey, refreshSettings, renderSettingsRollback, restoreNumberSlider, saveRunChoice, startManagedRun, vscodeLink } from './run-params.js';
+import { drawHandsAdjustFrame } from '../react/hands-adjust-dialog.tsx';
 import { closeMenu, placeMenu, publishedVersions } from './menus.js';
 import { progressKind, renderProgressDialog, showProgressDialog } from './header.js';
 import { itemTitle, renderJobsSoon } from './debug.js';
@@ -367,7 +366,7 @@ async function openHandsAdjust(presetId, presetName) {
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted" data-hands-adjust-preset>${esc(presetId === 'default' ? 'Custom' : presetName)}</p></div><span class="xrb-dialog-presets hands-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
+  drawHandsAdjustFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' }, presetLabel: presetId === 'default' ? 'Custom' : presetName });
   document.body.append(dialog);
   installIcons(dialog);
   // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
@@ -438,7 +437,7 @@ async function openHandsAdjust(presetId, presetName) {
   const panel = document.createElement('section');
   Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
   panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
-  panel.innerHTML = '<div class="hands-adjust-mesh xrb-stack"></div>';
+  panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh xrb-stack' }));
   root.append(panel);
   // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
   applyTabOrder(tabs);
@@ -545,7 +544,10 @@ async function openHandsAdjust(presetId, presetName) {
   const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
   if (appearancePanel) {
     const field = document.createElement('div'); field.className = 'xrb-field-label';
-    field.innerHTML = '<div class="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display></div>';  // the tab is named Display
+    // The tab is named Display.
+    const toggles = Object.assign(document.createElement('div'), { className: 'hands-display-toggles' });
+    toggles.setAttribute('role', 'group'); toggles.setAttribute('aria-label', 'Display'); toggles.dataset.handsAdjustDisplay = '';
+    field.append(toggles);
     appearancePanel.prepend(field);
     const row = field.querySelector('[data-hands-adjust-display]');
     let hands = null, layer = null;
@@ -1493,7 +1495,7 @@ export function packageModel(p) {
 }
 
 
-const preferenceId = (p) => p?.preferenceKey ?? p?.id;
+export const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 
 export const surfaceKey = () => 'panel.surface';
 
@@ -1670,26 +1672,6 @@ export async function selectProjectSurface(p, surface) {
     if (publisher?.value) await saveSettings(p, new FormData(publisher.form), 'publication.publisher');
   }
 }
-
-/** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */
-export const devPreferenceKeys = (p) => runPreferenceKeys('dev', { preferenceId: preferenceId(p), projectId: p.id, platformChoice: platformChoiceOf(p.manifest) });
-
-/** The Dev server choice saved in this browser (an older key is read once and kept under the app's), or undefined. */
-export function devPreference(p) {
-  const keys = devPreferenceKeys(p), resolved = runPreferenceRead(keys, keys.map(key => localStorage.getItem(key)));
-  if (resolved.copy) localStorage.setItem(resolved.copy.key, resolved.copy.value);
-  return resolved.value;
-}
-
-/** A Run preference as the app's Run declaration reads it: the saved choice, else its declared default. */
-const runPreference = (name, p) => {
-  const view = projectRunView(p), param = view?.entry.declaration.parameters.find((candidate) => candidate.binding?.preference === name);
-  return param ? view.snapshot.stored[param.id] === true : false;
-};
-
-export const devMode = (p) => runPreference('dev', p);
-
-const flatMode = (p) => runPreference('flat', p);
 
 export let liveEdits;
 export let runOverrideSeq;

@@ -141,5 +141,5 @@ test('job dialogs offer Retry only after a failure or cancel, never after a succ
   // Build, Export, Publish and prepare use the package job dialog: its Retry shows only for a failure.
   const app = await appSource();
   assert.match(app, /\$\('#job-progress-retry'\)\.hidden = running \|\| !failed \|\| /, 'the package job dialog: Retry only when the job failed');
-  assert.match(app, /const failed = !!progressError \|\| job\?\.state === 'failed';/);
+  assert.match(app, /const failed = !!shared\.progressError \|\| job\?\.state === 'failed';/);
 });

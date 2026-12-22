@@ -7,7 +7,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { appSource } from './app-source.ts';
 
-const app = appSource();
+const app = await appSource();
 test('silent folder opening propagates errors while the default plugin-folder feedback remains unchanged', async () => {
   const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** This app\'s package build is queued'));
   const calls: unknown[][] = [];

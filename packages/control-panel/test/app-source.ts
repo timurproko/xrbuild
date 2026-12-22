@@ -10,3 +10,7 @@ const join = (texts: string[]) => texts.join('\n').replace(/^export let [^\n]*;\
 
 export const appSourceSync = () => join(urls.map(url => readFileSync(url, 'utf8')));
 export const appSource = async () => join(await Promise.all(urls.map(url => readFile(url, 'utf8'))));
+
+const withoutImports = (text: string) => text.replace(/^import\b[^;]*?from\s+['"][^'"]+['"];[ \t]*\r?\n/gm, '');
+/** The same script with its import statements removed, for tests that evaluate slices of it as a function body. */
+export const appCode = async () => withoutImports(await appSource());

@@ -84,6 +84,11 @@ export function controllerSettingsHtml(p, { running = false, hands = ['left', 'r
     <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
 }
 
+/** Appends the controller sections after the island's own heading, which the App card draws. */
+export function fillControllerSettings(island, p, options) {
+  island.insertAdjacentHTML('beforeend', controllerSettingsHtml(p, options));
+}
+
 /**
  * Wires the map's menus and the owning Settings header's presets menu. `selectSchema(id)` saves the app's choice
  * through its hidden form input; `report` shows an error.

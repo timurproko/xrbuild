@@ -13,7 +13,7 @@ export interface PluginSettingsHarnessOptions {
 }
 /** Isolated settings HTML + autosave. Call dispose() to release status timers. Config forms are not settings. */
 export async function createPluginSettingsHarness(options: PluginSettingsHarnessOptions) {
-  const text = appSource();
+  const text = await appSource();
   const source = ts.createSourceFile('app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const declaration = (name: string): string => {
     for (const statement of source.statements) {
