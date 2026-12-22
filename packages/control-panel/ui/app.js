@@ -3873,20 +3873,21 @@ function showSettings(el, p, rp, focused) {
 /**
  * The control in the Settings or App card that has keyboard focus, with a field's caret or selection. A redraw makes
  * the cards' controls again, which drops focus: read it before the redraw and give it back after it, so a person who
- * clicked into a field while the panel was still loading keeps typing into it.
+ * clicked into a field while the panel was still loading keeps typing into it, and one who tabbed to a heading button
+ * tabs on from it.
  */
 function settingsFocus() {
   const active = document.activeElement, card = active?.closest('#component-settings');
-  const selector = card && fieldFocusSelector(active);
-  if (!selector) return null;
+  if (!card) return null;
   const selection = typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-  return { scope: card.dataset.dropdownScope, selector, selection };
+  return { scope: card.dataset.dropdownScope, selector: fieldFocusSelector(active), element: active, selection };
 }
 function restoreSettingsFocus(focused) {
   const card = $('#component-settings');
   // Another app or platform can use the same field names and ids: focus never moves to it.
   if (!focused || card?.dataset.dropdownScope !== focused.scope) return;
-  const control = card.querySelector(focused.selector);
+  // A control with no id or name is found again only if the redraw kept it, as the Run presets button is moved into the new heading.
+  const control = focused.selector ? card.querySelector(focused.selector) : card.contains(focused.element) ? focused.element : null;
   if (!control) return;
   control.focus({ preventScroll: true });
   if (focused.selection && typeof control.selectionStart === 'number') control.setSelectionRange(...focused.selection);

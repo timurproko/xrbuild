@@ -406,6 +406,55 @@ test('an App field focused while the panel is still loading keeps its focus, car
   });
 });
 
+test('a Runtime heading button focused while the panel is still loading keeps its focus through the plugin read redraw, so Tab goes on from it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  // Intent: a keyboard user on the Runtime card's Collapse, section tab or Run presets button keeps that focus when a
+  // startup answer redraws the card, so the next Tab continues from it. The redraw used to drop focus from controls
+  // with no id or name, and Tab then started again inside the new card.
+  const f = await componentSettingsFixture(t, { launcher: { name: 'Editable' } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (js: string, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    const tab = async () => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); };
+    // Each page load holds its first plugin read until the test releases it, so the button is focused inside that window.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const fetch = window.fetch;
+      let held = false;
+      window.fetch = (url, init) => {
+        if (held || String(url) !== '/api/plugins') return fetch(url, init);
+        held = true;
+        return new Promise(resolve => { window.releasePlugins = () => resolve(fetch(url, init)); });
+      };
+    }` });
+    const heading = (selector: string) => `document.querySelector('#component-settings .settings-owner-heading ${selector}')`;
+    const collapse = heading('[data-collapse="settings"]'), presets = heading('[data-presets-button]'), general = heading('[role="tab"][data-tab="general"]');
+    const focusThenRedraw = async (button: string, { collapsed }: { collapsed: boolean }) => {
+      await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
+      await evaluate(`localStorage.setItem('panel.appSettingsCollapsed', '${collapsed ? 1 : 0}')`);
+      await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
+      await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
+      await until(`!!${button} && !!window.releasePlugins`, 'the Runtime card is drawn while the plugin read is held');
+      assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
+      await evaluate(`window.card = document.querySelector('#component-settings'); ${button}.focus(); window.releasePlugins()`);
+      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
+      assert.equal(await evaluate(`document.activeElement === ${button}`), true, 'the button in the redrawn card has focus');
+    };
+
+    await focusThenRedraw(collapse, { collapsed: false });
+    await tab();
+    assert.equal(await evaluate(`document.activeElement.closest('.dropdown')?.querySelector('input[name]')?.name`), 'display', 'Tab goes on to Display, the first control below the heading');
+
+    await focusThenRedraw(presets, { collapsed: false });
+    await tab();
+    assert.equal(await evaluate(`document.activeElement === ${collapse}`), true, 'Tab goes on to Collapse');
+
+    await focusThenRedraw(general, { collapsed: true });
+    await tab();
+    assert.equal(await evaluate(`document.activeElement === ${presets}`), true, 'Tab goes on from the selected tab to Run presets');
+  });
+});
+
 test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const names = ['one', 'two', 'three'];
   const appSettings = names.map(id => ({ id, label: id, type: 'text', default: '', maxLength: 400 }));
