@@ -1,4 +1,5 @@
 // Apps page script: sections.
+import { clearDropMarks, dragMarks, markDrag } from '../react/drag-marks.ts';
 import { ApiError } from '../panel-api-error.js';
 import { toast } from '../toast.js';
 import { $, state } from './core.js';
@@ -108,7 +109,7 @@ export function showSectionMenu(index, e) {
 
 export function sectionDragHandlers(nav) {
   // Drag a live project onto a section (end of it) or onto another project (before/after it).
-  const clearMarks = () => nav.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
+  const clearMarks = clearDropMarks;
   const target = (e) => {
     const sec = e.target.closest('.sec');
     if (!sec) return null;
@@ -136,10 +137,10 @@ export function sectionDragHandlers(nav) {
       const t = target(e);
       clearMarks();
       if (unchanged(t)) return;
-      if (t?.over) t.over.classList.add(t.after ? 'drop-after' : 'drop-before');
-      else if (t) t.sec.classList.add('drop-into');
+      if (t?.over) markDrag({ row: { id: t.over.dataset.id, position: t.after ? 'after' : 'before' }, section: null });
+      else if (t) markDrag({ row: null, section: Number(t.sec.dataset.sec) });
     },
-    onSectionDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop-into'); },
+    onSectionDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget) && dragMarks().section === Number(e.currentTarget.dataset.sec)) markDrag({ section: null }); },
     onSectionDrop: action(async (e) => {
       e.preventDefault();
       const t = target(e);

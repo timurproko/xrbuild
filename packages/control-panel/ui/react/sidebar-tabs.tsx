@@ -1,4 +1,6 @@
 import type { DragEvent } from 'react';
+import { useStore } from './store.ts';
+import { panelStore } from './panel-store.ts';
 
 export type SidebarTabsModel = {
   empty: boolean; search: string | null; view: string; activeCount: number; archiveCount: number;
@@ -16,6 +18,8 @@ function CloseIcon() {
 }
 
 export function SidebarTabs({ empty, search, view, activeCount, archiveCount, onView, onOpenSearch, onCloseSearch, onSearch, onOpenFirst, onDragOver, onDragLeave, onDrop }: SidebarTabsModel) {
+  const { model: marks } = useStore(panelStore.dragMarks);
+  const target = (view: string) => (marks?.tab === view ? ' xrb-drop-target' : '');
   if (empty) return <span className="xrb-tab">Active</span>;
   if (search !== null) return <>
     <span className="xrb-search-icon" aria-hidden="true"><SearchIcon /></span>
@@ -26,8 +30,8 @@ export function SidebarTabs({ empty, search, view, activeCount, archiveCount, on
     <button type="button" className="xrb-icon-button xrb-search-close" id="search-close" title="Close search (Esc)" aria-label="Close" data-react-island="" onClick={onCloseSearch}><CloseIcon /></button>
   </>;
   return <>
-    <button type="button" role="tab" className="xrb-tab" data-view="projects" aria-selected={view === 'projects'} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onClick={() => onView('projects')}>Active <span className="xrb-tab-count">{activeCount}</span></button>
-    <button type="button" role="tab" className="xrb-tab" data-view="archive" aria-selected={view === 'archive'} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onClick={() => onView('archive')}>Archive <span className="xrb-tab-count">{archiveCount}</span></button>
+    <button type="button" role="tab" className={`xrb-tab${target('projects')}`} data-view="projects" aria-selected={view === 'projects'} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onClick={() => onView('projects')}>Active <span className="xrb-tab-count">{activeCount}</span></button>
+    <button type="button" role="tab" className={`xrb-tab${target('archive')}`} data-view="archive" aria-selected={view === 'archive'} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onClick={() => onView('archive')}>Archive <span className="xrb-tab-count">{archiveCount}</span></button>
     <button type="button" className="xrb-icon-button" id="search-open" title="Search projects" aria-label="Search" data-react-island="" onClick={onOpenSearch}><SearchIcon /></button>
   </>;
 }

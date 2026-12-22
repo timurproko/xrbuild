@@ -1,4 +1,5 @@
 // Apps page script: projects-list.
+import { clearDragMarks, dragMarks, markDrag } from '../react/drag-marks.ts';
 import { hideSidebarShell, showSidebarShell } from '../react/sidebar-shell.tsx';
 import { hideSidebarRecovery, showSidebarRecovery } from '../react/sidebar-recovery.tsx';
 import { activePublicationJob, effectivePublicationStatus, projectRunning, refreshPackageSetup, selected } from './detail.js';
@@ -49,21 +50,19 @@ function publishedMark(p) {
 
 export let inventoryDragId = null;
 
-const clearProjectDragMarks = (root = document) => root.querySelectorAll('.dragging, .drop-before, .drop-after, .drop-into, .xrb-drop-target').forEach((element) => element.classList.remove('dragging', 'drop-before', 'drop-after', 'drop-into', 'xrb-drop-target'));
 
 
 function startProjectDrag(id, event) {
-  const button = event.currentTarget;
   inventoryDragId = id;
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', id);
-  requestAnimationFrame(() => button.classList.add('dragging'));
+  requestAnimationFrame(() => { if (inventoryDragId === id) markDrag({ dragging: id }); });
 }
 
 
 function endProjectDrag() {
   inventoryDragId = null;
-  clearProjectDragMarks($('#projects'));
+  clearDragMarks();
 }
 
 
@@ -76,14 +75,14 @@ function wireInventoryDrag(nav) {
       if (!(project && !project.running && (tab.dataset.view === 'archive') !== project.archived)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      tab.classList.add('xrb-drop-target');
+      markDrag({ tab: tab.dataset.view });
     },
-    onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.classList.remove('xrb-drop-target'); },
+    onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget) && dragMarks().tab === event.currentTarget.dataset.view) markDrag({ tab: null }); },
     onDrop: action(async (event) => {
       event.preventDefault();
       const id = inventoryDragId || event.dataTransfer.getData('text/plain');
       const view = event.currentTarget.dataset.view;
-      clearProjectDragMarks(nav);
+      clearDragMarks();
       inventoryDragId = null;
       const project = allProjects().find((item) => item.id === id);
       if (!project || project.running || (view === 'archive') === project.archived) return;

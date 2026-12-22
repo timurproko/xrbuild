@@ -4,12 +4,14 @@ import type { BuildsModel, WorkflowModel } from './workflow-types.ts';
 import type { SidebarModel } from './sidebar-shell.tsx';
 import type { HeaderRatesModel } from './header-rates.tsx';
 import type { RunDockModel } from './run-dock.tsx';
+import type { DragMarks } from './drag-marks.ts';
 import type { IconMenuModel, ProjectToolsModel, VersionMenuModel } from './page-menus.tsx';
 
-type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel; versionMenu: VersionMenuModel };
+type Models = { dragMarks: DragMarks; settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel; versionMenu: VersionMenuModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
 
 const snapshots: Snapshots = {
+  dragMarks: { model: { dragging: null, row: null, section: null, tab: null }, epoch: 0 },
   settings: { model: null, epoch: 0 },
   workflow: { model: null, epoch: 0 },
   builds: { model: null, epoch: 0 },
@@ -122,6 +124,7 @@ export const panelStore = {
     state = createPanelState(request);
     return state;
   },
+  dragMarks: slice('dragMarks'),
   settings: slice('settings'),
   workflow: slice('workflow'),
   builds: slice('builds'),
