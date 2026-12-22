@@ -1,0 +1,59 @@
+# PC checks
+
+Checks that need the PC with the 3D display, hand tracker and cameras all use one script:
+`tools\pc-checks\pc-checks.cmd`. It starts the app through the XR Build panel, tells you in plain words what it is
+doing, asks you to move a hand, and writes its log into its own folder. You send the log back; nobody writes a new
+script for a PC check.
+
+## Run a check
+
+1. Update XR Build (**Update** in the panel menu), so the script and the code to check are current. Run the app to
+   check once, or leave it running: the script runs the app XR Build is running or ran last.
+2. In the XR Build folder, open `tools\pc-checks` and double-click `pc-checks.cmd`.
+3. Type the check's number, and any options you were given, then press Enter. For example `2`, or `1 --app Launcher`.
+4. Sit in front of the display and follow the window. It names each step and says when to move your hand.
+5. When it says **Finished**, Explorer opens with the log selected. Send that file, and any file beside it with the
+   same name and a `-hand-timeline.json` ending.
+
+If something stops the check, the window says why and the log keeps everything up to that point: send the log anyway.
+The window stays open until you press a key.
+
+| No. | Check | What it does | Takes | Writes beside the script |
+|---|---|---|---|---|
+| 1 | `hands` | Runs the app for 60 s while you move a hand; records page and hand rates every second and the app's logs | 2 min | `pc-check-hands-<time>.txt` |
+| 2 | `delay` | Runs the app with the 60-second hand timeline ([Debug](debug.md)) and summarises each step from camera to display | 2 min | the log and `…-hand-timeline.json` |
+| 3 | `sync` | **Sync render with tracking** on for 60 s, then off for 40 s, with the hand timeline during the first part | 3 min | the log and `…-hand-timeline.json` |
+| 4 | `record` | Closes the app and records the cameras for 20 s with the workspace's `pnpm bench:hands record`, while you hold a hand still, then move it slowly, then fast | 2 min | the log and a `…-recording` folder |
+
+The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
+settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** for that run only. The
+camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
+When no panel answers, the script opens XR Build with its Start menu shortcut.
+
+Options, typed after the number or after `pc-checks.cmd`:
+
+| Option | Meaning |
+|---|---|
+| `--app <name>` | The app to run; default: the app XR Build is running, else the one it ran last, else it asks |
+| `--seconds <n>` | How long `hands` (default 60) or `record` (default 20) records, 10 to 600 |
+| `--render <fps> --tracking <hz> --step <fps>` | Sync render with tracking values for `sync`; default: the app's saved ones |
+| `--port <n>` | Only the panel on this port, and never open XR Build; default `XRB_PANEL_PORT`, then 5180, 5181, 5192 |
+| `--out <folder>` | Write the log elsewhere; default: the script's own folder |
+| `--file <export.json>` | Print the summary of a saved hand timeline export, then stop |
+
+Logs, exports and recordings in the script's folder are ignored by Git, so they never block **Update**.
+
+## For agents
+
+- Every check that needs the PC with the cameras uses this script. Pick the check, then ask the person to update XR
+  Build and run it: for example "double-click `tools\pc-checks\pc-checks.cmd` and type `3`". Never hand over a new
+  script for a PC check.
+- The log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
+  the steps with a time each, the results (rates, pacing and the hand timeline summary), the per-second samples, the
+  panel's lines of the run and the run's `host.log`.
+- A check that is missing belongs in `pc-checks.mjs`: add it to `CHECKS` (the menu, in order), `RUNNERS` and
+  `STEP_COUNTS`, keep its results in the same log, add its row to the table above and ship it in its own pull request.
+  The person updates XR Build before running it.
+- To try a check where the devices are missing, run it against a local panel without the menu, the closing pause or
+  Explorer: `set XRB_PC_CHECKS_UNATTENDED=1` and `pc-checks.cmd hands --app Launcher --port <port> --out <folder>`.
+  The app's hand rates stay at zero there, and `host.log` is read from that panel's `%LOCALAPPDATA%`.
