@@ -17,6 +17,11 @@ export const UPSCALE_LABELS: Readonly<Record<UpscaleMode, string>> = Object.free
 export const UPSCALER_TYPES = ['linear'] as const;
 export type UpscalerType = typeof UPSCALER_TYPES[number];
 export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.freeze({ linear: 'Linear' });
+/** Which graphics backend a WebGPU app draws with: WebGPU when the machine has it (Auto), or three.js's own WebGL 2 backend. */
+export const BACKEND_MODES = ['auto', 'webgl'] as const;
+export type BackendMode = typeof BACKEND_MODES[number];
+export const BACKEND_LABELS: Readonly<Record<BackendMode, string>> = Object.freeze({ auto: 'Auto', webgl: 'WebGL 2' });
+export const BACKEND_DEFAULT: BackendMode = 'auto';
 export const UPSCALE_DEFAULT: UpscaleMode = 'off';
 export const UPSCALER_DEFAULT: UpscalerType = 'linear';
 const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5 });
@@ -49,7 +54,7 @@ export const RENDER_PROFILES: Readonly<Record<QualityPreset, RenderingProfile>> 
 export const RENDER_SCALE = Object.freeze({ min: 0.5, max: 2, step: 0.25, default: 1 });
 
 /** Stored or authored choices. Unset is distinct from an explicit Off or 100% override. */
-export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType }
+export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType; backend?: BackendMode }
 /** Input to a settings patch: null clears that field; omission leaves it alone. */
 export type RenderingPatch = { [K in keyof RenderingChoice]?: RenderingChoice[K] | null };
 export interface RenderingSettings {
@@ -63,12 +68,15 @@ export interface RenderingSettings {
   ambientOcclusion: AmbientOcclusionMode;
   upscale: UpscaleMode;
   upscaler: UpscalerType;
+  /** Read once at launch: a WebGPU app picks its backend when its renderer is created. */
+  backend: BackendMode;
 }
 
 const oneOf = <T>(values: readonly T[], value: unknown): value is T => (values as readonly unknown[]).includes(value);
 export const isAntialiasMode = (value: unknown): value is AntialiasMode => oneOf(ANTIALIAS_MODES, value);
 export const isQualityPreset = (value: unknown): value is QualityPreset => oneOf(QUALITY_PRESETS, value);
 export const isAmbientOcclusionMode = (value: unknown): value is AmbientOcclusionMode => oneOf(AMBIENT_OCCLUSION_MODES, value);
+export const isBackendMode = (value: unknown): value is BackendMode => oneOf(BACKEND_MODES, value);
 export const isUpscaleMode = (value: unknown): value is UpscaleMode => oneOf(UPSCALE_MODES, value);
 export const isUpscalerType = (value: unknown): value is UpscalerType => oneOf(UPSCALER_TYPES, value);
 export function isRenderScale(value: unknown): value is number {
@@ -83,6 +91,7 @@ const fields = {
   ambientOcclusion: { valid: isAmbientOcclusionMode, param: 'app-ao', expectation: `one of ${AMBIENT_OCCLUSION_MODES.join(', ')}` },
   upscale: { valid: isUpscaleMode, param: 'app-upscale', expectation: `one of ${UPSCALE_MODES.join(', ')}` },
   upscaler: { valid: isUpscalerType, param: 'app-upscaler', expectation: `one of ${UPSCALER_TYPES.join(', ')}` },
+  backend: { valid: isBackendMode, param: 'app-backend', expectation: `one of ${BACKEND_MODES.join(', ')}` },
 } as const;
 const keys = Object.keys(fields) as (keyof RenderingChoice)[];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -125,7 +134,7 @@ export function resolveRendering(...sources: unknown[]): RenderingSettings {
     filter: antialias === 'fxaa' || antialias === 'smaa' ? antialias : 'none',
     renderScale: choice.renderScale ?? qualityProfile?.renderScale ?? RENDER_SCALE.default,
     quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off',
-    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT };
+    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, backend: choice.backend ?? BACKEND_DEFAULT };
 }
 
 export function renderingFromLaunch(get: (parameter: string) => string | null): RenderingChoice {

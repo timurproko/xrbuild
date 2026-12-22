@@ -194,14 +194,20 @@ test('Render shows Upscale and Upscaler after Render scale, and a run that does 
       await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
       await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
       await until(`!!document.querySelector('[name="rendering.upscaler"]')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-3)`),
-        ['rendering.renderScale', 'rendering.upscale', 'rendering.upscaler'], 'Upscale and Upscaler follow Render scale');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-4)`),
+        ['rendering.renderScale', 'rendering.upscale', 'rendering.upscaler', 'rendering.backend'], 'Upscale and Upscaler follow Render scale, Backend ends the group');
+      assert.equal(await shown('backend'), 'Auto');
+      await pick('backend', 'WebGL 2');
+      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.backend !== 'webgl'; i++) await sleep(50);
+      assert.equal((await client.view('launcher')).values.render?.backend, 'webgl', 'Backend is saved for the next launch and carried by run presets');
+      await pick('backend', 'Auto');
+      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.backend !== 'auto'; i++) await sleep(50);
       assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Upscaler waits for Upscale');
       assert.equal(await evaluate(note), '', 'no run, no note');
       await pick('upscale', '50%');
       await until(`!${dropdown('upscaler')}.querySelector('button').disabled`);
       for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.upscale !== '50'; i++) await sleep(50);
-      assert.deepEqual((await client.view('launcher')).values.render, { upscale: '50' });
+      assert.deepEqual((await client.view('launcher')).values.render, { backend: 'auto', upscale: '50' }, 'an explicit Auto stays explicit, like an explicit Off');
 
       const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
       panel.runner.s = run; f.server.hub.send('run', run);
@@ -211,6 +217,10 @@ test('Render shows Upscale and Upscaler after Render scale, and a run that does 
       const reported = await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, upscale: { applied: 'app', types: ['linear'] } }) });
       assert.equal(reported.status, 204);
       await until(`${note} === ''`);
+      const gpu = await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, upscale: { applied: 'unused', types: [] }, renderer: { kind: 'webgpu', backend: 'webgl2' } }) });
+      assert.equal(gpu.status, 204);
+      await until(`${note} === 'Anti-aliasing, Ambient Occlusion and Upscale are not used on WebGPU yet'`);
+      assert.deepEqual([await disabled('antialias'), await disabled('ambientOcclusion')], [true, true], 'a WebGPU run reports AA and AO as not used');
     });
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
 });

@@ -3018,15 +3018,17 @@ ${target.identity.slug}`;
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
     if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
     const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale')) throw new HttpError(400, 'Invalid rendering baseline');
-    const { authored, legacyScale, upscale } = body as Partial<RenderBaseline>;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale' && k !== 'renderer')) throw new HttpError(400, 'Invalid rendering baseline');
+    const { authored, legacyScale, upscale, renderer } = body as Partial<RenderBaseline>;
     if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
     // Who applies Upscale and which types it runs; a run that reports nothing is shown as not using it.
     const validUpscale = upscale === undefined || !!upscale && typeof upscale === 'object' && !Array.isArray(upscale)
       && Object.keys(upscale).every(k => k === 'applied' || k === 'types') && (UPSCALE_APPLIED as readonly unknown[]).includes(upscale.applied)
       && Array.isArray(upscale.types) && upscale.types.length <= 8 && upscale.types.every(isUpscalerType);
-    if (!validUpscale) throw new HttpError(400, 'Invalid rendering baseline');
-    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}) };
+    const validRenderer = renderer === undefined || !!renderer && typeof renderer === 'object' && !Array.isArray(renderer)
+      && Object.keys(renderer).every(k => k === 'kind' || k === 'backend') && ['webgl', 'webgpu'].includes(renderer.kind) && ['webgl2', 'webgpu'].includes(renderer.backend);
+    if (!validUpscale || !validRenderer) throw new HttpError(400, 'Invalid rendering baseline');
+    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}), ...(renderer ? { renderer: { kind: renderer.kind, backend: renderer.backend } } : {}) };
     if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
     this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
     this.hub.send('rendering-baseline', { projectId, startedMs, baseline });

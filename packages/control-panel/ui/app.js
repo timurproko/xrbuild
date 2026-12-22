@@ -1731,7 +1731,7 @@ async function hydrateRunOverrides() {
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 // The app's cursor (Cursor, Dot, Scale) and Render settings stay editable too: during a run they change that run only.
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
-const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$/;
+const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|backend)$/;
 const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
@@ -3572,6 +3572,7 @@ const ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antiali
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '50%']];
 const UPSCALER_CHOICES = [['linear', 'Linear']];
+const BACKEND_CHOICES = [['auto', 'Auto'], ['webgl', 'WebGL 2']];
 const QUALITY_CHOICES = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 const FOLLOW_RENDERING = '~follow';
@@ -3587,7 +3588,7 @@ function renderModel(p) {
   const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
-  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear' } = values;
+  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear', backend = 'auto' } = values;
   const match = matchingQuality(values);
   // A tuple can match without a complete preset being applied. Give that display-only state its own key so
   // picking the matching preset still changes the value and applies its profile as well as the three fields.
@@ -3606,21 +3607,27 @@ function renderModel(p) {
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,
     matchLabel && !complete ? `Values match ${matchLabel}. Select it to apply the complete preset.` : 'Apply a complete rendering preset.');
-  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.');
-  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
+  // A WebGPU app draws without the WebGL passes behind Anti-aliasing, Ambient Occlusion and Upscale until they are ported.
+  const webgpu = live?.renderingBaseline?.renderer?.kind === 'webgpu';
+  const notUsed = 'Not used by apps on WebGPU yet';
+  const occlusion = choose('Ambient Occlusion', 'ambientOcclusion', ambientOcclusion, AO_CHOICES, webgpu ? notUsed : 'Adds contact shading to opaque scenery. Half uses fewer pixels in each eye.', [], webgpu);
+  const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, webgpu ? notUsed : 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.', [], webgpu);
   const specialScale = !RENDER_SCALE_CHOICES.includes(renderScale);
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
   const resolution = choose('Render scale', 'renderScale', String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', specialScale ? [String(renderScale)] : []);
   // A run's report says who draws the scene smaller. Without a run, or from an app that reports nothing, there is no one to ask.
   const report = live ? live.renderingBaseline?.upscale : undefined;
-  const unused = !!live && (!report || report.applied === 'unused');
+  const unused = !!live && (webgpu || !report || report.applied === 'unused');
   const unrunnable = UPSCALER_CHOICES.map(([id]) => id).filter(id => report && report.applied !== 'unused' && !report.types.includes(id));
   const upscaling = choose('Upscale', 'upscale', upscale, UPSCALE_CHOICES,
     'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
   const upscaleType = choose('Upscaler', 'upscaler', upscaler, UPSCALER_CHOICES,
     'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
-  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType], ...(unused ? { note: 'Not used by this app' } : {}) };
+  // Read when the app starts, so it is chosen while the app is stopped. Apps that draw with WebGL ignore it.
+  const backendSelect = choose('Backend', 'backend', backend, BACKEND_CHOICES,
+    'For apps that draw with WebGPU: Auto uses WebGPU where the computer has it, WebGL 2 forces three.js\'s WebGL 2 backend. Applies at the next launch; headsets always use WebGL 2.');
+  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType, backendSelect], ...(unused ? { note: webgpu ? 'Anti-aliasing, Ambient Occlusion and Upscale are not used on WebGPU yet' : 'Not used by this app' } : {}) };
 }
 const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
 // Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it (drawn by the React blocks).

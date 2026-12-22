@@ -8,6 +8,7 @@
 // The object can come from another copy of three.js (the icon module bundles its own): everything here only
 // uses traversal, geometry bounds and the renderer's flag checks, which work across copies.
 import * as THREE from 'three';
+import type { AppRenderer } from './renderer-choice.ts';
 
 /** The default export of an app's `icon.js`. */
 export type IconFactory = () => THREE.Object3D | Promise<THREE.Object3D>;
@@ -172,7 +173,7 @@ export class IconStage {
   }
 
   /** Draws the icon in its current pose; it changes only by turn, zoom and reset, so every Take matches the view. */
-  draw(renderer: THREE.WebGLRenderer): void {
+  draw(renderer: AppRenderer): void {
     renderer.setClearColor(0x000000, 0);
     renderer.render(this.scene, this.camera);
   }

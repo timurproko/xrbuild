@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
-const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear' } as const;
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear', backend: 'auto' } as const;
 
 test('only managed launch context reports app-owned rendering inputs', t => {
   const requests: { url: string; init?: RequestInit }[] = [];

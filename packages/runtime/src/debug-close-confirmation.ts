@@ -4,7 +4,9 @@ import { KP } from './hands.ts';
 import { Interactor } from './interaction/core/interactor.ts';
 import type { AnyTarget } from './interaction/core/targets.ts';
 import type { SceneHand } from './scene-hands.ts';
-import { clearOverlayDepth, NOMINAL_EYE, type AppCamera, type EyePair, type PanelFrame } from './stereo.ts';
+import { NOMINAL_EYE, type AppCamera, type EyePair, type PanelFrame } from './stereo.ts';
+import { clearLayerDepth } from './draw-layers.ts';
+import { isWebGPURenderer, type AppRenderer } from './renderer-choice.ts';
 import { Button } from './ui/button.ts';
 import { EyeFrost } from './ui/eye-frost.ts';
 import { FROSTED_SHEET, frostedPillTheme } from './ui/frosted-dialog-style.ts';
@@ -218,7 +220,7 @@ export class SceneCloseConfirmation {
     this.ready = accepting;
   }
 
-  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, world: THREE.Scene, input: readonly THREE.Object3D[]) {
+  render(renderer: AppRenderer, camera: THREE.Camera, world: THREE.Scene, input: readonly THREE.Object3D[]) {
     const lights: THREE.Object3D[] = [];
     world.traverseVisible(o => { if ((o as THREE.Light).isLight) lights.push(o); });
     if (!lights.length) lights.push(...this.fallbackLights);
@@ -226,12 +228,14 @@ export class SceneCloseConfirmation {
     this.scene.environmentIntensity = world.environmentIntensity;
     this.scene.environmentRotation.copy(world.environmentRotation);
     // Sample the finished app eye only inside frosted surfaces; never replace the whole image.
-    if ((renderer as Partial<THREE.WebGLRenderer>).copyFramebufferToTexture) this.frost.capture(renderer);
+    // The frost samples the finished eye with a raw WebGL copy; a WebGPURenderer skips it until the Kit glass is ported.
+    if (!isWebGPURenderer(renderer) && (renderer as Partial<THREE.WebGLRenderer>).copyFramebufferToTexture) this.frost.capture(renderer);
     const count = this.scene.children.length, clear = renderer.autoClear;
     this.scene.children.push(...lights, ...input); // Draw with the app's lighting and cursor, without reparenting them.
     try {
       renderer.autoClear = false;
-      if (renderer.state?.buffers) clearOverlayDepth(renderer);
+      // Between two draws, not inside one, so it works on both renderers.
+      if (isWebGPURenderer(renderer) || (renderer as THREE.WebGLRenderer).state?.buffers) clearLayerDepth(renderer);
       renderer.render(this.scene, camera);
     } finally {
       this.scene.children.length = count;

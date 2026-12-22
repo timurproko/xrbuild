@@ -118,4 +118,7 @@ test('Run presets accept Upscale and Upscaler and refuse values the runtime woul
   assert.deepEqual(parsePortableRunValues('desktop', { render: { upscale: 'off' } }), { render: { upscale: 'off' } }, 'an explicit Off survives');
   for (const bad of [{ upscale: '60' }, { upscale: 50 }, { upscale: 'app' }, { upscale: null }, { upscaler: 'temporal' }, { upscaler: null }]) refused('browser', { render: bad });
   refused('headset', { render: { upscale: '50' } });
+  for (const backend of ['auto', 'webgl']) assert.deepEqual(parsePortableRunValues('desktop', { render: { backend } }), { render: { backend } });
+  for (const bad of [{ backend: 'webgpu' }, { backend: null }]) refused('desktop', { render: bad });
+  refused('headset', { render: { backend: 'webgl' } });
 });

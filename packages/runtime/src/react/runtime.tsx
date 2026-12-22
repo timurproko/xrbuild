@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import React, { createContext, useEffect } from 'react';
 import { advance, createRoot, extend, unmountComponentAtNode, useFrame, type RootStore, type RootState } from '@react-three/fiber';
 import { createApp, rendererOptions, type AppFrame, type AppOptions, type AppRuntime } from '../index.ts';
+import { createAppRenderer, resolveRendererKind, type AppRenderer, type RendererOption } from '../renderer-choice.ts';
 
 // Fibre only constructs catalogue entries actually used as JSX elements.
 extend(THREE as unknown as Parameters<typeof extend>[0]);
@@ -16,8 +17,8 @@ export interface BridgeContext {
 export const RuntimeContext = createContext<BridgeContext | null>(null);
 
 /** New: SDK-owned renderer facade. Fiber may observe it, but cannot own output or XR. */
-export function componentRenderer(renderer: THREE.WebGLRenderer): THREE.WebGLRenderer {
-  const blocked = new Set(['render', 'setSize', 'setPixelRatio', 'setAnimationLoop', 'dispose', 'forceContextLoss']);
+export function componentRenderer<R extends AppRenderer>(renderer: R): R {
+  const blocked = new Set(['render', 'renderAsync', 'init', 'setSize', 'setPixelRatio', 'setAnimationLoop', 'dispose', 'forceContextLoss']);
   const xr = new Proxy(renderer.xr, {
     get(target, key) {
       if (['setAnimationLoop', 'setSession', 'addEventListener', 'removeEventListener'].includes(String(key))) return noop;
@@ -26,7 +27,7 @@ export function componentRenderer(renderer: THREE.WebGLRenderer): THREE.WebGLRen
     },
     set: () => true,
   });
-  const shadowMap = { ...renderer.shadowMap };
+  const shadowMap = { ...(renderer as Partial<THREE.WebGLRenderer>).shadowMap };
   return new Proxy(renderer, {
     get(target, key) {
       if (blocked.has(String(key))) return noop;
@@ -78,12 +79,19 @@ function sdkViewport(app: AppRuntime, fallback: RootState['viewport']['getCurren
 /** New: options for an opt-in component mount. A supplied app is borrowed and must be stopped. */
 export interface MountAppOptions extends Omit<AppOptions, 'autoStart' | 'setup' | 'frame'> {
   app?: AppRuntime;
+  /**
+   * `'webgpu'` draws with three.js WebGPURenderer (three/webgpu), on WebGPU where the browser has it and on three's own WebGL 2
+   * backend otherwise. `mount.app` is then available once `mount.ready` has resolved, because the renderer starts asynchronously.
+   * Ignored when `app` is supplied (that app already has its renderer). Default: WebGLRenderer.
+   */
+  renderer?: RendererOption;
   /** Defaults true. When false, the caller starts the SDK runtime after ready. */
   autoStart?: boolean;
 }
 
 /** New: one component tree and one SDK runtime, with explicit asynchronous teardown. */
 export interface AppMount {
+  /** For a `renderer: 'webgpu'` mount this throws until `ready` has resolved. */
   readonly app: AppRuntime;
   readonly ready: Promise<void>;
   update(children: React.ReactNode): void;
@@ -93,16 +101,25 @@ export interface AppMount {
 /** New: mount React content THROUGH the SDK, never through a Canvas runtime. */
 export function mountApp(container: HTMLElement, children: React.ReactNode, options: MountAppOptions = {}): AppMount {
   const owned = !options.app;
-  const renderer = options.app?.renderer ?? new THREE.WebGLRenderer(rendererOptions(options.runtime?.rendering));
-  const app = options.app ?? createApp(renderer, { ...options, autoStart: false });
-  if (app.isDisposed || app.isRunning || attached.has(app)) throw new Error('Component mounting requires an unattached, stopped SDK runtime');
-  attached.add(app);
-  if (owned) container.appendChild(renderer.domElement);
-  const camera = app.camera as typeof app.camera & { manual?: boolean };
-  const previousManual = camera.manual;
-  camera.manual = true;
-  const context: BridgeContext = { app, frame: null };
-  const root = createRoot(renderer.domElement);
+  // A WebGPURenderer starts asynchronously (its module loads on demand and init() awaits the GPU), so its app exists after `ready`.
+  const deferred = owned && resolveRendererKind(options.renderer) === 'webgpu';
+  let renderer!: AppRenderer, app!: AppRuntime, camera!: AppRuntime['camera'] & { manual?: boolean };
+  let previousManual: boolean | undefined;
+  const context: BridgeContext = { app: undefined as unknown as AppRuntime, frame: null };
+  let root!: ReturnType<typeof createRoot>;
+  const attach = (made: AppRenderer) => {
+    renderer = made;
+    app = options.app ?? createApp(made, { ...options, autoStart: false });
+    if (app.isDisposed || app.isRunning || attached.has(app)) throw new Error('Component mounting requires an unattached, stopped SDK runtime');
+    attached.add(app);
+    if (owned) container.appendChild(renderer.domElement);
+    camera = app.camera as typeof app.camera & { manual?: boolean };
+    previousManual = camera.manual;
+    camera.manual = true;
+    context.app = app;
+    root = createRoot(renderer.domElement);
+  };
+  if (!deferred) attach(options.app?.renderer ?? new THREE.WebGLRenderer(rendererOptions(options.runtime?.rendering)));
   let store: RootStore | undefined;
   let retired = false;
   let disposal: Promise<void> | undefined;
@@ -116,6 +133,13 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
   const renderTree = () => { store = root.render(<MountBoundary fail={(error) => { failed(error); void dispose(); }}><Committed done={committed}><FrameOwner context={context}>{tree}</FrameOwner></Committed></MountBoundary>); };
   const size = () => ({ ...app.runtime.viewSize(), top: 0, left: 0 });
   const ready = (async () => {
+    if (deferred) {
+      attach(await createAppRenderer({ renderer: options.renderer, rendering: options.runtime?.rendering, xr: !!options.runtime?.xr }));
+      if (retired) return;
+    }
+    // No frame is drawn before a WebGPURenderer has finished init().
+    if (!app.runtime.isRendererReady) await app.ready;
+    if (retired) return;
     await root.configure({
       gl: componentRenderer(renderer), scene: app.scene, camera,
       frameloop: 'never', dpr: renderer.getPixelRatio(), size: size(),
@@ -163,6 +187,7 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
     offFrame();
     disposal = (async () => {
       await ready.catch(noop);
+      if (!app) return; // The renderer never started: nothing was attached.
       // Component effects must clean up while their SDK still exists. Fiber's
       // supplied-renderer finalizer sees only the guarded facade.
       // Fiber's generic scene finalizer enumerates and disposes scene properties.
@@ -190,7 +215,7 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
         finally {
           app.dispose();
           renderer.dispose();
-          renderer.forceContextLoss();
+          (renderer as Partial<THREE.WebGLRenderer>).forceContextLoss?.();
           renderer.domElement.remove();
         }
       }
@@ -199,7 +224,7 @@ export function mountApp(container: HTMLElement, children: React.ReactNode, opti
   };
   // Failed configuration is rolled back too; keep the rejection visible to callers.
   void ready.catch(() => { void dispose(); });
-  return { app, ready, update(next) {
+  return { get app() { if (!app) throw new Error('The WebGPU renderer is still starting: await mount.ready first'); return app; }, ready, update(next) {
     if (retired) throw new Error('The component mount is disposed');
     tree = next;
     if (store) renderTree();

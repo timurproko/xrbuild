@@ -120,5 +120,12 @@ test('live Render settings carry Upscale and Upscaler, and the run baseline repo
     assert.equal((await edit({ upscaler: 'temporal' })).status, 400);
     assert.equal((await edit({ upscale: null, upscaler: null })).status, 200);
     assert.deepEqual((await f.request('GET', native)).json, {}, 'Clear override returns to the app\'s own setting');
+    const renderer = { kind: 'webgpu', backend: 'webgl2' };
+    assert.equal((await report(native, { authored: {}, renderer: { kind: 'metal', backend: 'webgpu' } })).status, 400, 'an unknown renderer is refused');
+    assert.equal((await report(native, { authored: {}, upscale, renderer })).status, 204);
+    assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, { authored: {}, upscale, renderer });
+    assert.equal((await edit({ backend: 'webgl' })).status, 200);
+    assert.deepEqual((await f.request('GET', native)).json, { backend: 'webgl' });
+    assert.equal((await edit({ backend: 'webgpu' })).status, 400);
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });

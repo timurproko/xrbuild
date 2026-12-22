@@ -14,6 +14,7 @@ export const RENDERER_TOPIC = 'core.renderer';
 export const RENDERER_DECLARATION: DebugDeclaration = {
   op: 'declare', topic: RENDERER_TOPIC, title: 'Renderer', group: 'Performance', kind: 'metrics',
   fields: [
+    { key: 'backend', label: 'Backend' },
     { key: 'calls', label: 'Draw calls' },
     { key: 'triangles', label: 'Triangles' },
     { key: 'geometries', label: 'Geometries' },
@@ -26,7 +27,10 @@ export const RENDERER_DECLARATION: DebugDeclaration = {
   ],
 };
 
-/** The part of three.js `WebGLRenderer.info` the topic reads (a stub in tests). */
+/**
+ * The part of three.js `WebGLRenderer.info` / `WebGPURenderer.info` the topic reads (a stub in tests). A WebGPURenderer has no
+ * shader program list, so `programs` is absent there and the topic shows no count.
+ */
 export interface RendererInfoLike {
   autoReset: boolean;
   render: { calls: number; triangles: number };
@@ -39,6 +43,8 @@ export interface RendererTopicOptions {
   hostNow: () => number;
   /** the renderer's `info` */
   info: () => RendererInfoLike;
+  /** the graphics backend in use ('WebGL 2' or 'WebGPU'); unknown when omitted */
+  backend?: () => string;
   /** one eye's drawing size in pixels */
   eyeSize: () => { width: number; height: number };
   /** one eye's 3D scene size in pixels after Upscale; the eye's drawing size when omitted */
@@ -119,6 +125,7 @@ export class RendererTopic {
     this.channel.sendDebug({
       op: 'data', topic: RENDERER_TOPIC, t: this.options.hostNow(),
       values: {
+        backend: this.options.backend?.() ?? null,
         calls: this.lastCalls,
         triangles: this.lastTriangles,
         geometries: count(info.memory.geometries),

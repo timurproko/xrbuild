@@ -79,6 +79,19 @@ app that never chose keeps rendering exactly as before.
   change of effective scene size logs `[render] upscale 50% linear: scene 1920x1080 of 3840x2160 per eye (app)` once,
   and the `core.renderer` Debug topic gains the scene width and height. Neither field is part of the Low, Medium or
   High presets.
+- **Renderer and Backend** (WebGPU, opt-in per app): `createApp({ renderer: 'webgpu', container, ... })` (returns a
+  Promise) and `mountApp(container, tree, { renderer: 'webgpu' })` draw with three.js `WebGPURenderer` (`three/webgpu`, loaded
+  on demand) instead of `WebGLRenderer`; every other app keeps `WebGLRenderer`. `await app.ready` (`mount.ready` for
+  `mountApp`) before using the app: the first frame waits for `renderer.init()`. The renderer is WebGPU where the browser
+  has it, else three's own WebGL 2 backend. **Backend** (Runtime -> Render; `app-backend=auto|webgl`) picks Auto or the
+  WebGL 2 backend at the next launch and is carried by Run presets; an app with `runtime.xr` always asks for WebGL 2.
+  `app-renderer=webgpu` forces WebGPU for a partly ported app. Each run prints
+  `[render] renderer webgpu, backend webgpu|webgl2, adapter <name>`. Until the Kit UI and pass ports land, a WebGPU app has
+  no Kit frost, and Anti-aliasing (the renderer multisamples 4x), Ambient Occlusion and Upscale are not used.
+  Over-scene objects are **draw layers**: `addDrawLayer(root, order)` draws `root` (which stays in your scene) after the
+  scene, lower `order` first, with depth cleared before each layer, on both renderers. On WebGPU the runtime draws hands
+  (order 100) and the cursor (200) this way; code that cleared depth inside `onBeforeRender` must use a layer there.
+
 - **Live changes:** a run started from the panel follows Render changes made while it runs (it reads
   `/api/app-rendering` in its launch scope about once a second): the canvas is resized at the new scale and each eye's
   passes are rebuilt, so the header's fps shows the cost at once. `runtime.setRendering(choice)` changes the app's own
@@ -89,7 +102,7 @@ app that never chose keeps rendering exactly as before.
   the panel keeps the app's own default (its `rendering` option, then `resolutionScale`). Packages keep the settings they
   were built with.
 
-Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`, `app-upscale`, `app-upscaler`),
+Explicit fields resolve in order: panel launch parameters (`app-aa`, `app-render-scale`, `app-quality`, `app-ao`, `app-upscale`, `app-upscaler`, `app-backend`),
 then baked page settings (`__APP_RENDERING__`), then `RuntimeOptions.rendering`. Preset defaults fill remaining fields.
 Live overrides end with the run; rebuild or re-publish to update existing delivered content. `runtime.rendering`
 reports the choices and resolved profile, read-only:

@@ -7,6 +7,8 @@ import type { DisplayInfo } from './host.ts';
 import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';
+import { activeLayers, clearLayerDepth, drawWithLayers } from './draw-layers.ts';
+import { isWebGPURenderer, type AppRenderer } from './renderer-choice.ts';
 
 /** Viewer position used before the tracker reports one, and for the head camera (panel frame, metres). */
 export const NOMINAL_EYE: Vec3 = [0, 0, 0.6];
@@ -111,10 +113,12 @@ export function panelCropPlanes(panel: PanelFrame, display: DisplayInfo): THREE.
   ].map((plane) => plane.applyMatrix4(panel.toWorld));
 }
 
-/** Clear only the current eye/target. WebGL masks even clears after a depthWrite: false draw. */
-export function clearOverlayDepth(renderer: THREE.WebGLRenderer): void {
-  renderer.state.buffers.depth.setMask(true);
-  renderer.clearDepth();
+/**
+ * Clears only the current eye's depth from inside a draw (an overlay's `onBeforeRender`). WebGPURenderer cannot clear in
+ * the middle of a render pass, so there it does nothing: the overlay is a draw layer, which the eye draw clears for.
+ */
+export function clearOverlayDepth(renderer: AppRenderer): void {
+  if (!isWebGPURenderer(renderer)) clearLayerDepth(renderer);
 }
 
 export interface EyePair {
@@ -154,15 +158,19 @@ export class StereoRenderer {
   /** The scene size Upscale gives an eye of the given drawing size; null (Upscale Off) or a missing `scenePass` draws each eye directly. */
   upscaledSize: ((eye: { width: number; height: number }) => { width: number; height: number }) | null = null;
   scenePass: EyeScenePass | null = null;
+  /** The runtime's own over-scene objects (hands, cursor) this frame; they draw as layers only on a WebGPURenderer. */
+  builtInLayers: (() => readonly { root: THREE.Object3D; order: number }[]) | null = null;
+  /** Right eye of a side-by-side canvas: its scene draw must not clear the left eye's colour. */
+  private keepColour = false;
   /** Hides what Upscale keeps out of the reduced scene (UI, hands, cursor, controls) and says which roots it hid. */
   hideOverlays: (() => SuspendedOverlays) | null = null;
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: AppRenderer;
   private readonly display: DisplayInfo;
   private _stereo: boolean;
   private eyeW: number;
   private eyeH: number;
 
-  constructor(renderer: THREE.WebGLRenderer, display: DisplayInfo, stereo: boolean, eyeSize: { width: number; height: number }, options: StereoOptions = {}) {
+  constructor(renderer: AppRenderer, display: DisplayInfo, stereo: boolean, eyeSize: { width: number; height: number }, options: StereoOptions = {}) {
     this.renderer = renderer;
     this.display = display;
     this._stereo = stereo;
@@ -214,9 +222,18 @@ export class StereoRenderer {
 
   /** One eye into the current viewport: through the anti-aliasing passes when the app chose some. */
   private draw(scene: THREE.Scene, camera: THREE.Camera, foreground?: (camera: THREE.Camera) => void): void {
-    if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);
-    else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
-    else this.renderer.render(scene, camera);
+    const r = this.renderer;
+    const layers = activeLayers(isWebGPURenderer(r) ? this.builtInLayers?.() : undefined);
+    const autoClear = r.autoClear;
+    // A WebGPU clear covers the whole canvas whatever the scissor says, so only the first eye clears; the canvas holds one background colour.
+    if (this.keepColour && isWebGPURenderer(r)) r.autoClear = false;
+    try {
+      drawWithLayers(r, scene, camera, layers, () => {
+        if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);
+        else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
+        else r.render(scene, camera);
+      });
+    } finally { r.autoClear = autoClear; }
     foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
   }
 
@@ -271,7 +288,8 @@ export class StereoRenderer {
     r.setViewport(this.eyeW, 0, this.eyeW, this.eyeH);
     r.setScissor(this.eyeW, 0, this.eyeW, this.eyeH);
     this.onBeforePass?.();
-    this.draw(scene, this.rightCamera, foreground);
+    this.keepColour = true;
+    try { this.draw(scene, this.rightCamera, foreground); } finally { this.keepColour = false; }
     this.onPass?.();
     r.setScissorTest(false);
     r.setViewport(0, 0, this.eyeW * 2, this.eyeH);

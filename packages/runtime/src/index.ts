@@ -111,7 +111,12 @@ export { HandRays, HAND_RAY, HAND_RAY_KINDS, type HandRayInput } from './xr-hand
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
 
 /** An app's own rendering defaults. `upscale: 'app'` declares that the app applies Upscale itself; the panel's Upscale still reaches it as `runtime.rendering.upscale`. */
-export type RenderingOption = Omit<RenderingChoice, 'upscale'> & { upscale?: RenderingChoice['upscale'] | 'app' };
+export type { RenderingOption } from './page-rendering.ts';
+import { createAppRenderer, describeRenderer, formatRendererReport, rendererBackend, type RendererOption, isWebGPURenderer, needsInit, type AppRenderer } from './renderer-choice.ts';
+import { pageRendering, pageRenderingChoice, type RenderingOption } from './page-rendering.ts';
+export { pageRendering };
+export { addDrawLayer, type ActiveLayer } from './draw-layers.ts';
+export { createAppRenderer, isWebGPURenderer, resolveRendererKind, describeRenderer, formatRendererReport, type AppRenderer, type RendererKind, type RendererBackend, type RendererOption, type RendererReport } from './renderer-choice.ts';
 
 export interface RuntimeOptions {
   /** how panel metres map into the scene; default: panel in front of your camera */
@@ -166,19 +171,6 @@ export interface RuntimeOptions {
 }
 
 /**
- * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
- * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
- */
-function pageRenderingChoice(fallback?: RenderingOption): RenderingChoice {
-  const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
-  const page = (globalThis as { __APP_RENDERING__?: RenderingChoice }).__APP_RENDERING__;
-  return selectRendering(renderingFromLaunch(launch.get), page, fallback);
-}
-export function pageRendering(fallback?: RenderingOption): RenderingSettings {
-  return resolveRendering(pageRenderingChoice(fallback));
-}
-
-/**
  * Recommended WebGLRenderer options. The app's Anti-aliasing: `auto` uses the browser's multisampling in a 2D view and
  * none side by side (the biggest GPU cost on a 3D display); every other choice turns it off, because the runtime then
  * multisamples or filters each eye itself.
@@ -209,6 +201,9 @@ function resumedPageCover(): HTMLElement | null {
   document.documentElement.append(cover);
   return cover;
 }
+
+/** Draw order of the runtime's own layers over a WebGPU scene; an app's `addDrawLayer` order sits below, between or above them. */
+export const HANDS_LAYER = 100, CURSOR_LAYER = 200;
 
 export class Runtime {
   readonly host: HostInfo | null;
@@ -285,6 +280,11 @@ export class Runtime {
   private loggedUpscaled = false;
   private readonly renderingListeners = new Set<(settings: RenderingSettings) => void>();
   private drawPasses = false;
+  /** False until a WebGPURenderer's `init()` has finished: nothing is drawn before then. */
+  private rendererReady = true;
+  /** Resolves when the renderer can draw: at once for a WebGLRenderer, after `init()` for a WebGPURenderer. */
+  readonly ready: Promise<void>;
+  get isRendererReady(): boolean { return this.rendererReady; }
   private passesGeneration = 0;
   private scenePassGeneration = 0;
   /** The runtime draws the scene at the Upscale size: not an icon, not an app with its own post-processing or its own Upscale. */
@@ -302,7 +302,7 @@ export class Runtime {
   private offIconControls: (() => void) | undefined;
   private offIconServing: (() => void) | undefined;
 
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: AppRenderer;
   private readonly displayLatencyMs: number;
   private appCamera: AppCamera | null = null;
   private frames = 0;
@@ -370,7 +370,7 @@ export class Runtime {
   private xrFrames = 0;
   private _controllerSchema: BakedControllerSchema | null = null;
 
-  constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
+  constructor(renderer: AppRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
@@ -470,11 +470,27 @@ export class Runtime {
     this.renderingChoice = selectRendering(launchRendering, this.authoredRendering);
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
-    this.drawPasses = options.rendering?.passes !== false && !this.icon;
-    this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer);
+    // A WebGPURenderer multisamples in the renderer itself; the WebGL post-processing passes (AA filters, ambient occlusion, Upscale) do not run on it.
+    this.drawPasses = options.rendering?.passes !== false && !this.icon && !isWebGPURenderer(renderer);
+    this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer as THREE.WebGLRenderer);
     if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
     this.view.upscaledSize = this.upscaledSizeFor(this._rendering.upscale);
     markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
+    // A WebGPURenderer draws these as layers over the scene, in this order: hands, then the cursor over them.
+    this.view.builtInLayers = () => [
+      ...(this.handsObject.overScene ? [{ root: this.handsObject, order: HANDS_LAYER }] : []),
+      { root: this.cursorObject, order: CURSOR_LAYER },
+    ];
+    if (isWebGPURenderer(renderer)) {
+      this.rendererReady = needsInit(renderer) ? false : true;
+      this.ready = renderer.init().then(() => {
+        if (this.disposed) return;
+        this.rendererReady = true;
+        console.log(formatRendererReport(describeRenderer(renderer)));
+        this.managedRendering?.reporter.reportRenderer({ kind: 'webgpu', backend: rendererBackend(renderer) }, this.authoredRendering);
+      });
+      this.ready.catch(error => console.error('[render] WebGPU renderer failed to start', error));
+    } else this.ready = Promise.resolve();
     this.handsObject.overScene = options.handsOverScene !== false;
     this.rebuildPasses();
     this.rebuildScenePass();
@@ -499,6 +515,7 @@ export class Runtime {
       const topic = new RendererTopic(this.channel, {
         hostNow: () => host.hostNow(),
         info: () => renderer.info,
+        backend: () => rendererBackend(renderer) === 'webgpu' ? 'WebGPU' : 'WebGL 2',
         // One eye of the drawing buffer: half of it side by side.
         eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
         sceneSize: () => this.sceneSize,
@@ -1169,8 +1186,8 @@ export class Runtime {
     } : undefined;
     this.view.hideOverlays = this.view.scenePass ? () => suspendOverlays(this.appUiLayers, this.interaction.modalRoot, foreground?.scene) : null;
     try {
-      if (xr) this.drawXr(scene, camera);
-      else this.view.render(scene, camera, this.currentEyes, drawForeground);
+      if (xr) { if (this.rendererReady) this.drawXr(scene, camera); }
+      else if (this.rendererReady) this.view.render(scene, camera, this.currentEyes, drawForeground);
     } finally { restoreUi?.(); }
     this.renderMs = performance.now() - t0;
     if (drawQpc !== undefined) trace?.drawn(drawQpc);
@@ -1231,7 +1248,7 @@ export class Runtime {
   private applyRenderingChoice(choice: RenderingChoice): void {
     this.renderingChoice = choice;
     const resolved = this.resolveRenderingChoice(choice);
-    const builtIn = this.renderer.getContextAttributes?.()?.antialias ?? false;
+    const builtIn = this.contextMultisamples();
     const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
     const previous = this._rendering;
     if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale
@@ -1311,18 +1328,23 @@ export class Runtime {
   private rebuildScenePass(): void {
     const generation = ++this.scenePassGeneration;
     this.view.scenePass?.dispose(); this.view.scenePass = null;
-    if (!this.upscaleHere || this._rendering.upscale === 'off') return;
+    if (!this.upscaleHere || this._rendering.upscale === 'off' || isWebGPURenderer(this.renderer)) return;
     createEyeScenePass(this.renderer, this._rendering).then((pass) => {
       if (this.disposed || generation !== this.scenePassGeneration) { pass?.dispose(); return; }
       if (pass) this.view.scenePass = pass; else this.reportUpscale('unused');
     }, (error) => { console.warn('Upscale unavailable; drawing at full size.', error); if (!this.disposed) this.reportUpscale('unused'); });
   }
 
+  /** The renderer already multisamples the canvas: the context's own antialiasing, or always on a WebGPURenderer. */
+  private contextMultisamples(): boolean {
+    return isWebGPURenderer(this.renderer) ? true : this.renderer.getContextAttributes?.()?.antialias ?? false;
+  }
+
   /** Replaces each eye's passes for the current settings; a slower earlier build never wins over a later one. */
   private rebuildPasses(): void {
     const generation = ++this.passesGeneration;
-    const contextMultisamples = this.renderer.getContextAttributes?.()?.antialias ?? false;
-    if (!this.drawPasses || !needsPasses(this._rendering, contextMultisamples)) { this.view.passes?.dispose(); this.view.passes = null; return; }
+    const contextMultisamples = this.contextMultisamples();
+    if (!this.drawPasses || isWebGPURenderer(this.renderer) || !needsPasses(this._rendering, contextMultisamples)) { this.view.passes?.dispose(); this.view.passes = null; return; }
     createEyePasses(this.renderer, this._rendering, contextMultisamples).then((passes) => {
       if (this.disposed || generation !== this.passesGeneration) { passes?.dispose(); return; }
       this.view.passes?.dispose(); this.view.passes = passes;
@@ -1409,7 +1431,7 @@ export class Runtime {
       scene.background = null;
       this.renderer.setClearAlpha(0);
     }
-    const previousClipping = this.renderer.clippingPlanes, autoClear = this.renderer.autoClear;
+    const clipper = this.renderer as THREE.WebGLRenderer, previousClipping = clipper.clippingPlanes, autoClear = this.renderer.autoClear;
     const crop = panelCropPlanes(panel, this.display);
     const rays = this.controllersObject.visible && this.controllersObject.showing && this.controllersObject.parent === this.controllerOverlay;
     const controllers = rays || this.controllerModelsObject?.showing;
@@ -1421,25 +1443,25 @@ export class Runtime {
       if (cursor.visible && cursor.parent) deferred.push(cursor);
     }
     try {
-      this.renderer.clippingPlanes = crop;
+      clipper.clippingPlanes = crop;
       for (const object of deferred) object.visible = false;
       this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
       this.rendererTopic?.pass();
       if (controllers) {
         this.renderer.autoClear = false;
-        this.renderer.clippingPlanes = previousClipping;
+        clipper.clippingPlanes = previousClipping;
         this.renderer.render(this.controllerOverlay, this.xrCamera);
         if (deferred.length) {
           for (const object of deferred) object.visible = true;
-          this.renderer.clippingPlanes = crop;
+          clipper.clippingPlanes = crop;
           this.drawXrInputOverlay(scene, deferred);
         }
       }
     } finally {
       for (const object of deferred) object.visible = true;
       this.renderer.autoClear = autoClear;
-      this.renderer.clippingPlanes = previousClipping;
+      clipper.clippingPlanes = previousClipping;
       if (passthrough) {
         scene.background = background;
         this.renderer.setClearAlpha(clearAlpha);
@@ -1600,7 +1622,7 @@ function median(values: number[]): number | null {
   return s[Math.floor(s.length / 2)];
 }
 
-export function createRuntime(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}): Runtime {
+export function createRuntime(renderer: AppRenderer, options: RuntimeOptions = {}): Runtime {
   return new Runtime(renderer, options);
 }
 
@@ -1785,7 +1807,7 @@ export interface AppFrame {
   deltaSeconds: number;
   scene: THREE.Scene;
   camera: AppCamera;
-  renderer: THREE.WebGLRenderer;
+  renderer: AppRenderer;
   runtime: Runtime;
   /** Current headset frame, or null outside an immersive SDK frame. */
   xrFrame?: XRFrame | null;
@@ -1805,7 +1827,7 @@ export interface AppOptions {
 
 /** Shared app shell: apps inject scene/UI content while the runtime owns projection, resize and frame rendering. */
 export class AppRuntime {
-  readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: AppRenderer;
   readonly scene: THREE.Scene;
   readonly camera: ManagedCamera;
   readonly runtime: Runtime;
@@ -1820,7 +1842,7 @@ export class AppRuntime {
   private readonly offPreviewProjection: () => void;
   private readonly onResize = () => this.resize();
 
-  constructor(renderer: THREE.WebGLRenderer, options: AppOptions = {}) {
+  constructor(renderer: AppRenderer, options: AppOptions = {}) {
     this.renderer = renderer;
     this.scene = options.scene ?? new THREE.Scene();
     this.orthographicHeight = options.camera?.orthographicHeight;
@@ -1871,10 +1893,22 @@ export class AppRuntime {
   get isRunning(): boolean { return this.running; }
   get isDisposed(): boolean { return this.disposed; }
 
+  /** Resolves when the renderer can draw: at once for a WebGLRenderer, after `await renderer.init()` for a WebGPURenderer. */
+  get ready(): Promise<void> { return this.runtime.ready; }
+
   start(): void {
     if (this.running || this.disposed) return;
     this.running = true;
     this.lastTimeMs = null;
+    // A WebGPURenderer draws nothing before init() has finished, so its first frame waits for it.
+    if (!this.runtime.isRendererReady) {
+      void this.runtime.ready.then(() => { if (this.running && !this.disposed) this.beginFrames(); }, () => { this.running = false; });
+      return;
+    }
+    this.beginFrames();
+  }
+
+  private beginFrames(): void {
     this.runtime.setAnimationLoop((timeMs) => {
       if (!this.running || this.disposed) return;
       const deltaSeconds = this.lastTimeMs === null ? 0 : Math.max(0, timeMs - this.lastTimeMs) / 1000;
@@ -1907,7 +1941,25 @@ export class AppRuntime {
   }
 }
 
-export function createApp(renderer: THREE.WebGLRenderer, options: AppOptions = {}): AppRuntime {
-  return new AppRuntime(renderer, options);
+/** `renderer: 'webgpu'` makes the app draw with three.js WebGPURenderer (three/webgpu); the default is WebGLRenderer. */
+export interface CreateAppOptions extends AppOptions {
+  renderer?: RendererOption;
+  /** Where the canvas goes; without it the caller adds `app.renderer.domElement` itself. */
+  container?: HTMLElement;
+}
+
+/**
+ * The app on a renderer you made, or (with `renderer: 'webgpu'`) on one this function creates. A WebGPURenderer starts
+ * after `await renderer.init()`: the first frame is drawn then, and `app.ready` resolves at that moment.
+ */
+export function createApp(renderer: AppRenderer, options?: AppOptions): AppRuntime;
+export function createApp(options: CreateAppOptions): Promise<AppRuntime>;
+export function createApp(first: AppRenderer | CreateAppOptions, options: AppOptions = {}): AppRuntime | Promise<AppRuntime> {
+  if ((first as AppRenderer).domElement) return new AppRuntime(first as AppRenderer, options);
+  const { renderer: kind, container, ...rest } = first as CreateAppOptions;
+  return createAppRenderer({ renderer: kind, rendering: rest.runtime?.rendering, xr: !!rest.runtime?.xr }).then((renderer) => {
+    container?.appendChild(renderer.domElement);
+    return new AppRuntime(renderer, rest);
+  });
 }
 
