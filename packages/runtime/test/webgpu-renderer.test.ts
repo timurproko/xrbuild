@@ -8,7 +8,7 @@ import { addDrawLayer } from '../src/draw-layers.ts';
 import { SceneCloseConfirmation } from '../src/debug-close-confirmation.ts';
 import { clearOverlayDepth, StereoRenderer } from '../src/stereo.ts';
 import { HANDS_LAYER, CURSOR_LAYER, Runtime } from '../src/index.ts';
-import { describeRenderer, formatRendererReport, needsInit, rendererBackend, resolveRendererKind, wantsWebGL2, type AppRenderer } from '../src/renderer-choice.ts';
+import { describeRenderer, formatRendererReport, eyeBackground, needsInit, rendererBackend, resolveRendererKind, wantsWebGL2, type AppRenderer } from '../src/renderer-choice.ts';
 import { renderingChoiceErrors, renderingFromLaunch, renderingLaunchParameters, resolveRendering } from '../src/rendering-settings.ts';
 
 const display = { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 1600, pixelsH: 900 };
@@ -252,4 +252,28 @@ test('an icon Runtime on a WebGPURenderer draws neither a frame nor its stage un
   await settle();
   assert.equal(draws.length, 1, 'the icon stage draws once, as soon as the renderer is ready');
   assert.ok(draws[0].children.some(child => (child as THREE.Light).isLight), 'it is the icon stage scene');
+});
+
+test('side by side on WebGPURenderer a plain 2D background is drawn per eye, and only in the scene draw, not in layers', () => {
+  const seen: string[] = [];
+  const { renderer } = recordingRenderer(true);
+  const node = { isNode: true, name: 'eye-background' };
+  const original = eyeBackground.node;
+  eyeBackground.node = () => node as never;
+  try {
+    const { scene, meshes: [, label] } = sceneWith(['wall', 'label']);
+    scene.background = new THREE.Texture();
+    const drawn = renderer.render.bind(renderer);
+    renderer.render = ((s: THREE.Scene, c: THREE.Camera) => { seen.push(`${(s as { backgroundNode?: { name: string } }).backgroundNode?.name ?? 'none'}`); drawn(s, c); }) as never;
+    const remove = addDrawLayer(label, 0);
+    try {
+      new StereoRenderer(renderer, display, true, { width: 800, height: 450 }).render(scene, new THREE.PerspectiveCamera(), eyes);
+    } finally { remove(); }
+    assert.deepEqual(seen, ['eye-background', 'none', 'eye-background', 'none'], 'each eye: scene draw with the node, layer draw without');
+    assert.equal((scene as { backgroundNode?: unknown }).backgroundNode, undefined, 'the scene is left as it was');
+    scene.background = new THREE.Color('#123');
+    seen.length = 0;
+    new StereoRenderer(renderer, display, true, { width: 800, height: 450 }).render(scene, new THREE.PerspectiveCamera(), eyes);
+    assert.deepEqual(seen, ['none', 'none'], 'a colour background is already right');
+  } finally { eyeBackground.node = original; }
 });

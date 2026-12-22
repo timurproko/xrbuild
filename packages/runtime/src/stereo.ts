@@ -8,7 +8,7 @@ import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';
 import { activeLayers, clearLayerDepth, drawWithLayers } from './draw-layers.ts';
-import { isWebGPURenderer, rendererBackend, type AppRenderer } from './renderer-choice.ts';
+import { eyeBackground, isWebGPURenderer, rendererBackend, type AppRenderer } from './renderer-choice.ts';
 
 /** Viewer position used before the tracker reports one, and for the head camera (panel frame, metres). */
 export const NOMINAL_EYE: Vec3 = [0, 0, 0.6];
@@ -232,12 +232,26 @@ export class StereoRenderer {
     if (this.keepColour && rendererBackend(r) === 'webgpu') r.autoClear = false;
     try {
       drawWithLayers(r, scene, camera, layers, () => {
-        if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);
-        else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
-        else r.render(scene, camera);
+        const holder = scene as { backgroundNode?: unknown };
+        const previous = holder.backgroundNode, background = this.eyeBackgroundNode(r, scene);
+        if (background) holder.backgroundNode = background;
+        try {
+          if (this.scenePass && this.hideOverlays && this.upscaledSize) this.drawUpscaled(this.scenePass, this.hideOverlays, this.upscaledSize, scene, camera);
+          else if (this.passes) this.passes.render(scene, camera, this.eyeW, this.eyeH);
+          else r.render(scene, camera);
+        } finally { if (background) holder.backgroundNode = previous; }
       });
     } finally { r.autoClear = autoClear; }
     foreground?.(camera); // Same eye and viewport, after the app's own draws and post-processing.
+  }
+
+  /** A plain 2D background on a WebGPURenderer, drawn across this eye's viewport (see `eyeBackground`); null when the renderer's own is right. */
+  private eyeBackgroundNode(r: AppRenderer, scene: THREE.Scene): unknown {
+    const map = scene.background as THREE.Texture | null;
+    const plain = !!map && map.isTexture === true && (map as THREE.CubeTexture).isCubeTexture !== true
+      && map.mapping !== THREE.EquirectangularReflectionMapping && map.mapping !== THREE.EquirectangularRefractionMapping;
+    if (!this._stereo || !isWebGPURenderer(r) || !plain || (scene as { backgroundNode?: unknown }).backgroundNode) return null;
+    return eyeBackground.node?.(map as THREE.Texture) ?? null;
   }
 
   /** The scene at the reduced size, enlarged into the eye; then only the overlays, at full output, over it. */
