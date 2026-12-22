@@ -66,7 +66,7 @@ test('lifecycle status captions are capitalised and retain initial, stopped and 
 
 test('the Apps footer uses a viewport cap only while pinned',()=>{
   assert.match(system,/\.xrb-workspace-sidebar \{[^}]*--xrb-sidebar-cap: calc\(100dvh[^;]*\);[^}]*align-self: start; height: auto; max-height: var\(--xrb-sidebar-cap\)/);
-  assert.match(app,/nav\.toggleAttribute\('data-project-footer-inline', !pin\)/);
+  assert.match(readFileSync(new URL('react/sidebar-footer-fit.ts',ui),'utf8'),/nav\.toggleAttribute\('data-project-footer-inline', !pin\)/);
   assert.match(product,/#projects\[data-project-footer-inline\] \{ position: relative; top: auto; max-height: none; overflow: visible; \}/);
   assert.match(product,/#projects\[data-project-footer-inline\] > \.nav-list \{ overflow: visible; \}/);
 });

@@ -94,49 +94,6 @@ function wireInventoryDrag(nav) {
 }
 
 
-let stopWatchingProjectFooter;
-
-function watchProjectFooter(nav, list, footer) {
-  const button = footer.firstElementChild;
-  const gauge = document.createElement('span');
-  gauge.className = 'project-sidebar-cap';
-  gauge.setAttribute('aria-hidden', 'true');
-  nav.append(gauge);
-  const rows = [...list.querySelectorAll('.proj, .xrb-sidebar-list-empty, .unregistered')];
-  const headings = [...list.querySelectorAll('.xrb-sidebar-list-label')];
-  const tallest = elements => elements.reduce((height, element) => Math.max(height, element.getBoundingClientRect().height), 0);
-  const fit = () => {
-    // The gauge measures the pinned height cap even when the sidebar is in normal page flow.
-    const style = getComputedStyle(nav);
-    const layout = list.getBoundingClientRect().top - nav.getBoundingClientRect().top
-      + parseFloat(style.borderBottomWidth) + parseFloat(style.getPropertyValue('--card-inline'));
-    const available = gauge.getBoundingClientRect().height - layout - button.getBoundingClientRect().height;
-    const pin = available >= tallest(rows) + tallest(headings);
-    if (pin === footer.isConnected) return;
-    const focused = document.activeElement === button;
-    nav.toggleAttribute('data-project-footer-inline', !pin);
-    if (pin) { list.after(footer); footer.append(button); }
-    else { list.append(button); footer.remove(); }
-    if (focused) {
-      if (document.activeElement !== button) button.focus({ preventScroll: true });
-      if (!pin) button.scrollIntoView({ block: 'nearest' });
-    }
-  };
-  fit();
-  let frame = null;
-  const observer = new ResizeObserver(() => {
-    // Moving the footer resizes observed elements, so fit outside ResizeObserver delivery.
-    if (frame !== null) return;
-    frame = requestAnimationFrame(() => { frame = null; fit(); });
-  });
-  for (const element of [nav, gauge, button, ...rows, ...headings]) observer.observe(element);
-  return () => {
-    observer.disconnect();
-    if (frame !== null) cancelAnimationFrame(frame);
-  };
-}
-
-
 function selectProject(id) {
   const changedProject = state.selected !== id;
   state.selected = id;
@@ -166,10 +123,7 @@ export function renderProjects(forceRename = false) {
   const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  stopWatchingProjectFooter?.();
-  stopWatchingProjectFooter = undefined;
   hideSidebarShell();
-  nav.removeAttribute('data-project-footer-inline');
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
@@ -244,7 +198,6 @@ export function renderProjects(forceRename = false) {
   });
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
-  if (add) stopWatchingProjectFooter = watchProjectFooter(nav, list, nav.querySelector('.xrb-sidebar-list-footer'));
   list.scrollTop = scroll;
   const input = nav.querySelector('.xrb-search-input');
   if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
