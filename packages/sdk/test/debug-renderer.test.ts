@@ -58,7 +58,7 @@ for (const autoReset of [true, false]) {
     assert.equal(d.length, 1);
     assert.equal(d[0].topic, RENDERER_TOPIC);
     assert.equal(d[0].t, 99);
-    assert.deepEqual(d[0].values, { calls: 200, triangles: 10000, geometries: 12, textures: 5, programs: 3, eyeWidth: 1920, eyeHeight: 1080, sceneWidth: 1920, sceneHeight: 1080 });
+    assert.deepEqual(d[0].values, { backend: null, calls: 200, triangles: 10000, geometries: 12, textures: 5, programs: 3, eyeWidth: 1920, eyeHeight: 1080, sceneWidth: 1920, sceneHeight: 1080 });
     assert.ok(validDebugData(d[0]));
     stereo = false;
     for (let now = 280; now <= 520; now += 20) frame(now);
