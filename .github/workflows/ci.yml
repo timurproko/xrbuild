@@ -256,6 +256,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: corepack install
+      # The only PR check of the pin: Node tests skip PRs that change only native host sources, and the host lane runs
+      # nightly. A stale pin makes Rebuild drop the prerequisite capability, and once merged it fails main's tests.
+      - name: Reviewed prerequisite producer pin
+        run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/prerequisite-producer.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-producer
       - name: Shared prerequisite foundation fixtures
         shell: pwsh
         run: |
