@@ -1046,9 +1046,6 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 /* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
    subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
 body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }
-/* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
-   fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
-body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
 .xrb-status-item { --xrb-status-dot: 7px; display: inline-flex; align-items: center; gap: var(--xrb-space-6); height: 22px; padding: 0 var(--xrb-space-8); border: 0; border-radius: var(--xrb-radius-md); background: transparent; color: var(--xrb-text-secondary); font: inherit; font-weight: var(--xrb-font-weight-semibold); cursor: pointer; }
 .xrb-status-item:hover, .xrb-status-item:focus-visible { background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
 /* Not clickable now (not needed, or blocked by other work): dimmed further than idle grey, no hover; the reason shows on hover. */

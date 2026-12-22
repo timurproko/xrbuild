@@ -215,7 +215,7 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (design tokens): the three stylesheets now take every colour, space, type size, radius, shadow, opacity, duration and layer
 // from three token tiers declared at the top of design-system.css, and the console and Settings rules that named page classes moved
 // out of design-system.css (the console ones into console-layout.css, which the setup view does not load). The added markers are
-// only --xrb-* custom property names and var() references (1145 -> 2620 in design-system.css, 92 -> 379 in style.css, 53 -> 164 in
+// only --xrb-* custom property names and var() references (1149 -> 2616 in design-system.css, 91 -> 379 in style.css, 53 -> 164 in
 // hands.css, which also gains the mesh setup link rule). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
 // motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
@@ -229,7 +229,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // markers are the dot size custom property --xrb-status-dot (1145 -> 1149); no visible text, imports or URLs. Setup has no status bar.
   // An idle header rate's -- takes its unit's grey: one added rule with no markers, so the same 1149 markers in the same order,
   // shifted; no visible text, imports or URLs. Setup has no header rates.
-  'design-system.css': ['1c500ec54c85e1925d77f5a8cefe85ecd218dc8616c7887b536e53ab9403cdb1', 2620, 'c99161150ab3999462417baa6cbc65d84ae795645441f9b98fc83d105a1514d1'],
+  'design-system.css': ['a62846938c4119c72fef4343c79e56dcd9809b3c701c9d6c59c503cbfd915eaa', 2616, 'e3e315f9a1752ad9b043f0fe52edeb0bdb907b082a30c885a6318554d4e82257'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
