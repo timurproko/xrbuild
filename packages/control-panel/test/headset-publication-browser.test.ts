@@ -32,6 +32,10 @@ test('Build > Headset is refused until the app is published, says so with Go to 
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
   onTeardown(t, () => server.close());
+  // A page opens its event stream only after its first reads. Opened as a publication ends, its first read starts the
+  // status refresh and gets the old status; the refresh is announced before the stream connects and the page keeps the
+  // old status. Reads wait for the refresh instead.
+  server.panel.awaitPublicationStatus = true;
   let status: any = { state: 'unpublished', selectedUrl: '' };
   const publishedPages: string[] = [];
   let failNext = false;
@@ -153,6 +157,12 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint], [data-app-publication-hint]')`);
+      // The page shows the press before it saves the shared slot and then the build target. A save still running when the
+      // panel closes writes into the workspace while teardown removes it, so the test ends once the panel holds both.
+      const saved = async () => { const { manifest } = (await client.request('GET', '/api/projects/glasses')).json as any; return `${(await client.view('glasses')).platform} ${manifest.target ?? 'host'}:${manifest.platform ?? ''}`; };
+      let holds = '';
+      for (let i = 0; i < 100 && (holds = await saved()) !== 'desktop host:'; i++) await sleep(50);
+      assert.equal(holds, 'desktop host:', 'a press on Build saves Desktop as the slot and the build target');
     });
   }
 });

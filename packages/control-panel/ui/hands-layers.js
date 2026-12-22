@@ -59,6 +59,16 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     if (slots.join('|') !== orderKey) { orderKey = slots.join('|'); reportLayers(); }
   };
   const take = data => { latest = data; applyOrder(); };
+  // Every card re-reads the stack each second, so a read can begin before a save and answer after it with the stack the save
+  // replaced: taken, it moves a dragged card back, Display rows too, until the next read. A save's answer or the page's
+  // refresh therefore fences off every read begun before it.
+  let fence = 0;
+  const settle = data => { fence++; take(data); };
+  const readStack = async presetId => {
+    const begun = fence, data = await correctionOptions.load(presetId);
+    if (begun === fence) take(data);
+    return data;
+  };
   let collapsed = (storage && readCollapsed(storage)) ?? new Set();
   /** Each card's chevron, body and grip. Writes only what changed: the sections' observer hears `hidden`. */
   const cards = () => {
@@ -76,10 +86,10 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     }
   };
   const slotEditor = (slot, root, swatchId, extra = {}) => {
-    const sent = result => { take({ ...latest, ...result }); return projectSlot(latest, slot); };
+    const sent = result => { settle({ ...latest, ...result }); return projectSlot(latest, slot); };
     const own = () => latest?.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot)?.key ?? SLOT_DEFAULT[slot];
     return mountHandsPostprocessing(root, { ...correctionOptions, ...extra, correction: true, swatchId,
-      load: async presetId => { take(await correctionOptions.load(presetId)); return projectSlot(latest, slot); },
+      load: async presetId => projectSlot(await readStack(presetId), slot),
       save: async body => sent(await correctionOptions.save({ ...body, layer: body.selected ?? own() })),
       retry: async body => sent(await correctionOptions.retry(body)),
       onLayer: layer => { cards(); if (JSON.stringify(layer) === JSON.stringify(shown[slot])) return; shown[slot] = layer; reportLayers(); } });
@@ -87,7 +97,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   const smoothing = slotEditor('smoothing', smoothingRoot, 'hands-correction-color');
   const constraints = slotEditor('constraints', constraintsRoot, 'hands-constraints-color', { jointAxes });
   // A refresh with the page's own read of the stack goes to a card as the choice it edits.
-  const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { take(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
+  const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { settle(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
   const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
   // With no layer plugin at all the tab shows a short note instead of an empty picker.
   const showNone = () => { none.hidden = !meshRoot.hidden || !smoothingRoot.hidden || !constraintsRoot.hidden; };
@@ -162,7 +172,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
       const current = await correctionOptions.load(presetId);
       if (presetId !== current.presetId) throw new Error('Hand preset was deleted or changed; reload before reordering');
       const result = await correctionOptions.save({ presetId, order: keys, revision: current.revision, registryRevision: current.registryRevision });
-      latest = { ...current, ...result };
+      settle({ ...current, ...result });
       smoothing.refresh(projectSlot(latest, 'smoothing')); constraints.refresh(projectSlot(latest, 'constraints'));
     })).catch(error => { if (!isPanelUnavailable(error)) toast({ title: 'Layers', message: `Couldn't reorder the layers. ${error.message}`, tone: 'err' }, doc); })
       .finally(() => { moving = false; applyOrder(); });

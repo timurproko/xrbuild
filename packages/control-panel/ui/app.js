@@ -1286,7 +1286,13 @@ const closeMenu = () => {
 };
 
 /** The shared Patch/Minor/Major menu serves the package version and the publication Next version alike. */
-let versionMenuTarget = { input: null, commit: 'input' };
+let versionMenuTarget = { input: null, commit: 'input', selector: '', projectId: null };
+/** The field the open menu acts on: a redraw while it is open remakes the field, so the one drawn now, found by its name. */
+function versionMenuInput() {
+  const { input, selector, projectId } = versionMenuTarget;
+  if (input?.isConnected) return input;
+  return selector && selected()?.id === projectId ? document.querySelector(selector) : null;
+}
 function openVersionMenu(input, commit, at) {
   if (!input || !bumpPackageVersion(input.value, 'patch')) return false;
   const menu = $('#version-menu');
@@ -1294,7 +1300,7 @@ function openVersionMenu(input, commit, at) {
     item.querySelector('.version-next').textContent = bumpPackageVersion(input.value, item.dataset.versionBump) ?? '';
   });
   closeMenu();
-  versionMenuTarget = { input, commit };
+  versionMenuTarget = { input, commit, selector: input.id ? `#${CSS.escape(input.id)}` : `#detail [name="${CSS.escape(input.name)}"]`, projectId: selected()?.id ?? null };
   placeMenu(menu, at.x, at.y);
   return true;
 }
@@ -1328,7 +1334,7 @@ function wireVersionMenu(input, commit) {
 }
 $('#version-menu').addEventListener('click', (event) => {
   const kind = event.target.closest('[data-version-bump]')?.dataset.versionBump;
-  const { input, commit } = versionMenuTarget;
+  const { commit } = versionMenuTarget, input = versionMenuInput();
   const version = input?.isConnected && bumpPackageVersion(input.value, kind);
   closeMenu();
   if (!version) return;
@@ -1337,7 +1343,7 @@ $('#version-menu').addEventListener('click', (event) => {
   if (commit === 'change') input.dispatchEvent(new Event('change', { bubbles: true }));
   input.focus();
 });
-$('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
+$('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuInput()?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
@@ -3878,28 +3884,37 @@ function showSettings(el, p, rp, focused) {
   restoreSettingsFocus(focused);
 }
 /**
- * The control in the Settings or App card that has keyboard focus, with a field's caret or selection. A redraw makes
- * the cards' controls again, which drops focus: read it before the redraw and give it back after it, so a person who
- * clicked into a field while the panel was still loading keeps typing into it, and one who tabbed to a heading button
- * tabs on from it.
+ * The control inside `root` that has keyboard focus, with a field's caret or selection. A redraw makes the controls
+ * again, which drops focus: read it before the redraw and give it back after it with giveFocusBack.
  */
-function settingsFocus() {
-  const active = document.activeElement, card = active?.closest('#component-settings');
-  if (!card) return null;
+function focusIn(root) {
+  const active = document.activeElement;
+  if (!root || active === root || !root.contains(active)) return null;
   const selection = typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-  return { scope: card.dataset.dropdownScope, selector: fieldFocusSelector(active), element: active, selection };
+  return { selector: fieldFocusSelector(active), element: active, selection };
 }
-function restoreSettingsFocus(focused) {
-  const card = $('#component-settings');
-  // Another app or platform can use the same field names and ids: focus never moves to it.
-  if (!focused || card?.dataset.dropdownScope !== focused.scope) return;
+function giveFocusBack(root, focused) {
   // A control with no id or name is found again only if the redraw kept it, as the Run presets button is moved into the new heading.
-  const control = focused.selector ? card.querySelector(focused.selector) : card.contains(focused.element) ? focused.element : null;
+  const control = focused.selector ? root.querySelector(focused.selector) : root.contains(focused.element) ? focused.element : null;
   if (!control) return;
   control.focus({ preventScroll: true });
   if (focused.selection && typeof control.selectionStart === 'number') control.setSelectionRange(...focused.selection);
   // A number field reports no caret, so typing would land after its value: select the value, as keyboard focus does.
   else if (control.type === 'number') control.select();
+}
+/**
+ * The focused control in the Settings or App card, so a person who clicked into a field while the panel was still
+ * loading keeps typing into it, and one who tabbed to a heading button tabs on from it.
+ */
+function settingsFocus() {
+  const card = document.activeElement?.closest('#component-settings'), focused = focusIn(card);
+  return focused && { ...focused, scope: card.dataset.dropdownScope };
+}
+function restoreSettingsFocus(focused) {
+  const card = $('#component-settings');
+  // Another app or platform can use the same field names and ids: focus never moves to it.
+  if (!focused || card?.dataset.dropdownScope !== focused.scope) return;
+  giveFocusBack(card, focused);
 }
 /** The app has no Settings card in this view: its React tree and the menus the card held go. */
 function dropSettings() {
@@ -5875,6 +5890,10 @@ function renderGlobalSettings() {
   // Provider scans may finish before the requested settings module/preferences arrive.
   // Do not expose default preferences or discard route intent from an incomplete inventory.
   if (!state.settingsReady) return;
+  // A late plugin inventory or a plugin's answer draws the page again, often just after a person chose a Theme or
+  // tabbed into a field: focus goes back to that control. Plugins can share field names, so it is looked for again
+  // in its own module's section only.
+  const focusedModule = document.activeElement?.closest('#settings-content [data-settings-module]'), focused = focusIn(focusedModule);
   const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && hasPluginSettings(plugin));
   const defaultFilter = plugins.length ? 'all' : 'control-panel';
   const filters = new Set([...(plugins.length ? ['all'] : []), 'control-panel', ...plugins.map((plugin) => plugin.id)]);
@@ -5925,6 +5944,8 @@ function renderGlobalSettings() {
   $('#settings-content').addEventListener('input', rememberConfigDraft);
   $('#settings-content').addEventListener('change', rememberConfigDraft);
   $('#settings-content').querySelectorAll('[data-plugin-config]').forEach(bindPluginConfig);
+  const redrawnModule = focused && $('#settings-content').querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule)}"]`);
+  if (redrawnModule) giveFocusBack(redrawnModule, focused);
 }
 
 async function savePluginSettings(form) {

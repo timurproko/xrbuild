@@ -18,6 +18,15 @@ test('isolated browser arguments retain process ownership on elevated Windows ru
   assert.ok(args.includes('--user-data-dir=C:/test owner/profile'));
 });
 
+// Bug: on hosted Windows Server 2025 runners Chrome's random local port for a loopback connect sometimes fails with
+// net::ERR_NO_BUFFER_SPACE, and the panel page never finishes loading its modules.
+test('test Chrome lets Windows choose its local TCP ports, with no later switch turning that back on', () => {
+  const args = browserArguments('C:/profile', { initialUrl: 'http://127.0.0.1:4000/', logToStderr: true, deviceScaleFactor: 2 });
+  const disabled = args.filter(arg => arg.startsWith('--disable-features='));
+  assert.equal(disabled.length, 1);
+  assert.ok(disabled[0].slice('--disable-features='.length).split(',').includes('TcpPortRandomizationWin'));
+});
+
 test('cold browser readiness can arrive after the previous thirty-second cutoff', async () => {
   const time = clock(); let reads = 0;
   const port = await waitForBrowserPort({ ...time, state: alive, stderr: () => '', readPort: async () => {

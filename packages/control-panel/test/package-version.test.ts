@@ -22,7 +22,7 @@ test('the package version field opens the shared increment menu and saves what i
   assert.match(html, /id="version-menu" class="menu xrb-menu"[\s\S]*data-version-bump="patch"[\s\S]*data-version-bump="minor"[\s\S]*data-version-bump="major"/);
   assert.match(app, /function wireVersionField\(input\) \{[\s\S]*wireVersionMenu\(input, 'change'\);[\s\S]*event\.key === 'Enter'/, 'one shared version field: the shared menu from its context menu, its choice saves, and Enter saves');
   assert.match(app, /function wireVersionMenu\(input, commit\)[\s\S]*if \(event\.button === 2\) event\.preventDefault\(\);[\s\S]*addEventListener\('contextmenu'[\s\S]*openVersionMenu\(input, commit/, 'a right-click opens the menu without focusing the field first');
-  assert.match(app, /function openVersionMenu\(input, commit, at\)[\s\S]*bumpPackageVersion\(input\.value, 'patch'\)[\s\S]*versionMenuTarget = \{ input, commit \}/, 'one shared menu serves every version input');
+  assert.match(app, /function openVersionMenu\(input, commit, at\)[\s\S]*bumpPackageVersion\(input\.value, 'patch'\)[\s\S]*versionMenuTarget = \{ input, commit\b/, 'one shared menu serves every version input');
   assert.match(app, /input\.value = version;\s*input\.dispatchEvent\(new Event\('input'/);
 });
 

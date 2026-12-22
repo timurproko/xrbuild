@@ -59,7 +59,12 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // Test-only transport replaces no product driver: no process/DLL/device is launched by this fixture.
+    // Hosted runners have no GPU, so Chrome draws WebGL in software. The first frame that draws a hand compiles its lit
+    // shaders and prefilters their reflection map in one main-thread task, which a loaded runner stretched past both the
+    // fixture's 10 s command limit and the page's 5 s session and replay deadlines. These tests assert replay state, not
+    // pixels, so the view draws no hand.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      localStorage.setItem('xrb.hands.display','[]');
       const nativeFetch=window.fetch, NativeSocket=window.WebSocket;
       window.fetch=async(...args)=>{const response=await nativeFetch(...args),route=new URL(args[0],location.href).pathname;if(route==='/api/hands/session'&&args[1]?.method==='POST'){const value=await response.clone().json();if(value.epoch)window.__syntheticEpoch=value.epoch;}if(route.endsWith('/recorded/resync')&&window.__holdResync){window.__holdResync=false;window.__resyncHeld=true;await new Promise(r=>window.__releaseResync=r);}return response;};
       class SyntheticSocket {

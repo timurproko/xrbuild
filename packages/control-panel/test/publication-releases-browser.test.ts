@@ -100,7 +100,10 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       await until(`!document.querySelector('#version-menu').hidden`);
       await evaluate(`document.querySelector('#version-menu [data-version-bump="major"]').click()`);
       await until(`document.querySelector('[name="publication.version"]').value === '1.0.0'`);
-      const settle = async (version: string) => { for (let i = 0; i < 30 && (await savedVersion()) !== version; i++) await sleep(100); assert.equal(await savedVersion(), version); await sleep(500); };
+      // The file can hold the version before the panel's save of it ends (an unchanged version is saved again): the field
+      // stays disabled, and Publish with it, until that save and its project refresh end.
+      const settle = async (version: string) => { for (let i = 0; i < 30 && (await savedVersion()) !== version; i++) await sleep(100); assert.equal(await savedVersion(), version);
+        await until(`!document.querySelector('[name="publication.version"]').disabled && !document.querySelector('.publication-version .version-field[aria-busy]')`, 'the version save ends'); await sleep(500); };
       await settle('1.0.0');
       const type = (value: string) => evaluate(`{ const i = document.querySelector('[name="publication.version"]'); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('change', { bubbles: true })); }`);
       await type('0.5.0');
@@ -114,6 +117,7 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       await settle('0.5.0');
 
       // Publish: the running operation keeps its name; completion switches to Update with the Live marker.
+      await until(`!!document.querySelector('#act-publish:not(:disabled)')`, 'Publish is enabled once the version save ends');
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.0 version?'`, 'publishing a new version asks first');
       assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
@@ -158,6 +162,7 @@ ${url}`, 'the title carries the version; the address ends the message on its own
 
       // Update in place: no Unpublish, the previous release is retained and the Live marker moves after verification.
       assert.equal(await evaluate(`document.querySelector('#act-update').textContent.trim()`), 'Publish', 'an update in place still reads Publish');
+      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'Publish is enabled before it is clicked');
       await evaluate(`document.querySelector('#act-update').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.1 version?'`);
       assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
@@ -207,6 +212,7 @@ ${url}`, 'every publish asks in the same sentence');
       assert.equal(await evaluate(`!!document.querySelector('#act-update') || !!document.querySelector('#act-unpublish')`), false, 'Update and Unpublish step aside while inspecting');
       assert.equal(await evaluate(`document.querySelector('[name="publication.version"]').disabled`), true, 'Next version is disabled while inspecting: no new version is being published');
       assert.equal(store.activations, 0, 'choosing deploys nothing');
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)')`, 'Activate is enabled before it is clicked');
       await evaluate(`document.querySelector('#act-make-live').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Activate 0.5.0 version?'`);
       assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `The saved 0.5.0 build is used as it was published before; nothing is rebuilt from your current source. Sample replaces 0.5.1, which is live now at\n${url}`, 'the address ends the question on its own line, with no full stop');
@@ -216,6 +222,7 @@ ${url}`, 'every publish asks in the same sentence');
       assert.equal(store.activations, 0, 'cancel deploys nothing');
       await until(`!!document.querySelector('#act-make-live')`, 'cancel keeps the inspection');
       assert.equal(await liveText(), '0.5.0', 'the inspected release stays chosen');
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)')`, 'Activate is enabled before it is clicked');
       await evaluate(`document.querySelector('#act-make-live').click()`);
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
@@ -241,6 +248,7 @@ ${url}`, 'every publish asks in the same sentence');
       assert.equal(await versionValue(), '0.5.2', 'after a rollback the next version still follows the highest retained version');
 
       // A decision made against outdated history (it changes while the question is open) is refused and the history refreshes.
+      await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'Publish is enabled before it is clicked');
       await evaluate(`document.querySelector('#act-update').click()`);
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Publish 0.5.2 version?'`);
       store.releases.push({ releaseId: 'rel-9', version: '0.9.0', digest: 'b'.repeat(64), createdMs: Date.now() + 10 });

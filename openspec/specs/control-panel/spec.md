@@ -4658,3 +4658,28 @@ Standard labeled buttons in the control panel SHALL use the same minimum width a
 
 - **WHEN** the Update recovery footer offers Close, Retry and Restart and the buttons cannot fit in one row
 - **THEN** the actions remain visible and usable without horizontal clipping
+
+### Requirement: Panel shutdown finishes requests already running
+
+When the panel server closes for Quit, Restart or a test's teardown, it SHALL let changes it already admitted finish before it closes the services they use. It SHALL report closed only after every request handler already running has finished, even when the requesting page has disconnected. Each wait SHALL end at the panel's shutdown limit, after which shutdown continues and the panel log says what did not finish.
+
+#### Scenario: A save outlives its page
+
+- **GIVEN** a Run settings save is running and the page that sent it has disconnected
+- **WHEN** the panel server closes
+- **THEN** the save is written before the panel closes its services and before close reports the panel closed
+
+#### Scenario: A request does not finish
+
+- **GIVEN** a request is still running when the panel server closes
+- **WHEN** the shutdown limit passes before the request finishes
+- **THEN** shutdown continues without it and the panel log says that work in progress did not finish
+
+### Requirement: Settings page keeps focus through a redraw
+
+A redraw of the Settings page, such as one a new plugin inventory causes, SHALL put keyboard focus back on the control in the page's content that had it, including the Theme button, with a text field's caret or selection. Focus SHALL NOT move to a control in another Settings module's section.
+
+#### Scenario: Theme chosen before a new plugin inventory
+- **GIVEN** a person chose a Theme on the Settings page and keyboard focus is on the Theme button
+- **WHEN** a new plugin inventory draws the Settings page again
+- **THEN** keyboard focus is on the new Theme button

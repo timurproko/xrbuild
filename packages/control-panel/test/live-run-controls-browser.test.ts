@@ -122,6 +122,11 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       assert.deepEqual(transitions(samples.map(s => s.aa)), [renderDefaults.antialias, 'fxaa'], 'Anti-aliasing changes once from the displayed Off');
     } finally { clearInterval(ticker); }
     // Review 15, 2: reloaded during the run, the page shows the run's temporary choices, and a later change keeps them.
+    // Those are the choices the run holds. A reload cancels a write still on its way, and on a loaded runner the panel
+    // was still finding the project when the reload came, so it never read the anti-aliasing write.
+    const heldRender = () => { const r = server.panel.runtimeSettings(projectId)?.rendering; return { renderScale: r?.renderScale, antialias: r?.antialias }; };
+    for (let i = 0; i < 200 && heldRender().antialias !== 'fxaa'; i++) await sleep(50);
+    assert.deepEqual(heldRender(), { renderScale: 1.5, antialias: 'fxaa' }, 'the run holds both Render changes before the page reloads');
     await pick();
     await until(`document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'reload reflects the live projection');
     // A refused live edit must roll back both the native checkbox and the label drawn next to it.
