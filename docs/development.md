@@ -251,7 +251,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   records Chrome's first test target and document response, matching loopback HTTP request and finish times, Chrome's
   own Network events for each request of the navigation (requested, sent, response, finished, or failed with Chrome's
   error), Chrome's console and network log entries, and a bounded Chrome stderr tail. Times are relative to browser
-  launch. Request records omit queries, headers and bodies.
+  launch. Request records omit queries, headers and bodies. The trace reads Chrome's events on a second DevTools
+  connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
+  readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
   A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
   on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
