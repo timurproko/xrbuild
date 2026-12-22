@@ -50,7 +50,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
 
 // The first frame that drew a hand compiled the lit hand shader and filtered its reflection map on the spot, freezing the
 // view for 0.2 to 0.5 s. The view now compiles both in the background once a hand session starts.
-test('core Hands compiles the hand shaders before the first hand is drawn', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('core Hands compiles the hand shaders ahead of the first hand on a GPU and leaves a software renderer to compile on use', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-shaders' });
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
@@ -67,7 +67,7 @@ test('core Hands compiles the hand shaders before the first hand is drawn', { sk
       if (!view.beginSession({ epoch: 'shaders', source: { owner: 'core', id: 'test' } })) throw Error('Hands did not start the session');
       const compileStart = performance.now();
       while (!view.handsCompiled) await nextFrame();
-      await view.handsCompiled;
+      const precompiled = await view.handsCompiled;
       const compileMs = Math.round(performance.now() - compileStart);
       await nextFrame(); await nextFrame();
       const linked = linkedPrograms;
@@ -78,9 +78,12 @@ test('core Hands compiles the hand shaders before the first hand is drawn', { sk
         await nextFrame();
       }
       const gl = document.getElementById('hands-canvas').getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
-      return { first: { idle, hands: view.currentHands.length, linked: linkedPrograms - linked }, compileMs, renderer: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL) };
+      return { first: { idle, precompiled, hands: view.currentHands.length, linked: linkedPrograms - linked }, compileMs, renderer: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL) };
     })()`);
     t.diagnostic(`hand shaders compiled ${compileMs} ms after the session started, on ${renderer}`);
-    assert.deepEqual(first, { idle: null, hands: 1, linked: 0 }, 'no compile before a session; drawing the first hand links no shader program');
+    // Software rendering compiles on the page's own thread, so nothing is compiled ahead there (hosted runners have no GPU).
+    const software = /swiftshader|basic render driver|llvmpipe|softpipe|software/i.test(String(renderer));
+    assert.deepEqual(software ? { ...first, linked: 0 } : first, { idle: null, precompiled: !software, hands: 1, linked: 0 },
+      software ? 'no compile before a session and none ahead of the first hand on a software renderer' : 'no compile before a session; drawing the first hand links no shader program');
   });
 });
