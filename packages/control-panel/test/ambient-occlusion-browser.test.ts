@@ -197,7 +197,9 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
     for (const frame of authoredFrames) {
       assert.equal(frame.calls, 1);
       assert.equal(frame.sameMetadata, true); assert.equal(frame.restored, true);
-      for (const pixel of [frame.overlap, frame.hook]) assert.ok(pixel[0] > 170 && pixel[1] < 5 && pixel[2] < 5, JSON.stringify(frame));
+      // three r188 adds ambient light to indirect specular, so lit pure red keeps a faint green and blue sheen.
+      // The check is red dominance; exact equality of every frame with the authored one is asserted below.
+      for (const pixel of [frame.overlap, frame.hook]) assert.ok(pixel[0] > 170 && pixel[0] - pixel[1] > 150 && pixel[0] - pixel[2] > 150, JSON.stringify(frame));
       assert.deepEqual(frame, authoredFrames[0], 'AO transitions must preserve the authored draw and opaque tie ordering');
     }
     for (const row of result) {

@@ -19,6 +19,11 @@ export const CORE_COPIES_RECORD = '.app-core-copies.json';
 const run = promisify(execFile);
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const gitBlob = (bytes: Buffer) => createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+// The runtime's current three.js pin. Rebuild advances an app's legacy exact pins to it.
+const THREE_PIN = '0.188.0';
+// @types/three 0.188.0 is not published yet, so apps keep 0.187.0 until it is; then move this pin with the runtime.
+const THREE_TYPES_PIN = '0.187.0';
+const LEGACY_THREE_PINS = ['0.170.0', '0.187.0'];
 const DEPENDENCY_GROUPS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
 
 export interface CoreCopy {
@@ -344,11 +349,12 @@ export async function refreshCoreCopies(core: string, owner: string, p: Project,
   const runtime = status.find(({ copy, state }) => copy.name === '@app/runtime' && state !== 'missing');
   const manifest = path.join(p.dir, 'package.json');
   const threePin = (runtime && JSON.parse(runtime.copy.expected.get('package.json')!.toString()).peerDependencies?.three) as string | undefined;
-  const nextManifest = threePin === '0.187.0' ? JSON.parse(await fs.readFile(manifest, 'utf8')) : undefined;
+  const nextManifest = threePin === THREE_PIN ? JSON.parse(await fs.readFile(manifest, 'utf8')) : undefined;
   const advanced = new Set<string>();
   if (nextManifest) for (const group of DEPENDENCY_GROUPS) for (const key of ['three', '@types/three']) {
-    if (nextManifest[group]?.[key] !== '0.170.0') continue;
-    nextManifest[group][key] = threePin;
+    const current = nextManifest[group]?.[key], target = key === 'three' ? threePin : THREE_TYPES_PIN;
+    if (!LEGACY_THREE_PINS.includes(current) || current === target) continue;
+    nextManifest[group][key] = target;
     advanced.add(key);
   }
   if (advanced.size) assertWritablePath(core, owner, manifest);

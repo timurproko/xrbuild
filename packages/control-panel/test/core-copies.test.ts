@@ -219,14 +219,27 @@ test('Rebuild aligns old template pins with the refreshed runtime without replac
     const lines: string[] = [];
     assert.equal((await refreshCoreCopies(core, f.root, f.p, line => lines.push(line))).dependenciesChanged, true);
     const after = JSON.parse(await fs.readFile(file, 'utf8'));
-    assert.deepEqual(after, { ...before, dependencies: { ...before.dependencies, three: '0.187.0' }, devDependencies: { ...before.devDependencies, '@types/three': '0.187.0' } });
+    assert.deepEqual(after, { ...before, dependencies: { ...before.dependencies, three: '0.188.0' }, devDependencies: { ...before.devDependencies, '@types/three': '0.187.0' } });
     assert.match(lines.join('\n'), /Aligned app package.json three and @types\/three/);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(f.dir, CORE_COPIES_RECORD), 'utf8')).pendingInstall, { unfrozen: true });
     await completeCoreCopiesInstall(core, f.root, f.p);
-    after.dependencies.three = '^0.187.0';
+    after.dependencies.three = '^0.188.0';
     await fs.writeFile(file, JSON.stringify(after));
     assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, false);
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), after);
+  } finally { await f.dispose(); }
+});
+
+test('Rebuild advances an r187 app pin to r188 and leaves @types/three at 0.187.0', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime', three: '0.187.0' });
+  try {
+    await olderRuntime(f.dir);
+    const file = path.join(f.dir, 'package.json');
+    const before = JSON.parse(await fs.readFile(file, 'utf8'));
+    before.devDependencies = { '@types/three': '0.187.0' };
+    await fs.writeFile(file, JSON.stringify(before));
+    assert.equal((await refreshCoreCopies(core, f.root, f.p, () => {})).dependenciesChanged, true);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { ...before, dependencies: { ...before.dependencies, three: '0.188.0' } });
   } finally { await f.dispose(); }
 });
 

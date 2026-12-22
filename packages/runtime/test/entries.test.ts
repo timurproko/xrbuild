@@ -13,7 +13,7 @@ import { REVISION, Controls, Object3D } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 test('the runtime, addons and Fiber share the pinned three.js graph', () => {
-  assert.equal(REVISION, '187');
+  assert.equal(REVISION, '188');
   const cursor = new MouseCursor();
   assert.ok(cursor instanceof Object3D);
   cursor.dispose();
