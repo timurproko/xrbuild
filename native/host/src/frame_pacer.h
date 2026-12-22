@@ -275,7 +275,7 @@ class Pacer {
     }
     const double fps = lead->fps;
     if (!trialing_ && now >= recheckAt_ && !limits.cutTrial) {
-      // Following has kept tracking better for a while. Frames go back to the clock for the time of one judged window, and
+      // Following has kept tracking better for a while. Frames go back to the clock for one judged window plus kBaselineSampleMs, and
       // frames follow passes again only if that reading shows it still beats the clock.
       leave(now);
       probeUntil_ = now + kJudgeMs + kBaselineSampleMs;
