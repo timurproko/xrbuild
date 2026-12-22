@@ -113,7 +113,9 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       observed?.replied();
       if (navigation) navigation.phase = 'wait for readiness';
       for (let i = 0; i < 100; i++) {
-        if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready})`)) {
+        // Only truthiness is read. A ready expression may end on an element, and an element React renders carries
+        // its fiber, whose cycles make Chrome refuse to return it by value ("Object reference chain is too long").
+        if (await evaluate(`Boolean(!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready}))`)) {
           if (navigation) navigation.phase = 'ready';
           return;
         }
