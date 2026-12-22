@@ -239,7 +239,7 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$/;
 
-const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
+const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|frameGovernorMinFps$|frameGovernorTargetHz$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler)$)/;
 
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose

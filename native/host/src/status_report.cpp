@@ -105,6 +105,8 @@ std::string statusJson(const HostStatus& s) {
   if (s.frameGovernor.has_value()) {
     j += std::string(",\"frameGovernor\":") + (*s.frameGovernor ? "true" : "false");
     j += ",\"pageFpsCap\":" + std::to_string(s.pageFpsCap);
+    j += ",\"frameGovernorMinFps\":" + std::to_string(s.frameGovernorMinFps);
+    j += ",\"frameGovernorTargetHz\":" + std::to_string(s.frameGovernorTargetHz);
   }
   return j + "}";
 }

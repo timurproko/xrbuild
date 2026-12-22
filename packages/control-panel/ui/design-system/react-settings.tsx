@@ -42,7 +42,7 @@ const model = {
   debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: true } : null,
   render: full ? {
     selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }],
-    switches: [{ labelId: 'sample-adaptive-fps-label', label: 'Adaptive FPS', checked: true, disabled: false, attributes: { id: 'sample-adaptive-fps' }, inverted: false, sides: null }],
+    switches: [{ labelId: 'sample-adaptive-fps-label', label: 'Sync render with tracking', checked: true, disabled: false, attributes: { id: 'sample-adaptive-fps' }, inverted: false, sides: null }],
   } : null,
   app: full
     ? { own: [

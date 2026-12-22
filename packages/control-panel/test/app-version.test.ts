@@ -79,8 +79,8 @@ test('a run carries the manifest version of its Build platform; a package build 
   assert.equal((portableHostConfig({ plugins: [], selection: config, config } as any) as { appVersion?: string }).appVersion, '0.1.7');
 });
 
-// The saved Adaptive FPS (frame-rate governor) off choice reaches the packaged host config even when a stereo display drops the desktop block.
-test('a saved Adaptive FPS off survives packaging with a non-desktop display and adds nothing else', () => {
+// The saved Sync render with tracking (frame-rate governor) off choice reaches the packaged host config even when a stereo display drops the desktop block.
+test('a saved Sync render with tracking off survives packaging with a non-desktop display and adds nothing else', () => {
   const stereo = { input: 'mouse', inputs: ['mouse'], display: 'stereo-panel', platform: 'stereo-panel' };
   const pack = (plugins: object) => portableHostConfig({ plugins: ['stereo-panel'], selection: stereo, config: { ...stereo, plugins } } as any) as Record<string, any>;
   const off = pack({ desktop: { frameGovernor: false, fullscreen: true } });
@@ -88,4 +88,13 @@ test('a saved Adaptive FPS off survives packaging with a non-desktop display and
   assert.equal('desktop' in off.plugins, false, 'unselected provider settings stay out');
   assert.equal('frameGovernor' in pack({ desktop: { frameGovernor: true } }), false);
   assert.equal('frameGovernor' in pack({}), false);
+});
+// Intent: the owner's lowest render rate and tracking target follow a packaged app whatever display it is built with.
+test('saved Sync render with tracking slider values survive packaging with a non-desktop display', () => {
+  const stereo = { input: 'mouse', inputs: ['mouse'], display: 'stereo-panel', platform: 'stereo-panel' };
+  const pack = (plugins: object) => portableHostConfig({ plugins: ['stereo-panel'], selection: stereo, config: { ...stereo, plugins } } as any) as Record<string, any>;
+  const tuned = pack({ desktop: { frameGovernorMinFps: 45, frameGovernorTargetHz: 35 } });
+  assert.deepEqual([tuned.frameGovernorMinFps, tuned.frameGovernorTargetHz], [45, 35]);
+  const bad = pack({ desktop: { frameGovernorMinFps: 47, frameGovernorTargetHz: '35' } });
+  assert.equal('frameGovernorMinFps' in bad || 'frameGovernorTargetHz' in bad, false, 'values the sliders cannot hold stay out');
 });

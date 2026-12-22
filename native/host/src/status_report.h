@@ -43,6 +43,7 @@ struct HostStatus {
   int clients = 0;
   int pageFpsCap = 0;           // the page's windowless frame-rate limit; 0 when not known
   std::optional<bool> frameGovernor;  // Present only when the managed host can receive live changes.
+  int frameGovernorMinFps = 0, frameGovernorTargetHz = 0;  // The governor's tuning, reported with frameGovernor.
   std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported
 };
 

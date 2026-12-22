@@ -101,7 +101,7 @@ test('refusals do not repeat supplied values', () => {
 });
 
 // The desktop host reads plugins.desktop.frameGovernor; Browser and Headset have no such switch.
-test('the Adaptive FPS switch is a desktop value that reaches the host config', async () => {
+test('the Sync render with tracking switch is a desktop value that reaches the host config', async () => {
   const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
   assert.deepEqual(parsePortableRunValues('desktop', { general: { frameGovernor: false } }), { general: { frameGovernor: false } });
   refused('desktop', { general: { frameGovernor: 'off' } });
@@ -112,9 +112,23 @@ test('the Adaptive FPS switch is a desktop value that reaches the host config', 
   const unset = projectPortableValues('desktop', { plugins: { desktop: { fullscreen: true } } }, { general: {} });
   assert.equal('frameGovernor' in unset.manifest.plugins.desktop, false, 'an unset switch leaves the app\'s own value');
 });
+// Intent: the owner asked for a lowest render rate (for example 45 fps) and a "how hard to keep tracking ready" slider.
+test('Sync render with tracking sliders are desktop values in 5-step positions from 20 to 60 that reach the host config', async () => {
+  const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
+  const general = { frameGovernorMinFps: 45, frameGovernorTargetHz: 35 };
+  assert.deepEqual(parsePortableRunValues('desktop', { general }), { general });
+  for (const bad of [15, 65, 47, 45.5, '45', null]) {
+    refused('desktop', { general: { frameGovernorMinFps: bad } }, `lowest ${bad}`);
+    refused('desktop', { general: { frameGovernorTargetHz: bad } }, `target ${bad}`);
+  }
+  refused('browser', { general: { frameGovernorMinFps: 45 } });
+  refused('headset', { general: { frameGovernorTargetHz: 45 } });
+  assert.deepEqual(projectPortableValues('desktop', { plugins: { desktop: { fullscreen: true } } }, { general }).manifest.plugins.desktop, { fullscreen: true, ...general });
+  assert.deepEqual(projectPortableValues('desktop', {}, { general: {} }).manifest.plugins?.desktop, undefined, 'unset sliders leave the host defaults');
+});
 // Intent: a Run preset's render group stores Upscale and Upscaler like the other Render fields.
 test('Run presets accept Upscale and Upscaler and refuse values the runtime would refuse', () => {
-  for (const upscale of ['off', '75', '67', '50']) assert.deepEqual(parsePortableRunValues('browser', { render: { upscale, upscaler: 'linear' } }), { render: { upscale, upscaler: 'linear' } });
+  for (const upscale of ['off', '75', '67', '50', '40', '33', '25']) assert.deepEqual(parsePortableRunValues('browser', { render: { upscale, upscaler: 'linear' } }), { render: { upscale, upscaler: 'linear' } });
   assert.deepEqual(parsePortableRunValues('desktop', { render: { upscale: 'off' } }), { render: { upscale: 'off' } }, 'an explicit Off survives');
   for (const bad of [{ upscale: '60' }, { upscale: 50 }, { upscale: 'app' }, { upscale: null }, { upscaler: 'temporal' }, { upscaler: null }]) refused('browser', { render: bad });
   refused('headset', { render: { upscale: '50' } });

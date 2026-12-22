@@ -7,12 +7,13 @@ import { openPackageSetupChecklist } from '../package-setup.js';
 import { toast, closeToast } from '../toast.js';
 import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '../design-system.js';
 import { packageEmbedded, withPackageEmbed } from '../package-embed.js';
-import { runGroupValues } from '../run-settings-state.js';
+import { runFieldValues, runGroupValues } from '../run-settings-state.js';
+import { GOVERNOR_TUNING, governorTuningPosition } from '../frame-governor-tuning.js';
 import { versionFieldProblem } from '../package-version.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
 import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
-import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
+import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, runSettings, settingsWriter, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
@@ -161,7 +162,7 @@ function wireWorkflowDom() {
       placeMenu($('#display-menu'), e.clientX, e.clientY);
     });
   }
-  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range]').forEach(wireNumberSlider);
+  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range], #detail [data-governor-range]').forEach(wireNumberSlider);
   wireComponentSettings($('#component-settings'));
 }
 
@@ -501,6 +502,14 @@ export async function saveSettings(p, form, changedName, field = null) {
     }
     if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
     await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
+  }
+  const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
+  if (tuning) {
+    // A desktop Run value, saved like the switch above the sliders; during a run it reaches that run only.
+    const value = governorTuningPosition(tuning, Number.parseFloat(get(changedName)));
+    if (value === undefined) return;
+    if (projectRunning(p)) return setGovernorTuningLive(p, field, tuning.key, value);
+    await saveRunChoice(p.id, () => runSettings.edit(p.id, (saved) => runFieldValues(saved, tuning.key, value)), { name: changedName }); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);

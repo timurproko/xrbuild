@@ -1,6 +1,7 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
 import { MAX_DEBUG_OVERLAY_CARDS, validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '@app/runtime/core';
 import { validShortcut } from '../ui/shortcut.js';
+import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/frame-governor-tuning.js';
 import { handProfile, type HandProfile } from '@app/runtime/core';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
@@ -379,12 +380,16 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     ...(start.displayFallback === 'desktop' && selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}),
     // The app's cursor style and scale (Runtime > Mouse), so the packaged app starts with them.
     ...(isCursorStyle(start.cursor) ? { cursor: start.cursor } : {}), ...(isCursorScale(start.cursorScale) ? { cursorScale: start.cursorScale } : {}),
-    // The saved Adaptive FPS (frame-rate governor) off choice survives packaging whatever display is selected: the desktop block is dropped for
-    // other providers, so only this Boolean is carried, as the host's top-level `frameGovernor`.
+    // The saved Sync render with tracking (frame-rate governor) choices survive packaging whatever display is selected: the desktop block is
+    // dropped for other providers, so its off switch and slider values are carried at the top level, where the host reads them too.
     ...(start.frameGovernor === false || (o.config.plugins.desktop as { frameGovernor?: unknown } | undefined)?.frameGovernor === false ? { frameGovernor: false as const } : {}),
+    ...Object.fromEntries(GOVERNOR_TUNING.flatMap(setting => {
+      const value = (o.config.plugins.desktop as Record<string, unknown> | undefined)?.[setting.key] ?? (start as Record<string, unknown>)[setting.key];
+      return isGovernorTuning(setting, value) ? [[setting.key, value]] : [];
+    })),
     // The package version it is built with, for the app to show (host info `appVersion`).
     ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}) };
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

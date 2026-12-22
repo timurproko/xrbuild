@@ -1,4 +1,4 @@
-// The settings-card requests keep Adaptive FPS in Render and name the App card App in both expanded and compact views.
+// The settings-card requests keep Sync render with tracking in Render and name the App card App in both expanded and compact views.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -46,13 +46,13 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Runtime', 'App']);
     await capture('expanded');
 
-    // Adaptive FPS sits in Render under the rendering dropdowns, not in General, and saves the same Run value.
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').closest('[data-settings-section]').dataset.settingsSection, document.querySelector('#settings-run-frame-governor-label').textContent]`), ['render', 'Adaptive FPS']);
+    // Sync render with tracking sits in Render under the rendering dropdowns, not in General, and saves the same Run value.
+    assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').closest('[data-settings-section]').dataset.settingsSection, document.querySelector('#settings-run-frame-governor-label').textContent]`), ['render', 'Sync render with tracking']);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] [data-run-param]')].map(e => e.dataset.runParam)`), ['display', 'inputs', 'fullscreen', 'flat']);
     assert.equal(await evaluate(word('#act-frameGovernor')), 'On');
     await evaluate(`document.querySelector('#act-frameGovernor').click()`);
     for (let i = 0; i < 100 && (await client.view('launcher')).values.general?.frameGovernor !== false; i++) await sleep(30);
-    assert.equal((await client.view('launcher')).values.general.frameGovernor, false, 'switched off, Adaptive FPS saves the frame-rate governor off');
+    assert.equal((await client.view('launcher')).values.general.frameGovernor, false, 'switched off, Sync render with tracking saves the frame-rate governor off');
     assert.equal(await evaluate(word('#act-frameGovernor')), 'Off');
     assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera keeps its own label');
 
@@ -87,7 +87,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
 });
 
 // The live comparison belongs to one desktop process, never to the saved Run choice or the next launch.
-test('Adaptive FPS follows host confirmation, survives a reload and returns to the saved value at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Sync render with tracking follows host confirmation, survives a reload and returns to the saved value at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const { server, request, local } = await componentSettingsFixture(t, { launcher: { name: 'Viewer', inputs: ['mouse', 'keyboard'] } });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const runner = server.panel.runner, client = runSettingsClient(server.url);
@@ -135,6 +135,8 @@ test('Adaptive FPS follows host confirmation, survives a reload and returns to t
       };
       await open();
       await expectSwitch(true);
+      // Digits on the pipe would read as Off or On to such a host, so its sliders stay greyed.
+      assert.equal(await evaluate(`document.querySelector('#settings-frameGovernorMinFps').disabled`), true, 'a host that does not report slider values cannot take them');
       await evaluate(`document.querySelector('#settings-tab-render').click()`);
       for (const enabled of [false, true, false]) {
         const changed = once(runner, 'status', { signal });
@@ -149,6 +151,74 @@ test('Adaptive FPS follows host confirmation, survives a reload and returns to t
       await expectSwitch(true, false);
     });
     assert.equal((await post('launcher', runEpoch, false)).status, 409);
+    const after = await client.view('launcher');
+    assert.deepEqual([after.values, after.workingRevision, after.choice], [saved.values, saved.workingRevision, saved.choice]);
+  } finally { if (runner.busy) await runner.stop(500); }
+});
+
+// Intent: the owner wants to try Sync render variants quickly, so its sliders reach the running desktop app and nothing is saved.
+test('Sync render with tracking sliders change a running desktop app and return to the saved values at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const { server, request, local } = await componentSettingsFixture(t, { launcher: { name: 'Viewer', inputs: ['mouse', 'keyboard'] } });
+  server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const runner = server.panel.runner, client = runSettingsClient(server.url);
+  await client.choose('launcher', { general: { frameGovernor: true, frameGovernorMinFps: 30, frameGovernorTargetHz: 45 } });
+  const saved = await client.view('launcher');
+  // The host's side of the pipe as native/host/src/main.cpp reads it: complete "t<lowest>,<target>" lines.
+  const child = path.join(local, 'desktop.cjs');
+  await fs.writeFile(child, `
+    let tuning = { frameGovernorMinFps: 30, frameGovernorTargetHz: 45 }, pending = '';
+    const report = () => console.log('@status ' + JSON.stringify({ frameGovernor: true, pageFpsCap: 60, ...tuning, handState: 'off', hands: 0, handsHz: 0 }));
+    process.stdin.setEncoding('utf8').on('data', data => {
+      pending += data;
+      for (let end; (end = pending.indexOf('\\n')) >= 0; pending = pending.slice(end + 1)) {
+        const line = /^t(\\d+),(\\d+)$/.exec(pending.slice(0, end));
+        if (!line) process.exit(2);
+        tuning = { frameGovernorMinFps: Number(line[1]), frameGovernorTargetHz: Number(line[2]) };
+        report();
+      }
+    });
+    report();
+  `);
+  const signal = AbortSignal.timeout(45000);
+  try {
+    await runner.start({ projectId: 'launcher', mode: 'built', projectDir: local, entryDir: local, hostExe: process.execPath, hostArgs: [child] });
+    while (!runner.state().status) await once(runner, 'status', { signal });
+    const { capture, pid } = runner.state();
+    const post = (tuning: object) => request('POST', '/api/run/frame-governor', { projectId: 'launcher', runEpoch: capture!.epoch, tuning });
+    assert.equal((await post({ frameGovernorMinFps: 47, frameGovernorTargetHz: 45 })).status, 400, 'a value the slider cannot hold');
+    assert.equal((await post({ frameGovernorMinFps: 45 })).status, 400, 'one value without the other');
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const lowest = `document.querySelector('#settings-frameGovernorMinFps')`, target = `document.querySelector('#settings-frameGovernorTargetHz')`;
+      const shows = async (expected: [string, string], running = true) => {
+        const value = await evaluate(`new Promise(resolve => {
+          const end = performance.now() + 5000;
+          function sample() {
+            const a = ${lowest}, b = ${target};
+            if (a && b && !a.disabled && a.hasAttribute('data-governor-run') === ${running} && a.value === '${expected[0]}' && b.value === '${expected[1]}') resolve([a.value, b.value]);
+            else if (performance.now() > end) resolve(a && b ? [a.value, b.value, a.disabled] : null);
+            else requestAnimationFrame(sample);
+          }
+          sample();
+        })`);
+        assert.deepEqual(value, expected, 'Render shows the values the run applied');
+      };
+      const type = async (field: string, value: string) => {
+        const changed = once(runner, 'status', { signal });
+        await evaluate(`(() => { const n = ${field}; n.value = '${value}'; n.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await changed;
+      };
+      await navigate(server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+      await shows(['30', '45']);
+      await evaluate(`document.querySelector('#settings-tab-render').click()`);
+      await type(lowest, '45');
+      await shows(['45', '45']);
+      await type(target, '55');
+      await shows(['45', '55']);
+      assert.deepEqual([runner.state().pid, runner.state().status?.frameGovernorMinFps, runner.state().status?.frameGovernorTargetHz], [pid, 45, 55]);
+      await runner.stop(500);
+      await shows(['30', '45'], false);
+    });
     const after = await client.view('launcher');
     assert.deepEqual([after.values, after.workingRevision, after.choice], [saved.values, saved.workingRevision, saved.choice]);
   } finally { if (runner.busy) await runner.stop(500); }

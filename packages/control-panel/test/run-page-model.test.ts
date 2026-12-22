@@ -38,7 +38,7 @@ test('the page registry resolves the server-served owners, never another schema,
   assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), []);
 });
 
-test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row; Adaptive FPS in Render', () => {
+test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row; Sync render with tracking in Render', () => {
   const v = view(DESKTOP, { preferences: { fullscreen: true, flat: false, dev: true } });
   const sources = runOptionSources(v, { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true });
   assert.deepEqual(shape(runFieldViews(v, { sources })), [

@@ -7,6 +7,7 @@ import { runFieldValues } from '../run-settings-state.js';
 import { runPlatformOn } from '../portable-run-adapter.js';
 import { mountRunPresets } from '../run-presets.js';
 import { matchingQuality, renderIntent, renderValues } from '../render-settings.js';
+import { GOVERNOR_TUNING } from '../frame-governor-tuning.js';
 import { fieldFocusSelector, refreshDropdown } from '../design-system.js';
 import { appSettingTabs } from '../app-setting-sections.js';
 import { fillControllerSettings, mountControllerSettings } from '../controller-mapping.js';
@@ -98,12 +99,15 @@ function projectRunView(p, m = p?.manifest) {
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 
+/** The Sync render with tracking change waiting for the running host: `{ projectId, runEpoch, enabled }` or `{ ..., tuning }`. */
 let pendingGovernor = null;
+const pendingGovernorFor = (key) => pendingGovernor && pendingGovernor.runEpoch === state.run?.capture?.epoch
+  ? (key === 'frameGovernor' ? pendingGovernor.enabled : pendingGovernor.tuning?.[key]) : undefined;
 
 /** Launch backend: what the running app reports takes precedence over saved choices only for that run. */
 const runningValues = () => ({
   flat: pendingRunValue('flat') ?? !!state.run?.flat, dev: state.run?.mode === 'dev',
-  frameGovernor: pendingGovernor && pendingGovernor.runEpoch === state.run?.capture?.epoch ? pendingGovernor.enabled : state.run?.status?.frameGovernor,
+  frameGovernor: pendingGovernorFor('frameGovernor') ?? state.run?.status?.frameGovernor,
 });
 
 /**
@@ -477,7 +481,7 @@ const antialiasOrder = mode => mode === 'off' ? 0 : mode === 'auto' ? 1 : 2;
 
 const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
-const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '50%']];
+const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '50%'], ['40', '40%'], ['33', '33%'], ['25', '25%']];
 
 const UPSCALER_CHOICES = [['linear', 'Linear']];
 
@@ -509,7 +513,7 @@ function renderModel(p) {
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
   const choose = (label, key, value, choices, tooltip, disabledOptions = [], unavailable = false) => {
     const follow = key !== 'quality' && Object.hasOwn(chosen, key);
-    const options = follow ? [...choices, [FOLLOW_RENDERING, 'Clear override']] : choices;
+    const options = follow ? [...choices, [FOLLOW_RENDERING, 'Default']] : choices;
     return { label, ...selectModel(`rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {
         ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
@@ -527,13 +531,12 @@ function renderModel(p) {
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', specialScale ? [String(renderScale)] : []);
   // A run's report says who draws the scene smaller. Without a run, or from an app that reports nothing, there is no one to ask.
   const report = live ? live.renderingBaseline?.upscale : undefined;
-  const unused = !!live && (!report || report.applied === 'unused');
   const unrunnable = UPSCALER_CHOICES.map(([id]) => id).filter(id => report && report.applied !== 'unused' && !report.types.includes(id));
   const upscaling = choose('Upscale', 'upscale', upscale, UPSCALE_CHOICES,
     'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
   const upscaleType = choose('Upscaler', 'upscaler', upscaler, UPSCALER_CHOICES,
     'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
-  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType], ...(unused ? { note: 'Not used by this app' } : {}) };
+  return { selects: [quality, occlusion, aa, resolution, upscaling, upscaleType] };
 }
 
 export const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
@@ -568,6 +571,7 @@ export function currentNumberValue(number) {
   if (!p?.manifest) return;
   const live = runOverrides(p);
   if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
+  if (GOVERNOR_TUNING.some(setting => setting.key === number.name)) return governorSliderModels(p).find(s => s.name === number.name)?.value;
   const id = number.name.slice('appSettings.'.length);
   return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
 }
@@ -603,7 +607,7 @@ export function syncNumberSlider(number, value = number.value) {
   if (!slider) return;
   slider.value = value;
   if (slider.hasAttribute('data-cursor-scale-range')) return showCursorPreviewScale(slider.valueAsNumber);
-  const unit = slider.dataset.appSettingRange;
+  const unit = slider.dataset.appSettingRange ?? (slider.dataset.governorRange && ` ${slider.dataset.governorRange}`);
   if (unit) slider.setAttribute('aria-valuetext', `${slider.value}${unit}`);
 }
 
@@ -725,7 +729,7 @@ function debugModel(rp) {
 
 /**
  * The GENERAL section's dropdowns and the switches under them, from the Run declaration; null when it declares none.
- * Switches placed in Render (Adaptive FPS) join them only where the app has no RENDER section (`renderShown` false).
+ * Switches placed in Render (Sync render with tracking) join them only where the app has no RENDER section (`renderShown` false).
  */
 function generalModel(rp, { renderShown = true } = {}) {
   const view = projectRunView(rp);
@@ -743,12 +747,53 @@ function generalModel(rp, { renderShown = true } = {}) {
   return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
 }
 
-/** The Run declaration's switches placed in the RENDER section (Adaptive FPS), under its dropdowns. */
+/** The Run declaration's switches placed in the RENDER section (Sync render with tracking), under its dropdowns. */
 function renderSwitchModels(rp) {
   const view = projectRunView(rp);
   if (!view) return [];
   const core = view.entry.runPlatform.startsWith('core:');
   return runParameterFields(rp, view).filter(f => f.group === 'render').map(f => runSwitchModel(f, core));
+}
+
+/**
+ * Sync render with tracking's sliders under its switch, for a desktop app: the saved values, or while the app runs the
+ * values that run uses. They follow the switch: off, or locked as it is, they are disabled too.
+ */
+function governorSliderModels(rp) {
+  const view = projectRunView(rp);
+  if (view?.entry.runPlatform !== 'core:desktop') return [];
+  const governor = runParameterFields(rp, view).find(f => f.id === 'frameGovernor');
+  if (!governor) return [];
+  const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
+  // A host that does not report the values cannot take them live either.
+  const liveReady = typeof status?.frameGovernorMinFps === 'number';
+  const saved = (rp.runShown ? runSettings.view(rp.id)?.values.general : null) ?? {};
+  const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
+  const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
+    : running && !liveReady ? 'This run cannot change it. Stop the app to change it.' : null;
+  return GOVERNOR_TUNING.map(setting => ({
+    name: setting.key, label: setting.label, unit: setting.unit, min: setting.min, max: setting.max, step: setting.step,
+    value: (running ? pendingGovernorFor(setting.key) ?? status?.[setting.key] : saved[setting.key]) ?? setting.default,
+    disabled, tooltip: reason ?? setting.tooltip, attributes: running ? { 'data-governor-run': epoch ?? '' } : {},
+  }));
+}
+
+/** A slider moved during a run: that run takes every slider's value, and the saved ones stay as they are. */
+export async function setGovernorTuningLive(p, input, key, value) {
+  const runEpoch = input?.dataset.governorRun, status = state.run?.status;
+  if (!runEpoch || runEpoch !== state.run?.capture?.epoch || typeof status?.frameGovernorMinFps !== 'number' || pendingGovernor) { renderDetail(true); return; }
+  const tuning = { ...Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, status[setting.key]])), [key]: value };
+  const request = pendingGovernor = { projectId: p.id, runEpoch, tuning };
+  renderDetail(true);
+  try {
+    const applied = await api('POST', '/api/run/frame-governor', request);
+    if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) state.run.status = applied;
+  } catch (error) {
+    if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) report(error);
+  } finally {
+    if (pendingGovernor === request) pendingGovernor = null;
+    if (state.run?.capture?.epoch === runEpoch) renderDetail(true);
+  }
 }
 
 function buildSettingsModel(p, rp) {
@@ -762,7 +807,7 @@ function buildSettingsModel(p, rp) {
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
     general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
-    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, switches: renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, switches: renderSwitchModels(rp), sliders: governorSliderModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }
 
