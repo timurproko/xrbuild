@@ -21,6 +21,15 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
       if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations)
         if (ts.isIdentifier(item.name) && item.name.text === name) return `const ${item.getText(source)};`;
     }
+    // A value built at load time is declared `export let x;` and assigned in the page's init function.
+    let assigned: string | null = null;
+    const visit = (node: ts.Node) => {
+      if (assigned === null && ts.isExpressionStatement(node) && ts.isBinaryExpression(node.expression)
+        && node.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.expression.left) && node.expression.left.text === name) assigned = `const ${name} = ${node.expression.right.getText(source)};`;
+      else ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (assigned) return assigned;
     throw new Error(`Plugin settings testing adapter needs an update: missing UI declaration ${name}`);
   };
   const status = { hidden: true, textContent: '', className: '' };
