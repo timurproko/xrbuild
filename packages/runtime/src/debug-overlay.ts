@@ -102,6 +102,15 @@ export class DebugOverlay {
   dispose(): void { this.disposed = true; this.liveControls?.dispose(); void this.setVisible(false); }
 }
 
+/**
+ * How large the overlay draws: its Size choice times the output's height in window pixels over 1080, so it covers the
+ * same share of a 4K output (2x) as of a 1080p one. The host draws pages at device scale 1, so a 4K panel's page is
+ * 2160 pixels high. Outputs below 1080 keep the 1080 size: shrinking with a small window would make its text unreadable.
+ */
+export function overlayScale(size: string, outputHeight: number): number {
+  return (size === 'small' ? .75 : size === 'large' ? 1.25 : 1) * Math.max(1, outputHeight / 1080);
+}
+
 /** A stable block grid must not stretch a sparse preset to fill the display. */
 export function overlayColumns(eyeWidth: number, scale = 1, position = 'top'): number {
   if (position === 'left' || position === 'right') return 1;
