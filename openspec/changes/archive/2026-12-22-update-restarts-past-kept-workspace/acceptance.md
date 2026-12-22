@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-22-update-restarts-past-kept-workspace/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-22-update-restarts-past-kept-workspace/acceptance.md",
   "finalizedDate": "2026-12-22",
-  "specBaseSha": "97c475395d20d54eb64c1c72ff03b4fe171ed7b6",
+  "specBaseSha": "d9cbe6c687bc1f3d6e738e08d56278860c19261b",
   "acceptanceScenarios": [
     "An Update that advances core while the workspace stays on its branch restarts the panel by itself, after any app run or recording ends.",
     "No attention dialog opens for a workspace kept on its branch; a warning notice names the branch and why, with Details and a Logs line.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "A core that cannot update, a conflict, a diverged branch or a failed build still fails the Update and opens the attention dialog."
   ],
   "archiveDigest": "bd80b1da7628be08f2a5559b5d8f306a740dc8c6415c6b0b4796b6f34faf4627",
-  "specDigest": "1086af09f487fc10ae185f78b08f1b8c46ce619b822e144fc4657e90d0bee879",
+  "specDigest": "60c522cffee2a56ca6836cd2a6bea9e06e2cd6042af0c8207a28546e39df6441",
   "tasksDigest": "0a1772891e4d9b960d7e5dec5d7d96eae8f1966184547f826a6f736e4c130578",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
