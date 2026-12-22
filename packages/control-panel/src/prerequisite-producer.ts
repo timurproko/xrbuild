@@ -245,14 +245,18 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // least half an interval apart; main.cpp sets the browser's windowless frame rate to twice the page limit only while the host
 // drives page frames; host_tests.cpp tests the clock through late wakes. The prerequisite dialog, its capability, consumers,
 // audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these three inputs
-// alone reproduces the previous producer fingerprint 13d08a9a64b394d305fa4f5354af9926787dc36ce4b23bc75f2d395c0806d8e5.
+// alone reproduces the previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
+// Reviewed for the FPS widget: debug_topics.cpp labels the Session card's handsHz field Tracking, fps and drops its Hz
+// unit, and host_tests.cpp pins that label. The prerequisite dialog, its capability, consumers, audited setup resources,
+// dependency pins, build recipe and admission checks are unchanged. Restoring these two inputs alone reproduces the
+// previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
 // Reviewed for the Sync render guard: frame_governor.h measures a per-input baseline and judges cuts on 3 s windows, frame_pacer.h
 // starts page frames at hand publication and keeps following only while it beats the clock, main.cpp wires both and names tracking
 // readings in fps, and CMakeLists.txt builds the new standalone frame-governor-tests, whose sources move the governor and pacer
 // tests out of host_tests.cpp. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build
 // recipe and admission checks are unchanged. Removing the two new test files and restoring these four inputs and host_tests.cpp
-// reproduces the previous producer fingerprint f640f7e11d2cabd2527d92dfabccb329606b824f2f73c3e096b6665d587e1ee8.
-export const REVIEWED_PREREQUISITE_PRODUCER = '8583de3f4f8945bfc5a67db9ae1ebfe72dca82ada728948a6326aa9c0b931f6b';
+// reproduces the producer fingerprint 0b433c6d67f410f46524fcbbefda97d29490d377b78d4ff86a1b99847e4010cd of the FPS widget review above.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'be0756719f2dd7feb5138c243607faf191e2c02109961a8d7338c663f84e0fd9';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
