@@ -2,8 +2,8 @@
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
 // (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
 // (or, for a camera recording, the workspace's recorder), asks the person to move a hand, and writes one log and any
-// timeline export or recording into this folder. It changes no saved settings: Sync render with tracking is switched
-// for the current run only.
+// timeline export or recording into this folder. It changes no saved settings: Sync render with tracking and Eye width
+// are switched for the current run only.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const PANEL_PORTS = [5180, 5181, 5192];
 const SETTLE_S = 10;
+// Each Eye width is held this long: SETTLE_S for the page to apply it, then the 30 s of readings the comparison asks for.
+const EYE_WIDTH_S = 40;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
 export const CHECKS = [
@@ -21,8 +23,10 @@ export const CHECKS = [
   { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
   { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
   { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
+  { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
+const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
 
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
@@ -225,6 +229,7 @@ class AppRun {
     this.port = port; this.project = project; this.label = label; this.workspace = workspace; this.log = log;
     this.id = project ? String(project.id).split('/').map(encodeURIComponent).join('/') : null;
     this.started = false;
+    this.startedMs = null;
     this.epoch = null;
     this.first = null;
     this.timeline = { id: null, phase: null };
@@ -268,6 +273,7 @@ class AppRun {
       await sleep(1000);
     }
     this.log.clearProgress();
+    this.startedMs = state.startedMs ?? null;
     this.epoch = state.capture?.epoch ?? null;
     this.first = state.status;
     const s = this.first;
@@ -285,7 +291,7 @@ class AppRun {
       const t = state.handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
       const elapsed = Math.floor((Date.now() - begun) / 1000), s = state.status ?? {};
-      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '' });
+      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '', eyeW: s.eyeW ?? null, eyeH: s.eyeH ?? null });
       const line = `${name}: ${elapsed} of ${seconds} s | page ${fmt(s.pageFps)} fps | hands ${fmt(s.handsHz)} fps | ${s.hands ?? 0} hand(s) seen`;
       const keep = elapsed >= kept + 10;
       if (keep) kept = elapsed - (elapsed % 10);
@@ -298,6 +304,27 @@ class AppRun {
     }
     this.log.endProgress();
     return { name, samples };
+  }
+
+  /**
+   * Changes Render settings for this run only, as the panel's Render tab does while an app runs: the panel drops the
+   * change when the run ends and never saves it.
+   */
+  async setRendering(rendering) {
+    return api(this.port, 'PUT', `/api/projects/${this.id}/runtime-settings`, { run: this.startedMs, rendering });
+  }
+
+  /**
+   * One eye's width on the page and the width the display's window shows, as the running page reported them; null when
+   * the page has not said within `seconds` (a host or app runtime from before Eye width).
+   */
+  async eyeWidthReport(seconds) {
+    for (let i = 0; ; i++) {
+      const report = (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.eyeWidth;
+      if (report && Number.isInteger(report.page) && Number.isInteger(report.shown)) return { page: report.page, shown: report.shown };
+      if (i >= seconds) return null;
+      await sleep(1000);
+    }
   }
 
   async setSync(body) {
@@ -366,26 +393,65 @@ function sampleTable(phase) {
     ...phase.samples.map(s => `${String(s.t).padStart(4)} | ${fmt(s.pageFps).padStart(6)} | ${fmt(s.handsHz).padStart(6)} | ${s.hands ?? '-'} | ${s.handState}`)];
 }
 
+// Hosts name tracking rates in fps; hosts built before that change wrote Hz.
 function pacingByPhase(lines) {
   const phases = new Map();
-  let current = 'start (saved settings)';
+  let sync = null, eye = null;
   for (const line of lines) {
-    const g = /frame governor (on|off), lowest (\d+) fps, tracking target (\d+) Hz, step (\d+) fps/.exec(line);
-    if (g) { current = g[1] === 'off' ? 'Sync off' : `Sync on (Render ${g[2]}, Tracking ${g[3]}, Rate step ${g[4]})`; continue; }
-    const p = /pacing \(([^)]*)\): page ([\d.]+) fps, tracking ([\d.]+) Hz, pass ([\d.]+) ms/.exec(line);
+    const g = /frame governor (on|off), lowest (\d+) fps, tracking target (\d+) (?:fps|Hz), step (\d+) fps/.exec(line);
+    if (g) { sync = g[1] === 'off' ? 'Sync off' : `Sync on (Render ${g[2]}, Tracking ${g[3]}, Rate step ${g[4]})`; continue; }
+    // The page logs Eye width only when it changes what it draws, so a run at Full has no such line until Panel.
+    const e = /\[render\] eye width (?:full\b|panel: drawn (\d+x\d+))/.exec(line);
+    if (e) { eye = e[1] ? `Eye width Panel (drawn ${e[1]} per eye)` : 'Eye width Full'; continue; }
+    const p = /pacing \(([^)]*)\): page ([\d.]+) fps, tracking ([\d.]+) (?:fps|Hz), pass ([\d.]+) ms/.exec(line);
     if (!p) continue;
+    const current = [sync, eye].filter(Boolean).join(', ') || 'start (saved settings)';
     if (!phases.has(current)) phases.set(current, []);
     phases.get(current).push({ page: Number(p[2]), tracking: Number(p[3]), pass: Number(p[4]) });
   }
   return phases;
 }
 
-function pacingSummary(hostLines) {
-  const out = ['Host pacing reports, every 5 s (median page fps, tracking Hz, tracker pass ms; pass max):'];
+/** The host's pacing reports from host.log, one line per state of Sync render with tracking and Eye width. */
+export function pacingSummary(hostLines) {
+  const out = ['Host pacing reports, every 5 s (median page fps, tracking fps, tracker pass ms; pass max):'];
   if (!hostLines) return [...out, 'host.log was not readable.'];
   const phases = pacingByPhase(hostLines);
   if (!phases.size) out.push('No pacing reports: the host paced frames by its clock (no hand input or no host-driven frames).');
-  for (const [name, rows] of phases) out.push(`${name}: page ${fmt(median(rows.map(r => r.page)))} | tracking ${fmt(median(rows.map(r => r.tracking)))} Hz | pass ${fmt(median(rows.map(r => r.pass)))} ms (max ${fmt(Math.max(...rows.map(r => r.pass)))}) | ${rows.length} reports`);
+  for (const [name, rows] of phases) out.push(`${name}: page ${fmt(median(rows.map(r => r.page)))} | tracking ${fmt(median(rows.map(r => r.tracking)))} fps | pass ${fmt(median(rows.map(r => r.pass)))} ms (max ${fmt(Math.max(...rows.map(r => r.pass)))}) | ${rows.length} reports`);
+  return out;
+}
+
+const signed = x => x === null || !Number.isFinite(x) ? '-' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}`;
+
+/** The width x height per eye the page drew in most settled seconds of a phase, from the host's status. */
+function drawnSize(phase) {
+  const counts = new Map();
+  for (const s of phase.samples) if (s.t >= SETTLE_S && s.eyeW && s.eyeH) { const k = `${s.eyeW}x${s.eyeH}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/**
+ * The results of the eyewidth check: the two rates the header fps widgets show (page and hand tracking) at Full and at
+ * Panel, how wide each eye was drawn, the difference, whether this display squeezes each eye at all, and the verdict.
+ * `report` is the run's { page, shown } eye width, or null when the page did not say; `verdict` is null when unasked.
+ */
+export function eyeWidthResults({ full, panel, report, verdict }) {
+  const settled = (phase, key) => median(phase.samples.filter(s => s.t >= SETTLE_S).map(s => s[key]));
+  const gap = key => { const a = settled(panel, key), b = settled(full, key); return a === null || b === null ? null : a - b; };
+  const drawn = { full: drawnSize(full), panel: drawnSize(panel) };
+  const out = [`Status samples after ${SETTLE_S} s settling (median, lowest):`,
+    `${phaseSummary(full)} | drawn ${drawn.full ?? '-'} per eye`,
+    `${phaseSummary(panel)} | drawn ${drawn.panel ?? '-'} per eye`,
+    `Panel minus Full (medians): page ${signed(gap('pageFps'))} fps | hands ${signed(gap('handsHz'))} fps`];
+  if (!report) out.push('The page did not say how wide the display shows each eye, so Panel drew the whole width like Full. Update XR Build, then run this again.');
+  else if (report.shown >= report.page) out.push(`This display shows each eye at the page's whole width (${report.page} px), so Panel draws the same as Full here.`);
+  else {
+    out.push(`The display shows ${report.shown} of each ${report.page}-pixel eye, so Panel draws ${Math.round((100 * report.shown) / report.page)}% of the pixels Full draws.`);
+    const width = Number(drawn.panel?.split('x')[0]);
+    if (width >= report.page) out.push(`Panel did not take effect: the page kept drawing ${drawn.panel} per eye.`);
+  }
+  out.push(verdict === null ? 'What you saw at Panel: not asked (unattended run).' : `What you saw at Panel: ${verdict}`);
   return out;
 }
 
@@ -593,7 +659,56 @@ const RUNNERS = {
       ],
     };
   },
+
+  // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
+  async eyewidth(run, options, step) {
+    step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
+    await run.start({ handTimeline: false });
+    const report = await run.eyeWidthReport(10);
+    run.note(!report ? 'The page has not said how wide the display shows each eye.'
+      : report.shown < report.page ? `The display shows ${report.shown} of each ${report.page}-pixel eye.` : `The display shows each ${report.page}-pixel eye at its whole width.`);
+    const phases = {};
+    for (const mode of ['full', 'panel']) {
+      step(`Eye width ${EYE_WIDTH_NAMES[mode]} for ${EYE_WIDTH_S} seconds. ${MOVE} Watch thin edges, small text and your hand.`);
+      await switchEyeWidth(run, mode);
+      phases[mode] = await run.hold(EYE_WIDTH_NAMES[mode], EYE_WIDTH_S);
+    }
+    step('what you saw. The app stays at Panel while you look and answer.');
+    const verdict = await askEyeWidthVerdict(run);
+    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }) };
+  },
 };
+
+const EYE_WIDTH_NAMES = { full: 'Full', panel: 'Panel' };
+
+/** Switches Eye width for this run; a panel from before Eye width refuses the field. */
+async function switchEyeWidth(run, mode) {
+  try { await run.setRendering({ eyeWidth: mode }); }
+  catch (error) {
+    throw / answered 400:/.test(error.message) ? new Error(`This XR Build cannot switch Eye width during a run (${error.message}). Use Update in the panel menu, then run this again.`) : error;
+  }
+}
+
+/**
+ * Asks what the person saw at Panel. Enter alone switches between Panel and Full, so they can compare the two on the
+ * display; the words they type end it. Null in an unattended run, which asks nothing.
+ */
+async function askEyeWidthVerdict(run) {
+  if (!interactive()) { run.note('Unattended run: the question is skipped.'); return null; }
+  run.log.say('Look at thin edges, small text and your hand. Compared with Full, do they shimmer at Panel, or does depth look different?');
+  run.log.say('Press Enter alone to switch between Panel and Full as often as you like. Then type what you saw and press Enter.');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  let mode = 'panel';
+  try {
+    for (;;) {
+      const answer = (await rl.question(`Now at ${EYE_WIDTH_NAMES[mode]}> `)).trim();
+      if (answer) { run.log.record(`[${clock()}] Typed at ${EYE_WIDTH_NAMES[mode]}: ${answer}`); return answer; }
+      const next = mode === 'panel' ? 'full' : 'panel';
+      try { await run.setRendering({ eyeWidth: next }); mode = next; run.log.record(`[${clock()}] Switched to Eye width ${EYE_WIDTH_NAMES[mode]} to compare.`); }
+      catch (error) { run.note(`Could not switch Eye width: ${error.message}`); }
+    }
+  } finally { rl.close(); }
+}
 
 /** One cue per third of the recording, so it holds a hand at rest, slow moves and fast moves. */
 export function recordingCue(elapsed, seconds) {
@@ -649,7 +764,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -733,7 +848,7 @@ async function chooseFromMenu(argv) {
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
     console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
-    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(7)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
+    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
