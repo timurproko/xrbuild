@@ -48,7 +48,7 @@ Core SHALL publish a frame topic (render fps, frame time, average, 1% low, rende
 
 #### Scenario: Tracking fps beside render fps
 - **WHEN** the FPS card is shown and the session topic reports hands running at 44.96 fps
-- **THEN** its headline shows Render, fps and Tracking, fps 45.0 in green, amber below 45 and an en dash with hands off, for an app built with any runtime version
+- **THEN** its headline shows Render, fps and Tracking, fps 45.0 in green, amber below 45 and -- with hands off, for an app built with any runtime version
 
 #### Scenario: No camera stream
 - **WHEN** the input provider publishes no image for a stream
@@ -456,11 +456,11 @@ The app's Debug card and the dedicated Debug page SHALL arrange widgets with the
 
 ### Requirement: Idle debug widgets omit repetitive run-state notices
 
-Debug widgets SHALL retain stable layouts, dim unknown measurements and show dashes without inline startup, unavailable or source-warning notices. Source issues SHALL remain available in Library and accessible card metadata. Stopping or disconnecting a run SHALL clear plotted history rather than showing previous-session data.
+Debug widgets SHALL retain stable layouts, dim unknown measurements and show -- for every number they do not have, without inline startup, unavailable or source-warning notices. Source issues SHALL remain available in Library and accessible card metadata. Stopping or disconnecting a run SHALL clear plotted history rather than showing previous-session data.
 
 #### Scenario: Idle widgets
 - **WHEN** no app is running and core, app or plugin widgets are shown
-- **THEN** their layouts remain with empty values and no repeated no-app-running note or empty note row
+- **THEN** their layouts remain, every number reads --, and no repeated no-app-running note or empty note row appears
 
 #### Scenario: Machine card
 - **WHEN** the Machine widget is shown
@@ -524,7 +524,7 @@ The Widgets palette SHALL allow repeated drag or keyboard additions with indepen
 
 ### Requirement: Debug widgets use consistent readouts and chart geometry
 
-Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL stack four full-width meters with distinct colors matching its history traces; numeric warnings SHALL remain visible. FPS SHALL show labeled, fixed-precision Render, fps and Tracking, fps values, with frame time in its fact row. Frame and Machine graphs SHALL align at the bottom. Unconstrained flat sparklines SHALL be centered, and Renderer charts SHALL share equal column widths.
+Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL stack four full-width meters with distinct colors matching its history traces; numeric warnings SHALL remain visible. FPS SHALL show labeled, fixed-precision Render, fps and Tracking, fps values over Session-style reading rows. Frame and Machine graphs SHALL align at the bottom. Unconstrained flat sparklines SHALL be centered, and Renderer charts SHALL share equal column widths.
 
 #### Scenario: Frame readouts and graph spacing
 - **WHEN** render or tracking fps changes between whole and fractional values
@@ -537,6 +537,10 @@ Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL
 #### Scenario: Bottom graphs and equal sparklines
 - **WHEN** Frame, Machine and Renderer appear in a stretched grid row
 - **THEN** Frame and Machine histories share bottom position and height, Renderer sparklines share start and width, and unconstrained constant histories draw at vertical center without changing samples or missing-data gaps
+
+#### Scenario: FPS readings as rows
+- **WHEN** the FPS widget shows its average, 1% low, frame time, render time and hand latency
+- **THEN** each reading is its own row with its label on the left and its value on the right, and labels and values use the Session widget's row text size
 
 ### Requirement: Stable interactive overlay dropdowns
 
@@ -703,15 +707,15 @@ Showing or hiding the overlay with the shortcut SHALL fade it in or out, and cho
 
 ### Requirement: Overlay Opacity covers the toolbar and keeps text readable
 
-The overlay's Opacity SHALL set the toolbar's background and outline as it sets the cards'. Below 50 percent the overlay's text and label colors SHALL move toward white as Opacity falls, reaching white at 0, so text stays readable over the scene. Values colored by their state, such as a good, warning or bad frame rate, SHALL keep their color.
+The overlay's Opacity SHALL set the background and outline of the toolbar and the widget cards, and a Camera widget's image area with no stream, while the toolbar's dropdowns and number field keep their solid background. Below 50 percent the overlay's text and label colors SHALL move toward white as Opacity falls, reaching white and fully shown at 0, so text stays readable over the scene. Values colored by their state, such as a good, warning or bad frame rate, SHALL keep their color.
 
 #### Scenario: Toolbar follows Opacity
 - **WHEN** a person sets the running overlay's Opacity to 32 percent
-- **THEN** the toolbar's background is as translucent as the cards' background
+- **THEN** the toolbar's background, the cards' background and a Camera widget's empty image area are as translucent as that, and the toolbar's dropdowns and number field stay solid
 
 #### Scenario: Opacity 0
 - **WHEN** a person sets the running overlay's Opacity to 0
-- **THEN** every card title, label, value and toolbar label is white
+- **THEN** every card title, label, value and toolbar label is white, including a Camera widget's stream labels and no-stream note, and no widget text is dimmed, even in a widget still waiting for readings
 
 #### Scenario: Opacity at or above half
 - **WHEN** the running overlay's Opacity is 50 percent or more
