@@ -153,6 +153,7 @@
     "test/plugin-choice-config.test.ts",
     "test/plugin-config-settings.test.ts",
     "test/plugin-discovery-deadline.test.ts",
+    "test/preset-custom-dot-browser.test.ts",
     "test/preset-menu-instant-browser.test.ts",
     "test/project-duplicate.test.ts",
     "test/provider-choice.test.ts",
