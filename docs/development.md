@@ -98,7 +98,7 @@ supplied data and return data and effects. The page consumes them through thin a
   refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
-  RENDER) its tab conditions show; a switch with `placement: 'render'` (Adaptive FPS) sits in RENDER, or with GENERAL's
+  RENDER) its tab conditions show; a switch with `placement: 'render'` (Sync render with tracking) sits in RENDER, or with GENERAL's
   switches where the platform shows no RENDER. `ui/app.js` draws them into the Runtime card and the separate Application
   card from the same Run platform.
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;

@@ -1,16 +1,45 @@
-import { SelectField } from '../blocks.tsx';
+import { Field, NumberInput, SelectField, tip } from '../blocks.tsx';
 import { registerSection, type SectionProps } from '../registry.ts';
+import type { GovernorStepperModel, RenderModel } from '../types.ts';
 import { RunSwitch } from './general.tsx';
 
-/** Saved Render choices; while the app runs the same controls apply to that run only. Adaptive FPS is a Run switch. */
-function Render({ model }: SectionProps) {
-  const { selects, switches = [], note } = model.render!;
+/** A Sync render with tracking stepper: the number is the form field, with its unit in the label. */
+function GovernorStepper({ s }: { s: GovernorStepperModel }) {
+  const labelId = `settings-${s.name}-label`;
   return (
-    <div className="settings-grid">
-      {selects.map(select => <SelectField key={select.name} {...select} />)}
-      {note && <p className="inf-muted render-note" role="status" style={{ gridColumn: '1 / -1', margin: 0 }}>{note}</p>}
-      {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
-    </div>
+    <Field as="div" label={<span id={labelId} data-tooltip={s.tooltip}>{`${s.label}, ${s.unit}`}</span>}>
+      <span className="governor-stepper" {...tip(s.tooltip)}>
+        <NumberInput label={s.label} name={s.name} id={`settings-${s.name}`} aria-labelledby={labelId} min={s.min} max={s.max} step={s.step}
+          defaultValue={s.value} required disabled={s.disabled} {...s.attributes} />
+      </span>
+    </Field>
+  );
+}
+
+/** Adaptive FPS: the Sync render with tracking switch, then its three steppers in one row beside it. */
+function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']>) {
+  return (
+    <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
+      <h3 className="xrb-section-label" id="settings-adaptive-fps-label">Adaptive FPS</h3>
+      <div className="settings-grid">
+        <RunSwitch f={toggle} />
+        {steppers.length ? <div className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</div> : null}
+      </div>
+    </section>
+  );
+}
+
+/** Saved Render choices; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch. */
+function Render({ model }: SectionProps) {
+  const { selects, switches = [], syncRender } = model.render!;
+  return (
+    <>
+      <div className="settings-grid">
+        {selects.map(select => <SelectField key={select.name} {...select} />)}
+        {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
+      </div>
+      {syncRender ? <AdaptiveFps {...syncRender} /> : null}
+    </>
   );
 }
 

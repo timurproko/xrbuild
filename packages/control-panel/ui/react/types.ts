@@ -41,9 +41,13 @@ export interface DebugModel {
   closeButton: boolean;
 }
 
-/** `switches`: the Run declaration's switches placed in Render (Adaptive FPS), under the dropdowns. */
-/** `note`: shown under the dropdowns, e.g. that a run does not use Upscale. */
-export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; note?: string }
+/** One of Sync render with tracking's steppers; `attributes` binds a live change to the run that drew it. */
+export interface GovernorStepperModel {
+  name: string; label: string; unit: string; min: number; max: number; step: number; value: number;
+  disabled: boolean; tooltip: string; attributes: Attrs;
+}
+/** `switches`: the Run declaration's other switches placed in Render, under the dropdowns; `syncRender`: Sync render with tracking's switch and steppers. */
+export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; syncRender?: { toggle: RunSwitchModel; steppers: GovernorStepperModel[] } | null }
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }

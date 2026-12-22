@@ -2,6 +2,7 @@
 // attention, and the fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
 import { showSettingsCard } from '/react/settings-card.tsx';
+import { GOVERNOR_TUNING } from '/frame-governor-tuning.js';
 
 const select = (name: string, value: string, options: string[], labels: Record<string, string> = {}, extra: object = {}) => ({ name, value, options, labels, raw: true, ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'full';
@@ -42,7 +43,8 @@ const model = {
   debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: true } : null,
   render: full ? {
     selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }],
-    switches: [{ labelId: 'sample-adaptive-fps-label', label: 'Adaptive FPS', checked: true, disabled: false, attributes: { id: 'sample-adaptive-fps' }, inverted: false, sides: null }],
+    syncRender: { toggle: { labelId: 'sample-sync-render-label', label: 'Sync render with tracking', checked: true, disabled: false, attributes: { id: 'sample-sync-render' }, inverted: false, sides: null },
+      steppers: GOVERNOR_TUNING.map(s => ({ name: `sample-${s.key}`, label: s.label, unit: s.unit, min: s.min, max: s.max, step: s.step, value: s.default, disabled: false, tooltip: s.tooltip, attributes: {} })) },
   } : null,
   app: full
     ? { own: [

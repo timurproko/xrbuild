@@ -302,7 +302,8 @@ int main() {
     hostcfg::Selection sel = hostcfg::selectRoles(fileCfg, args);
     // The frame-rate governor: on unless --frame-governor=off, or the Run setting / config file says "frameGovernor": false.
     governor.setEnabled(hostcfg::frameGovernorEnabled(fileCfg, args));
-    LOGI("[host] frame governor %s", governor.enabled() ? "on" : "off");
+    governor.setTuning(hostcfg::frameGovernorTuning(fileCfg));
+    LOGI("[host] frame governor %s, lowest %d fps, tracking target %d Hz, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
     if (iconRender) {
       sel = {"none", "desktop", "", ""};  // an icon render is a build step: no device, no station
       sel.view = args.view;
@@ -954,6 +955,7 @@ int main() {
     HANDLE governorPipe = statusOut && rawFlag(argc, argv, L"governor-control", &control) && control == L"stdin"
         ? GetStdHandle(STD_INPUT_HANDLE) : nullptr;
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
+    std::string governorCommands;
     bool firstFrameLogged = false;
     const ULONGLONG startMs = GetTickCount64();
     ULONGLONG nextStatusMs = startMs + 1000;
@@ -1023,12 +1025,38 @@ int main() {
       if (client->browser()) {
         if (governorPipe) {
           DWORD available = 0, read = 0;
-          char command = 0;
+          char bytes[64];
           if (!PeekNamedPipe(governorPipe, nullptr, 0, nullptr, &available, nullptr)) governorPipe = nullptr;
-          else if (available && ReadFile(governorPipe, &command, 1, &read, nullptr) && read == 1 && (command == '0' || command == '1')) {
-            governor.setEnabled(command == '1');
-            LOGI("[host] frame governor %s", governor.enabled() ? "on" : "off");
-            nextStatusMs = nextSessionMs = GetTickCount64();
+          else if (available && ReadFile(governorPipe, bytes, (std::min)(available, DWORD(sizeof(bytes))), &read, nullptr) && read > 0) {
+            governorCommands.append(bytes, read);
+            // '0' and '1' switch the governor; "t<floor fps>,<target Hz>,<step fps>\n" tunes it. Anything else is skipped.
+            for (bool applied = false;; applied = false) {
+              if (governorCommands.empty()) break;
+              const char command = governorCommands.front();
+              if (command == '0' || command == '1') {
+                governor.setEnabled(command == '1');
+                governorCommands.erase(0, 1);
+                applied = true;
+              } else if (command == 't') {
+                const size_t end = governorCommands.find('\n');
+                if (end == std::string::npos) {
+                  if (governorCommands.size() > 32) governorCommands.clear();
+                  break;
+                }
+                int floorFps = 0, targetHz = 0, stepFps = 0;
+                if (std::sscanf(governorCommands.substr(1, end - 1).c_str(), "%d,%d,%d", &floorFps, &targetHz, &stepFps) == 3) {
+                  governor.setTuning({floorFps, targetHz, stepFps});
+                  applied = true;
+                }
+                governorCommands.erase(0, end + 1);
+              } else {
+                governorCommands.erase(0, 1);
+              }
+              if (applied) {
+                LOGI("[host] frame governor %s, lowest %d fps, tracking target %d Hz, step %d fps", governor.enabled() ? "on" : "off", governor.tuning().floorFps, governor.tuning().targetHz, governor.tuning().stepFps);
+                nextStatusMs = nextSessionMs = GetTickCount64();
+              }
+            }
           }
         }
         framegov::Change change;
@@ -1085,7 +1113,12 @@ int main() {
         st.clients = chan.clientCount();
         st.pageFpsCap = appliedFps;
         st.governor = governor.enabled() ? governor.describe() : "off";
-        if (governorPipe && client->browser()) st.frameGovernor = governor.enabled();
+        if (governorPipe && client->browser()) {
+          st.frameGovernor = governor.enabled();
+          st.frameGovernorMinFps = governor.tuning().floorFps;
+          st.frameGovernorTargetHz = governor.tuning().targetHz;
+          st.frameGovernorStepFps = governor.tuning().stepFps;
+        }
         if (statusDue) {
           nextStatusMs += 1000;
           printf("@status %s\n", statusJson(st).c_str());

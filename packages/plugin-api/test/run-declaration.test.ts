@@ -33,7 +33,7 @@ test('a valid declaration is normalized, frozen and keeps declared order', () =>
   assert.equal(RUN_DECLARATION_VERSION, 1);
 });
 
-// Intent: Adaptive FPS sits in the Render section, so a declaration can place a switch there.
+// Intent: Sync render with tracking sits in the Render section, so a declaration can place a switch there.
 test('a switch placed in Render keeps that placement', () => {
   const result = validateRunDeclaration(base([sw('adaptive', { placement: 'render' })]));
   assert.ok(result.ok, JSON.stringify(result));
@@ -86,7 +86,7 @@ const refusals: Array<[string, unknown, RegExp]> = [
   ['record without legacy', base([sw('a', { record: { path: 'flag' } })]), /needs a legacy preset record/],
   ['unknown field', base([sw('a', { run: 'code' })]), /unknown field parameter a.run/],
   ['unknown placement', base([sw('a', { placement: 'header' })]), /placement must be fields, platform-row or render/],
-  // Render takes switches only (Adaptive FPS): its dropdowns are the panel's own rendering choices.
+  // Render takes switches only (Sync render with tracking): its dropdowns are the panel's own rendering choices.
   ['dropdown placed in Render', base([dd('a', ['x'], { placement: 'render' })]), /placement render is only a switch's/],
   ['unknown tab', base([], { tabs: [{ feature: 'cameras' }] }), /must name a feature/],
   ['duplicate tab', base([], { tabs: [{ feature: 'mouse' }, { feature: 'mouse' }] }), /duplicate tab mouse/],

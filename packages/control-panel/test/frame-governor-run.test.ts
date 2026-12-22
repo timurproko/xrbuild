@@ -9,8 +9,8 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-// Intent: the Adaptive FPS (frame-rate governor) switch saved in a desktop app's Run settings is what the managed launch gives the host.
-test('the Adaptive FPS switch saved in Run settings reaches the host config of a managed launch', async t => {
+// Intent: the Sync render with tracking (frame-rate governor) switch and its steppers saved in a desktop app's Run settings are what the managed launch gives the host.
+test('the Sync render with tracking switch and steppers saved in Run settings reach the host config of a managed launch', async t => {
   const root = await temporaryDirectory(t, { prefix: 'governor-run' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
   await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture');
@@ -32,4 +32,7 @@ test('the Adaptive FPS switch saved in Run settings reaches the host config of a
   assert.equal((await launch()).plugins.desktop.frameGovernor, false, 'saved off reaches the host');
   await client.choose('example', { general: { frameGovernor: true } });
   assert.equal((await launch()).plugins.desktop.frameGovernor, true, 'saved on reaches the host');
+  await client.choose('example', { general: { frameGovernor: true, frameGovernorMinFps: 45, frameGovernorTargetHz: 35, frameGovernorStepFps: 5 } });
+  const tuned = (await launch()).plugins.desktop;
+  assert.deepEqual([tuned.frameGovernorMinFps, tuned.frameGovernorTargetHz, tuned.frameGovernorStepFps], [45, 35, 5], 'saved stepper values reach the host');
 });

@@ -1,5 +1,6 @@
 #include "host_config.h"
 
+#include <cmath>
 #include <cstdio>
 #include <algorithm>
 
@@ -125,6 +126,29 @@ bool frameGovernorEnabled(const nlohmann::json& file, const HostArgs& args) {
   if (plugins == file.end() || !plugins->is_object()) return true;
   const auto desktop = plugins->find("desktop");
   return desktop == plugins->end() || !desktop->is_object() || !off(*desktop);
+}
+
+static const nlohmann::json* desktopBlock(const nlohmann::json& file) {
+  const auto plugins = file.find("plugins");
+  if (plugins == file.end() || !plugins->is_object()) return nullptr;
+  const auto desktop = plugins->find("desktop");
+  return desktop != plugins->end() && desktop->is_object() ? &*desktop : nullptr;
+}
+
+framegov::Tuning frameGovernorTuning(const nlohmann::json& file) {
+  framegov::Tuning tuning;
+  const auto read = [](const nlohmann::json& object, const char* key, int* out) {
+    const auto it = object.find(key);
+    // Bounded before rounding: lround of a huge number is unspecified. clamped() then applies the real range.
+    if (it != object.end() && it->is_number()) *out = static_cast<int>(std::lround((std::clamp)(it->get<double>(), -1000.0, 1000.0)));
+  };
+  for (const nlohmann::json* object : {&file, desktopBlock(file)}) {
+    if (!object) continue;
+    read(*object, "frameGovernorMinFps", &tuning.floorFps);
+    read(*object, "frameGovernorTargetHz", &tuning.targetHz);
+    read(*object, "frameGovernorStepFps", &tuning.stepFps);
+  }
+  return framegov::clamped(tuning);
 }
 
 }  // namespace hostcfg
