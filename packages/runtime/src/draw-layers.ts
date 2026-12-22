@@ -23,8 +23,8 @@ export function addDrawLayer(root: THREE.Object3D, order = 0): () => void {
 export interface ActiveLayer { order: number; roots: THREE.Object3D[] }
 
 /**
- * The layers drawn this frame: registered roots plus `extra` (the runtime's own hands and cursor, which only a WebGPURenderer
- * draws this way), those visible and in a scene, lowest order first.
+ * The layers drawn this frame: registered roots plus `extra` (the runtime's own hands and cursor, which a WebGPURenderer always,
+ * and a WebGLRenderer while an app layer is active, draws this way), those visible and in a scene, lowest order first.
  */
 export function activeLayers(extra: readonly { root: THREE.Object3D; order: number }[] = []): ActiveLayer[] {
   const byOrder = new Map<number, THREE.Object3D[]>();

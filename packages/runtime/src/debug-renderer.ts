@@ -46,8 +46,7 @@ export interface WebGPUInfoLike {
 }
 
 /**
- * The topic's view of a WebGPURenderer's info: its frame totals, which the renderer restarts at the first render() of each
- * frame, so `frameTotals` is set and the topic takes the latest value of the frame instead of adding passes up.
+ * The topic's view of a WebGPURenderer's info: its frame totals, which the renderer restarts once per animation frame, so `frameTotals` is set and the topic takes the latest value of the frame instead of adding passes up.
  */
 export const webgpuTopicInfo = (info: WebGPUInfoLike): RendererInfoLike => ({
   autoReset: info.autoReset, render: { calls: info.render.drawCalls, triangles: info.render.triangles }, memory: info.memory,

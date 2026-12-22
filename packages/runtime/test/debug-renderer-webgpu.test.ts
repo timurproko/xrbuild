@@ -19,7 +19,7 @@ test('core.renderer on WebGPU: backend named, draw calls and triangles are the f
   const topic = new RendererTopic(channel, {
     hostNow: () => 7, info: () => webgpuTopicInfo(info), frameTotals: true, backend: () => 'WebGPU', eyeSize: () => ({ width: 800, height: 450 }),
   });
-  // Two frames of two eyes: the renderer restarts drawCalls and triangles at the first render() of a frame; calls never restarts.
+  // Two frames of two eyes: the renderer restarts drawCalls and triangles once per animation frame (before the first eye here); calls never restarts.
   const eye = (first: boolean, draws: number, triangles: number) => {
     topic.beforePass();
     if (first) { info.render.drawCalls = 0; info.render.triangles = 0; }

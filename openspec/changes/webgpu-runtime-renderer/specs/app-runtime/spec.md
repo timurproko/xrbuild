@@ -36,7 +36,7 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 
 ### Requirement: Apps choose how large their 3D scene is drawn
 
-The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size. An app on WebGPU SHALL report Upscale as unused and its scene size SHALL equal the eye size.
+The runtime SHALL expose Upscale (Off, 75%, 67% or 50% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size. An app on WebGPU that does not apply Upscale itself SHALL report Upscale as unused and its scene size SHALL equal the eye size.
 
 #### Scenario: Apps read the scene size
 

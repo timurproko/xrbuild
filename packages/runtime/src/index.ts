@@ -471,13 +471,13 @@ export class Runtime {
     this._rendering = Object.freeze(this.resolveRenderingChoice(this.renderingChoice));
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: this._rendering.renderScale });
     // A WebGPURenderer has no WebGL post-processing passes (AA filters, ambient occlusion, Upscale); it is created with
-    // multisampling only for Anti-aliasing Auto in 2D (createAppRenderer), whatever the Anti-aliasing choice says.
+    // multisampling only for Anti-aliasing Auto in 2D (createAppRenderer).
     this.drawPasses = options.rendering?.passes !== false && !this.icon && !isWebGPURenderer(renderer);
     this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer as THREE.WebGLRenderer);
     if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
     this.view.upscaledSize = this.upscaledSizeFor(this._rendering.upscale);
     markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
-    // A WebGPURenderer draws these as layers over the scene, in this order: hands, then the cursor over them.
+    // A WebGPURenderer always draws these as layers over the scene, a WebGLRenderer only while an app layer is active: hands, then the cursor over them.
     this.view.builtInLayers = () => [
       ...(this.handsObject.overScene ? [{ root: this.handsObject, order: HANDS_LAYER }] : []),
       { root: this.cursorObject, order: CURSOR_LAYER },
@@ -1337,7 +1337,7 @@ export class Runtime {
     }, (error) => { console.warn('Upscale unavailable; drawing at full size.', error); if (!this.disposed) this.reportUpscale('unused'); });
   }
 
-  /** The renderer already multisamples the canvas: the context's own antialiasing. Never read on a WebGPURenderer, which runs no passes. */
+  /** The renderer already multisamples the canvas: the context's own antialiasing, or true on a WebGPURenderer, which keeps Auto from adding samples of its own. */
   private contextMultisamples(): boolean {
     return isWebGPURenderer(this.renderer) ? true : this.renderer.getContextAttributes?.()?.antialias ?? false;
   }

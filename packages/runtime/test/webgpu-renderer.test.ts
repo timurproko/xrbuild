@@ -223,3 +223,33 @@ test('a Runtime on a WebGPURenderer draws nothing until init() has finished, the
   assert.ok(draws.length > 0, 'the first frame draws once the renderer is ready');
   assert.deepEqual(lines, ['[render] renderer webgpu, backend webgpu, adapter nvidia ada GPU']);
 });
+
+test('an icon Runtime on a WebGPURenderer draws neither a frame nor its stage until init() has finished', async t => {
+  let finish!: () => void;
+  const draws: THREE.Scene[] = [];
+  let cleared = 0;
+  const renderer = {
+    isWebGPURenderer: true, initialized: false, autoClear: true, backend: { isWebGPUBackend: true },
+    domElement: Object.assign(new EventTarget(), { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 64, height: 64 }) }),
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    init: () => new Promise<void>(resolve => { finish = () => { renderer.initialized = true; resolve(); }; }),
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setScissor() {}, setViewport() {}, clearDepth() {}, setClearColor() {}, clear() { cleared++; },
+    render(scene: THREE.Scene) { draws.push(scene); },
+  };
+  t.mock.method(console, 'log', () => {});
+  const g = globalThis as Record<string, unknown>, saved = { innerWidth: g.innerWidth, innerHeight: g.innerHeight, location: g.location, document: g.document };
+  const page = () => ({ style: {} });
+  Object.assign(g, { innerWidth: 64, innerHeight: 64, document: { documentElement: page(), body: page() }, location: { search: '?app-icon=64', hostname: 'example.test', pathname: '/' } });
+  t.after(() => Object.assign(g, saved));
+  const runtime = new Runtime(renderer as unknown as AppRenderer, { pointer: false, rendering: { passes: false }, icon: { create: () => new THREE.Mesh(new THREE.BoxGeometry()) } });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
+  assert.equal(cleared, 0, 'the canvas is not cleared before init() has finished');
+  assert.deepEqual(draws, [], 'nothing is drawn before init() has finished, by a frame or by the icon stage');
+  finish();
+  await runtime.ready;
+  await settle();
+  assert.equal(draws.length, 1, 'the icon stage draws once, as soon as the renderer is ready');
+  assert.ok(draws[0].children.some(child => (child as THREE.Light).isLight), 'it is the icon stage scene');
+});
