@@ -17,6 +17,26 @@ Synthetic remains an ordinary installed provider choice, never a fallback. In Ap
 the option Hands; its saved value remains `hand`, so existing app settings stay compatible. Where the Run platform cannot
 use the chosen tracker, a saved Hands stays checked as **Hands (not available)**: it can be unchecked, not newly checked.
 
+## Between tracker poses
+
+The page draws at its own rate, so most draws fall between two tracker poses. The SDK filter (`packages/runtime/src/hands.ts`)
+fills that gap and measures what it needs from the stream: the capture interval of each hand and the delay from a camera
+frame to its pose arriving on the page. Tracking at 26 to 32 fps with a page beside it gives a delay of 35 to 61 ms, longer than
+the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
+
+- **Predict** (the `gaps` default): the newest pose is extrapolated at its velocity. The look-ahead keeps its speed until the next
+  pose is due (measured delay plus one interval, never below 50 ms), then fades out over half an interval; the limit is the delay
+  plus 1.5 intervals, at most 120 ms. At tracking 60 fps the limit stays at 50 ms and the output is the same as before.
+- **Interpolate**: the hand is drawn one tracker interval late, blended between the last two poses. The newest pose is held when the next is late.
+- A hand missing from the newest pose (coasting) keeps its look-ahead and fades it out over one tracker interval, instead of stopping at once.
+- Timers count time, so they behave the same at any tracking fps: velocity restarts after 100 ms without a pose, pinch and grab
+  start or end after the distance or curl has stayed past its threshold for 12 ms of capture time, and the Smoothing layer's
+  joint gate lets a consistent joint recover after 30 ms.
+
+Hand mesh plugins read only the final filtered skeleton, so they follow whichever of these is active without knowing about it.
+The replay tests (`packages/sdk/test/hand-gap.test.ts`) resample `rig-2026-10-08.hands` to tracking 30 and 26 fps and check that a wrist
+moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that tracking 60 fps is unchanged.
+
 ## Post-processing
 
 The Mesh tab also offers one independent **correction** layer before mesh. Remove it for Off (the default), or
