@@ -5,6 +5,7 @@ import { panelStore } from './panel-store.ts';
 import { useStore } from './store.ts';
 
 export type ProjectToolsModel = { folder: { id: string; label: string } | null; hasManifest: boolean; disabled: boolean; bundled: boolean; manifestUrl: string; onChoose: (action: string, element: HTMLElement) => void };
+export type IconMenuModel = { custom: boolean; color: string; hasModel: boolean };
 let toolsRoot: Root | null = null;
 let toolsContainer: HTMLElement | null = null;
 
@@ -35,14 +36,23 @@ export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'mi
   </>);
 }
 
-export function mountIconMenu(menu: HTMLElement, onChoose: (button: HTMLButtonElement) => void) {
+function IconMenu({ onChoose }: { onChoose: (button: HTMLButtonElement) => void }) {
+  const { model } = useStore(panelStore.iconMenu);
   const colors = [['blue', 'Blue (default)', 'Blue'], ['green', 'Green', 'Green'], ['amber', 'Amber', 'Amber'], ['red', 'Red', 'Red'], ['purple', 'Purple', 'Purple'], ['teal', 'Teal', 'Teal'], ['grey', 'Grey', 'Grey']];
-  return drawInto(menu, <>
-    <div className="menu-colors xrb-swatch-group" role="group" aria-label="Default icon colour">{colors.map(([color, title, label]) => <button key={color} type="button" className={`swatch xrb-swatch c-${color}`} data-swatch={color} data-icon-color={color} title={title} aria-label={label} onClick={event => onChoose(event.currentTarget)} />)}</div>
+  return <>
+    <div className="menu-colors xrb-swatch-group" role="group" aria-label="Default icon colour" hidden={model?.custom}>{colors.map(([color, title, label]) => <button key={color} type="button" className={`swatch xrb-swatch c-${color}`} data-swatch={color} data-icon-color={color} title={title} aria-label={label} aria-pressed={model ? model.color === color : undefined} onClick={event => onChoose(event.currentTarget)} />)}</div>
     <button type="button" role="menuitem" data-act="upload-icon" onClick={event => onChoose(event.currentTarget)}>Upload image…</button>
-    <button type="button" role="menuitem" data-act="render-icon" hidden onClick={event => onChoose(event.currentTarget)}>Render 3D…</button>
-    <button type="button" role="menuitem" className="danger-item" data-act="remove-icon" hidden onClick={event => onChoose(event.currentTarget)}>Remove</button>
-  </>);
+    <button type="button" role="menuitem" data-act="render-icon" hidden={!model?.hasModel} onClick={event => onChoose(event.currentTarget)}>Render 3D…</button>
+    <button type="button" role="menuitem" className="danger-item" data-act="remove-icon" hidden={!model?.custom} onClick={event => onChoose(event.currentTarget)}>Remove</button>
+  </>;
+}
+
+export function mountIconMenu(menu: HTMLElement, onChoose: (button: HTMLButtonElement) => void) {
+  return drawInto(menu, <IconMenu onChoose={onChoose} />);
+}
+
+export function updateIconMenu(model: IconMenuModel) {
+  flushSync(() => panelStore.iconMenu.publish(model));
 }
 
 export function mountProjectMenu(menu: HTMLElement, onChoose: (action: string, button: HTMLButtonElement) => void) {

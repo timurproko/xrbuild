@@ -4,9 +4,9 @@ import type { BuildsModel, WorkflowModel } from './workflow-types.ts';
 import type { SidebarModel } from './sidebar-shell.tsx';
 import type { HeaderRatesModel } from './header-rates.tsx';
 import type { RunDockModel } from './run-dock.tsx';
-import type { ProjectToolsModel } from './page-menus.tsx';
+import type { IconMenuModel, ProjectToolsModel } from './page-menus.tsx';
 
-type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel };
+type Models = { settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
 
 const snapshots: Snapshots = {
@@ -17,6 +17,7 @@ const snapshots: Snapshots = {
   headerRates: { model: null, epoch: 0 },
   runDock: { model: null, epoch: 0 },
   projectTools: { model: null, epoch: 0 },
+  iconMenu: { model: null, epoch: 0 },
 };
 const listeners = new Set<() => void>();
 
@@ -118,4 +119,5 @@ export const panelStore = {
   headerRates: slice('headerRates'),
   runDock: slice('runDock'),
   projectTools: slice('projectTools'),
+  iconMenu: slice('iconMenu'),
 };

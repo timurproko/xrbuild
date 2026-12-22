@@ -25,7 +25,7 @@ import { mountAskDialog } from './react/ask-dialog.tsx';
 import { runAsk } from './ask-dialog-controller.js';
 import { mountIconStudioDialog } from './react/icon-studio-dialog.tsx';
 import { mountJobProgressDialog } from './react/job-progress-dialog.tsx';
-import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, showProjectTools } from './react/page-menus.tsx';
+import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountReleaseMenu, mountSectionMenu, showProjectTools, updateIconMenu } from './react/page-menus.tsx';
 import { createVersionMenu } from './version-menu.js';
 import { createIconUpload } from './icon-upload.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
@@ -1089,12 +1089,7 @@ function openIconMenu(x, y, p) {
   closeMenu();
   const menu = $('#icon-menu');
   menu.dataset.project = p.id;
-  const custom = !!p.icon?.custom;
-  const currentColor = p.manifest?.iconColor ?? 'blue';
-  menu.querySelector('.menu-colors').hidden = custom;
-  menu.querySelectorAll('[data-icon-color]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.iconColor === currentColor)));
-  menu.querySelector('[data-act="render-icon"]').hidden = !p.icon?.model;
-  menu.querySelector('[data-act="remove-icon"]').hidden = !custom;
+  updateIconMenu({ custom: !!p.icon?.custom, color: p.manifest?.iconColor ?? 'blue', hasModel: !!p.icon?.model });
   placeMenu(menu, x, y);
 }
 
@@ -1128,7 +1123,7 @@ mountIconMenu($('#icon-menu'), action(async (b) => {
   await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedManifest(p, m), mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
   await loadProjects();
   // Keep the palette open so the generated icon behind it acts as a live preview while cycling.
-  menu.querySelectorAll('[data-icon-color]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.iconColor === color)));
+  updateIconMenu({ custom: false, color, hasModel: !!p.icon?.model });
 }));
 
 function openMenu(x, y, projectId) {
