@@ -25,6 +25,9 @@ export const STATUS_ITEMS = Object.freeze([
 export const MORE_ITEMS = Object.freeze([
   Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
 ]);
+/** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading... for a restart. */
+export const REBUILDING_LABEL = 'Rebuilding...';
+export const UPDATING_LABEL = 'Updating...';
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
 export const SESSION_CONFIRM_MS = 1500;
@@ -108,6 +111,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
+  const working = { hidden: true, label: REBUILDING_LABEL, tooltip: undefined };
   const runAction = id => { const run = current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
   const barView = requireConsoleViews().drawStatusBar(bar, moreMenu, {
     more() {
@@ -143,7 +147,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   /** Draws the entries' current views. */
   function flush() {
-    barView.publish({ moreExpanded, items: [...items.values()].map(entry => entry.view), reloading: { ...reloading, label: RELOADING_LABEL },
+    barView.publish({ moreExpanded, items: [...items.values()].map(entry => entry.view), reloading: { ...reloading, label: RELOADING_LABEL }, working: { ...working },
       moreItems: [...moreEntries.values()].map(({ entry, disabled, tooltip }) => ({ id: entry.id, label: entry.label, disabled, tooltip })) });
   }
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
@@ -151,6 +155,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
   /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
   let rebuilding = false;
+  /** The kinds of the queued and running jobs, as syncBlocked last read them. */
+  let activeKinds = [];
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
   let settling = false;
   /** Shows only the highest needed action. */
@@ -159,14 +165,20 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const shared = doc.xrbConsole, last = shared?.latestMaintenance;
     const updateBlocked = !!shared?.appRunning || !!doc.xrbPanelRestarting || items.get('update').view.disabled;
     // A closed session offers no maintenance: the stopped server could not run it.
-    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild; the refresh when its job
-    // ends shows it again only if the need remains.
+    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild (Rebuilding... shows); the
+    // refresh when its job ends shows it again only if the need remains.
     const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged,
       rebuildFailed: last?.state === 'failed' && last.kind !== 'update', updateBlocked })
       .filter(id => !((rebuilding || settling) && id === 'rebuild'));
     // The reloaded page keeps the label until it is ready (page-loading.js sets the mark before this bar exists).
     const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
-    for (const [id, entry] of items) entry.view.hidden = away || !visible.includes(id);
+    // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
+    // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
+    const label = closed || away ? '' : activeKinds.includes('update') ? UPDATING_LABEL
+      : activeKinds.includes('host-rebuild') || (rebuilding && needed.rebuild) ? REBUILDING_LABEL : '';
+    for (const [id, entry] of items) entry.view.hidden = away || (!!label && !entry.inMenu) || !visible.includes(id);
+    working.hidden = !label;
+    if (label) Object.assign(working, { label, tooltip: `${label === UPDATING_LABEL ? 'Update' : 'Rebuild'} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
     if (away) reloading.tooltip = doc.xrbPanelAwayDetail || 'The page stays as it is and the panel returns in a moment';
   };
@@ -213,7 +225,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
     const ended = rebuilding && !now;
-    rebuilding = now;
+    rebuilding = now; activeKinds = kinds;
     // The read that settles it starts here, after the end is seen (a job-end refresh may have begun just before).
     if (ended) { settling = true; queueMicrotask(() => void refresh()); }
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';

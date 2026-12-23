@@ -164,7 +164,11 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
   });
 });
 
-test('item 25: Rebuild hides while a rebuild runs and returns only if the need remains when it ends', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+/*
+ * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading...,
+ * never a greyed Rebuild: Rebuilding... or Updating... stands where Rebuild was.
+ */
+test('item 25: Rebuilding... stands in Rebuild\'s place while a rebuild runs, Updating... while an Update does, and Rebuild returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-rebuilding' });
   const project = path.join(workspace, 'projects/Apps/pending');
@@ -176,7 +180,14 @@ test('item 25: Rebuild hides while a rebuild runs and returns only if the need r
   onTeardown(t, () => server.close());
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
+  // A remote update check in progress holds new jobs in the queue; none reaches the network here.
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  // A job that runs until the test ends it. Its work may start late (see above), so its gate exists before it does.
+  const held = (kind: 'host-rebuild' | 'update', title: string) => {
+    const gate = Promise.withResolvers<void>(), job = server.panel.jobs.start(kind, null, title, () => gate.promise);
+    return async () => { gate.resolve(); await server.panel.jobs.wait(job); };
+  };
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // The page's host status is the test's: only Components changed decides whether Rebuild is needed.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__needed=true;const realFetch=window.fetch.bind(window);window.fetch=(input,init)=>{const u=String(input instanceof Request?input.url:input);if(new URL(u,location.href).pathname==='/api/host')return Promise.resolve(new Response(JSON.stringify({exists:true,outdated:false,componentsNeedRebuild:window.__needed,rebuildReasons:window.__needed?['Example']:[],appsNeedRebuild:[]}),{headers:{'content-type':'application/json'}}));return realFetch(input,init)};` });
@@ -185,25 +196,38 @@ test('item 25: Rebuild hides while a rebuild runs and returns only if the need r
     const shown = `(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden; })()`;
     // Record every moment Rebuild is visible, so a flash between two reads is caught too.
     const watch = `(() => { window.__seen = []; const b = document.querySelector('[data-status-item="rebuild"]'); new MutationObserver(() => { if (!b.hidden) window.__seen.push(Date.now()); }).observe(b, { attributes: true }); })()`;
+    // The label's text, with its spinner, and its left edge; empty while it is hidden.
+    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner'), Math.round(l.getBoundingClientRect().left)] : []; })()`;
     await navigate(server.url, `!!document.querySelector('[data-status-item="rebuild"]')`);
     await until(shown, 'Rebuild shows while needed');
+    assert.deepEqual(await evaluate(working), [], 'no label while nothing runs');
+    const place = await evaluate(`Math.round(document.querySelector('[data-status-item="rebuild"]').getBoundingClientRect().left)`);
 
-    let finish!: () => void;
-    let job = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
+    let finish = held('host-rebuild', 'Rebuild');
     await until(`!${shown}`, 'Rebuild hides as soon as the rebuild starts');
+    assert.deepEqual(await evaluate(working), ['Rebuilding...', true, place], 'Rebuilding... and its spinner stand where Rebuild was');
     await evaluate(watch);
     await evaluate(`document.xrbStatusBar.refresh()`); await sleep(500);
     assert.deepEqual(await evaluate(`window.__seen`), [], 'it stays hidden through status reads while the rebuild runs');
-    finish(); await server.panel.jobs.wait(job);
+    await finish();
     await until(shown, 'it returns when the rebuild ends and the need remains');
+    assert.deepEqual(await evaluate(working), [], 'the label goes when the rebuild ends');
 
-    job = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
+    finish = held('update', 'Update');
+    await until(`!${shown}`, 'an Update in progress does not leave Rebuild greyed in the bar');
+    assert.deepEqual(await evaluate(working), ['Updating...', true, place], 'Updating... and its spinner stand where Rebuild was');
+    await finish();
+    await until(shown, 'Rebuild returns when the Update ends and the need remains');
+    assert.deepEqual(await evaluate(working), [], 'the label goes when the Update ends');
+
+    finish = held('host-rebuild', 'Rebuild');
     await until(`!${shown}`, 'hidden again for the second rebuild');
     await evaluate(watch);
     await pending(false);
-    finish(); await server.panel.jobs.wait(job);
+    await finish();
     await sleep(1500);
     assert.deepEqual(await evaluate(`window.__seen`), [], 'a rebuild that cleared the need never shows Rebuild again, not even briefly');
     assert.equal(await evaluate(shown), false);
+    assert.deepEqual(await evaluate(working), [], 'nor its label');
   });
 });
