@@ -27,10 +27,15 @@ The window stays open until you press a key.
 | 5 | `eyewidth` | Runs the app at **Eye width** Full for 40 s, then Panel for 40 s, while you move a hand, and records page and hand rates and how wide each eye is drawn. It then keeps Panel on screen and asks what you see at thin edges, small text and the hand: press Enter alone to switch between Panel and Full, then type your answer | 3 min | `pc-check-eyewidth-<time>.txt` |
 | 6 | `turn` | Records the cameras for 20 s like `record`, then replays the recording with the workspace's `pnpm bench:hands turn`: on TensorRT, then CUDA, each with the hand tracker's turn wait off, then on, and **Sync render with tracking** on at Render 45, Tracking 60 and Rate step 10. The log holds the comparison table, each run's rates and turn wait totals, and whether the wait helps on each engine | 12 min | the log and a `…-recording` folder |
 | 7 | `tune` | Records the cameras for 20 s like `record`, then replays the recording unattended with the workspace's `pnpm bench:hands`: `turn` (turn wait off and on), `fresh` (fresher frames off and on) and `sweep --latency-variants` (second-hand search every 10th pass, a wider depth sample and lighter smoothing against the shipped settings), each on TensorRT and CUDA. The log ends with one line per setting (turnWait, freshFrames, second-hand search interval, depth sample, smoothing) saying keep or change with the numbers behind it, hand drops included, and whether the hand models ran on TensorRT | 90 min | the log and a `…-recording` folder |
+| 8 | `scene` | Runs Ascendis (or the app you name) at its **Scene detail** App setting High, then Medium, then Low for 40 s each while you move a hand, restarting the app for each level. For each level the log gives page fps, hand tracking fps, hand delay from camera to display (as `delay` measures it), GPU load and the page's frame time, then how much Medium and Low sped hands up against High | 6 min | `pc-check-scene-<time>.txt` |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
-settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** and **Eye width** for that
-run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. The
+settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width** and
+**Scene detail** for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
+a Scene detail App setting, such as Ascendis (the default for `scene`), and an app of your own too; an app without that
+setting ends the check with a message saying so. Its GPU load is the busiest GPU engine as Windows counts it (the figure
+of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
+its frame time but not its GPU time per frame, so the log gives the frame time. The
 camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
 `record`, `turn` and `tune` record with the hand tracker's `input-tracker-bench.exe`, which **Rebuild** puts in the
 workspace's `plugins\input-tracker\bin` (or the file `XRB_TRACKER_BENCH_EXE` names). Without it they stop before
@@ -45,7 +50,7 @@ Options, typed after the number or after `pc-checks.cmd`:
 
 | Option | Meaning |
 |---|---|
-| `--app <name>` | The app to run; default: the app XR Build is running, else the one it ran last, else it asks |
+| `--app <name>` | The app to run; default: the app XR Build is running, else the one it ran last, else it asks; `scene` runs Ascendis |
 | `--seconds <n>` | How long `hands` (default 60), `record`, `turn` or `tune` (default 20) records, 10 to 600 |
 | `--render <fps> --tracking <hz> --step <fps>` | Sync render with tracking values for `sync`; default: the app's saved ones |
 | `--port <n>` | Only the panel on this port, and never open XR Build; default `XRB_PANEL_PORT`, then 5180, 5181, 5192 |
