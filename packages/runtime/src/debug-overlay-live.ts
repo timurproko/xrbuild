@@ -1,5 +1,5 @@
 import { componentSettingsEndpoint } from './component-settings-client.ts';
-import { MAX_DEBUG_OVERLAY_CARDS, validDebugWidget, validCameraOptions, type DebugOverlayConfig, type DebugOverlayLiveControls } from './debug-overlay.ts';
+import { MAX_DEBUG_OVERLAY_CARDS, validDebugWidget, validCameraOptions, type DebugOverlayConfig, type DebugOverlayLiveControls, type DebugOverlayOptions, type DebugOverlaySharedOptions } from './debug-overlay.ts';
 
 /** Managed native launches only; packages and ordinary browser pages have no live authority. */
 export function liveOverlayEndpoint(href: string, channelUrl: string): URL | null {
@@ -11,14 +11,23 @@ export function liveOverlayEndpoint(href: string, channelUrl: string): URL | nul
     endpoint.pathname = '/api/debug/overlay'; endpoint.searchParams.set('channel', channelUrl); return endpoint;
   } catch { return null; }
 }
+function validOverlayOptions(overlay: DebugOverlayOptions): boolean {
+  return !!overlay && typeof overlay === 'object' && ['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) && ['small', 'medium', 'large'].includes(overlay.size) &&
+    (overlay.align === undefined || ['center','left','right'].includes(overlay.align)) && (overlay.toolbar === undefined || ['top', 'bottom'].includes(overlay.toolbar)) &&
+    typeof overlay.opacity === 'number' && Number.isFinite(overlay.opacity) && overlay.opacity >= 0 && overlay.opacity <= 1;
+}
 function validConfig(value: unknown, endpoint: URL): value is DebugOverlayConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const config = value as DebugOverlayConfig, preset = config.preset, overlay = preset?.overlay;
   return config.module === new URL('/debug/tools/cards.mjs', endpoint).href && config.charts === new URL('/charts/index.js', endpoint).href &&
     typeof config.shortcut === 'string' && config.shortcut.length <= 80 && Array.isArray(preset?.cards) && preset.cards.length <= MAX_DEBUG_OVERLAY_CARDS && preset.cards.every(validDebugWidget) &&
     new Set(preset.cards.map(card => typeof card === 'string' ? card : card.id)).size === preset.cards.length &&
-    (preset.camera === undefined || validCameraOptions(preset.camera)) && (!overlay || ['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) && ['small', 'medium', 'large'].includes(overlay.size) &&
-      (overlay.align === undefined || ['center','left','right'].includes(overlay.align)) && typeof overlay.opacity === 'number' && Number.isFinite(overlay.opacity) && overlay.opacity >= 0 && overlay.opacity <= 1);
+    (preset.camera === undefined || validCameraOptions(preset.camera)) && (!overlay || validOverlayOptions(overlay));
+}
+function validSharedOptions(value: unknown): value is DebugOverlaySharedOptions {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const options = value as DebugOverlaySharedOptions;
+  return typeof options.shortcut === 'string' && options.shortcut.length <= 80 && validOverlayOptions(options.overlay);
 }
 
 /** Per-app preset reads reuse the managed-run authority; there is no workspace or global write. */
@@ -38,10 +47,13 @@ export function liveOverlayPresets(options: {href:string;channelUrl:string;apply
   };
 }
 
-/** Serial bounded polling: explicit selections replace only this authenticated run's overlay. */
-export function watchLiveOverlay(options: { href: string; channelUrl: string; apply(config: DebugOverlayConfig | null): void | Promise<void>; fetch?: typeof fetch; intervalMs?: number }) {
+/**
+ * Serial bounded polling: explicit selections replace only this authenticated run's overlay, and the panel's shared
+ * options reach it once each time they change.
+ */
+export function watchLiveOverlay(options: { href: string; channelUrl: string; apply(config: DebugOverlayConfig | null): void | Promise<void>; options?(shared: DebugOverlaySharedOptions): void | Promise<void>; fetch?: typeof fetch; intervalMs?: number }) {
   const endpoint = liveOverlayEndpoint(options.href, options.channelUrl), request = options.fetch ?? globalThis.fetch;
-  let stopped = false, revision = 0, seen = false, timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
+  let stopped = false, revision = 0, seen = false, shared = '', timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
   const read = async () => {
     if (stopped || !endpoint) return;
     controller = new AbortController(); const timeout = setTimeout(() => controller?.abort(), 2000);
@@ -53,9 +65,13 @@ export function watchLiveOverlay(options: { href: string; channelUrl: string; ap
       const data = JSON.parse(text);
       if (!data || !Number.isSafeInteger(data.revision) || data.revision < 0) return;
       seen = true;
-      if (data.revision <= revision || !Object.hasOwn(data, 'config') || data.config !== null && !validConfig(data.config, endpoint)) return;
-      revision = data.revision;
-      await options.apply(data.config === null ? null : structuredClone(data.config));
+      if (data.revision > revision && Object.hasOwn(data, 'config') && (data.config === null || validConfig(data.config, endpoint))) {
+        revision = data.revision;
+        await options.apply(data.config === null ? null : structuredClone(data.config));
+      }
+      if (stopped || !options.options || !validSharedOptions(data.options) || JSON.stringify(data.options) === shared) return;
+      shared = JSON.stringify(data.options);
+      await options.options(structuredClone(data.options));
     } catch { /* Keep the last valid overlay during a transient panel outage. */ }
     finally {
       clearTimeout(timeout); controller = undefined;

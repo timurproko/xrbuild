@@ -34,12 +34,17 @@ export interface OverlayMount {
   covers?(boxes: readonly OverlayBox[]): boolean;
   /** Shows another preset's cards in place: the old cards leave and the new ones arrive while the toolbar stays. */
   replace?(config: DebugOverlayConfig): Promise<void>;
+  /** Draws other overlay options in place: the cards stay, only their placement, size, opacity and the toolbar's edge move. */
+  setOptions?(options: DebugOverlayOptions): void;
   /** Takes the overlay off screen, settling once it has; dispose follows. */
   leave?(): Promise<void>;
   dispose(): void;
 }
 /** `toolbar`: the eye edge the toolbar sits at, 'top' (also when left out) or 'bottom'. */
 export type DebugOverlayOptions = { position: string; align?: string; toolbar?: string; opacity: number; size: string };
+const OPTION_KEYS = ['position', 'align', 'toolbar', 'opacity', 'size'] as const;
+/** What the panel shares with every app it runs: the overlay options and the shortcut that shows the overlay. */
+export interface DebugOverlaySharedOptions { overlay: DebugOverlayOptions; shortcut: string }
 export interface DebugOverlayLiveControls { list(): Promise<{id:string;name:string}[]>; select(id:string): Promise<void>; dispose(): void }
 /** How the mouse reaches the overlay's toolbar in a stereo view. */
 export interface DebugOverlayPointer {
@@ -93,17 +98,38 @@ export class DebugOverlay {
     if (!visible || this.disposed) { this.revision++; this.retire(this.mount); this.mount = null; this.pending = null; return Promise.resolve(); }
     if (!this.config) return Promise.resolve();
     if (this.mount || this.pending) return this.pending ?? Promise.resolve();
-    const revision = this.revision, stereo = this.stereo;
+    const revision = this.revision, stereo = this.stereo, drawn = this.withOptions(this.config).preset.overlay;
     const pending = this.load(this.withOptions(this.config), this.url, stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls, this.pointer).then(mount => {
       if (this.disposed || !this.visible || revision !== this.revision) mount.dispose();
       else {
         this.mount = mount;
         // The mount drew itself for `stereo`; drawing it again would restart the cards it is revealing.
         if (this.stereo !== stereo) mount.rebuild(this.stereo);
+        // Shared options that changed while the overlay loaded.
+        const now = this.config && this.withOptions(this.config).preset.overlay;
+        if (now && JSON.stringify(now) !== JSON.stringify(drawn)) mount.setOptions?.(now);
       }
     }).finally(() => { if (this.pending === pending) this.pending = null; });
     this.pending = pending;
     return pending;
+  }
+  /**
+   * The panel's shared overlay options or shortcut changed while the app runs. Each option the panel changed replaces the
+   * person's in-app toolbar choice for it; the others keep that choice. The shown cards and preset stay.
+   */
+  setOptions(next: DebugOverlaySharedOptions): void {
+    const config = this.config;
+    if (!config || this.disposed) return;
+    const before: Partial<DebugOverlayOptions> = config.preset.overlay ?? {};
+    const changed = OPTION_KEYS.filter(key => before[key] !== next.overlay[key]);
+    this.config = { ...config, shortcut: next.shortcut, preset: { ...config.preset, overlay: { ...next.overlay } } };
+    if (!changed.length) return;
+    if (this.optionsOverride) {
+      const override: Record<string, unknown> = { ...this.optionsOverride };
+      for (const key of changed) if (next.overlay[key] === undefined) delete override[key]; else override[key] = next.overlay[key];
+      this.optionsOverride = override as DebugOverlayOptions;
+    }
+    this.mount?.setOptions?.(this.withOptions(this.config).preset.overlay!);
   }
   private withOptions(config: DebugOverlayConfig): DebugOverlayConfig {
     return this.optionsOverride ? { ...config, preset: { ...config.preset, overlay: { ...this.optionsOverride } } } : config;
