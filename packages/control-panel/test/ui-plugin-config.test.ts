@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from '../ui/publisher-account.js';
+import { publicationResultHtml, publisherAccessExplains } from '../ui/publisher-account.js';
 import { appSource } from './app-source.ts';
 
 import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/plugin-model.js';
@@ -13,15 +13,13 @@ const source = (await appSource()).replace(/\r\n/g, '\n');
 const fn = (name: string) => { const start = source.indexOf(`${name}(`); assert.ok(start >= 0, name); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
 
 type Context = { choice(plugin: unknown, setting: any): unknown; busy(publisher: string | undefined): string | null };
-type Markup = { render(plugin: unknown, ctx: Context): string; drafts: Map<string, Record<string, unknown>>; access(status: unknown): string };
+type Markup = { render(plugin: unknown, ctx: Context): string; drafts: Map<string, Record<string, unknown>> };
 let loaded: Promise<Markup> | undefined;
 const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
   import { PluginSettingsCard } from './plugin-settings.tsx';
-  import { PublisherAccess } from './publisher-access.tsx';
   export { pluginConfigDrafts as drafts } from './plugin-ui.ts';
   export const render = (plugin, ctx) => renderToStaticMarkup(<PluginSettingsCard plugin={plugin} heading={null} ctx={ctx} onConfigSubmit={() => {}} />);
-  export const access = (status) => renderToStaticMarkup(<PublisherAccess status={status} busy={null} />);
 `;
 const busy = new Map<string, string>();
 const noChoices = (): Context => ({ choice: () => undefined, busy: name => (name ? busy.get(name) : undefined) ?? null });
@@ -242,7 +240,8 @@ test('a missing prerequisite shows Install with the Prerequisite chip, and a blo
   const blocked = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
   assert.match(blocked, /data-access-state="blocked"[^]*<span class="state busy">Prerequisite<\/span>[^]*No package manager on this computer\./);
   assert.doesNotMatch(blocked, /data-publisher-action/, 'no Install when it cannot be installed');
-  assert.equal(publisherAccessHtml({ configured: true, publisher: 'plain' }), '', 'a publisher without account or setup gets no row');
+  const plain = await card(t, azurePlugin({ configured: true, publisher: 'plain' }));
+  assert.doesNotMatch(plain, /data-publisher-access/, 'a publisher without account or setup gets no row');
 });
 
 test('the result block has a warning and an error variant, both in the normal text colour', () => {
@@ -306,14 +305,4 @@ test('a setup step after sign-in keeps the account row and names its action; a r
   assert.doesNotMatch(toolMissing, /Sign-in unavailable/, 'a missing tool replaces the account row');
   const ready = await card(t, azurePlugin({ configured: true, origin: 'https://xrdemoapps.z6.web.core.windows.net', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' } }));
   assert.match(ready, /<span class="settings-account-label">Site address<\/span><div class="settings-account-who"><span class="settings-account-text">https:\/\/xrdemoapps\.z6\.web\.core\.windows\.net<\/span>/);
-});
-
-test('the React sign-in row draws what the design gallery\'s string row draws', async t => {
-  const { access } = await markup(t);
-  const normal = (html: string) => html.replace(/="" /g, ' ').replace(/="">/g, '>').replace(/>\s+</g, '><').replace(/\s+>/g, '>').replace(/ \/>/g, '>').replace(/\.<\/span>/g, '</span>').replace(/ (disabled|aria-busy="true")/g, '').trim();
-  for (const status of [signedOut, { configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } },
-    { configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } },
-    { configured: false, problem: 'x', publisher: 'azure', setup: { state: 'setup-required', reason: 'Install it.', action: 'Install' } }]) {
-    assert.equal(normal(access(status)), normal(publisherAccessHtml(status)));
-  }
 });

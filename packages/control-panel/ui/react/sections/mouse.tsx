@@ -1,4 +1,4 @@
-import { Field, NumberInput, RangeInput, SelectField, Switch, tip } from '../blocks.tsx';
+import { Field, NumberSlider, SelectField, Switch, tip } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
 function Mouse({ model }: SectionProps) {
@@ -17,10 +17,9 @@ function Mouse({ model }: SectionProps) {
         </div>
       </div>
       <Field as="div" label={<span id="settings-cursor-scale-label">Scale</span>}>
-        <span className="cursor-scale-row">
-          <NumberInput label="cursorScale" name="cursorScale" id="settings-cursor-scale" aria-labelledby="settings-cursor-scale-label" {...bounds} defaultValue={scale.value} required />
-          <RangeInput data-cursor-scale-range="" aria-label="Scale slider" fill={false} {...bounds} defaultValue={scale.value} />
-        </span>
+        <NumberSlider className="cursor-scale-row" label="cursorScale" name="cursorScale" {...bounds} defaultValue={scale.value} required fill={false}
+          numberProps={{ id: 'settings-cursor-scale', 'aria-labelledby': 'settings-cursor-scale-label', 'aria-label': undefined }}
+          sliderProps={{ 'data-cursor-scale-range': '', 'aria-label': 'Scale slider' }} />
       </Field>
       {dot ? (
         <div className="cursor-options">

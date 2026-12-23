@@ -425,6 +425,31 @@ input[type="checkbox"]:checked { background: var(--xrb-interactive); border-colo
 input[type="checkbox"]:checked::before { opacity: 1; }
 input[type="checkbox"]:disabled { opacity: var(--xrb-opacity-disabled); }
 
+/* Radio: the checkbox's face and states, round, with the checked dot in place of the tick. */
+input[type="radio"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: var(--xrb-radius-round); border: 1.5px solid var(--xrb-check-idle-line); background: var(--xrb-surface-subtle); display: grid; place-content: center; cursor: inherit; }
+input[type="radio"]::before { content: ""; width: 6px; height: 6px; border-radius: var(--xrb-radius-round); background: var(--xrb-text-on-interactive); opacity: 0; }
+input[type="radio"]:hover:not(:disabled):not(:checked), label:hover > input[type="radio"]:not(:disabled):not(:checked) { border-color: var(--xrb-border-hover); }
+input[type="radio"]:checked { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
+input[type="radio"]:checked::before { opacity: 1; }
+input[type="radio"]:disabled { opacity: var(--xrb-opacity-disabled); }
+
+/* Design-system primitives (ui/react/design-system): sizes, loading and the rule. */
+.xrb-input-small, .xrb-number-control[data-size="sm"] input { min-height: 30px; padding-block: var(--xrb-space-4); }
+.xrb-icon > svg { display: block; }
+.xrb-icon[data-size="sm"] svg { width: 14px; height: 14px; }
+button.xrb-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24px; }
+button[data-loading] { position: relative; cursor: progress; }
+button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; margin-right: var(--xrb-space-6); display: inline-block; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
+.xrb-separator { display: block; flex: none; background: var(--xrb-border-default); }
+.xrb-separator[data-orientation="horizontal"] { width: 100%; height: 1px; }
+.xrb-separator[data-orientation="vertical"] { align-self: stretch; width: 1px; min-height: 16px; }
+/* A number field with its slider: the number first, the slider filling the rest, an optional unit after it. */
+.xrb-number-slider { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; min-height: var(--xrb-select-h); }
+.xrb-number-slider > .xrb-number-control { min-width: 0; }
+.xrb-number-slider:has(> [data-xrb-slider-unit]) { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
+.xrb-number-slider > [data-xrb-slider-unit] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; color: var(--xrb-text-primary); }
+.xrb-number-slider > .field-error { grid-column: 1 / -1; }
+
 /* Shared control and form variations */
 .xrb-control-group { display: grid; gap: var(--xrb-space-stack); }
 .xrb-disclosure > summary { cursor: pointer; color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-medium); }

@@ -1,6 +1,6 @@
 import {pageLoading} from '/page-loading.js';
 import {setPageIdentity} from '/design-system.js';
-import {sidebarItem, sidebarList, sidebarSection} from '/sidebar-list.js';
+import {renderSidebar} from '/design-system/sidebar-render.tsx';
 import {initializeComponentDocument, mountComponentCatalog} from './components.js';
 import {mountToolNavigation, panelOrigin} from '/navigation.js';
 import {openPanelSetupHelp} from '/hands-mesh-setup.js';
@@ -57,7 +57,7 @@ const cases = {
   },
   'react-blocks': {
     title: 'React blocks', preview: '/design-system/react-blocks.html', defaultState: 'fields',
-    groups: [['Blocks', [['fields', 'Fields and selects'], ['controls', 'Switches, numbers and ranges'], ['navigation', 'Tabs and collapse heading']]]],
+    groups: [['Primitives', [['buttons', 'Buttons, icons and tooltips'], ['text', 'Text, badges and separators'], ['fields', 'Fields and selects'], ['choices', 'Inputs, checkboxes and radios'], ['controls', 'Switches, numbers and sliders'], ['navigation', 'Tabs and collapse heading']]]],
   },
   'react-settings': {
     title: 'Runtime and Application cards (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
@@ -123,16 +123,13 @@ async function render() {
   document.body.dataset.case = picker.value;
   const available = entry.groups.flatMap(([, states]) => states.map(([id]) => id));
   if (!available.includes(selected)) selected = entry.defaultState;
-  const heading = document.createElement('h2');heading.className = 'xrb-workspace-sidebar-heading xrb-section-label';heading.textContent = picker.value === 'main' ? 'Components' : 'Scenarios';
-  const groups = entry.groups.map(([title, states]) => sidebarSection(states.map(([id, label]) =>
-    sidebarItem(label, {'data-state': id, 'aria-pressed': id === selected})).join(''), {
-    heading: entry.groups.length > 1 ? title : null,
-  }));
-  nav.innerHTML = sidebarList(groups.join(''));
-  nav.prepend(heading);
-  for (const button of nav.querySelectorAll('button[data-state]')) {
-    button.addEventListener('click', () => {selected = button.dataset.state;render();});
-  }
+  renderSidebar(nav, {
+    heading: picker.value === 'main' ? 'Components' : 'Scenarios',
+    sections: entry.groups.map(([title, states]) => ({
+      heading: entry.groups.length > 1 ? title : null,
+      items: states.map(([id, label]) => ({label, 'data-state': id, 'aria-pressed': id === selected, onClick: () => {selected = id;render();}})),
+    })),
+  });
   const values = new URLSearchParams({case: picker.value, state: selected});
   if (origin !== location.origin) values.set('xrbuildPanel', origin);
   const localFixture = picker.value === 'prerequisite-setup' ? location.hash : '';

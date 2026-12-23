@@ -1,4 +1,4 @@
-import { Field, NumberInput, SelectField, tip } from '../blocks.tsx';
+import { Field, NumberInput, SelectField, tip } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GovernorStepperModel, RenderModel } from '../types.ts';
 import { RunSwitch } from './general.tsx';

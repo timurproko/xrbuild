@@ -3,10 +3,10 @@
 import { Fragment, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Plugin } from '../plugin-model.js';
-import { SelectField } from './blocks.tsx';
+import { Glyph, SelectField } from './design-system/index.ts';
 import { drawInto } from './draw.tsx';
 import { panelStore } from './panel-store.ts';
-import { Glyph, PluginIcon } from './plugins-page.tsx';
+import { PluginIcon } from './plugins-page.tsx';
 import { OwnerHeading, PluginSettingsSection, type PluginContext } from './plugin-settings.tsx';
 import { SidebarItem, SidebarList, SidebarRowContent, SidebarSection } from './sidebar-list.tsx';
 import { useStore } from './store.ts';

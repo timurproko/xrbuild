@@ -1,8 +1,7 @@
 // The sidebar list every page draws: the Apps list, the installed plugins and the Settings filters share this markup.
 // Callers own selection, ordering, data and events; these components own the structure and its classes.
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
-
-const join = (...names: Array<string | false | null | undefined>) => names.filter(Boolean).join(' ');
+import { join } from './design-system/index.ts';
 
 /** The scrolling list column of a sidebar. `ref` lets a caller keep its scroll position across a redraw. */
 export function SidebarList({ children, ...rest }: { children?: ReactNode } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
@@ -19,6 +18,11 @@ export function SidebarSection({ heading, children }: { heading?: string; childr
 /** One row. `details` rows hold their own stripe, icon and text spans (`SidebarRowContent`); plain rows hold text. */
 export function SidebarItem({ details = false, className, children, ...rest }: { details?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...rest} className={join('xrb-sidebar-list-item xrb-focus-inset', details && 'xrb-sidebar-list-item--details', className)}>{children}</button>;
+}
+
+/** The add action closing a list. */
+export function SidebarAdd({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...rest} className={join('xrb-add-action xrb-focus-inset', className)}>{children}</button>;
 }
 
 export function SidebarEmpty({ children }: { children: ReactNode }) {

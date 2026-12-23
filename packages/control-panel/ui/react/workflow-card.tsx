@@ -7,7 +7,7 @@ import { useCallback, useLayoutEffect, useReducer, useRef, useState, type ReactN
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { resumeAnimations, transitionPanelHeight } from '../design-system.js';
-import { CollapseButton, Field, Help, IconButton, SelectField, tip } from './blocks.tsx';
+import { Badge, CollapseButton, Field, Help, IconButton, SelectField, tip } from './design-system/index.ts';
 import { useStore } from './store.ts';
 import { panelStore } from './panel-store.ts';
 import type {
@@ -221,7 +221,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
         <div ref={list} id="packages" className="list" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
             <Item key={row.key} tone={row.tone} className={row.className} elapsed={row.animationElapsed} title={row.title} detail={row.detail}
-              value={<IconButton icon="trash" label="Delete package" className="xrb-icon-button package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
+              value={<IconButton icon="trash" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
                 onClick={() => model!.onDelete(row)} />} />
           ))}
         </div>
@@ -241,7 +241,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
               <a className="publication-live-link" href={row.url} target="_blank" rel="noopener" data-publisher={row.publisher} data-tooltip={row.linkTooltip}>{row.host}</a>
               {row.tail ? <span className="publication-live-tail"> · {row.tail}</span> : null}
             </>} value={<>
-              <IconButton icon="trash" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="xrb-icon-button package-delete publication-live-unpublish" data-publisher={row.publisher}
+              <IconButton icon="trash" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
               {row.busy ? <BusyAfter label="Unpublishing…" /> : null}
             </>} />
@@ -288,7 +288,7 @@ function Notices({ notices }: { notices: NoticeModel }) {
   if (!notices.tags.length && !notices.errors.length) return null;
   return (
     <div className="project-notices">
-      {notices.tags.length ? <div className="hero-tag">{notices.tags.map(tag => <span key={tag.text} className="state busy" {...tip(tag.title)}>{tag.text}</span>)}</div> : null}
+      {notices.tags.length ? <div className="hero-tag">{notices.tags.map(tag => <Badge key={tag.text} tone="warn" {...tip(tag.title)}>{tag.text}</Badge>)}</div> : null}
       {notices.errors.length ? <ul className="errors">{notices.errors.map((error, index) => <li key={index}>{error.field ? `${error.field}: ` : ''}{error.message}</li>)}</ul> : null}
     </div>
   );

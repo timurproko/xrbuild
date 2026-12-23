@@ -4,7 +4,7 @@
 // declared settings are always `data-mesh-field` and `data-mesh-range`, in both sections.
 import type { ReactNode } from 'react';
 import { iconSvg } from '../../design-system.js';
-import { Field, Help } from '../blocks.tsx';
+import { Badge, Field, Help } from '../design-system/index.ts';
 import { drawInto } from '../draw.tsx';
 
 export interface MeshSetting {
@@ -41,7 +41,7 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
           <button type="button" className="xrb-icon-button hands-layer-grip" data-layer-grip="" aria-label="Reorder layer" aria-keyshortcuts="ArrowUp ArrowDown" data-no-tooltip hidden dangerouslySetInnerHTML={{ __html: iconSvg('grip') }} />
           <button type="button" className="xrb-icon-button card-collapse hands-layer-collapse" data-layer-collapse="" aria-controls={bodyId} aria-expanded="true" aria-label="Collapse layer" data-tooltip="Collapse"><span className="card-chevron" aria-hidden="true" /></button>
           <strong {...a('layer-title')} /><span className="spacer" />
-          <span className="state ok" {...a('ready')} hidden>Ready</span>
+          <Badge tone="ok" {...a('ready')} hidden>Ready</Badge>
           <button type="button" className="xrb-setup-install" {...a('install')} hidden><span>Install</span></button>
           <button type="button" className="xrb-setup-install" {...a('delivery-retry')} hidden><span>Retry</span></button>
           {correction ? <button type="button" id={swatchId} data-corrective-swatch="" className="xrb-swatch" aria-label="Choose this layer's skeleton color" aria-haspopup="dialog" /> : null}

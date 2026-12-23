@@ -5,14 +5,13 @@ import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, typ
 import { flushSync } from 'react-dom';
 import { pendingSwitch } from '../pending-switch.js';
 import { managerName, managerType, pluginBuildProblem, pluginIssue, pluginOriginLabels, pluginSections, sortPlugins, type Plugin } from '../plugin-model.js';
-import { Help, IconButton, SelectField, tip } from './blocks.tsx';
+import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from './design-system/index.ts';
 import { drawInto } from './draw.tsx';
 import { panelStore } from './panel-store.ts';
 import { OwnerHeading, PluginSettingsCard, UnsavedLabel, type PluginContext } from './plugin-settings.tsx';
 import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection } from './sidebar-list.tsx';
 import { useStore } from './store.ts';
 
-export const Glyph = ({ symbol, detailed = false }: { symbol: string; detailed?: boolean }) => <span className="plugin-symbol" aria-hidden="true"><span className={`plugin-symbol-emoji plugin-symbol-tinted${detailed ? ' xrb-glyph-detail' : ''}`}>{symbol}</span></span>;
 
 /** A plugin's icon: its own image, else its glyph, else the puzzle piece. */
 export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img src={plugin.icon} alt="" /> : <Glyph symbol={plugin.glyph || '🧩'} />;
@@ -72,9 +71,8 @@ function EnableSwitch({ plugin, actions }: { plugin: Plugin; actions: PluginDeta
     pendingSwitch(element, { label: element.parentElement!.querySelector('span'), labels: ['Disabled', 'Enabled'], onError: actions.reportError, commit: actions.setEnabled });
   }, []);
   return (
-    <label className="xrb-switch plugin-toggle-action" {...tip('Disabled plugins remain installed, but cannot run or package apps. Stop running apps and jobs before changing this setting.')}>
-      <input ref={input} type="checkbox" className="plugin-enable" role="switch" aria-label={`Enable ${managerName(plugin)}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false} /><span>{plugin.enabled ? 'Enabled' : 'Disabled'}</span>
-    </label>
+    <Switch bare ref={input} wrapperClassName="plugin-toggle-action" hint="Disabled plugins remain installed, but cannot run or package apps. Stop running apps and jobs before changing this setting."
+      className="plugin-enable" aria-label={`Enable ${managerName(plugin)}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false}><span>{plugin.enabled ? 'Enabled' : 'Disabled'}</span></Switch>
   );
 }
 
@@ -88,13 +86,13 @@ function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel[
       <div className="hero-top plugin-hero-top"><div className="plugin-hero-icon"><PluginIcon plugin={plugin} /></div>
         <div className="plugin-identity"><h3>{managerName(plugin)}</h3></div>
         <div className="plugin-hero-links">
-          <IconButton icon="folder" id="open-plugin-folder" className="xrb-icon-button plugin-hero-folder" tooltip="Open plugin folder" label="Open plugin folder" onClick={(event: MouseEvent<HTMLButtonElement>) => actions.openFolder(event.currentTarget)} /></div>
+          <IconButton icon="folder" id="open-plugin-folder" className="plugin-hero-folder" tooltip="Open plugin folder" label="Open plugin folder" onClick={(event: MouseEvent<HTMLButtonElement>) => actions.openFolder(event.currentTarget)} /></div>
         <div className="plugin-hero-actions">
           <EnableSwitch plugin={plugin} actions={actions} />
           <div className="plugin-roles">
-            {plugin.built ? null : <span className="state rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>not compiled</span>}
-            {plugin.problem && !buildProblem ? <span className="state err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'source not selected' : 'invalid'}</span> : null}
-            {version ? <span className="state ok">{version}</span> : null}</div>
+            {plugin.built ? null : <Badge tone="rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>not compiled</Badge>}
+            {plugin.problem && !buildProblem ? <Badge tone="err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'source not selected' : 'invalid'}</Badge> : null}
+            {version ? <Badge tone="ok">{version}</Badge> : null}</div>
         </div>
       </div>
     </div>
@@ -117,7 +115,7 @@ function PluginDetail() {
       <button type="submit" className="action-button">Use selected source</button>
     </form> : null}
     <div className="card"><p className="plugin-description">{description}</p>
-      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="xrb-help" role="status"><span className="state warn">Warning</span> {warning}</p>)}</div>
+      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="xrb-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div>
     {settings}
     {samples.length ? <div className="card"><h2>Sample projects</h2><div className="plugin-sample-list">{samples.map(sample =>
       <div key={sample.id} className="plugin-sample"><div><h3>{sample.name}</h3>{sample.description ? <Help as="p">{sample.description}</Help> : null}</div>

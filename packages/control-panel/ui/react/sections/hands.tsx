@@ -1,4 +1,4 @@
-import { IconButton, SelectField } from '../blocks.tsx';
+import { Badge, IconButton, SelectField, type Tone } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
 /** The preset's readiness, then what the hand plugins use, on one line beside the dropdown (fitted to it by app.js). */
@@ -6,12 +6,12 @@ function StatusChips({ model }: SectionProps) {
   const { status, inUse, presetId } = model.hands!;
   return (
     <span className="status-chips">
-      <span className={`state ${status?.tone ?? 'neutral'}`} data-hands-preset-status={presetId} data-hands-project={model.ownerId}
-        data-tooltip={status?.label ? status.tooltip : undefined} hidden={!status?.label}>{status?.label ?? ''}</span>
-      <span className="state neutral status-chips-more" tabIndex={0} aria-label="All values" hidden>…</span>
+      <Badge tone={(status?.tone ?? 'neutral') as Tone} data-hands-preset-status={presetId} data-hands-project={model.ownerId}
+        data-tooltip={status?.label ? status.tooltip : undefined} hidden={!status?.label}>{status?.label ?? ''}</Badge>
+      <Badge tone="neutral" className="status-chips-more" tabIndex={0} aria-label="All values" hidden>…</Badge>
       {inUse.map(item => (
-        <span key={item.text} className={`state ${item.running ? 'ok' : 'neutral'}`} data-hands-in-use
-          data-tooltip={item.running ? 'In use by the running app' : 'Selected; used when the app runs'}>{item.text}</span>
+        <Badge key={item.text} tone={item.running ? 'ok' : 'neutral'} data-hands-in-use
+          data-tooltip={item.running ? 'In use by the running app' : 'Selected; used when the app runs'}>{item.text}</Badge>
       ))}
     </span>
   );

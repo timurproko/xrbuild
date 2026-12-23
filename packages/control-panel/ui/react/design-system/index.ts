@@ -1,0 +1,21 @@
+// The panel's design system: React primitives that draw the markup, classes and data attributes design-system.css styles
+// and the panel's scripts read. design-system.js enhancers skip a [data-react-root] subtree (react-root.js), so a
+// primitive draws the finished markup itself. Nothing here may import a store, a feature or a controller
+// (test/design-system-boundary.test.ts).
+export { Badge } from './badge.tsx';
+export { Button, type ButtonProps, type ButtonVariant } from './button.tsx';
+export { Checkbox, Radio } from './check.tsx';
+export { ColorField } from './color-field.tsx';
+export { Field } from './field.tsx';
+export { Glyph } from './glyph.tsx';
+export { Icon, IconButton, type IconButtonProps } from './icon.tsx';
+export { Input, type InputProps } from './input.tsx';
+export { NumberInput, NumberSlider, Slider, type NumberInputProps, type NumberSliderProps, type SliderProps } from './number.tsx';
+export { Select, SelectField, type SelectModel } from './select.tsx';
+export { Separator } from './separator.tsx';
+export { Switch, type SwitchProps, type SwitchSides } from './switch.tsx';
+export { CollapseButton, FoldingTabControls, Tabs, type TabModel } from './tabs.tsx';
+export { Text, Help, type TextTone, type TextVariant } from './text.tsx';
+export { Tooltip, tip } from './tooltip.tsx';
+export { join } from './types.ts';
+export type { Attrs, Size, Tone, XrbIconName } from './types.ts';

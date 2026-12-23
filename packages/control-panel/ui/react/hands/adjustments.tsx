@@ -3,7 +3,7 @@
 // writes these controls by their data attributes, so each one carries the attribute it looks for.
 import type { ReactNode } from 'react';
 import { drawInto } from '../draw.tsx';
-import { Field } from '../blocks.tsx';
+import { Field } from '../design-system/index.ts';
 
 interface NumberSpec { key: string; label: string; min: number; max: number; step: number; swatch?: { key: string; label: string } }
 

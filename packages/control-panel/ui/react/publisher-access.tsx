@@ -1,8 +1,8 @@
-// A publisher's sign-in and prerequisite on its plugin's Settings. The same markup publisherAccessHtml writes for the
-// design gallery (test/publisher-access-parity.test.ts keeps the two equal); the panel binds the actions by their data
+// A publisher's sign-in and prerequisite on its plugin's Settings, and in the design gallery. The panel binds the actions by their data
 // attributes (data-publisher-action, data-publisher).
 import type { ReactNode } from 'react';
-import { Help } from './blocks.tsx';
+import { publisherAccessShown } from '../publisher-account.js';
+import { Badge, Help } from './design-system/index.ts';
 
 type Status = Record<string, any>;
 type Access = { disabled?: boolean; busy?: string | null };
@@ -32,7 +32,7 @@ function AccountRow({ name, account, busy, lock }: { name: string; account: Stat
  * `status` is one `destinationStatus` entry of the plugin inventory; `busy` names the action whose job is running.
  */
 export function PublisherAccess({ status, disabled = false, busy = null }: { status: Status | null | undefined } & Access) {
-  if (!status?.publisher) return null;
+  if (!status || !publisherAccessShown(status)) return null;
   const name: string = status.publisher, setup = status.setup, lock = disabled || !!busy, account = status.account;
   if (setup && setup.state !== 'ready') {
     const installable = setup.state === 'setup-required';
@@ -42,14 +42,13 @@ export function PublisherAccess({ status, disabled = false, busy = null }: { sta
         <div className="settings-publisher-access settings-prerequisite" data-publisher-access={name} data-access-state={installable ? 'setup-required' : 'blocked'}>
           <div className="settings-prerequisite-head">
             {installable ? <button type="button" className="xrb-setup-install" data-publisher-action="setup" data-publisher={name} aria-busy={busy === 'setup' ? true : undefined} disabled={lock}><span>{setup.action ?? 'Install'}</span></button> : null}
-            <span className="state busy">Prerequisite</span>
+            <Badge tone="warn">Prerequisite</Badge>
           </div>
           {setup.reason ? <Help as="p">{setup.reason}</Help> : null}
         </div>
       </>
     );
   }
-  if (!Object.hasOwn(status, 'account')) return null;
   return (
     <>
       <AccountRow name={name} account={account} busy={busy} lock={lock} />

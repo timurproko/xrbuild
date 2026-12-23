@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ColorField, Field, FoldingTabControls, Help, NumberInput, RangeInput, SelectField, Switch, tip } from '../blocks.tsx';
+import { ColorField, Field, FoldingTabControls, Help, NumberInput, NumberSlider, SelectField, Switch, tip } from '../design-system/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../types.ts';
 import type { AppControl, LibraryField } from '../types.ts';
@@ -21,16 +21,13 @@ function Control({ control }: { control: AppControl }) {
   const bounds = { min: control.min, max: control.max, step: control.step };
   if (control.kind === 'range') {
     const shown = `${control.value}${control.unit}`;
-    const locked = control.disabled ? { disabled: true, ...tip(title) } : {};
+    const locked = control.disabled ? tip(title) : {};
     // The number is the form field; the unnamed slider mirrors it (wireNumberSlider), as the panel's number slider does.
     // The stepper already shows the number, so the slider's end shows only the unit, and nothing when there is none.
     return (
       <Field as="div" label={label} error={control.error}>
-        <span className="app-setting-range-row">
-          <NumberInput label={`${label} value`} name={name} aria-label={`${label} value`} aria-invalid={control.error ? true : undefined} {...bounds} defaultValue={control.value} required {...locked} />
-          <RangeInput data-app-setting-range={control.unit} aria-label={label} aria-valuetext={control.unit ? shown : undefined} {...bounds} defaultValue={control.value} {...locked} />
-          {control.unit ? <span data-app-setting-value="" aria-hidden="true">{control.unit}</span> : null}
-        </span>
+        <NumberSlider className="app-setting-range-row" label={label} name={name} {...bounds} defaultValue={control.value} required disabled={control.disabled} invalid={!!control.error} unit={control.unit || undefined} unitProps={{ 'data-app-setting-value': '' }}
+          numberProps={{ 'aria-label': `${label} value`, ...locked }} sliderProps={{ 'data-app-setting-range': control.unit, 'aria-valuetext': control.unit ? shown : undefined, ...locked }} />
       </Field>
     );
   }

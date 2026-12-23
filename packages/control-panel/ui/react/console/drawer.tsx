@@ -5,14 +5,13 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from '
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
-import { iconSvg } from '../../design-system.js';
 import { followLog } from '../../job-log.js';
-import { tip } from '../blocks.tsx';
+import { Badge, IconButton, tip, type Tone } from '../design-system/index.ts';
 
 export interface ChipView { id: string; label?: string; tone?: string; ariaLabel: string; tooltip: string; count: number; pressed: boolean }
 export interface LogRowView { level: string; source: string; badge: string; text: string; count: number; time: string }
 export interface JobCardView {
-  id: number; tone: string; title: string; open: boolean; stateClass: string; stateText: string; note: string; lines: string;
+  id: number; tone: string; title: string; open: boolean; stateClass: Tone; stateText: string; note: string; lines: string;
   detail: { text: string; className: string; queued: boolean } | null;
   cancel: { disabled: boolean; tooltip: string } | null;
 }
@@ -76,15 +75,15 @@ function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandler
         {job.detail ? <div className="detail"><span className={`job-error ${job.detail.className}`} data-job-queued={job.detail.queued ? '' : undefined} {...tip(job.detail.text)}>{job.detail.text}</span></div> : null}
       </div>
       <div className="aside">
-        <div className="value"><span className={`state ${job.stateClass}`}>{job.stateText}</span>
-          {job.cancel ? <button type="button" className="xrb-icon-button job-cancel" data-job-cancel={job.id} aria-label={`Cancel ${job.title}`} data-tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
-            onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} dangerouslySetInnerHTML={{ __html: iconSvg('close') }} /> : null}
+        <div className="value"><Badge tone={job.stateClass}>{job.stateText}</Badge>
+          {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
+            onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
         </div>
         {job.note ? <div className="detail">{job.note}</div> : null}
       </div>
       <div className="body">
         <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output</summary>
-          <div className="xrb-copy-block"><button type="button" className="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log" onClick={event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id)} dangerouslySetInnerHTML={{ __html: iconSvg('copy') }} />
+          <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action job-copy" label="Copy job log" onClick={event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id)} />
             <JobLog text={job.lines} />
           </div>
         </details>
@@ -98,8 +97,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
   if (!model) return null;
   const { tab, logs, jobs } = model;
   const clear = (id: string, label: string, disabled: boolean, onClick: () => void, className: string) => (
-    <button type="button" className={`xrb-icon-button xrb-console-clear ${className}`.trim()} id={id} aria-label={label} data-tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }}
-      dangerouslySetInnerHTML={{ __html: iconSvg('close') }} />
+    <IconButton icon="close" className={`xrb-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
   );
   return <>
     <div className="xrb-console-resize" role="separator" aria-orientation="horizontal" aria-label="Resize console" tabIndex={0} aria-valuemin={model.heightMin} aria-valuemax={model.heightMax} aria-valuenow={model.heightNow}

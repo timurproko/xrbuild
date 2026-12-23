@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { IconButton } from './design-system/index.ts';
 
 export type SidebarNameEdit = {
   value: string;
@@ -40,8 +41,8 @@ export function SidebarNameEditor({ edit }: { edit: SidebarNameEdit }) {
   }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) finish(true); }}>
     <input ref={input} type="text" className={edit.label === 'Project name' ? 'rename' : undefined} defaultValue={edit.value} maxLength={edit.label === 'Project name' ? 100 : 60} placeholder={edit.label === 'Section name' ? edit.label : undefined} data-name-input="" aria-label={edit.label} style={{ fontSize: edit.fontSize, fontFamily: edit.fontFamily, lineHeight: edit.lineHeight, letterSpacing: edit.letterSpacing, fontWeight: edit.label === 'Section name' ? 'inherit' : '400' }} />
     <span className="xrb-name-editor-actions" onMouseDown={event => event.preventDefault()}>
-      <button type="button" className="xrb-icon-button" data-no-tooltip="" data-name-apply="" aria-label={`Apply ${edit.label.toLowerCase()}`} onClick={() => finish(true)}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
-      <button type="button" className="xrb-icon-button" data-no-tooltip="" data-name-cancel="" aria-label={`Cancel ${edit.label.toLowerCase()}`} onClick={() => finish(false)}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg></button>
+      <IconButton icon="check" data-no-tooltip="" data-name-apply="" label={`Apply ${edit.label.toLowerCase()}`} onClick={() => finish(true)} />
+      <IconButton icon="close" data-no-tooltip="" data-name-cancel="" label={`Cancel ${edit.label.toLowerCase()}`} onClick={() => finish(false)} />
     </span>
   </span>;
 }
