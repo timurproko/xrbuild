@@ -15,15 +15,16 @@ export function RunSwitch({ f }: { f: RunSwitchModel }) {
   );
 }
 
-/** The Run declaration's dropdowns a column each, then its switches two or three to a column (Fullscreen and Camera share one). */
+/**
+ * The Run declaration's dropdowns a column each, then its switches on a line of their own, two or three to a column
+ * (Fullscreen and Camera share one).
+ */
 function General({ model }: SectionProps) {
   const { dropdowns, switches } = model.general!;
   return (
     <div className="settings-grid xrb-field-grid inline runtime-settings">
-      {packFields([
-        ...dropdowns.map(dropdown => ({ key: dropdown.name, compact: false, node: <SelectField {...dropdown} /> })),
-        ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
-      ])}
+      {dropdowns.map(dropdown => <SelectField key={dropdown.name} {...dropdown} />)}
+      {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>
   );
 }
