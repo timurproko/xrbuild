@@ -8,6 +8,7 @@
 #include <mutex>
 #include <cstring>
 #include <cstdio>
+#include <cwctype>
 #include <map>
 #include <string>
 #include <thread>
@@ -30,6 +31,7 @@
 #include "hand_recording.h"
 #include "host_config.h"
 #include "log.h"
+#include "machine_counters_win.h"
 #include "machine_topics.h"
 #include "plugins.h"
 #include "providers.h"
@@ -1227,12 +1229,16 @@ static void testDebugChannelLoopback() {
 struct FakeCounters : machine::CounterSource {
   int reads = 0, closes = 0;
   uint64_t idle = 0, total = 0;
-  machine::Read cpu = machine::Read::kOk, gpu = machine::Read::kNotReady, mem = machine::Read::kOk, vram = machine::Read::kOk;
+  machine::Read cpu = machine::Read::kOk, gpu = machine::Read::kNotReady, mem = machine::Read::kOk, vram = machine::Read::kOk,
+                drv = machine::Read::kOk;
   double gpuPercent = 0;
+  // Read by localDrives() on a PC with a 1 TB system drive and a second 1 TB drive.
+  std::vector<machine::Drive> driveList{{'C', 347585683456ull, 1022580748288ull}, {'D', 241888145408ull, 1024208138240ull}};
   machine::Read cpuTimes(uint64_t* i, uint64_t* t) override { reads++; *i = idle, *t = total; return cpu; }
   machine::Read memory(uint64_t* u, uint64_t* t) override { reads++; *u = 8ull << 30, *t = 32ull << 30; return mem; }
   machine::Read gpuLoad(double* p) override { reads++; *p = gpuPercent; return gpu; }
   machine::Read videoMemory(uint64_t* u, uint64_t* t) override { reads++; *u = 2ull << 30, *t = 12ull << 30; return vram; }
+  machine::Read drives(std::vector<machine::Drive>* out) override { reads++; *out = driveList; return drv; }
   void close() override { closes++; }
 };
 
@@ -1258,6 +1264,10 @@ static void testMachineTopic() {
   EXPECT(!v.contains("cpu") && !v.contains("gpu"));
   EXPECT(v["memoryUsed"].get<uint64_t>() == (8ull << 30) && v["memoryTotal"].get<uint64_t>() == (32ull << 30));
   EXPECT(v["videoMemoryUsed"].get<uint64_t>() == (2ull << 30) && v["videoMemoryTotal"].get<uint64_t>() == (12ull << 30));
+  // Each drive's used and total space under its letter, from the first sample on (the Machine card's drive rows).
+  EXPECT(v["driveCUsed"].get<uint64_t>() == 347585683456ull && v["driveCTotal"].get<uint64_t>() == 1022580748288ull);
+  EXPECT(v["driveDUsed"].get<uint64_t>() == 241888145408ull && v["driveDTotal"].get<uint64_t>() == 1024208138240ull);
+  EXPECT(v.size() == 8);
   // One second later: 400 busy of 1000 -> 40 %, and the GPU rate is ready.
   c.idle = 1600, c.total = 3000, c.gpu = machine::Read::kOk, c.gpuPercent = 63.47;
   v = nlohmann::json::parse(s.tick(true, 3000), nullptr, false)["values"];
@@ -1287,13 +1297,13 @@ static void testMachineTopic() {
   }
   EXPECT(logs.size() == 1 && logs[0].find("GPU load") != std::string::npos);
   // Every counter failing: an empty values object, still valid data; each failure logged once.
-  f.cpu = f.mem = f.vram = machine::Read::kFailed;
+  f.cpu = f.mem = f.vram = f.drv = machine::Read::kFailed;
   for (int i = 0; i < 3; i++) {
     text = g.tick(true, 9000.0 + i);
     EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
     EXPECT(nlohmann::json::parse(text, nullptr, false)["values"].empty());
   }
-  EXPECT(logs.size() == 4);
+  EXPECT(logs.size() == 5 && logs[4].find("drives") != std::string::npos);
 
   // The thread: samples only while watched, publishes through the callback, stops cleanly.
   {
@@ -1321,6 +1331,33 @@ static void testMachineTopic() {
     }
     topic.stop();
   }
+}
+
+// The Machine card's drive rows come from localDrives(): on the computer running the tests, the drive Windows is on is
+// listed once, in letter order, with the space the system's cluster counts give for it.
+static void testLocalDrives() {
+  std::vector<machine::Drive> drives{{'Z', 1, 2}};
+  EXPECT(machine::localDrives(&drives) == machine::Read::kOk);
+  wchar_t windows[MAX_PATH]{};
+  EXPECT(GetWindowsDirectoryW(windows, MAX_PATH) > 2 && windows[1] == L':');
+  const char system = char(towupper(windows[0]));
+  const wchar_t root[] = {windows[0], L':', L'\\', 0};
+  DWORD sectorsPerCluster = 0, bytesPerSector = 0, freeClusters = 0, clusters = 0;
+  EXPECT(GetDiskFreeSpaceW(root, &sectorsPerCluster, &bytesPerSector, &freeClusters, &clusters));
+  const uint64_t cluster = uint64_t(sectorsPerCluster) * bytesPerSector;
+  const uint64_t total = cluster * clusters, used = total - cluster * freeClusters;
+  int listed = 0;
+  for (size_t i = 0; i < drives.size(); i++) {
+    const machine::Drive& d = drives[i];
+    EXPECT(d.letter >= 'A' && d.letter <= 'Z' && d.total > 0 && d.used <= d.total);
+    if (i > 0) EXPECT(drives[i - 1].letter < d.letter);
+    if (d.letter != system) continue;
+    listed++;
+    // Other programs write to the system drive between the two reads, so its used space may have moved a little.
+    const uint64_t apart = d.used > used ? d.used - used : used - d.used;
+    EXPECT(d.total == total && apart < (1ull << 30));
+  }
+  EXPECT(listed == 1);
 }
 
 static void testGpuCounters() {
@@ -1584,6 +1621,7 @@ int main(int argc, char** argv) {
   testDebugChannelLoopback();
   pageChannelTests();
   testMachineTopic();
+  testLocalDrives();
   testGpuCounters();
   testSystemRecord();
   testHandProfiles();

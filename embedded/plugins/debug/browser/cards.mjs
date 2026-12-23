@@ -362,13 +362,33 @@ export function createCards(charts) {
     };
   }
 
+  // The drive letters the host last sent on this page. A Machine card is remounted when its app stops or starts, and
+  // the new card starts with these rows, so stopping keeps them in place with -- rather than collapsing the card.
+  let lastDrives = [];
+  const DRIVE_KEY = /^drive([A-Z])Used$/;
+  /** The drives a core.machine sample carries (driveCUsed and driveCTotal, ...), in letter order. */
+  const sampleDrives = (v) => Object.keys(v).map(key => DRIVE_KEY.exec(key)?.[1])
+    .filter(letter => letter && finite(v[`drive${letter}Used`]) && finite(v[`drive${letter}Total`])).sort();
+
   /**
-   * The machine card: CPU, GPU, memory and video memory as meters with their totals, and a shared short history of
-   * the four loads. A field the host could not measure shows as unavailable while the others keep updating.
+   * The machine card: CPU, GPU, memory and video memory as meters with their totals, then one meter per local drive
+   * (C:, D:, ...) with its used and total space, and a shared short history of the four loads; drives change too
+   * slowly to have a trace. A field the host could not measure shows as unavailable while the others keep updating.
    */
   function machineCard() {
     let root = null, parts = null;
     const percent = (v) => `${Math.round(v)}%`;
+    const showDrives = (letters) => {
+      for (const d of parts.drives) { d.meter.dispose(); d.element.remove(); }
+      const doc = parts.grid.ownerDocument;
+      parts.drives = letters.map((letter) => {
+        const cell = el(doc, 'div', 'app-debug-machine-meter');
+        cell.dataset.drive = letter; cell.dataset.state = 'unavailable';
+        parts.grid.appendChild(cell);
+        return { letter, element: cell, meter: meter(cell, { label: `${letter}:`, color: 'muted', format: formatBytes }) };
+      });
+      lastDrives = letters;
+    };
     const METERS = [
       { key: 'cpu', label: 'CPU', series: 'cpu', color: 'ok', format: percent, showTotal: false, total: () => 100 },
       { key: 'gpu', label: 'GPU', series: 'gpu', color: 'accent', format: percent, showTotal: false, total: () => 100 },
@@ -392,7 +412,9 @@ export function createCards(charts) {
           return { ...m, meter: chartMeter, na, element: cell };
         });
         const history = graph(chart, { height: 36, capacity: 60, fitData: true, series: METERS.map(m => ({ key: m.series, label: m.label, color: m.color })) });
-        parts = { meters, history };
+        parts = { meters, history, grid, drives: [] };
+        showDrives(lastDrives);
+        for (const d of parts.drives) d.meter.update(null);
       },
       update(values) {
         if (!parts) return;
@@ -405,9 +427,21 @@ export function createCards(charts) {
           m.element.dataset.state = value === null ? 'unavailable' : 'available';
           points[m.series] = value !== null && finite(total) && total > 0 ? Math.min(100, value * 100 / total) : null;
         }
+        // A sample lists every drive the host read; no sample (the app stopped) keeps the rows to show --.
+        const letters = values ? sampleDrives(v) : lastDrives;
+        if (letters.join() !== parts.drives.map(d => d.letter).join()) showDrives(letters);
+        for (const d of parts.drives) {
+          const used = finite(v[`drive${d.letter}Used`]) ? v[`drive${d.letter}Used`] : null, total = v[`drive${d.letter}Total`];
+          d.meter.update(finite(total) ? { value: used, total } : used);
+          d.element.dataset.state = used === null ? 'unavailable' : 'available';
+        }
         if (values) parts.history.update(points); else parts.history.clear();
       },
-      dispose() { for (const m of parts?.meters ?? []) m.meter.dispose(); parts?.history.dispose(); parts = null; root?.remove(); root = null; },
+      dispose() {
+        for (const m of parts?.meters ?? []) m.meter.dispose();
+        for (const d of parts?.drives ?? []) d.meter.dispose();
+        parts?.history.dispose(); parts = null; root?.remove(); root = null;
+      },
     };
   }
 

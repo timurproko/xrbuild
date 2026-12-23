@@ -555,6 +555,43 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+// The request: under VRAM, a row per local drive (C:, D:) with a bar and its used / total space, styled like RAM and VRAM.
+test('machine card: a neutral meter per local drive under VRAM, kept with -- while the app is stopped', () => {
+  const lib = createCards(charts), d = new FakeDocument({ '--ok': '#23724a', '--accent': '#2f5bd3', '--warn': '#9a6200', '--chart-violet': '#7c4dcc', '--muted': '#5b6677' });
+  const root = d.createElement('div'); d.body.appendChild(root);
+  const client = fakeClient(), view = lib.mountCards(root, ['core.machine'], { client });
+  const card = root.children[0];
+  const meters = () => card.byClass('app-chart-meter').map((m: any) => ({ label: m.children[0].children[0].textContent, text: m.children[0].children[1].textContent,
+    width: Math.round(parseFloat(m.children[1].children[0].style.width)), fill: m.children[1].children[0].style.background }));
+  // The host's declaration as it arrives (its keys sorted), and a sample with the drives this PC's host read.
+  const declaration = { fields: [
+    { good: 70, key: 'cpu', label: 'CPU', max: 100, unit: '%', warn: 90 }, { good: 70, key: 'gpu', label: 'GPU', max: 100, unit: '%', warn: 90 },
+    { key: 'memoryUsed', label: 'Memory', unit: 'B' }, { key: 'memoryTotal', label: 'Memory total', unit: 'B' },
+    { key: 'videoMemoryUsed', label: 'Video memory', unit: 'B' }, { key: 'videoMemoryTotal', label: 'Video memory total', unit: 'B' },
+  ], group: 'Performance', kind: 'metrics', op: 'declare', title: 'Machine', topic: 'core.machine' };
+  const sample = { cpu: 14.7, driveCTotal: 1022580748288, driveCUsed: 347592548352, driveDTotal: 1024208138240, driveDUsed: 241888145408, gpu: 0,
+    memoryTotal: 68112736256, memoryUsed: 21613240320, videoMemoryTotal: 25309478912, videoMemoryUsed: 1137090560 };
+  client.emit('core.machine', { declaration, values: sample });
+  assert.deepEqual(meters().map(m => m.label), ['CPU', 'GPU', 'RAM', 'VRAM', 'C:', 'D:'], 'drives follow VRAM in letter order');
+  assert.deepEqual(meters().slice(4).map(m => [m.text, m.width]), [['323.7 GB / 952.4 GB', 34], ['225.3 GB / 953.9 GB', 24]]);
+  assert.deepEqual(meters().slice(4).map(m => m.fill), ['#5b6677', '#5b6677'], 'drive bars are neutral grey, apart from the four loads');
+  const history = card.byClass('app-chart-graph')[0].context;
+  const strokes = history.calls.filter((c: any) => c.name === 'stroke').map((c: any) => c.strokeStyle);
+  assert.deepEqual([...new Set(strokes)].sort(), ['#23724a', '#2f5bd3', '#7c4dcc', '#9a6200'], 'the history traces only the four loads, not the drives');
+
+  const shown = card.byClass('app-debug-machine')[0];
+  client.emit('core.machine', { declaration: null, values: null });
+  assert.notEqual(card.byClass('app-debug-machine')[0], shown, 'stopping remounts the card with the library declaration');
+  assert.deepEqual(meters().slice(4).map(m => [m.label, m.text]), [['C:', formatValue(null)], ['D:', formatValue(null)]], 'a stopped app keeps the drive rows with --');
+  assert.deepEqual(card.byClass('app-debug-machine-meter').slice(4).map((e: any) => e.dataset.state), ['unavailable', 'unavailable']);
+
+  const { driveDTotal, driveDUsed, ...withoutD } = sample;
+  client.emit('core.machine', { declaration, values: withoutD });
+  assert.deepEqual(meters().map(m => m.label), ['CPU', 'GPU', 'RAM', 'VRAM', 'C:'], 'a drive the host no longer reads loses its row');
+  assert.equal(meters()[4].text, '323.7 GB / 952.4 GB');
+  view.dispose();
+});
+
 test('renderer and system cards render recorded messages with the generic cards', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const view = lib.mountCards(root, ['core.renderer', 'core.system'], { client });

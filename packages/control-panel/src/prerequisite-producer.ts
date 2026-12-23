@@ -295,7 +295,14 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the page painted log line; host_tests.cpp checks it. The prerequisite dialog, its capability, consumers, audited setup
 // resources, dependency pins, build recipe and admission checks are unchanged. Restoring these inputs reproduces the
 // producer fingerprint 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af490 of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc';
+// Reviewed after show-machine-drives: machine_topics.h and machine_topics.cpp add Drive, CounterSource::drives and the
+// core.machine values driveCUsed, driveCTotal, ...; machine_drives_win.cpp reads the fixed drives with a letter through
+// the system's own volume calls (skipping substituted and unreadable drives), machine_counters_win.h, machine_counters_win.cpp
+// and CMakeLists.txt add it to the host and host-tests, and host_tests.cpp checks it. The prerequisite dialog, its
+// capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
+// Restoring these inputs reproduces the producer fingerprint f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc
+// of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'd4bc3e8b069f1901baa411be1645daf452bafed630033a85a37638356f6380a7';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

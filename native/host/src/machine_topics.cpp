@@ -95,6 +95,17 @@ std::string MachineSampler::sample(double tMs) {
     case Read::kNotReady: break;
     case Read::kFailed: failed("video memory"); break;
   }
+  std::vector<Drive> drives;
+  switch (source_->drives(&drives)) {
+    case Read::kOk:
+      for (const Drive& d : drives) {
+        const std::string key = std::string("drive") + d.letter;
+        values[key + "Used"] = d.used, values[key + "Total"] = d.total;
+      }
+      break;
+    case Read::kNotReady: break;
+    case Read::kFailed: failed("drives"); break;
+  }
   return dumpJson(json{{"op", "data"}, {"topic", "core.machine"}, {"t", rounded(tMs, 10)}, {"values", values}});
 }
 

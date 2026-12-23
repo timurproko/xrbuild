@@ -32,7 +32,7 @@ page's library still groups available cards by source. Open that page from the a
 | --- | --- | --- |
 | Performance | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, a row for each value the selected inputs report they use (see below), and frame-time bars |
 | Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit, the frame-rate governor's last change and what the inputs use |
-| Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph |
+| Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph, then a grey meter per local drive (C:, D:, ...) with its used and total space |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
 | Camera | the input provider | a black preview tile with detections and centered neutral "No stream" text when the configured source is missing; configure Camera and IR/RGB using the instance's gear on Debug only |
@@ -40,7 +40,7 @@ Camera settings are saved per widget instance in the preset, preserved across du
 
 Camera choices come from published stream labels, not automatic device discovery. Providers should give each camera a stable shared name with IR/RGB (or colour) suffixes; ambiguous unlabeled streams stay separate rather than guessing which device they belong to. IR/RGB switching filters actual image formats and never substitutes another camera or mode. Each tile retains its dimensions; streams expire after two seconds without a frame, and disconnecting clears cached images and camera choices. These controls select a preview only and do not activate hardware.
 
-Values are coloured by the thresholds their source declares (green, amber, red). Machine uses distinct series colors for its bars and matching graph traces; CPU/GPU threshold colors remain on measured numeric values; missing measurements never add an unavailable row. Machine history normalizes values to percentages and fits the recorded range to the full graph height; meter fills retain their absolute percentage scale. The lows are the average fps of
+Values are coloured by the thresholds their source declares (green, amber, red). Machine uses distinct series colors for its bars and matching graph traces; drive bars are neutral grey and have no trace; CPU/GPU threshold colors remain on measured numeric values; missing measurements never add an unavailable row. Machine history normalizes values to percentages and fits the recorded range to the full graph height; meter fills retain their absolute percentage scale. The lows are the average fps of
 the slowest 1% and 0.1% of the last 1024 frames (at least one frame each). The Cameras card turns the input's
 image streams on while it is shown and off when no card shows it; the app does not restart. There is no separate
 Cameras toggle any more.
@@ -70,6 +70,10 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 - **Machine** figures are system-wide, as Task Manager shows them, not only this app. GPU load is the busiest engine
   of the adapter the host renders on, and video memory is that adapter's dedicated memory. CPU and GPU load need two
   samples, so they appear one second after the card is shown. A figure this machine cannot measure stays dimmed with -- (logged once in the app's log) while the others keep updating. Packaged apps measure it too.
+  Drives are the fixed drives with a letter: internal disks and most external ones, not removable, optical, network or
+  substituted (`subst`) drives. Used space is the total minus the free space, as File Explorer shows it, read with the
+  other figures once a second on the host's own thread. A drive the host cannot read, such as a locked encrypted one,
+  has no row; while no app runs the rows stay in place with --.
 - **Renderer** counts every eye pass, so a 3D frame of 100 draw calls per eye shows 200. The SDK reads the
   renderer's counters and never changes its settings: an app that turned off three.js automatic counter reset keeps
   its own counters, and the card shows the per-frame difference.
