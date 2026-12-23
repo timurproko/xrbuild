@@ -86,7 +86,7 @@ test('switches and steppers share one column, two or three to it, on Debug, Rend
     assert.deepEqual(await evaluate(sharing('[name="debugLayouts"]', ['#settings-debug-overlay', '#settings-close-button'])), shared, 'Debug: Overlay and Close button halve the column beside Presets');
     await open('settings-tab-render');
     const steppers = ['#settings-frameGovernorMinFps', '#settings-frameGovernorTargetHz', '#settings-frameGovernorStepFps'];
-    assert.deepEqual(await evaluate(sharing('#act-frameGovernor', steppers)), shared, 'Render: the three Adaptive FPS steppers take thirds of the column beside Sync render with tracking');
+    assert.deepEqual(await evaluate(sharing('#act-frameGovernor', steppers)), shared, 'Render: the three FPS steppers take thirds of the column beside Sync render with tracking');
     await open('app-tab-own-sound');
     assert.deepEqual(await evaluate(sharing('[name="appSettings.masterVolume"]', ['[name="appSettings.soundEffects"]', '[name="appSettings.ambientSound"]'])), shared, 'App Sound: Sound effects and Ambient sound halve the column beside Master volume');
 
@@ -98,6 +98,6 @@ test('switches and steppers share one column, two or three to it, on Debug, Rend
       const result = [Math.abs(a.top - b.top) < 1, c.top >= a.bottom, Math.abs(c.left - a.left) < 1, Math.abs(c.width - a.width) < 1, [a, b, c].every(r => r.right <= box.right + 0.5)];
       cell.style.width = '';
       return result;
-    })()`), [true, true, true, true, true], 'narrow Adaptive FPS keeps Render and Tracking on one line and wraps Rate step under Render');
+    })()`), [true, true, true, true, true], 'narrow FPS keeps Render and Tracking on one line and wraps Rate step under Render');
   });
 });

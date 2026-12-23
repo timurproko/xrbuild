@@ -46,9 +46,22 @@ test('each destination is one row with its name, description, status and switch'
   assert.match(html, /<span class="state busy" data-xrb-tooltip-title="Configure production in Settings">not configured<\/span>/);
   assert.match(html, /<label class="xrb-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
   assert.match(html, /<p class="xrb-help settings-destination-problem">Configure production in Settings\.<\/p>/);
-  assert.doesNotMatch(html, /xrb-tabs|<label class="toggle"><input type="checkbox" name="production"/, 'no tabs and no duplicate checkbox');
+  assert.doesNotMatch(html, /xrb-tabs/, 'no tabs');
+  assert.equal(html.match(/name="production"/g)?.length, 1, 'no second control for the destination setting');
   assert.match(html, /<section class="settings-destination" data-destination="localhost">/, 'the first section has no divider');
   assert.match(html, /<section class="settings-destination xrb-section-divider" data-destination="production">/, 'later sections use the shared divider, not a border');
+});
+
+test('a boolean plugin setting draws the design system On/Off switch under its label, not a checkbox', async t => {
+  const html = await card(t, plugin({ config: [], values: { localhost: true, production: false } }));
+  const control = (label: string, name: string) => html.match(new RegExp(`<label class="xrb-field-label">${label}<span class="xrb-switch xrb-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
+  const localhost = control('Localhost', 'localhost'), production = control('Production', 'production');
+  // The page saves a boolean setting by reading the checkbox input's `checked`, so the switch must still be one.
+  assert.match(localhost, /^<input type="checkbox" role="switch" [^>]*checked=""/, 'a setting that is on draws its switch on');
+  assert.match(production, /^<input type="checkbox" role="switch" /);
+  assert.doesNotMatch(production, /checked/, 'a setting that is off draws its switch off');
+  assert.match(html, /name="localhost"[^]*?<span class="xrb-help">Test on this computer\.<\/span><\/label>/, 'the hint stays under its switch');
+  assert.doesNotMatch(html, /class="toggle"/);
 });
 
 test('a destination that is off shows only its row; its fields and form are not rendered', async t => {

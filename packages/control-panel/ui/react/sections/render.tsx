@@ -16,11 +16,11 @@ function GovernorStepper({ s }: { s: GovernorStepperModel }) {
   );
 }
 
-/** Adaptive FPS: the Sync render with tracking switch, then its three steppers sharing the column beside it. */
+/** FPS: the Sync render with tracking switch, then its three steppers sharing the column beside it. */
 function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']>) {
   return (
     <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
-      <h3 className="xrb-section-label" id="settings-adaptive-fps-label">Adaptive FPS</h3>
+      <h3 className="xrb-section-label" id="settings-adaptive-fps-label">FPS</h3>
       <Grid className="settings-grid">
         <RunSwitch f={toggle} />
         {steppers.length ? <CompactFields className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</CompactFields> : null}
@@ -42,7 +42,7 @@ function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }
 }
 
 /**
- * Saved Render choices, dropdowns a column each and switches two or three to a column, then the Upscaler and Adaptive FPS
+ * Saved Render choices, dropdowns a column each and switches two or three to a column, then the Upscaler and FPS
  * sections; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch.
  */
 function Render({ model }: SectionProps) {

@@ -252,7 +252,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Debug overlay dialog): the Hands dialog rules also select .debug-overlay-dialog, and its body and loading spinner
   // get their own rules. The two added markers are the existing .xrb-dialog-close-corner class in the new header selector and
   // the existing --xrb-space-20 token for the body's top margin (373 -> 375). No visible text, imports or URLs; setup has no Debug dialog.
-  'style.css': ['d8a5dc9ed2706a6035cf0cefceaf14f75166d86893220bbb7f980e6067a3cfd4', 375, 'c2c5b2b76a3f5bbce03f1411549b6f7be9999154382e1441790880bfaa51963e'],
+  // Re-pinned (plugin boolean settings): the rule stretching a plugin's boolean setting across the settings grid goes, so it
+  // takes one column like other fields. It held no marker (still 375, same order, later offsets shift). No visible text,
+  // imports or URLs; setup has no plugin settings card.
+  'style.css': ['1e1b2489a5935da125a8e023c9c2bd4c843ed30fc9c2365ad871728f00e277b1', 375, '31218ee26b4ce8d396450e2100331f814279b10179e222b6da1c3e5bd05a8af0'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
