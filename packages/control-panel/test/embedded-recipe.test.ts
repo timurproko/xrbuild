@@ -50,7 +50,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // are unchanged, so existing build receipts remain valid.
 // Warm handoff checks cancellation before committing preferences and component receipts and keeps the
 // last service runtime on cancellation. Successful builds use the same inputs, commands and output.
-const RECORDED = { recipe: 1, files: '279b81ed77aec40df225bef31ff81885265340df3d4e206d1953717d98566924' };
+// plugin-manager.ts (fold-advanced-runtime-settings) also accepts an `advanced` flag on a runtime setting, which only
+// decides where the Settings card draws it. Setting values, build inputs and commands are unchanged.
+const RECORDED = { recipe: 1, files: 'cd0390c060e0170b0b125906821ea48630a04f77100f4b9b8350acf711010890' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
