@@ -373,8 +373,8 @@ static void testFramePacer() {
       if (r.frames[i] >= 6000) ++late, flagged += r.afterPass[i];
     GOV_EXPECT(late >= 90 && flagged == late);
   }
-  {  // The Render floor: the tracker slows to 10 Hz while frames follow passes. A frame started for a published hand frame is 1; the
-     // frames the 30 fps floor starts between passes are 0, two of them between consecutive passes.
+  {  // The Render floor: the tracker slows to 10 Hz while frames follow passes. The rule: a frame reads 1 exactly when a hand frame was
+     // published since the previous frame started; the 30 fps floor starts the others (two or three between passes), and they read 0.
     PacerRun r;
     bool slow = false;
     r.period = [&](bool following) { return slow ? 100.0 : following ? 19.2 : 30.0; };
@@ -384,10 +384,14 @@ static void testFramePacer() {
     const size_t from = r.frames.size();
     r.run(8000, 9500);
     GOV_EXPECT(r.pacer.following());
-    int hand = 0, floor = 0;
-    for (size_t i = from + 4; i < r.frames.size(); ++i) (r.afterPass[i] ? hand : floor)++;  // the first frames still follow the last fast pass
-    GOV_EXPECT(hand >= 10 && hand <= 15);
-    GOV_EXPECT(floor >= 2 * hand - 4 && floor <= 2 * hand + 2);
+    int hand = 0, floor = 0, wrong = 0;
+    for (size_t i = from + 4; i < r.frames.size(); ++i) {  // the first frames still follow the last fast passes
+      const bool published = std::any_of(r.publishes.begin(), r.publishes.end(), [&](double t) { return t > r.frames[i - 1] && t <= r.frames[i]; });
+      wrong += published != r.afterPass[i];
+      (r.afterPass[i] ? hand : floor)++;
+    }
+    GOV_EXPECT(wrong == 0);
+    GOV_EXPECT(hand >= 10 && floor > hand);  // both kinds of frame occur, and the floor starts more than the passes do
   }
   {  // A pass whose hand frame is never published: the frame starts after the publish wait and is 0.
     PacerRun r;

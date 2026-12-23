@@ -100,8 +100,7 @@ class Pacer {
   }
 
   // Whether the frame the last due() started was for a published hand pass. False for a clock frame, for a Render-floor frame
-  // (nothing published within the minimum rate's interval), for one that stopped waiting for the hand frame (kPublishWaitMs)
-  // and for the first frame of following.
+  // (nothing published within the minimum rate's interval) and for one that stopped waiting for the hand frame (kPublishWaitMs).
   bool lastFrameAfterHandPass() const {
     std::lock_guard lock(mutex_);
     return lastAfterPass_;

@@ -286,7 +286,7 @@ so `done_ms` is later than the copy finishing by up to that loop's gap. While a 
 Plugin ABI 1.5 appends `after_hand_pass` (with a reserved word) to the event, which makes the struct 40 bytes. It is 1 when the host started the frame
 because a tracking pass had published its hand frame (Sync render with tracking, once frames follow passes), and 0 for a frame the host
 started on its clock, for a Render-floor frame (the minimum page rate's interval passed with no hand frame published), for one that stopped waiting
-for the hand frame (8 ms), for the first frame after following begins, and for a frame the browser's own timer made. The host marks the
+for the hand frame (8 ms), and for a frame the browser's own timer made. The host marks the
 frame when it starts it, and the next copied frame carries the mark. A plugin reads the field only where `size` reaches it
 (`size >= offsetof(XrbPageFrameDoneV1, after_hand_pass) + sizeof(after_hand_pass)`); a 1.4 plugin sees a larger `size` than it was built with and ignores the tail.
 

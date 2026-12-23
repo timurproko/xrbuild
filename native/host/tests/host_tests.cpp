@@ -361,13 +361,14 @@ static void testPageFrameTurn() {
   // after_hand_pass (ABI 1.5): carried per frame, in every status, and the struct grew only at its end.
   got.clear();
   gpu.clear();
-  frames.submit(600, true);   // 10: started for a published hand pass
-  frames.submit(610, false);  // 11: clock or Render-floor frame
-  frames.submit(620, true);   // 12: a hand-pass frame that times out
-  gpu[10] = Probe::done;
-  gpu[11] = Probe::failed;
-  frames.poll(621, probe);
-  frames.poll(620 + pageturn::kTimeLimitMs, probe);
+  pageturn::Frames marked([&](const XrbPageFrameDoneV1& e) { got.push_back(e); });  // the queue above is full after the overflow case
+  marked.submit(600, true);   // 1: started for a published hand pass
+  marked.submit(610, false);  // 2: clock or Render-floor frame
+  marked.submit(620, true);   // 3: a hand-pass frame that times out
+  gpu[1] = Probe::done;
+  gpu[2] = Probe::failed;
+  marked.poll(621, probe);
+  marked.poll(620 + pageturn::kTimeLimitMs, probe);
   EXPECT(got.size() == 3);
   EXPECT(got[0].after_hand_pass == 1 && got[1].after_hand_pass == 0 && got[2].after_hand_pass == 1);
   EXPECT(got[2].status == XRB_PAGE_FRAME_TIMED_OUT && got[0].reserved == 0);
@@ -473,8 +474,10 @@ static void testRealHostPageFrames() {
   for (size_t at = log.find("[tinput] page frame "); at != std::string::npos; at = log.find("[tinput] page frame ", at + 1)) {
     unsigned id = 0, status = 99;
     double delay = -1;
-    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms", &id, &status, &delay) != 3) { EXPECT(false); break; }
+    unsigned afterPass = 99;
+    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms after hand pass %u", &id, &status, &delay, &afterPass) != 4) { EXPECT(false); break; }
     EXPECT(id == expectedId++);
+    EXPECT(afterPass == 0);  // no pacer runs here (software frames on the browser's own timer): the host started no frame for a hand pass
     EXPECT(delay >= 0);
     done += status == XRB_PAGE_FRAME_DONE;
     if (status == XRB_PAGE_FRAME_DONE) delays.push_back(delay);
