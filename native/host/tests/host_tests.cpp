@@ -292,6 +292,9 @@ static void testStatusReport() {
   // The panel's live switch and steppers confirm a change from these keys.
   s.frameGovernor = true, s.pageFpsCap = 45, s.frameGovernorMinFps = 30, s.frameGovernorTargetHz = 45, s.frameGovernorStepFps = 5;
   EXPECT(statusJson(s).ends_with(",\"clients\":1,\"frameGovernor\":true,\"pageFpsCap\":45,\"frameGovernorMinFps\":30,\"frameGovernorTargetHz\":45,\"frameGovernorStepFps\":5}"));
+  // The panel sends a new Debug overlay shortcut only to a host that reports the one it listens for.
+  s.debugShortcut = "Ctrl+KeyD";
+  EXPECT(statusJson(s).ends_with(",\"frameGovernorStepFps\":5,\"debugShortcut\":\"Ctrl+KeyD\"}"));
 }
 
 // page_frame_done (ABI 1.4): the tracker's turn signal arrives once per frame, in order, and never later than the time limit.
@@ -753,6 +756,16 @@ static void testShellPolicy() {
   auto enter = DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+NumpadEnter"}}}});
   EXPECT(!enter.consume(0x0d, true, true, false, false, false, &toggled));
   EXPECT(enter.consume(0x0d, true, true, false, false, false, &toggled, true) && toggled);
+  // Intent (the shortcut changed in Debug applies while the app runs): the panel's "k" command rebinds the shortcut,
+  // the overlay stays shown, and an invalid shortcut leaves the old one listening.
+  auto live = DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+KeyD"}}}});
+  EXPECT(live.text == "Ctrl+KeyD");
+  EXPECT(live.consume('D', true, true, false, false, false, &toggled) && toggled && live.visible);
+  EXPECT(live.consume('D', false, false, false, false, false, &toggled));
+  EXPECT(!live.rebind("Shift+KeyF") && live.text == "Ctrl+KeyD" && live.key == 'D');
+  EXPECT(live.rebind("Alt+Shift+F2") && live.text == "Alt+Shift+F2" && live.visible);
+  EXPECT(!live.consume('D', true, true, false, false, false, &toggled));
+  EXPECT(live.consume(0x71, true, false, true, true, false, &toggled) && toggled && !live.visible);
   PageShell shell;
   EXPECT(!shell.mayClose(true, "page-a", "page-a", "first"));
   EXPECT(!shell.registerPage("page-a", "page-b", "first"));

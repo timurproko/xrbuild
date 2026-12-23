@@ -276,7 +276,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // check it. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe
 // and admission checks are unchanged. Restoring these inputs and the two test files reproduces the producer fingerprint
 // 6c428403aea4c10fac314086020059ecb432f39b468457542e8936e139d2a88e of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'bcaabe010849f811ef93d04a9ad12f3819b1b8118241e8e09e9f3bdd58e3faa6';
+// Reviewed after live-debug-overlay-options: debug_shortcut.h reads a shortcut from its text and rebinds it, keeping the
+// overlay's visibility; main.cpp takes "k<shortcut>\n" on the launching panel's control pipe (a shortcut registered at
+// launch only) and reports the shortcut it listens for as debugShortcut in its status line (status_report.{h,cpp});
+// host_tests.cpp checks both. The prerequisite dialog, its capability, consumers, audited setup resources, dependency
+// pins, build recipe and admission checks are unchanged. Restoring these inputs and host_tests.cpp reproduces the
+// producer fingerprint bcaabe010849f811ef93d04a9ad12f3819b1b8118241e8e09e9f3bdd58e3faa6 of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'dc1cb5a9f26ea5e7cf82082a119ba24e5729bb57566495dde1dcad0e504b5c10';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

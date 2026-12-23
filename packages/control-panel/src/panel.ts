@@ -22,7 +22,7 @@ import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-
 import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
-import { DebugTools } from './debug-tools.ts';
+import { DEBUG_EXPORT, DebugTools } from './debug-tools.ts';
 import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
@@ -2757,6 +2757,13 @@ ${target.identity.slug}`;
     return { ...selection, input: hands.input, inputs: hands.inputs, platform: selectionOf(m).platform, handPolicy: hands.policy, headsetInputs };
   }
   /** The admitted Debug overlay with the files it needs offline; nothing when it is off or empty of layouts. */
+  /** The Debug overlay shortcut changed: running apps read it again, and the running host listens for it. */
+  debugShortcutChanged(): void {
+    this.debugTools.sharedOptionsChanged();
+    if (this.runner.state().phase !== 'running') return;
+    void this.debugTools.shortcut().then(shortcut => this.runner.setDebugShortcut(shortcut),
+      (error: Error) => log(`[debug] the running app keeps its overlay shortcut: ${error.message}`));
+  }
   private async deliveryDebug({ debug }: AdmittedRunSettings) { return debug?.preset ? this.debugTools.portableConfig(debug, debug.preset) : undefined; }
   /**
    * What a package runs with, for Build and Export alike: the app with its admitted Run settings on a copy, the plugins they
@@ -3893,6 +3900,7 @@ ${target.identity.slug}`;
           throw error;
         }
         this.hub.send('plugins-changed', { id }); this.hub.send('projects-changed', {});
+        if (plugin.meta.exports?.[DEBUG_EXPORT]) this.debugShortcutChanged();
         sendJson(res, 200, saved); return true;
       }
       if (method === 'POST' && api.length === 4 && api[3] === 'open-folder') {

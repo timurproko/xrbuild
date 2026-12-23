@@ -77,6 +77,9 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
     sync();
   };
   const change=(patch:Partial<DebugOverlayOptions>)=>{options={...options,...patch};if(Object.keys(patch).every(key=>key==='opacity'))sync();else layout();onOptions?.({...options});};
+  // A preset swap in progress keeps options set after it began, so the newer shared options are not undone when it ends.
+  let optionsSet=0;
+  const setOptions=(next:DebugOverlayOptions)=>{optionsSet++;options={...next};layout();};
   const toolbar=(eye:HTMLElement)=>{
     const bar=document.createElement('div');bar.className='app-debug-overlay-controls';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Debug overlay options');
     const preset=ui.overlaySelect(document,'Preset',presetChoices,(id:string)=>live?.select(id),live?()=>live.list():undefined,{ariaLabel:'Overlay preset'});preset.setValue(config.preset.id??'current');preset.button.disabled=!live;bar.append(preset.element);
@@ -157,9 +160,9 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
   const conceal=(parts:HTMLElement[])=>moving()?Promise.all(parts.map(part=>part.animate({opacity:0},{duration:LEAVE_MS,easing:EASE_IN,fill:'forwards'}).finished.catch(()=>{}))).then(()=>{}):Promise.resolve();
   let closed=false,leaving=false,swap=0;
   const replace=async(next:DebugOverlayConfig)=>{
-    const intent=++swap,[listed]=await Promise.all([live?live.list().catch(()=>null):null,conceal(cardsBySheet().flat())]);
+    const intent=++swap,set=optionsSet,[listed]=await Promise.all([live?live.list().catch(()=>null):null,conceal(cardsBySheet().flat())]);
     if(closed||leaving||intent!==swap)return;
-    config=next;options={...(next.preset.overlay??options)};presetChoices=choicesFor(listed??presetChoices);
+    config=next;if(set===optionsSet)options={...(next.preset.overlay??options)};presetChoices=choicesFor(listed??presetChoices);
     for(const mount of mounts)mount.dispose();
     mounts=sheets.map(sheet=>cards.mountCards(sheet,config.preset.cards,{client,running:()=>true,cameraSettings:config.preset.camera}));
     for(const item of controls){item.preset.setChoices?.(presetChoices);item.preset.setValue(currentOf(config.preset).id);}
@@ -172,5 +175,5 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
   const resize=new ResizeObserver(layout);resize.observe(root);rebuild(stereo);client.connect(channelUrl);
   if(moving())root.animate([{opacity:0},{opacity:1}],{duration:ENTER_MS,easing:EASE_OUT});
   reveal();
-  return{rebuild,covers,replace,leave,dispose(){closed=true;resize.disconnect();clear();client.close();host.remove();}};
+  return{rebuild,covers,replace,setOptions,leave,dispose(){closed=true;resize.disconnect();clear();client.close();host.remove();}};
 }

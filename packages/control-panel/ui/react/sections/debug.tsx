@@ -1,4 +1,4 @@
-import { CompactFields, Field, SelectField, Switch } from '../design-system/index.ts';
+import { CompactFields, Field, IconButton, SelectField, Switch } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
 /** DEBUG: the presets, then the Overlay switch and the Close button sharing the next column, saved for the app's next runs. */
@@ -23,4 +23,9 @@ function Debug({ model }: SectionProps) {
   );
 }
 
-registerSection({ key: 'debug', title: 'Debug', when: (features, model) => features.includes('debug') && !!model.debug, Component: Debug });
+/** The gear beside the DEBUG title: the overlay settings every app shares, in a dialog like the Hands one. */
+function DebugOverlayAction() {
+  return <IconButton icon="settings" label="Overlay settings" tooltip="Overlay settings" data-debug-overlay-settings="" />;
+}
+
+registerSection({ key: 'debug', title: 'Debug', when: (features, model) => features.includes('debug') && !!model.debug, Component: Debug, HeadingAction: DebugOverlayAction });

@@ -109,5 +109,6 @@ std::string statusJson(const HostStatus& s) {
     j += ",\"frameGovernorTargetHz\":" + std::to_string(s.frameGovernorTargetHz);
     j += ",\"frameGovernorStepFps\":" + std::to_string(s.frameGovernorStepFps);
   }
+  if (!s.debugShortcut.empty()) j += ",\"debugShortcut\":" + str(s.debugShortcut);
   return j + "}";
 }

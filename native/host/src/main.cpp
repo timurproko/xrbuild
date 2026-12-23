@@ -991,7 +991,7 @@ int main() {
     long long frame = 0;
     CefBrowser* cappedBrowser = nullptr;
     int appliedFps = pageLimitFps;
-    // Only the launching panel owns this pipe. Page clients cannot send governor commands.
+    // Only the launching panel owns this pipe. Page clients cannot send governor or shortcut commands.
     std::wstring control;
     HANDLE governorPipe = statusOut && rawFlag(argc, argv, L"governor-control", &control) && control == L"stdin"
         ? GetStdHandle(STD_INPUT_HANDLE) : nullptr;
@@ -1089,7 +1089,8 @@ int main() {
           if (!PeekNamedPipe(governorPipe, nullptr, 0, nullptr, &available, nullptr)) governorPipe = nullptr;
           else if (available && ReadFile(governorPipe, bytes, (std::min)(available, DWORD(sizeof(bytes))), &read, nullptr) && read > 0) {
             governorCommands.append(bytes, read);
-            // '0' and '1' switch the governor; "t<floor fps>,<target fps>,<step fps>\n" tunes it. Anything else is skipped.
+            // '0' and '1' switch the governor; "t<floor fps>,<target fps>,<step fps>\n" tunes it; "k<shortcut>\n" changes the
+            // Debug overlay shortcut registered at launch. Anything else is skipped.
             for (bool applied = false;; applied = false) {
               if (governorCommands.empty()) break;
               const char command = governorCommands.front();
@@ -1107,6 +1108,18 @@ int main() {
                 if (std::sscanf(governorCommands.substr(1, end - 1).c_str(), "%d,%d,%d", &floorFps, &targetHz, &stepFps) == 3) {
                   governor.setTuning({floorFps, targetHz, stepFps});
                   applied = true;
+                }
+                governorCommands.erase(0, end + 1);
+              } else if (command == 'k') {
+                const size_t end = governorCommands.find('\n');
+                if (end == std::string::npos) {
+                  if (governorCommands.size() > 96) governorCommands.clear();
+                  break;
+                }
+                const std::string next = governorCommands.substr(1, end - 1);
+                if (debugShortcut.key && debugShortcut.rebind(next)) {
+                  LOGI("[host] debug overlay shortcut %s", debugShortcut.text.c_str());
+                  nextStatusMs = GetTickCount64();
                 }
                 governorCommands.erase(0, end + 1);
               } else {
@@ -1205,6 +1218,7 @@ int main() {
             st.frameGovernorMinFps = governor.tuning().floorFps;
             st.frameGovernorTargetHz = governor.tuning().targetHz;
             st.frameGovernorStepFps = governor.tuning().stepFps;
+            st.debugShortcut = debugShortcut.text;
           }
           if (statusDue) {
             nextStatusMs += 1000;

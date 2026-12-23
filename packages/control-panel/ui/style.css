@@ -88,7 +88,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
 .xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--xrb-radius-md); background: transparent; box-shadow: none; color: var(--xrb-text-secondary); }
 .xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
-.hands-adjust-dialog:focus { outline: none; }
+.hands-adjust-dialog:focus, .debug-overlay-dialog:focus { outline: none; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }
@@ -408,19 +408,24 @@ dialog.ask .log { max-height: 200px; }
 
 /* Hands adjustments dialog: a fixed size; the title and tabs stay put, only the tab content scrolls, with its
    scrollbar at the dialog's right edge. Its top edge stays put, so the tabs never move under the pointer. */
-.hands-adjust-dialog { width: min(420px, calc(100vw - 32px)); margin: auto; flex-direction: column; }
-/* Header like the progress dialogs: the Hands plugin icon, the title and the preset as its muted subheader. */
-.hands-adjust-dialog .hands-adjust-header { align-items: center; gap: var(--xrb-space-16); }
-.hands-adjust-dialog .hands-adjust-icon { display: grid; place-items: center; flex: none; }
+.hands-adjust-dialog, .debug-overlay-dialog { width: min(420px, calc(100vw - 32px)); margin: auto; flex-direction: column; }
+/* Header like the progress dialogs: the plugin icon, the title and a muted subheader (the Hands preset, or Overlay). */
+.hands-adjust-dialog .hands-adjust-header, .debug-overlay-dialog .debug-overlay-header { align-items: center; gap: var(--xrb-space-16); }
+.hands-adjust-dialog .hands-adjust-icon, .debug-overlay-dialog .debug-overlay-icon { display: grid; place-items: center; flex: none; }
 /* The plugin glyph alone, like the progress dialogs' status icon: no tile behind it. */
-.hands-adjust-dialog .hands-adjust-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
-.hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji { font-size: var(--xrb-font-size-3xl); }
+.hands-adjust-dialog .hands-adjust-icon .plugin-symbol, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
+.hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol-emoji { font-size: var(--xrb-font-size-3xl); }
 /* The close button stays in the top corner, level with the title, however tall the header is. */
-.hands-adjust-dialog .hands-adjust-header > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
-.hands-adjust-dialog .hands-adjust-heading { flex: 1 1 auto; min-width: 0; }
-.hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p { margin: 0; }
-.hands-adjust-dialog .hands-adjust-heading p { margin-top: var(--xrb-space-4); }
-.hands-adjust-dialog[open] { display: flex; }
+.hands-adjust-dialog .hands-adjust-header > .xrb-dialog-close-corner, .debug-overlay-dialog .debug-overlay-header > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
+.hands-adjust-dialog .hands-adjust-heading, .debug-overlay-dialog .debug-overlay-heading { flex: 1 1 auto; min-width: 0; }
+.hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading h3, .debug-overlay-dialog .debug-overlay-heading p { margin: 0; }
+.hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading p { margin-top: var(--xrb-space-4); }
+.hands-adjust-dialog[open], .debug-overlay-dialog[open] { display: flex; }
+/* The Debug overlay dialog holds only the Overlay settings, so it is as tall as they are; a spinner stands in while they load. */
+.debug-overlay-dialog .debug-overlay-body { position: relative; min-height: 120px; margin-top: var(--xrb-space-20); }
+.debug-overlay-dialog .debug-overlay-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
+.debug-overlay-dialog .debug-overlay-body.is-loading .debug-overlay-spinner { display: block; }
+.debug-overlay-dialog .debug-overlay-body.is-loading #debug-overlay-dialog-root { visibility: hidden; }
 .hands-adjust-dialog .hands-adjust-body { display: flex; flex-direction: column; height: min(46vh, 420px); min-height: 0; margin: var(--xrb-space-8) calc(-1 * var(--xrb-space-20)) calc(-1 * var(--xrb-space-20)) 0; }
 .hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: var(--xrb-space-12) var(--xrb-space-20) 0 0; padding-inline: 0; }
 /* 6px of inline room keeps focus rings (2px ring, 2px offset, antialiasing) inside the scroll clip; the negative margin keeps alignment. */

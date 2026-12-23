@@ -46,6 +46,71 @@ const h = (doc, tag, attrs = {}, ...children) => {
 };
 
 /**
+ * The shared overlay options (Position, Bar position, Size, Opacity) and the overlay shortcut, drawn into `box`. Each
+ * choice is saved as it is made, and a running app shows it at once. Returns dispose.
+ * ids: the prefix of the controls' ids, so the Debug page and a dialog never share one.
+ */
+function overlayFields(box, { value, shortcut, ids = 'debug-overlay', saveOptions, saveShortcut, shortcutRecorder, positionPicker }) {
+  const doc = box.ownerDocument;
+  box.replaceChildren();
+  const positionSlot = h(doc, 'span', { id: `${ids}-position` });
+  const position = positionPicker(positionSlot, value, patch => void saveOptions(patch));
+  box.append(h(doc, 'div', { class: 'xrb-field-label' }, doc.createTextNode('Position'), positionSlot));
+  for (const [key, label, choices, fallback] of [['toolbar', 'Bar position', TOOLBAR_EDGES, TOOLBAR_EDGES[0]], ['size', 'Size', ['small', 'medium', 'large']]]) {
+    const input = h(doc, 'select', { id: `${ids}-${key}`, 'aria-label': label });
+    for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
+    input.value = value[key] ?? fallback;
+    input.addEventListener('change', () => void saveOptions({ [key]: input.value }));
+    box.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
+  }
+  const opacity = h(doc, 'input', { type: 'range', class: 'xrb-range', 'data-xrb-range-fill': true, id: `${ids}-opacity`, min: 0, max: 1, step: .01, 'aria-label': 'Background opacity' });
+  opacity.value = value.opacity;
+  const percent = h(doc, 'input', { type: 'number', id: `${ids}-opacity-percent`, min: 0, max: 100, step: 1, 'aria-label': 'Background opacity percent' });
+  percent.value = Math.round(value.opacity * 100);
+  opacity.addEventListener('input', () => { percent.value = Math.round(Number(opacity.value) * 100); });
+  percent.addEventListener('input', () => { if (percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; });
+  const saveOpacity = event => { if (event.target === percent && percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; if (percent.value !== '' && percent.validity.valid) void saveOptions({ opacity: Number(opacity.value) }); };
+  opacity.addEventListener('change', saveOpacity); percent.addEventListener('change', saveOpacity);
+  const recording = h(doc, 'button', { type: 'button', id: `${ids}-shortcut`, class: 'debug-shortcut-button', 'aria-label': 'Record overlay shortcut', 'data-no-tooltip': true });
+  const hint = h(doc, 'p', { class: 'xrb-help', role: 'status', text: 'Click the shortcut, then press keys. Escape cancels.' });
+  const stopShortcut = shortcutRecorder(recording, { value: shortcut, onError: message => { hint.textContent = message; }, onCommit: async next => {
+    await saveShortcut(next);
+    hint.textContent = 'Shortcut saved.';
+  } });
+  box.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Opacity'), h(doc, 'span', { class: 'debug-opacity-controls' }, percent, opacity)),
+    h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Shortcut'), recording), hint);
+  return () => { stopShortcut(); position.dispose(); };
+}
+
+/**
+ * mountOverlaySettings(box, { fetch, notify, shortcutRecorder, positionPicker, ids }) -> { dispose }
+ * The Debug page's Overlay settings on their own, for a dialog outside the page: the same fields, read and saved
+ * through the same presets and shortcut requests. A save that meets a change made elsewhere shows the current options.
+ */
+export async function mountOverlaySettings(box, { fetch: request = globalThis.fetch, notify = () => {}, shortcutRecorder, positionPicker, ids = 'debug-overlay-dialog' } = {}) {
+  let store = null, shortcut = null, disposed = false, stop = () => {}, saving = Promise.resolve();
+  const api = async (method, url, body) => {
+    const response = await request(url, { method, cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(value.error || `${response.status}`), { status: response.status });
+    return value;
+  };
+  const load = async () => {
+    [store, shortcut] = await Promise.all([api('GET', '/api/debug/presets'), api('GET', '/api/debug/shortcut')]);
+    if (disposed) return;
+    stop();
+    stop = overlayFields(box, { value: overlayDefaults(store.document), shortcut: shortcut.shortcut, ids, saveOptions, saveShortcut, shortcutRecorder, positionPicker });
+  };
+  const saveOptions = patch => saving = saving.then(async () => {
+    try { store = await api('PUT', '/api/debug/presets', { revision: store.revision, document: setOverlay(store.document, null, { ...overlayDefaults(store.document), ...patch }) }); }
+    catch (error) { notify(error.status === 409 ? error.message || 'Overlay options changed elsewhere; showing the current ones.' : `Could not save overlay options: ${error.message}`, 'warn'); await load().catch(() => {}); }
+  });
+  const saveShortcut = async next => { shortcut = await api('PUT', '/api/debug/shortcut', { shortcut: next, revision: shortcut.revision }); };
+  await load();
+  return { dispose() { disposed = true; stop(); } };
+}
+
+/**
  * mountDebugBoard(root, { fetch, notify(message, tone) }) -> dispose
  * root: an element containing the page skeleton (#debug-board, #debug-library, #debug-presets).
  */
@@ -56,7 +121,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const board = root.querySelector('#debug-board'), library = root.querySelector('#debug-library'), presetsBox = root.querySelector('#debug-presets');
   let store = null, active = null, run = null, mounted = [], widthCleanups = [], dragged = null, incoming = null, disposed = false, saving = Promise.resolve();
   const activeKey = 'xrb.debug.activePreset';
-  let shortcut = 'Ctrl+KeyD', shortcutRevision = null, stopShortcut = () => {}, stopPosition = () => {};
+  let shortcut = 'Ctrl+KeyD', shortcutRevision = null, stopOverlay = () => {};
   const overlayBox = root.querySelector('#debug-overlay');
   const tabIds = ['library', 'overlay'];
   const tabs = tabIds.map(id => root.querySelector(`#debug-${id}-tab`));
@@ -278,35 +343,10 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   function renderPresets() { presetUI.refresh(menuState()); }
   function renderOverlay() {
     if (!overlayBox) return;
-    stopShortcut(); stopPosition(); overlayBox.replaceChildren();
-    const value = overlayDefaults(store.document);
-    const positionSlot=h(doc,'span',{id:'debug-overlay-position'});
-    const position=positionPicker(positionSlot,value,patch=>void save(document=>setOverlay(document,active,{...overlayDefaults(document),...patch}),false));
-    overlayBox.append(h(doc,'div',{class:'xrb-field-label'},doc.createTextNode('Position'),positionSlot));
-    stopPosition=()=>position.dispose();
-    for (const [key, label, choices, fallback] of [['toolbar', 'Bar position', TOOLBAR_EDGES, TOOLBAR_EDGES[0]], ['size', 'Size', ['small', 'medium', 'large']]]) {
-      const input = h(doc, 'select', { id: `debug-overlay-${key}`, 'aria-label': label });
-      for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
-      input.value = value[key] ?? fallback;
-      input.addEventListener('change', () => void save(document => setOverlay(document, active, { ...overlayDefaults(document), [key]: input.value }), false));
-      overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
-    }
-    const opacity = h(doc, 'input', { type: 'range', class: 'xrb-range', 'data-xrb-range-fill': true, id: 'debug-overlay-opacity', min: 0, max: 1, step: .01, 'aria-label': 'Background opacity' });
-    opacity.value = value.opacity;
-    const percent = h(doc, 'input', { type: 'number', id: 'debug-overlay-opacity-percent', min: 0, max: 100, step: 1, 'aria-label': 'Background opacity percent' });
-    percent.value = Math.round(value.opacity * 100);
-    opacity.addEventListener('input', () => { percent.value = Math.round(Number(opacity.value) * 100); });
-    percent.addEventListener('input', () => { if (percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; });
-    const saveOpacity = event => { if (event.target === percent && percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; if (percent.value !== '' && percent.validity.valid) void save(document => setOverlay(document, active, { ...overlayDefaults(document), opacity: Number(opacity.value) }), false); };
-    opacity.addEventListener('change', saveOpacity); percent.addEventListener('change', saveOpacity);
-    const recording = h(doc, 'button', { type: 'button', id: 'debug-overlay-shortcut', class: 'debug-shortcut-button', 'aria-label': 'Record overlay shortcut', 'data-no-tooltip': true });
-    const hint = h(doc, 'p', { class: 'xrb-help', role: 'status', text: 'Click the shortcut, then press keys. Escape cancels. Shortcut changes apply on the next app start.' });
-    stopShortcut = shortcutRecorder(recording, { value: shortcut, onError: message => { hint.textContent = message; }, onCommit: async next => {
-      const saved = await api('PUT', '/api/debug/shortcut', { shortcut: next, revision: shortcutRevision }); shortcut = saved.shortcut; shortcutRevision = saved.revision;
-      hint.textContent = 'Shortcut saved. Applies on the next app start.';
-    } });
-    overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Opacity'), h(doc, 'span', { class: 'debug-opacity-controls' }, percent, opacity)),
-      h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Shortcut'), recording), hint);
+    stopOverlay();
+    stopOverlay = overlayFields(overlayBox, { value: overlayDefaults(store.document), shortcut, shortcutRecorder, positionPicker,
+      saveOptions: patch => save(document => setOverlay(document, active, { ...overlayDefaults(document), ...patch }), false),
+      saveShortcut: async next => { const saved = await api('PUT', '/api/debug/shortcut', { shortcut: next, revision: shortcutRevision }); shortcut = saved.shortcut; shortcutRevision = saved.revision; } });
   }
   function render() {
     if (disposed || !store) return;
@@ -341,7 +381,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     source.removeEventListener('plugins-changed', onPlugins);
     doc.defaultView?.removeEventListener('focus', onPlugins);
     if (!events) source.close();
-    stopDeclarations(); presetUI.dispose(); stopShortcut(); stopPosition();
+    stopDeclarations(); presetUI.dispose(); stopOverlay();
     for (const cleanup of widthCleanups) cleanup();
     for (const card of mounted) card.dispose();
     client.close();

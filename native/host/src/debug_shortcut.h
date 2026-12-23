@@ -10,14 +10,18 @@ struct DebugShortcut {
   bool held = false;
   bool numpadEnter = false;
   bool visible = false;
+  std::string text;  // The canonical shortcut it was read from; empty when none is registered.
 
   static DebugShortcut fromConfig(const nlohmann::json& config) {
-    DebugShortcut s;
     auto debug = config.find("debug");
-    if (debug == config.end() || !debug->is_object()) return s;
+    if (debug == config.end() || !debug->is_object()) return {};
     auto value = debug->find("shortcut");
-    if (value == debug->end() || !value->is_string()) return s;
-    std::string text = value->get<std::string>();
+    if (value == debug->end() || !value->is_string()) return {};
+    return fromText(value->get<std::string>());
+  }
+  static DebugShortcut fromText(std::string text) {
+    DebugShortcut s;
+    const std::string canonical = text;
     auto take = [&](const char* prefix) {
       const std::string p(prefix);
       if (text.rfind(p, 0) != 0) return false;
@@ -40,7 +44,16 @@ struct DebugShortcut {
     s.numpadEnter = text == "NumpadEnter";
     if (text.size() == 7 && text.rfind("Numpad", 0) == 0 && text[6] >= '0' && text[6] <= '9') s.key = 0x60 + text[6] - '0';
     if (!s.ctrl && !s.alt && !functionKey) s.key = 0;
+    if (s.key) s.text = canonical;
     return s;
+  }
+  // Listens for another shortcut while the overlay keeps its visibility. An invalid one changes nothing.
+  bool rebind(const std::string& next) {
+    DebugShortcut parsed = fromText(next);
+    if (!parsed.key) return false;
+    parsed.visible = visible;
+    *this = parsed;
+    return true;
   }
   // Swallow the matched key's down, repeats and up, even if a modifier is released first.
   bool consume(int vk, bool down, bool c, bool a, bool sh, bool repeat, bool* toggled, bool extended = false, bool meta = false) {
