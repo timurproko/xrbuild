@@ -37,6 +37,9 @@ setting ends the check with a message saying so. Its GPU load is the busiest GPU
 of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
 its frame time but not its GPU time per frame, so the log gives the frame time. The
 camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
+`record`, `turn` and `tune` record with the hand tracker's `input-tracker-bench.exe`, which **Rebuild** puts in the
+workspace's `plugins\input-tracker\bin` (or the file `XRB_TRACKER_BENCH_EXE` names). Without it they stop before
+recording and say to use **Update**, then **Rebuild**.
 `turn` and `tune` replay through `bench:hands`, which starts XR Build's host itself: it needs the host and hand tracker built
 and current (**Rebuild** in the panel), Ascendis built once (run it in XR Build) and a workspace whose `bench:hands` has
 the commands they use (**Update**): `turn` needs `turn`; `tune` needs at least one of `turn`, `fresh` and `sweep`, and compares the rest without a command the workspace lacks, saying so in the log. The script checks these before it records and stops with the step to take. Each
