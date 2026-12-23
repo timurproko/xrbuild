@@ -33,7 +33,13 @@ export const LEGACY_PREFIXES = Object.freeze([
 const SUFFIX = /^[A-Za-z0-9_]{6}$/;
 const PRIVATE = /\.(?:keystore|jks|pem|key|p12|pfx)$|secret|credential|password/i;
 const KEEP = /^\.?keep$/i;
-export const RECEIPT = path.join('.xrb', 'maintenance', 'test-temp-migration-v1.json');
+/**
+ * The receipt stays out of `.xrb/maintenance`: the cleanup ledger must create that folder private itself, and a plain
+ * mkdir there gave it inherited access (below a second NTFS drive's root, every signed-in user may modify it).
+ */
+export const RECEIPT = path.join('.xrb', 'state', 'test-temp-migration-v1.json');
+/** Where earlier versions recorded a completed pass: still honoured, never written. */
+export const LEGACY_RECEIPT = path.join('.xrb', 'maintenance', 'test-temp-migration-v1.json');
 const FINALIZE_SPEC = 'A demo capability that the finalization test archives a change into.';
 
 /** The longest table prefix that, with exactly six generated characters, makes up `name`; otherwise null. */
@@ -115,8 +121,10 @@ export async function migrateLegacyTestTemps({ tempRoot, home, testsActive = asy
   if (!home) throw new Error('migrateLegacyTestTemps needs the selected XR Build home for its receipt');
   if (!tempRoot || !path.isAbsolute(tempRoot)) throw new Error('migrateLegacyTestTemps needs the absolute system temp folder captured before any test run changed it');
   const receiptFile = path.join(home, RECEIPT);
-  const done = await readReceipt(receiptFile);
-  if (done) return { status: 'already-complete', receipt: receiptFile, completed: done.completed, candidates: [], refused: [], removed: [], failed: [], removedBytes: 0 };
+  for (const file of [receiptFile, path.join(home, LEGACY_RECEIPT)]) {
+    const done = await readReceipt(file);
+    if (done) return { status: 'already-complete', receipt: file, completed: done.completed, candidates: [], refused: [], removed: [], failed: [], removedBytes: 0 };
+  }
   if (await testsActive()) return { status: 'refused', reason: 'a repository test run is active', receipt: receiptFile, candidates: [], refused: [], removed: [], failed: [], removedBytes: 0 };
   const listed = await legacyTempCandidates(tempRoot, { ...(now ? { now } : {}), ...(quietMs !== undefined ? { quietMs } : {}) });
   const removed = [], failed = [];

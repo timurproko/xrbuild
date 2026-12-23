@@ -424,6 +424,8 @@ test('clean command migrates legacy system-temp test folders once, from the capt
   assert.ok(await exists(foreign), 'a name without the exact generated suffix is not ours');
   assert.ok(await exists(git) && out.some(line => line.includes(git) && /Git repository/.test(line)));
   assert.ok(out.some(line => /One-time migration recorded in/.test(line)));
+  // With no sandbox result to record, nothing creates the cleanup ledger's private folder; the receipt goes elsewhere.
+  assert.deepEqual(await fs.readdir(path.join(f.home, '.xrb')), ['state']);
   // Inside a test run TEMP is the run, so the migration is not attempted at all.
   const inside: string[] = [];
   await cleanDevelopmentSandboxes([`--root=${f.managed}`], { env: { ...env, XRB_HOME: path.join(f.base, 'other-home'), XRB_TEST_RUN: 'token' }, out: line => inside.push(line), probe: () => 'absent' });

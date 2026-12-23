@@ -8,7 +8,7 @@ import {
   acknowledgeCleanupEscalation, cleanupActionCommand, cleanupLedgerFile, CleanupLedgerError, formatPendingCleanup, pendingCleanupSummary,
   readCleanupLedger, recordCleanupOutcome, recordCleanupOutcomes, retryPendingCleanup, shellQuote, TOMBSTONE_LIMIT, type CleanupOutcome,
 } from '../src/cleanup-pending.ts';
-import { takeExclusiveLock } from '../src/private-storage.ts';
+import { NotPrivateError, privateRestriction, takeExclusiveLock } from '../src/private-storage.ts';
 
 const DAY = 86_400_000, GIB = 1024 ** 3;
 // The ledger lives in an injected sibling state root, never inside the candidate boundary and never the real home.
@@ -330,6 +330,85 @@ test('a writer racing the first creation of the ledger folder never sees it befo
   await Promise.all([first, second]);
   assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)).sort(), ['a', 'b']);
   assert.deepEqual(await fs.readdir(parent), ['maintenance'], 'no staging folder is left behind');
+});
+
+// An older `pnpm panel:dev:clean` made `.xrb/maintenance` with a plain mkdir. Below a second NTFS drive's root it then
+// inherits modify access for every signed-in user, so its ledger, which names paths to delete, is not this user's own.
+async function openLedgerFolder(f: Awaited<ReturnType<typeof fixture>>, name: string) {
+  const ledger = cleanupLedgerFile(path.join(f.base, name)), folder = path.dirname(ledger);
+  await fs.mkdir(folder, { recursive: true });
+  if (process.platform === 'win32') {
+    const icacls = spawnSync('icacls', [folder, '/grant', '*S-1-5-11:(OI)(CI)M'], { encoding: 'utf8', windowsHide: true });
+    assert.equal(icacls.status, 0, icacls.stdout + icacls.stderr);
+  } else await fs.chmod(folder, 0o777);
+  const planted = JSON.stringify({ version: 1, items: [{ id: 'planted00001', owner: 'test-run', boundary: f.boundary, path: path.join(f.boundary, 'victim'), identity: 'planted',
+    state: 'failed', reason: 'planted', error: 'planted', bytes: 1, partial: false, protectedCurrent: false, unique: false, firstSeen: '2026-11-01T00:00:00.000Z', lastAttempt: '2026-11-01T00:00:00.000Z', attempts: 9 }] });
+  await fs.writeFile(ledger, planted);
+  return { ledger, folder, planted, identity: (await fs.lstat(folder, { bigint: true })).ino };
+}
+
+test('a ledger folder others could write to is set aside unread and replaced by a private one', async t => {
+  const f = await fixture(t), open = await openLedgerFolder(f, 'open-home'), victim = path.join(f.boundary, 'victim');
+  await fs.writeFile(victim, 'not ours to delete');
+  // A retry runs executors on the rows it reads before any write: it reads none from the open folder.
+  const ran: string[] = [];
+  const report = await retryPendingCleanup(open.ledger, { 'test-run': async record => { ran.push(record.path); return { result: 'removed', reason: 'removed', bytes: 0 }; } }, { now: f.now });
+  assert.deepEqual(ran, []);
+  assert.deepEqual(report.records, []);
+  await recordCleanupOutcome(open.ledger, f.outcome('a'), { now: f.now });
+  assert.deepEqual((await readCleanupLedger(open.ledger)).items.map(item => path.basename(item.path)), ['a'], 'nothing is carried over from the open ledger');
+  const names = (await fs.readdir(path.dirname(open.folder))).sort();
+  assert.equal(names.length, 2, names.join(', '));
+  assert.equal(names[0], 'maintenance');
+  assert.match(names[1], /^maintenance\.not-private-\d{8}T\d{6}Z-[0-9a-f]{8}$/);
+  const aside = path.join(path.dirname(open.folder), names[1]);
+  assert.equal((await fs.lstat(aside, { bigint: true })).ino, open.identity, 'the open folder itself was moved');
+  assert.equal(await fs.readFile(path.join(aside, 'cleanup-pending-v1.json'), 'utf8'), open.planted, 'it is kept as it was, for review');
+  assert.notEqual((await fs.lstat(open.folder, { bigint: true })).ino, open.identity);
+  await privateRestriction(open.folder);
+  assert.equal(await fs.readFile(victim, 'utf8'), 'not ours to delete');
+});
+
+test('a ledger folder check that cannot run, or a link, never sets the folder aside', async t => {
+  const f = await fixture(t), open = await openLedgerFolder(f, 'unchecked-home');
+  const unverified = async () => { throw new Error('Private storage must be owned by and accessible only to the current user'); };
+  await assert.rejects(recordCleanupOutcome(open.ledger, f.outcome('a'), { now: f.now, restrict: unverified }), (e: unknown) => e instanceof CleanupLedgerError && /not private local state/.test(e.message));
+  await assert.rejects(retryPendingCleanup(open.ledger, {}, { now: f.now, restrict: unverified }), CleanupLedgerError);
+  assert.deepEqual(await fs.readdir(path.dirname(open.folder)), ['maintenance']);
+  assert.equal(await fs.readFile(open.ledger, 'utf8'), open.planted);
+  const target = path.join(f.base, 'link-target'), linked = cleanupLedgerFile(path.join(f.base, 'link-home'));
+  await fs.mkdir(target); await fs.mkdir(path.dirname(path.dirname(linked)), { recursive: true });
+  await fs.symlink(target, path.dirname(linked), 'junction');
+  await assert.rejects(recordCleanupOutcome(linked, f.outcome('a'), { now: f.now, restrict: async () => { throw new NotPrivateError(); } }), /plain directory parents/);
+  assert.deepEqual(await fs.readdir(path.dirname(path.dirname(linked))), ['maintenance']);
+  await fs.unlink(path.dirname(linked));
+});
+
+test('writers that both find one open ledger folder set it aside once and both updates persist', async t => {
+  const f = await fixture(t), ledger = cleanupLedgerFile(path.join(f.base, 'race-open-home')), folder = path.dirname(ledger);
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(ledger, '{"version":1,"items":[]}');
+  // As for a real access list: a folder some creator restricted is private, any other folder is found open.
+  const restricted = new Set<bigint>();
+  const restrict = async (file: string, { create = false } = {}) => {
+    const { ino } = await fs.lstat(file, { bigint: true });
+    if (create) restricted.add(ino); else if (!restricted.has(ino)) throw new NotPrivateError();
+  };
+  await Promise.all(['a', 'b', 'c'].map(name => recordCleanupOutcome(ledger, f.outcome(name), { now: f.now, restrict })));
+  assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)).sort(), ['a', 'b', 'c']);
+  const names = await fs.readdir(path.dirname(folder));
+  assert.equal(names.filter(name => name.startsWith('maintenance.not-private-')).length, 1, names.join(', '));
+  assert.deepEqual(names.filter(name => !name.startsWith('maintenance.not-private-')), ['maintenance'], 'no staging folder is left behind');
+});
+
+test('a new ledger folder that held entries when it was restricted never becomes the ledger folder', async t => {
+  const f = await fixture(t), ledger = cleanupLedgerFile(path.join(f.base, 'planted-home')), parent = path.dirname(path.dirname(ledger));
+  // Another user adds a ledger to the staging folder before its access list is replaced.
+  const restrict = async (file: string, { create = false } = {}) => { if (create) await fs.writeFile(path.join(file, 'cleanup-pending-v1.json'), '{"version":1,"items":[]}'); };
+  await assert.rejects(recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now, restrict }), (e: unknown) => e instanceof CleanupLedgerError && /held entries/.test(e.message));
+  const names = await fs.readdir(parent);
+  assert.equal(names.includes('maintenance'), false);
+  assert.equal(names.length, 1, 'the staging folder and what was added to it are left in place');
 });
 
 test('many writers taking and releasing one lock never fail on a lock that is being released', async t => {
