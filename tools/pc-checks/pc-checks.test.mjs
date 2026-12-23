@@ -424,6 +424,8 @@ test('the present check says better, worse, no gain or not tested from the two v
   const faster = { ...base, presentToSync: base.presentToSync.map(x => x - 16), presentCall: base.presentCall.map(x => x - 15), sampleToSyncFast: base.sampleToSyncFast.map(x => x - 16), sampleToSyncSlow: base.sampleToSyncSlow.map(x => x - 16) };
   const verdictOf = variants => presentResults(variants).find(line => line.startsWith('Verdict: '));
   assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }), /^Verdict: Better: sample to sync fell 16\.\d ms/);
+  // Sample to sync falls enough but the picture still waits a refresh after the call: half the plan's bar, so no gain.
+  assert.match(verdictOf({ off, on: { analysis: { ...faster, presentToSync: base.presentToSync }, phase: off.phase, optionSeen: true } }), /^Verdict: No gain: sample to sync changed by -16\.\d ms and present to sync is 3\d\.\d ms/);
   assert.match(verdictOf({ off, on: { analysis: base, phase: off.phase, optionSeen: true } }), /^Verdict: No gain: sample to sync changed by \+0\.0 ms and present to sync is 3\d\.\d ms with the option on; Better needs a fall of 15 ms or more and present to sync of 17 ms or less\./);
   assert.match(verdictOf({ off, on: { analysis: faster, phase: { name: 'on', samples: statusSamples(60, 17) }, optionSeen: true } }), /^Verdict: Worse: .*tracking fps fell 6\.0\./);
   assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: false } }), /^Verdict: Not tested: the host did not present at the next refresh with the option on/);
