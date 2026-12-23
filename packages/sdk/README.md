@@ -222,7 +222,7 @@ in the project's `app.json`) and add them to `test/data/`.
 | `hands` option | default | |
 |---|---|---|
 | `smoothing` | `{ minCutoff: 1.5, beta: 40, dCutoff: 3 }` | One Euro in metres; `false` = off |
-| `prediction`, `maxPredictionMs`, `maxPredictionCeilingMs` | `true`, `50`, `150` | show the hand between tracker poses. The look-ahead keeps its speed until the next pose is half a tracker interval overdue (measured capture-to-arrival delay plus 1.5 intervals, at least `maxPredictionMs`), then fades out over one interval; the limit is at most `maxPredictionCeilingMs` |
+| `prediction`, `maxPredictionMs`, `maxPredictionCeilingMs` | `true`, `50`, `150` | show the hand between tracker poses. The look-ahead keeps its speed until the next pose is half a tracker interval overdue (measured capture-to-arrival delay plus 1.5 intervals, at least `maxPredictionMs`), then fades out over one interval; the limit is at most `maxPredictionCeilingMs`. All three move later by the display lead beyond 8 ms |
 | `gaps` | `'predict'` | `'predict'`: extrapolate the newest pose, and move the drawn hand to each new pose's look-ahead over one tracker interval instead of at once; `'interpolate'`: draw the hand one tracker interval late, blended between the last two poses |
 | `predictionVelocity` | `'window'` | newest raw motion, cut on stops; `'filter'` = One Euro derivative |
 | `rigid` | `true` | filter and predict the palm as one rigid frame and the joints relative to it, so the skeleton keeps its shape on fast moves (needs `'window'` velocity); `false` = each coordinate on its own |
@@ -308,7 +308,7 @@ runtime.onPlatform((p) => applySettings(p.params));   // the station can configu
 | `resolutionScale` | `1` | per-eye render resolution multiplier |
 | `pointer` | `true` | hands as pointer events |
 | `hands` | | smoothing, prediction, grace, pinch and grab thresholds |
-| `displayLatencyMs` | `8` | render-to-panel delay used for prediction |
+| `displayLatencyMs` | `8` | delay from a frame's hand sample to the panel lighting up, used for hand and eye prediction where the host measures none (a browser or an older host); a host that measures its display delay replaces it ([display lead](../../docs/debug.md#display-lead)) |
 | `xr` | | WebXR headset: `mode`, `button`, `passthroughBackground`, `panel` (see below) |
 | `closeButton` | `false` | the optional close X (see Close button) |
 

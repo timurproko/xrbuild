@@ -40,9 +40,22 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
   start or end after the distance or curl has stayed past its threshold for 8 ms of capture time, and the Smoothing layer's
   joint gate lets a consistent joint recover after 30 ms.
 
+### To the time the frame lights the panel
+
+Each draw predicts the hands to the moment its frame lights the panel, not to the draw itself. On a desktop app the host
+measures the delay from each page frame's copy to the vblank that first showed it and sends it to the page; the page adds its
+own share, from the frame's hand sample to the host's copy of that frame, and 8 ms of scan-out (the display lead, at most
+150 ms). On a PC with a 3D display and the browser's 60 Hz timer that is about 69 ms: 5 ms of drawing, about 22 ms until the
+browser painted the frame and about 33 ms until the vblank. The late-pose window above (where the look-ahead starts to
+fade, where it stops and its 150 ms ceiling), the fade of a coasting hand and the glide all move later by the lead beyond
+8 ms, so they still act at the same page times. Until the host has measured 8 frames, and in a browser or with an older
+host, the app's `displayLatencyMs` (8 ms by default) is used. A WebXR headset predicts its own hands and eyes. A 3D
+display's eye poses are predicted to the same time (see [debug.md](debug.md#display-lead)).
+
 Hand mesh plugins read only the final filtered skeleton, so they follow whichever of these is active without knowing about it.
 The replay tests (`packages/sdk/test/hand-gap.test.ts`) resample `rig-2026-10-08.hands` to tracking 30 and 26 fps and check that a wrist
-moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that tracking 60 fps is unchanged.
+moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that tracking 60 fps is unchanged;
+at a 69 ms display lead a hand at 1 m/s is drawn within 0.5 mm of where it is when the frame lights the panel.
 
 ## Post-processing
 

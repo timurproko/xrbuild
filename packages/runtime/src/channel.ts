@@ -14,7 +14,9 @@ import {
   MSG_DEBUG,
   MSG_DEBUG_OVERLAY,
   MSG_PAUSE,
+  MSG_DISPLAY,
   type DebugOverlayMessage,
+  type DisplayMessage,
   MSG_EYES,
   MSG_HANDS,
   MSG_PLATFORM,
@@ -75,9 +77,11 @@ export class HostChannel {
   platform: PlatformMessage | null = null;
   /** managed mono camera projection; null until the host sent it */
   projection: ProjectionMessage | null = null;
+  /** the host's newest display timing; null from a host that does not measure it */
+  display: DisplayMessage | null = null;
   connected = false;
   /** messages received per type since start, for diagnostics */
-  readonly counts = { eyes: 0, hands: 0, status: 0, view: 0, platform: 0, projection: 0, debug: 0 };
+  readonly counts = { eyes: 0, hands: 0, status: 0, view: 0, platform: 0, projection: 0, display: 0, debug: 0 };
   /** debug topics some client watches (the host's `watched` state); empty while disconnected */
   debugWatched: ReadonlySet<string> = new Set<string>();
 
@@ -94,7 +98,7 @@ export class HostChannel {
   private retryHandle: unknown = null;
   private readonly listeners = {
     eyes: new Set<Listener<EyesMessage>>(), hands: new Set<Listener<HandsMessage>>(), status: new Set<Listener<StatusMessage>>(), view: new Set<Listener<ViewMessage>>(),
-    platform: new Set<Listener<PlatformMessage>>(), projection: new Set<Listener<ProjectionMessage>>(),
+    platform: new Set<Listener<PlatformMessage>>(), projection: new Set<Listener<ProjectionMessage>>(), display: new Set<Listener<DisplayMessage>>(),
   };
   private readonly debugListeners = new Set<Listener<DebugMessage>>();
   private readonly debugWatchedListeners = new Set<Listener<ReadonlySet<string>>>();
@@ -129,6 +133,7 @@ export class HostChannel {
   private readonly pauseListeners = new Set<(paused: boolean) => void>();
   onPause(fn: (paused: boolean) => void): () => void { this.pauseListeners.add(fn); return () => this.pauseListeners.delete(fn); }
   onProjection(fn: Listener<ProjectionMessage>): () => void { this.listeners.projection.add(fn); return () => this.listeners.projection.delete(fn); }
+  onDisplay(fn: Listener<DisplayMessage>): () => void { this.listeners.display.add(fn); return () => this.listeners.display.delete(fn); }
 
   /** Every debug message from the host: declarations, data of watched topics and the watched state. */
   onDebug(fn: Listener<DebugMessage>): () => void { this.debugListeners.add(fn); return () => this.debugListeners.delete(fn); }
@@ -265,6 +270,10 @@ export class HostChannel {
       this.projection = msg as ProjectionMessage;
       this.counts.projection++;
       for (const fn of this.listeners.projection) fn(this.projection);
+    } else if (msg.type === MSG_DISPLAY) {
+      this.display = msg as DisplayMessage;
+      this.counts.display++;
+      for (const fn of this.listeners.display) fn(this.display);
     }
   }
 }
