@@ -294,7 +294,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
 // is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
-// 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af49 of the review above. No recipe change.
+// 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af490 of the review above. No recipe change.
 export const REVIEWED_PREREQUISITE_PRODUCER = '5d60f149fa65376334df8101a4b8880ff188feb94c160c42eed83d36aa5b2b11';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
