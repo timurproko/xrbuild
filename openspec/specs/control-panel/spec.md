@@ -5142,9 +5142,9 @@ While no app runs, picking a value for Ambient Occlusion, Anti-aliasing, Render 
 - **WHEN** a person picks Off
 - **THEN** Off is saved, and Default clears it
 
-### Requirement: The status bar shows Exporting... while a source export runs
+### Requirement: The status bar shows Exporting while a source export runs
 
-While a source export is queued or running, the status bar SHALL show `Exporting...` with a spinner, as it shows
+While a source export is queued or running, the status bar SHALL show `Exporting` with a spinner, as it shows
 `Rebuilding...` and `Updating...`, whether or not the export's dialog is open, and hide it when the export ends, fails or
 is cancelled. It SHALL take no maintenance item's place, and while the export runs it SHALL show instead of the label of a
 Rebuild queued behind it.
@@ -5152,13 +5152,13 @@ Rebuild queued behind it.
 #### Scenario: The dialog is closed during an export
 
 - **WHEN** a person starts Export ZIP… and closes its progress dialog with its corner X while the job runs
-- **THEN** the status bar shows `Exporting...` with a spinner until the job ends, and then no label
+- **THEN** the status bar shows `Exporting` with a spinner until the job ends, and then no label
 
 #### Scenario: A Rebuild waits behind the export
 
 - **GIVEN** a source export is running
 - **WHEN** a Rebuild is queued behind it
-- **THEN** the status bar shows `Exporting...`, and `Rebuilding...` once the export ends and the Rebuild runs
+- **THEN** the status bar shows `Exporting`, and `Rebuilding` once the export ends and the Rebuild runs
 
 ### Requirement: Cleanup ledger folder stays private
 
