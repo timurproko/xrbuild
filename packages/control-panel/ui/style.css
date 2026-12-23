@@ -11,7 +11,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-stack); }
 .settings-card-fields > .settings-section { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
-.settings-card-fields > .settings-boolean-field { grid-column: 1 / -1; }
 .settings-section, .settings-subgroup.xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
