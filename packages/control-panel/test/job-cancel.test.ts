@@ -35,7 +35,9 @@ test('only cancellable jobs accept Cancel, and the rebuild dialog offers it whil
   const ui = path.resolve(import.meta.dirname, '../ui');
   const dialog = await fs.readFile(path.join(ui, 'rebuild-dialog.js'), 'utf8');
   const markup = await fs.readFile(path.join(ui, 'react/console/rebuild-dialog.tsx'), 'utf8');
-  assert.match(markup, /data-xrb-rebuild-cancel="" disabled>Cancel</);
+  const progress = await fs.readFile(path.join(ui, 'react/composites/progress.tsx'), 'utf8');
+  assert.match(markup, /cancel: part\('cancel'\)/);
+  assert.match(progress, /<Button className="action-button" disabled hidden=\{state !== 'running'\} \{\.\.\.\(parts\.cancel as object\)\}>Cancel</);
   assert.match(dialog, /const cancellable = presentation\.running && cancellableJob\(job\)/);
   assert.match(dialog, /\/api\/jobs\/\$\{id\}\/cancel/);
   const panel = await fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8');

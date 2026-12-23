@@ -122,8 +122,8 @@ test('Publish and Build separate publication from package actions without a stan
 test('eligible project context menus force rebuild and record its job without opening Activity', async () => {
   const app = await appSource();
   const index = await fs.readFile(path.join(ui, 'react', 'page-menus.tsx'), 'utf8');
-  assert.match(index, /data-act="rebuild-app" onClick=\{[^}]*\}>Rebuild<\/button>/);
-  assert.match(index, /data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick=\{[^}]*\}>Favicon<\/button>/, 'the row menu offers the icon actions under Favicon');
+  assert.match(index, /<MenuItem data-act="rebuild-app" onClick=\{[^}]*\}>Rebuild<\/MenuItem>/);
+  assert.match(index, /<MenuItem data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick=\{[^}]*\}>Favicon<\/MenuItem>/, 'the row menu offers the icon actions under Favicon');
   assert.match(app, /function openFaviconSubmenu\(item, id\)[\s\S]*openIconMenu\(rect\.right \+ 4, rect\.top, p\);[\s\S]*\$\('#ctx-menu'\)\.hidden = false;/, 'Favicon opens the icon menu beside the row menu, which stays open');
   assert.match(app, /if \(act === 'favicon'\) return openFaviconSubmenu/, 'choosing Favicon does not close the row menu');
   assert.match(app, /querySelector\('\[data-act="favicon"\]'\)\.hidden = !p\?\.manifest;/, 'a broken manifest offers no Favicon');
