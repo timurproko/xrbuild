@@ -54,7 +54,7 @@ test('each destination is one row with its name, description, status and switch'
 
 test('a boolean plugin setting draws the design system On/Off switch under its label, not a checkbox', async t => {
   const html = await card(t, plugin({ config: [], values: { localhost: true, production: false } }));
-  const control = (label: string, name: string) => html.match(new RegExp(`<label class="xrb-field-label settings-boolean-field">${label}<span class="xrb-switch xrb-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
+  const control = (label: string, name: string) => html.match(new RegExp(`<label class="xrb-field-label">${label}<span class="xrb-switch xrb-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
   const localhost = control('Localhost', 'localhost'), production = control('Production', 'production');
   // The page saves a boolean setting by reading the checkbox input's `checked`, so the switch must still be one.
   assert.match(localhost, /^<input type="checkbox" role="switch" [^>]*checked=""/, 'a setting that is on draws its switch on');
