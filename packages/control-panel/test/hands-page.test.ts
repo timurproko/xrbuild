@@ -205,7 +205,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ onNeedsSetup: needs => setTabDot\(document\.querySelector\('\[role="tab"\]\[data-tab="post"\]'\), needs \? 'warning' : null, 'Needs setup'\), correction: \{/, 'the page mounts the shared Layers tab, its tab dot following the Prerequisite chip');
   const frame = await renderHands('layers.tsx', 'LayersFrame');
   assert.match(frame, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
-  assert.match(frame, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
+  assert.match(frame, /<div class="empty-note hands-layers-empty" id="hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
   assert.match(layers, /empty\.hidden = picker\.hidden \|\| shownCards;/, 'the empty state hides once a layer is added');
   const viewSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8'), cardSource = await readFile(new URL('../ui/hands-postprocessing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');

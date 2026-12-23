@@ -72,7 +72,7 @@ editable.
 
 `mountPresetMenu()` opens immediately: it primes a cached read, displays cached choices (or a cold loading row) synchronously, and refreshes in the background without disabling its icon. Writes remain serialized and revision-protected; late reads cannot reopen a dismissed menu or overwrite a completed mutation. Hands legacy preset import is deduplicated and remains retryable.
 
-`mountNameEditor()` in `ui/name-editor.js` is shared by Apps and the Hands/Debug preset menus. It retains the label's font size at regular weight, uses full-width fields and common active outlines, and places Apply before Cancel. Action hover uses the neutral foreground. Apps cancellation is immediate and makes no server refresh request; preset names use normal field padding instead of reserving the drag-grip indent.
+`mountNameEditor()` in `ui/name-editor.js` mounts the one `NameEditor` composite (`ui/react/composites/name-editor.tsx`) that the Apps sidebar also draws, so Apps, the Hands/Debug preset menus, the panel extensions and the hand-recorder plugin share it. It retains the label's font size at regular weight, uses full-width fields and common active outlines, and places Apply before Cancel. Action hover uses the neutral foreground. Apps cancellation is immediate and makes no server refresh request; preset names use normal field padding instead of reserving the drag-grip indent.
 
 `ui/dom-controls.js` contains dependency-free dropdown, grouped-position, number-stepper and drag-range primitives. The panel design system reuses its number controls and grouped picker, and hosted overlays load the same source in an isolated shadow root. Packaging copies it as `app-debug/dom-controls.mjs`; it has no panel, plugin or external stylesheet dependency. Its explicit pointer handling supports native mouse dragging and emulated hand pointers.
 
@@ -119,6 +119,17 @@ How React and the existing scripts share a page:
 - Test the drawn markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A fixture
   server that serves `ui/` files uses `serveUiFile` (`test/helpers/ui-files.ts`) so `.tsx` files and React load as in the panel.
 - The prerequisite setup view (`mesh-setup-view.js`) keeps its own markup: it is bundled for the packaged setup with pinned bytes.
+
+### Composites
+
+`ui/react/composites/` builds on the primitives and may import only its own files, `../design-system/index.ts`, React and three shared scripts (`design-system.js`, `menu-keyboard.js`, `progress-autoclose.js`); `test/composites-boundary.test.ts` enforces it. Behaviour is in hooks (`useAutoclose`, `useFloatingMenu`, `useNameEditor`), markup in components:
+
+- `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
+- `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
+- `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for the Hands page, whose markup design-system.js finishes after it is drawn.
+- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
+
+The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Every state is in the design gallery's **Composites** case (`ui/design-system/react-composites.tsx`).
 
 ### Add a component
 

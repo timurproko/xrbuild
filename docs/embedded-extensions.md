@@ -249,7 +249,7 @@ adding a control does not hide the status or move the centered pill's buttons. C
 suppressed on Apps, Hands and active-app headers; existing app/provider detail and genuinely truncated captions retain
 their useful tooltips. Extension status overrides follow the same policy and preserve the core detail.
 
-`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
+`host.ui` supplies shared `iconSvg`, the one shared `mountNameEditor` (also drawn by the Apps sidebar), `notify({id,title,message,tone})` toasts and
 standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension
 hosting uses a panel-only stylesheet and is never activated on the local-only Design gallery/previews. The test-only
 `@xr-build/plugin-api/testing` entry exposes `withBrowser` for isolated owner browser tests using published contracts.

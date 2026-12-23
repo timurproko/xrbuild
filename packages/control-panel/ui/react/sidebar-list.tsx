@@ -2,6 +2,7 @@
 // Callers own selection, ordering, data and events; these components own the structure and its classes.
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { join, ScrollArea } from './design-system/index.ts';
+import { EmptyState } from './composites/index.ts';
 
 /** The scrolling list column of a sidebar. `ref` lets a caller keep its scroll position across a redraw. */
 export function SidebarList({ children, ...rest }: { children?: ReactNode } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
@@ -26,7 +27,7 @@ export function SidebarAdd({ className, children, ...rest }: ButtonHTMLAttribute
 }
 
 export function SidebarEmpty({ children }: { children: ReactNode }) {
-  return <div className="empty-note xrb-sidebar-list-empty">{children}</div>;
+  return <EmptyState className="xrb-sidebar-list-empty">{children}</EmptyState>;
 }
 
 /** A plugin's or filter's icon, name and meta line, as the Plugins and Settings rows show them. */

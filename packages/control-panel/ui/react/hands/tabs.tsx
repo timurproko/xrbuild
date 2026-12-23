@@ -1,8 +1,8 @@
 // The Hands side panel's tab strip and its "more tabs" menu. The strip draws its finished markup (the icon and label
 // spans the compact layout switches between); selection stays with the adjustment editor, which adopts the strip.
-import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { iconSvg, openFloating, positionFloating, type XrbIconName } from '../../design-system.js';
-import { menuKeyboard } from '../../menu-keyboard.js';
+import { useSyncExternalStore } from 'react';
+import { iconSvg, type XrbIconName } from '../../design-system.js';
+import { MenuItem, Popover } from '../composites/index.ts';
 import { createStore } from '../store.ts';
 
 export interface HandsTabSpec { key: string; label: string; icon: XrbIconName }
@@ -21,40 +21,16 @@ const overflowItems = () => overflowStore.getSnapshot().model?.items ?? NO_ITEMS
 
 function TabMore() {
   const items = useSyncExternalStore(overflowStore.subscribe, overflowItems, () => NO_ITEMS);
-  const owner = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
-  const place = () => { if (menu.current && !menu.current.hidden && button.current) positionFloating(menu.current, { anchor: button.current, align: 'end' }); };
-  const close = (focus = false) => {
-    if (!menu.current || menu.current.hidden) return;
-    menu.current.hidden = true; button.current?.setAttribute('aria-expanded', 'false');
-    if (focus) button.current?.focus();
-  };
-  useEffect(() => {
-    const outside = (event: PointerEvent) => { if (menu.current && !menu.current.hidden && !owner.current?.contains(event.target as Node)) close(); };
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('scroll', place, { capture: true });
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('scroll', place, { capture: true }); };
-  }, []);
-  useEffect(place, [items]);
-  const toggle = () => {
-    const popup = menu.current, anchor = button.current;
-    if (!popup || !anchor) return;
-    if (!popup.hidden) { close(); return; }
-    anchor.setAttribute('aria-expanded', 'true'); openFloating(popup, { anchor, align: 'end' });
-  };
-  const choose = (key: string) => {
+  const choose = (key: string, close: () => void) => {
     close();
     const tab = document.querySelector<HTMLElement>(`.hands-adjustment-tabs > [role="tab"][data-tab="${key}"]`);
     if (tab) { tab.hidden = false; tab.click(); tab.focus(); }
   };
   // hands-layout.js measures with the control shown and hidden, so it owns `hidden` on the wrapper; React sets it once.
   return (
-    <span ref={owner} className="hands-tab-more" hidden>
-      <button ref={button} type="button" className="xrb-icon-button" aria-label="More tabs" aria-haspopup="menu" aria-expanded="false" data-no-tooltip onClick={toggle}
-        dangerouslySetInnerHTML={{ __html: iconSvg('more') }} />
-      <div ref={menu} className="menu xrb-menu" role="menu" aria-label="More tabs" hidden onKeyDown={event => menuKeyboard(event.nativeEvent, event.currentTarget, () => close(true))}>
-        {items.map(item => <button key={item.key} type="button" role="menuitem" onClick={() => choose(item.key)}>{item.label}</button>)}
-      </div>
-    </span>
+    <Popover icon="more" label="More tabs" wrapperClassName="hands-tab-more" hiddenAtFirst watch={items}>
+      {close => items.map(item => <MenuItem key={item.key} onClick={() => choose(item.key, close)}>{item.label}</MenuItem>)}
+    </Popover>
   );
 }
 
