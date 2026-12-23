@@ -1,9 +1,9 @@
 // The panel's composites, one group per state: each draws what the dialogs, progress dialogs, setting fields, menus and
 // the name editor draw in the panel itself.
 import { createRoot } from 'react-dom/client';
-import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTooltips } from '/design-system.js';
-import { Button } from '/react/design-system/index.ts';
-import { Dialog, DialogClose, DialogCornerActions, EmptyState, Menu, MenuItem, MenuLink, NameEditor, ProgressDialog, ProgressStatus, Popover, PropertyField, SearchField, type Property } from '/react/composites/index.ts';
+import { enhanceSelects, installDropdowns, installIcons, installNumberSteppers, installRanges, installTooltips } from '/design-system.js';
+import { SetupHeader } from '/react/status-dialogs.tsx';
+import { Dialog, EmptyState, Menu, MenuItem, MenuLink, NameEditor, ProgressDialog, ProgressStatus, Popover, PropertyField, SearchField, type Property } from '/react/composites/index.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'dialogs';
 const open = { open: true, style: { position: 'static', margin: '0 0 16px' } } as const;
@@ -12,15 +12,15 @@ const parts = { status: { 'data-xrb-rebuild-status': '' }, title: { 'data-xrb-re
 function Dialogs() {
   return <div className="xrb-stack">
     <h2>Dialog shell</h2>
-    <dialog {...open} className="ask-dialog" aria-label="Dialog"><Dialog title="A dialog" titleId="gallery-dialog-title" close={{ attributes: { id: 'gallery-dialog-close' } }}><p className="xrb-help">The header with its corner close button, then the body.</p></Dialog></dialog>
-    <dialog {...open} className="ask-dialog" aria-label="Form dialog"><Dialog title="A form dialog" titleTag="h1" headerClassName="xrb-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}><p className="xrb-help">A method="dialog" form closes it from the close button.</p></Dialog></dialog>
-    <dialog {...open} className="xrb-progress-dialog" aria-label="Setup header"><ProgressStatus as="header" className="xrb-setup-dialog-header" icon="settings" title="Set up the desktop build" message="Install what is missing."><DialogCornerActions><Button className="xrb-dialog-close">Refresh</Button><DialogClose corner={false} /></DialogCornerActions></ProgressStatus></dialog>
-    <dialog {...open} className="xrb-progress-dialog" aria-label="Session closed"><ProgressStatus icon="power" muted title="Session closed" message="http://127.0.0.1:5173" /></dialog>
+    <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Dialog"><Dialog title="A dialog" titleId="gallery-dialog-title" close={{ attributes: { id: 'gallery-dialog-close' } }}><p className="xrb-help">The header with its corner close button, then the body.</p></Dialog></dialog>
+    <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Form dialog"><Dialog title="A form dialog" titleTag="h1" headerClassName="xrb-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}><p className="xrb-help">A method="dialog" form closes it from the close button.</p></Dialog></dialog>
+    <dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label="Setup header"><SetupHeader title="Set up the desktop build" titleId="gallery-setup-title" message="Install what is missing." messageId="gallery-setup-message" refresh={{ 'data-setup-refresh': '' }} close={{ 'data-setup-close': '' }} /></dialog>
+    <dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label="Session closed"><ProgressStatus icon="power" muted title="Session closed" message="http://127.0.0.1:5173" /></dialog>
   </div>;
 }
 
 function Progress() {
-  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="xrb-progress-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
+  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
   return <div className="xrb-stack">
     <h2>Progress dialog</h2>
     {dialog('running', 'Running', { state: 'running', title: 'Rebuilding', message: 'Build app-host…', output: 'Waiting for build output…' })}
@@ -64,14 +64,15 @@ function Empty() {
 
 function Names() {
   const type = { fontSize: '14px', fontFamily: 'inherit', lineHeight: '20px', letterSpacing: 'normal', fontWeight: '400' };
-  return <div className="xrb-stack"><h2>Name editor</h2><NameEditor value="Studio" label="App name" type={type} anchorLeft={0} onFinish={() => {}} /></div>;
+  return <div className="xrb-stack"><h2>Name editor</h2><NameEditor value="Studio" label="App name" type={type} anchorLeft={0} alignText={false} onFinish={() => {}} /></div>;
 }
 
 try {
   const view = { dialogs: <Dialogs />, progress: <Progress />, fields: <Properties surface="react" />, drawn: <Properties surface="drawn" />, menus: <Menus />, empty: <Empty />, names: <Names /> }[state] ?? <Dialogs />;
   const root = document.querySelector('#composites-case')!;
-  installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document);
-  createRoot(root).render(<form data-react-root="">{view}</form>);
+  installIcons(document); enhanceSelects(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document);
+  // The drawn surface is a page design-system.js finishes after it is drawn, so it sits outside a React root.
+  createRoot(root).render(state === 'drawn' ? <form>{view}</form> : <form data-react-root="">{view}</form>);
   new MutationObserver((_, observer) => { if (root.childElementCount) { observer.disconnect(); document.documentElement.dataset.fixtureReady = 'true'; } }).observe(root, { childList: true, subtree: true });
 } catch (error) {
   const note = document.querySelector<HTMLElement>('#case-error')!; note.textContent = (error as Error).message; note.hidden = false;

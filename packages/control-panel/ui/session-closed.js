@@ -1,8 +1,6 @@
 // A stopped panel has one button-less status modal; the status bar owns recovery/reload.
 
-// Loaded with the page, not when the session closes: once the panel has stopped nothing can serve the module. Node
-// tests import this file through the status bar and cannot read .tsx, and they never draw the dialog.
-const statusDialogs = typeof window === 'undefined' ? null : await import('./react/status-dialogs.tsx');
+import { requirePanelViews } from './panel-views.js';
 
 export const SESSION_CLOSED_TITLE = 'Session closed';
 export const sessionClosedMessage = origin => new URL(origin).origin;
@@ -16,7 +14,7 @@ export function sessionClosedDialog(doc = document) {
   dialog.dataset.xrbSessionClosed = '';
   dialog.setAttribute('aria-labelledby', 'xrb-session-closed-title');
   dialog.setAttribute('aria-describedby', 'xrb-session-closed-message');
-  statusDialogs.drawSessionClosedHeader(dialog, SESSION_CLOSED_TITLE);
+  requirePanelViews().drawSessionClosedHeader(dialog, SESSION_CLOSED_TITLE);
   // No custom focus loop or cancel handler: Escape dismisses; the status-bar item reopens it.
   doc.body.append(dialog);
   return dialog;

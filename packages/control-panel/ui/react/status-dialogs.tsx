@@ -5,15 +5,20 @@ import { IconButton } from './design-system/index.ts';
 import { DialogClose, DialogCornerActions, ProgressStatus } from './composites/index.ts';
 import { drawInto } from './draw.tsx';
 
+type SetupHeaderProps = { title: string; titleId: string; message: string; messageId: string; refresh: Record<string, string>; close: Record<string, string> };
+
 /** A prerequisite checklist's header (title, message, Refresh and Close); `refresh` and `close` are the attributes its controller finds the buttons by. */
-export function drawSetupHeader(slot: HTMLElement, { title, titleId, message, messageId, refresh, close }:
-  { title: string; titleId: string; message: string; messageId: string; refresh: Record<string, string>; close: Record<string, string> }) {
-  return drawInto(slot, <ProgressStatus as="header" className="xrb-setup-dialog-header" icon="settings" title={title} titleAttributes={{ id: titleId }} message={message} messageAttributes={{ id: messageId }}>
+export function SetupHeader({ title, titleId, message, messageId, refresh, close }: SetupHeaderProps) {
+  return <ProgressStatus as="header" className="xrb-setup-dialog-header" icon="settings" title={title} titleAttributes={{ id: titleId }} message={message} messageAttributes={{ id: messageId }}>
     <DialogCornerActions>
       <IconButton icon="refresh" className="xrb-dialog-close" label="Refresh" tooltip="Refresh" {...refresh} />
       <DialogClose corner={false} attributes={{ ...close, 'data-tooltip': 'Close' }} />
     </DialogCornerActions>
-  </ProgressStatus>);
+  </ProgressStatus>;
+}
+
+export function drawSetupHeader(slot: HTMLElement, props: SetupHeaderProps) {
+  return drawInto(slot, <SetupHeader {...props} />);
 }
 
 /** Session closed's header: a muted power icon, the title and the panel's address. */

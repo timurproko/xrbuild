@@ -133,12 +133,12 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
 
 ### Add a component
 
-1. Put the component in `ui/react/design-system/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it.
+1. Put the component in `ui/react/design-system/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it. A dialog, menu or field that several views repeat is a composite in `ui/react/composites/` (it may import only its own files, the primitives, React and the three shared scripts; `test/composites-boundary.test.ts` enforces it), with its states in the Composites gallery case (`ui/design-system/react-composites.tsx`).
 2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
-3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`) with a case for each variant, size and state.
+3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`, or `react-composites.tsx` for a composite) with a case for each variant, size and state.
 
 ### The workflow card
 

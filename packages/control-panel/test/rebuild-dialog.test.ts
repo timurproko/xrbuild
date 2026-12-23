@@ -239,7 +239,7 @@ test('a Rebuild that loaded plugin services in place says so and does not restar
 
 // OpenSpec (control-panel): both progress dialogs share one Autoclose setting; the older Rebuild value is carried over once.
 test('Autoclose on finish is one setting; a value only the old Rebuild key holds moves to the surviving key once',async()=>{
-  const {readAutoclose,writeAutoclose,PROGRESS_AUTOCLOSE_KEY,LEGACY_REBUILD_AUTOCLOSE_KEY}=await import('../ui/progress-autoclose.js');
+  const {readAutoclose,writeAutoclose,subscribeAutoclose,PROGRESS_AUTOCLOSE_KEY,LEGACY_REBUILD_AUTOCLOSE_KEY}=await import('../ui/progress-autoclose.js');
   const make=(seed:Record<string,string>)=>{const map=new Map(Object.entries(seed));return{map,getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>void map.set(k,v),removeItem:(k:string)=>void map.delete(k)};};
   assert.equal(PROGRESS_AUTOCLOSE_KEY,'panel.progressAutoclose');assert.equal(LEGACY_REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   const old=make({'panel.rebuildAutoclose':'1'});
@@ -251,4 +251,8 @@ test('Autoclose on finish is one setting; a value only the old Rebuild key holds
   const fresh=make({});assert.equal(readAutoclose(fresh),false);
   writeAutoclose(fresh,true);assert.equal(readAutoclose(fresh),true);
   assert.equal(readAutoclose(null),false);
+  // Both progress dialogs live for the whole page: a choice made in one must reach the other.
+  let heard=0;const stop=subscribeAutoclose(()=>heard++);
+  writeAutoclose(fresh,false);assert.equal(heard,1);assert.equal(readAutoclose(fresh),false);
+  stop();writeAutoclose(fresh,true);assert.equal(heard,1,'a dialog that unmounted no longer listens');
 });

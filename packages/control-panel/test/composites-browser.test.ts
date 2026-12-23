@@ -67,3 +67,14 @@ test('each dialog shell draws one corner close button', { skip, timeout: 90000 }
       [['Dialog', 1, 1], ['Form dialog', 1, 1], ['Setup header', 2, 0], ['Session closed', 0, 0]]);
   });
 });
+
+test('ticking Autoclose in one progress dialog ticks it in the others', { skip, timeout: 90000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async browser => {
+    await open(browser, base, 'progress');
+    const boxes = `[...document.querySelectorAll('.ask-buttons input[type=checkbox]')].map(box => box.checked)`;
+    assert.deepEqual(await browser.evaluate(boxes), [false, false, false, false]);
+    await browser.evaluate(`document.querySelectorAll('.ask-buttons input[type=checkbox]')[0].click()`);
+    assert.deepEqual(await browser.evaluate(boxes), [true, true, true, true]);
+  });
+});

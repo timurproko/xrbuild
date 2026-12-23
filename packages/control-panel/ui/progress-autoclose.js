@@ -5,7 +5,10 @@ export const PROGRESS_AUTOCLOSE_KEY = 'panel.progressAutoclose';
 export const LEGACY_REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 
 /** Whether Autoclose is on. A person who only ever set the old Rebuild choice keeps it: it moves to the surviving key and the old one is removed. */
+// Without storage the choice lasts for the page, shared by every dialog.
+let unstored = false;
 export function readAutoclose(storage) {
+  if (!storage) return unstored;
   try {
     let value = storage?.getItem(PROGRESS_AUTOCLOSE_KEY) ?? null;
     const legacy = storage?.getItem(LEGACY_REBUILD_AUTOCLOSE_KEY) ?? null;
@@ -18,6 +21,12 @@ export function readAutoclose(storage) {
   } catch { return false; }
 }
 
+// Every progress dialog lives for the whole page, so a choice made in one reaches the others through these listeners.
+const listeners = new Set();
+export function subscribeAutoclose(listener) { listeners.add(listener); return () => listeners.delete(listener); }
+
 export function writeAutoclose(storage, checked) {
+  if (!storage) unstored = checked;
   try { storage?.setItem(PROGRESS_AUTOCLOSE_KEY, checked ? '1' : '0'); } catch { /* Storage can be unavailable in a restricted tool page. */ }
+  for (const listener of listeners) listener();
 }

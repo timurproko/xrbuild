@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ColorField, NumberInput, NumberSlider, Select, Switch, tip, type Attrs, type SelectModel } from '../design-system/index.ts';
+import { ColorField, NumberInput, NumberSlider, Select, SelectField, Switch, tip, type Attrs, type SelectModel } from '../design-system/index.ts';
 import { FormField } from './form-field.tsx';
 
 interface Common {
@@ -33,8 +33,6 @@ export type Property =
  */
 export type Surface = 'react' | 'drawn';
 
-const labelIdOf = (name: string) => `field-label-${name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-
 export function PropertyField({ property, surface = 'react' }: { property: Property; surface?: Surface }) {
   if (property.kind === 'select') {
     const { label, hint, after, ...select } = property.select;
@@ -45,7 +43,7 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
         </select>
       </FormField>;
     }
-    return <FormField label={label} hint={hint} error={select.error} status={after} labelId={labelIdOf(select.name)}>{id => <Select {...select} labelledBy={id} />}</FormField>;
+    return <SelectField label={label} hint={hint} after={after} {...select} />;
   }
   if (property.kind === 'color') return <ColorField label={property.label} name={property.name} value={property.value} error={property.error} disabled={property.disabled} />;
   const { label, name, hint, title, error, disabled, attributes } = property;
