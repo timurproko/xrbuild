@@ -28,6 +28,9 @@ export const MORE_ITEMS = Object.freeze([
 /** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading... for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding...';
 export const UPDATING_LABEL = 'Updating...';
+/** A source export shows the same way, so the bar still says it runs after its dialog is closed; it takes no item's place. */
+export const EXPORTING_LABEL = 'Exporting...';
+const WORKING_JOBS = Object.freeze({ [REBUILDING_LABEL]: 'Rebuild', [UPDATING_LABEL]: 'Update', [EXPORTING_LABEL]: 'Source export' });
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
 export const SESSION_CONFIRM_MS = 1500;
@@ -155,8 +158,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
   /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
   let rebuilding = false;
-  /** The kinds of the queued and running jobs, as syncBlocked last read them. */
-  let activeKinds = [];
+  /** The kinds of the queued and running jobs, and whether a source export is the one running, as syncBlocked last read them. */
+  let activeKinds = [], exportRunning = false;
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
   let settling = false;
   /** Shows only the highest needed action. */
@@ -174,11 +177,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
-    const label = closed || away ? '' : activeKinds.includes('update') ? UPDATING_LABEL
+    const maintenance = closed || away ? '' : activeKinds.includes('update') ? UPDATING_LABEL
       : activeKinds.includes('host-rebuild') || (rebuilding && needed.rebuild) ? REBUILDING_LABEL : '';
-    for (const [id, entry] of items) entry.view.hidden = away || (!!label && !entry.inMenu) || !visible.includes(id);
+    // A source export overlaps no job, so while it runs a Rebuild beside it is only queued: the bar says Exporting... then.
+    const exporting = !closed && !away && activeKinds.includes('source-export') && (exportRunning || !maintenance);
+    const label = exporting ? EXPORTING_LABEL : maintenance;
+    for (const [id, entry] of items) entry.view.hidden = away || (!!maintenance && !entry.inMenu) || !visible.includes(id);
     working.hidden = !label;
-    if (label) Object.assign(working, { label, tooltip: `${label === UPDATING_LABEL ? 'Update' : 'Rebuild'} is running: Jobs shows its progress` });
+    if (label) Object.assign(working, { label, tooltip: `${WORKING_JOBS[label]} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
     if (away) reloading.tooltip = doc.xrbPanelAwayDetail || 'The page stays as it is and the panel returns in a moment';
   };
@@ -221,11 +227,12 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const syncBlocked = () => {
     if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
-    const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
+    const active = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)) : [];
+    const kinds = active.map(j => j.kind);
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
     const ended = rebuilding && !now;
-    rebuilding = now; activeKinds = kinds;
+    rebuilding = now; activeKinds = kinds; exportRunning = active.some(j => j.kind === 'source-export' && j.state === 'running');
     // The read that settles it starts here, after the end is seen (a job-end refresh may have begun just before).
     if (ended) { settling = true; queueMicrotask(() => void refresh()); }
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';

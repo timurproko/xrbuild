@@ -1,7 +1,8 @@
 // The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding..." or "Updating..."
-// label that takes a chip's place while its job runs, the "Reloading" label and, once the console exists, its Jobs, Logs
-// and Debug tabs. status-bar.js and console.js decide what each part shows and publish it
-// here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
+// label that takes a chip's place while its job runs (or "Exporting..." beside them during a source export), the
+// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
+// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
+// tests and styles read.
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
@@ -15,7 +16,7 @@ export interface StatusBarModel {
   items: StatusItemView[];
   moreItems: MoreItemView[];
   reloading: { hidden: boolean; tooltip?: string; label: string };
-  /** Rebuilding... or Updating..., shown with a spinner in the maintenance item's place while that job runs. */
+  /** Rebuilding... or Updating..., shown with a spinner in the maintenance item's place while that job runs, or Exporting... during a source export. */
   working: { hidden: boolean; tooltip?: string; label: string };
 }
 export interface ConsoleTabView { id: string; label: string; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean }
