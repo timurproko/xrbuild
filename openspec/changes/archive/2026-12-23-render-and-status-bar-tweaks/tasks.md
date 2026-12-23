@@ -13,5 +13,5 @@
 ## 3. Rebuilding and Updating labels in the status bar
 
 - [x] 3.1 Show `Rebuilding...` or `Updating...` with the Reloading spinner in the maintenance item's place while that job is queued or running.
-- [x] 3.2 Check the label, its spinner and its place for a Rebuild and an Update, and that Rebuild returns only while still needed, in the status bar Rebuild browser test.
+- [x] 3.2 Check the label, its spinner and its place for a Rebuild and an Update, with Rebuild needed and with Update offered, and that the item returns only while still needed, in the status bar Rebuild browser test.
 - [x] 3.3 Name the labels in the README's maintenance paragraph.
