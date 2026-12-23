@@ -31,6 +31,9 @@ The script changes no saved settings. It closes any app XR Build is running, sta
 settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** and **Eye width** for that
 run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. The
 camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
+`record` and `turn` record with the hand tracker's `input-tracker-bench.exe`, which **Rebuild** puts in the
+workspace's `plugins\input-tracker\bin` (or the file `XRB_TRACKER_BENCH_EXE` names). Without it they stop before
+recording and say to use **Update**, then **Rebuild**.
 `turn` replays through `bench:hands`, which starts XR Build's host itself: it needs the host and hand tracker built
 and current (**Rebuild** in the panel), Ascendis built once (run it in XR Build) and a workspace whose `bench:hands` has
 the `turn` command (**Update**). The script checks these before it records and stops with the step to take. Each

@@ -2,6 +2,7 @@
 // A stand-in for the workspace's `pnpm bench:hands`, for pc-checks tests on a computer without cameras, a host build or
 // a graphics card. It prints and writes what the real commands do, in the same shapes: the usage text, a recording
 // folder with its manifest, and for `turn` one result file per run, the comparison file, the table and `saved <file>`.
+// `record` refuses, as the real one does, when the tracker's bench exe is in neither place the real one looks.
 // `--without-turn` before the command prints the usage of a workspace from before the turn command.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +23,15 @@ const READINGS = {
   'tensorrt-off': { tracking: 41, page: 45.2 }, 'tensorrt-on': { tracking: 47.5, page: 45.0, turnWait: { passesWaited: 2802, timedOut: 31, meanMs: 4.2 }, followingShare: 0.92 },
   'cuda-off': { tracking: 38, page: 45.1 }, 'cuda-on': { tracking: 38.6, page: 44.9, turnWait: { passesWaited: 2290, timedOut: 64, meanMs: 5.8 }, followingShare: 0.88 },
 };
+
+// The places and order of findBenchExe in the workspace's tools/bench-hands/lib/record.mjs, which pnpm runs from the
+// workspace root; the stand-in takes no --bench-exe, as pc-checks passes none.
+function findBenchExe() {
+  const candidates = [process.env.XRB_TRACKER_BENCH_EXE, path.join(process.cwd(), 'plugins', 'input-tracker', 'bin', 'input-tracker-bench.exe')].filter(Boolean);
+  const found = candidates.find(c => fs.existsSync(c));
+  if (!found) throw new Error('no input-tracker-bench.exe; build the tracker plugin in dev mode (plugins/input-tracker/DEVELOPMENT.md) and pass --bench-exe <path>');
+  return found;
+}
 
 function turn() {
   if (!fs.existsSync(path.join(path.resolve(v.recording), 'manifest.json'))) throw new Error(`no recording at ${path.resolve(v.recording)}; run \`pnpm bench:hands record\` first`);
@@ -56,6 +66,7 @@ function turn() {
 
 try {
   if (command === 'record') {
+    findBenchExe();
     const out = path.resolve(v.out);
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ cameras: [{ serial: 'A1', file: 'A1.frames' }], seconds: Number(v.seconds) }));

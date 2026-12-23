@@ -189,14 +189,23 @@ test('the turn verdict is read by column heading, and a table without a Wait hel
 const rootPackageManager = JSON.parse(fs.readFileSync(path.join(folder, '..', '..', 'package.json'), 'utf8')).packageManager;
 const currentTracker = { exists: true, outdated: false, plugins: [{ dir: 'input-tracker', built: true, outdated: false, newestSource: null }, { dir: 'input-tracker/ort-wrapper', built: true, outdated: false, newestSource: null }] };
 
-/** A workspace whose bench:hands is the stand-in in fixtures/, with a built Ascendis. */
-async function standInWorkspace(t, { withoutTurn = false } = {}) {
+const benchExeIn = workspace => path.join(workspace, 'plugins', 'input-tracker', 'bin', 'input-tracker-bench.exe');
+
+/**
+ * A workspace whose bench:hands is the stand-in in fixtures/, with a built Ascendis and, unless `withoutBenchExe`, the
+ * tracker's bench exe in its plugin bin folder.
+ */
+async function standInWorkspace(t, { withoutTurn = false, withoutBenchExe = false } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-checks-workspace' });
   const bench = path.join(folder, 'fixtures', 'bench-hands-stand-in.mjs');
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'stand-in-workspace', private: true, packageManager: rootPackageManager, scripts: { 'bench:hands': `node "${bench}"${withoutTurn ? ' --without-turn' : ''}` } }));
   const app = path.join(root, 'projects', 'apps', 'ascendis', 'dist');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'index.html'), '<!doctype html>');
+  if (!withoutBenchExe) {
+    fs.mkdirSync(path.dirname(benchExeIn(root)), { recursive: true });
+    fs.writeFileSync(benchExeIn(root), '');
+  }
   return root;
 }
 
@@ -212,10 +221,16 @@ async function standInPanel(t, { workspace, host }) {
   return server.address().port;
 }
 
-/** Runs pc-checks.mjs unattended, as an agent tries a check, and resolves to its exit code, output folder and log. */
-async function runUnattended(t, args) {
+/**
+ * Runs pc-checks.mjs unattended, as an agent tries a check, and resolves to its exit code, output folder and log.
+ * `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's own is left out, so a developer's setting cannot supply the exe.
+ */
+async function runUnattended(t, args, { benchExe } = {}) {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
-  const child = spawn(process.execPath, [script, ...args, '--out', out], { env: { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const env = { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' };
+  delete env.XRB_TRACKER_BENCH_EXE;
+  if (benchExe) env.XRB_TRACKER_BENCH_EXE = benchExe;
+  const child = spawn(process.execPath, [script, ...args, '--out', out], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.resume(); child.stderr.resume();
   const code = await new Promise(resolve => child.on('exit', resolve));
   const names = fs.readdirSync(out).sort();
@@ -239,6 +254,7 @@ test('the turn check records, replays with bench:hands turn and writes the table
   assert.equal(fs.existsSync(path.join(recording, 'manifest.json')), true);
   for (let n = 1; n <= 7; n++) assert.match(log, new RegExp(`Step ${n} of 7: `));
   assert.match(log, new RegExp(`Host: ${escape(exe)}, with a current hand tracker build\\.`));
+  assert.match(log, new RegExp(`Camera recorder: ${escape(benchExeIn(workspace))}`));
   assert.match(log, /The workspace's bench:hands has the turn command\./);
   assert.match(log, new RegExp(escape(`corepack pnpm bench:hands record --seconds 10 --out "${recording}"`)));
   const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
@@ -288,4 +304,36 @@ test('the turn check stops before recording when the workspace has no turn comma
   assert.equal(second.code, 1);
   assert.deepEqual(second.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
   assert.match(second.log, /Stopped: Ascendis has no build in .*, and the replays show Ascendis\. Run Ascendis once in XR Build so it builds, then run this again\./);
+});
+
+// The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
+// the person to record when the exe is missing, and says to rebuild the tracker.
+test('the turn and record checks stop before recording when the hand tracker has no bench exe', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { withoutBenchExe: true });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const stopped = `Stopped: The hand tracker has no input-tracker-bench.exe in ${path.dirname(benchExeIn(workspace))}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`;
+  const turn = await runUnattended(t, ['turn', '--port', String(port)]);
+  assert.equal(turn.code, 1);
+  assert.deepEqual(turn.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.match(turn.log, /Step 2 of 7: checking that this PC has what the comparison needs/);
+  assert.doesNotMatch(turn.log, /Step 3 of 7: closing any app|recording the cameras/);
+  assert.match(turn.log, new RegExp(escape(stopped)));
+
+  const record = await runUnattended(t, ['record', '--port', String(port)]);
+  assert.equal(record.code, 1);
+  assert.deepEqual(record.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.doesNotMatch(record.log, /recording the cameras|pnpm bench:hands record/);
+  assert.match(record.log, new RegExp(escape(stopped)));
+});
+
+test('the turn check records with the bench exe that XRB_TRACKER_BENCH_EXE names', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { withoutBenchExe: true });
+  const benchExe = path.join(await temporaryDirectory(t, { prefix: 'pc-checks-bench' }), 'input-tracker-bench.exe');
+  fs.writeFileSync(benchExe, '');
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, names, log } = await runUnattended(t, ['turn', '--port', String(port), '--seconds', '10'], { benchExe });
+  assert.equal(code, 0, log);
+  assert.match(log, new RegExp(`Camera recorder: ${escape(benchExe)}`));
+  assert.equal(names.filter(name => name.endsWith('-recording')).length, 1);
+  assert.match(log, /Finished\. Send this file to the agent:/);
 });
