@@ -3434,8 +3434,8 @@ Desktop and Browser Runtime SHALL label the switch Camera and show one current m
 
 #### Scenario: Switches align with the dropdowns
 - **WHEN** General has room for two columns
-- **THEN** Fullscreen sits under Display in the first column and Camera sits under Input in the second column on the same row
-- **AND** when the grid narrows to one column Camera follows Fullscreen without clipping the mode text
+- **THEN** Fullscreen and Camera share the first column under Display, a half each on one row, and Input's column has no switch
+- **AND** when General narrows to one column Fullscreen and Camera stay on one row while Camera's mode text fits, then Camera wraps under Fullscreen, never clipping the mode text
 
 #### Scenario: Camera projection help
 - **WHEN** the person hovers over the Camera label or switch before or during a run, including on a 3D display
@@ -4718,7 +4718,7 @@ The Apps page shell SHALL use React components for its sidebar, header docks, me
 
 ### Requirement: Render has an Adaptive FPS section
 
-For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers in one row for Render, fps (20 to 60, default 30), Tracking, fps (20 to 60, default 45) and Rate step, fps (5 to 15, default 15), in that order, each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
+For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers sharing the column beside it as compact fields, a third each, for Render, fps (20 to 60, default 30), Tracking, fps (20 to 60, default 45) and Rate step, fps (5 to 15, default 15), in that order, each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
 
 #### Scenario: Saved for the next run
 - **WHEN** a person sets Render, fps to 45 for an idle desktop app and runs it
@@ -5023,3 +5023,35 @@ The Design gallery's React blocks case SHALL include a state for the tab strips,
 #### Scenario: Open the layout states
 - **WHEN** the person opens the Layout group of the React blocks case in `/design`
 - **THEN** each of those components shows its variants and works
+
+### Requirement: Switches and number steppers share a settings column
+
+The panel SHALL lay out switches and number steppers (compact fields) two or three to one column of a settings grid, in equal cells, on every card that has them. Each run of consecutive compact fields SHALL fill as few columns as hold three each, filled evenly. A lone compact field and every dropdown, slider or text field SHALL keep a column of their own, and fields SHALL keep their order.
+
+#### Scenario: Debug
+- **WHEN** the person opens Runtime > Debug
+- **THEN** Overlay and Close button share the column beside Presets, a half each on one row
+
+#### Scenario: An app's Sound section
+- **WHEN** an app's Sound section has Master volume, Sound effects and Ambient sound
+- **THEN** Sound effects and Ambient sound share the column beside Master volume, a half each on one row
+
+#### Scenario: Adaptive FPS
+- **WHEN** Render shows the Adaptive FPS section
+- **THEN** Render, Tracking and Rate step share the column beside Sync render with tracking, a third each on one row
+
+#### Scenario: Four switches in a row
+- **WHEN** a section has four consecutive switches
+- **THEN** they fill two columns as two pairs, never three and one alone
+
+#### Scenario: A lone switch
+- **WHEN** a switch has a dropdown or another wide field on each side
+- **THEN** it keeps a column of its own
+
+### Requirement: A narrow column wraps its compact fields
+
+A column too narrow for its compact fields SHALL wrap the last onto the next line, as wide as the others, instead of clipping it.
+
+#### Scenario: Three steppers in a narrow column
+- **WHEN** the column holding the three Adaptive FPS steppers is too narrow for three
+- **THEN** Render and Tracking stay on one row and Rate step wraps under Render, as wide, with no stepper past the column's edge
