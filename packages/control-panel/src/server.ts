@@ -708,10 +708,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       || api[1] !== undefined && /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) && is('GET', 'projects', '*', '*', 'icon')
       || is('GET', 'plugins', 'manage', '*', 'icon')
     );
-    // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
+    // Git recovery, job cancellation, Stop and opening a file/folder in the shell are independent of discovery too. Stop
+    // must not wait for a scan or be refused by one: the page that pressed it shows Stopping while the others show the run.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
+    const stopsRun = is('POST', 'run', 'stop');
     let discoveryPending = false;
-    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell) {
+    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan.
         const allowStale = is('GET', 'projects') || is('GET', 'plugins', 'manage');

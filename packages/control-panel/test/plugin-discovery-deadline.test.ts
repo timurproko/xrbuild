@@ -108,6 +108,33 @@ test('closing the panel disconnects a read waiting on plugin discovery', { timeo
   } finally { finish.resolve(); }
 });
 
+// Intent: with Apps and Plugins open side by side, Stop showed Stopping on Apps while Plugins showed Running. Stop waited
+// for a plugin scan first and was refused with a retry when the scan passed its deadline, so Apps went back to Running.
+test('Stop answers while plugin discovery is still running', { timeout: 10_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'discovery-stop' });
+  const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  app.panel.discoveryTimeoutMs = 60_000;
+  app.panel.discoverPluginServices = async () => {
+    entered.resolve();
+    await finish.promise;
+    return { revision: 'fixture', code: new Map(), roots: [], problem: null };
+  };
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close());
+  await listening;
+  try {
+    const waiting = fetch(new URL('/api/panel-extensions', app.url), { signal: AbortSignal.timeout(8000) });
+    void waiting.catch(() => {});
+    await Promise.race([entered.promise, waiting.then(() => assert.fail('discovery never entered'))]);
+    const response = await fetch(new URL('/api/run/stop', app.url), { method: 'POST', headers: { origin: new URL(app.url).origin }, signal: AbortSignal.timeout(1500) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), app.panel.runner.state());
+    assert.equal(app.panel.runner.state().phase, 'idle');
+  } finally { finish.resolve(); }
+});
+
 for (const stage of ['tool metadata', 'service change']) test(
   stage === 'tool metadata' ? 'shutdown abandons changed-plugin metadata without failing service release'
     : 'shutdown cannot confirm release while a plugin service is still changing', { timeout: 10_000 }, async t => {

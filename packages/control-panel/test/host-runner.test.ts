@@ -80,6 +80,32 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
   assert.equal(runner.state().phase, 'running'); assert.equal(runner.state().pid, pid); assert.equal(runner.state().projectId, 'new-run');
 });
 
+// Intent: with Apps and Plugins open side by side, pressing Stop showed Stopping on Apps while Plugins still showed
+// Running for the seconds the hand input lane took to retire. Every page shows the run state the panel publishes.
+test('Stop publishes stopping before the hand input cleanup finishes', { timeout: 15000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'stop-announce' }), script = path.join(root, 'host.mjs');
+  await fs.writeFile(path.join(root, 'index.html'), 'fixture');
+  await fs.writeFile(script, 'setInterval(() => {}, 1000);');
+  const runner = new HostRunner(async () => [], async pid => {
+    const child = (runner as any).host, childClosed = new Promise<void>(resolve => child.once('close', resolve));
+    process.kill(pid); await childClosed;
+  });
+  let finish!: () => void; const cleanup = new Promise<void>(resolve => { finish = resolve; });
+  onTeardown(t, async () => { finish(); await runner.stop(10); });
+  await runner.start({ projectId: 'app', mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [script] });
+  assert.equal(runner.state().phase, 'running');
+  let cleanupStarted = false;
+  (runner as any).nativeInput = { stop: () => { cleanupStarted = true; return cleanup; }, close() {}, setPaused() {} };
+  const published: string[] = [];
+  runner.on('state', s => published.push(s.phase));
+  const stopped = runner.stop(1000);
+  assert.equal(cleanupStarted, true);
+  assert.equal(runner.state().phase, 'stopping');
+  assert.deepEqual(published, ['stopping'], 'pages that poll or listen read Stopping while the input lane retires');
+  finish(); await stopped;
+  assert.equal(runner.state().phase, 'idle');
+});
+
 test('parses host stdout: channel, status, log', () => {
   assert.deepEqual(parseHostLine('@channel ws://127.0.0.1:5000/?token=ab'), { kind: 'channel', url: 'ws://127.0.0.1:5000/?token=ab' });
   const s = parseHostLine('@status {"uptimeS":3.2,"pageFps":60.0,"frameMs":16.6,"latencyMs":null,"eyeW":1920,"eyeH":1080,"pageAgeMs":120,"handsHz":55.4,"handState":"running","hands":2,"clients":1}');
