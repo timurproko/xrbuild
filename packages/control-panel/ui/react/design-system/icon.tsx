@@ -21,7 +21,8 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
 
 /** A square icon button; the icon is the button's only child, as the stylesheet expects. */
 export function IconButton({ icon, label, tooltip, size = 'md', pressed, loading, className, disabled, ...rest }: IconButtonProps) {
-  return <button type="button" {...rest} className={join('xrb-icon-button', className)} aria-label={label} aria-pressed={pressed} aria-busy={loading || undefined}
-    data-tooltip={tooltip} data-size={size === 'sm' ? 'sm' : undefined} data-spin={loading ? '' : undefined} disabled={disabled || loading}
+  // The derived attributes come before the caller's, so an aria-busy or aria-pressed passed straight through is kept.
+  return <button type="button" aria-pressed={pressed} aria-busy={loading || undefined} data-tooltip={tooltip} data-size={size === 'sm' ? 'sm' : undefined} data-spin={loading ? '' : undefined}
+    {...rest} className={join('xrb-icon-button', className)} aria-label={label} disabled={disabled || loading}
     dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />;
 }

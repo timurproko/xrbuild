@@ -9,5 +9,5 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 /** A text field. Controlled with `value` and `onChange`, or uncontrolled with `defaultValue`. */
 export function Input({ size = 'md', invalid, className, type = 'text', ...rest }: InputProps) {
-  return <input {...rest} type={type} className={join(size === 'sm' && 'xrb-input-small', className) || undefined} aria-invalid={invalid || undefined} />;
+  return <input aria-invalid={invalid || undefined} {...rest} type={type} className={join(size === 'sm' && 'xrb-input-small', className) || undefined} />;
 }

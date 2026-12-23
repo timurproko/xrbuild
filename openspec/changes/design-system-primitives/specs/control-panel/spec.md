@@ -2,12 +2,17 @@
 
 ### Requirement: React building blocks draw the design system's markup
 
-The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` (Button, IconButton, Icon, Input, Select, Checkbox, Radio, Switch, NumberInput, Slider, NumberSlider, ColorField, Badge, Separator, Tooltip and Text), each taking its variant, size and tone from a typed union. The Hands page, the plugin settings toggle and the status bar, header rates, ask dialog and icon studio icons still draw their own markup until their parts land.
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` and take their variant, size and tone from typed unions.
 
 #### Scenario: A block replaces enhanced markup
 
 - **WHEN** a React block draws a select, number field, switch, range or tab strip
 - **THEN** its markup matches what the enhancer would have produced for the same control
+
+#### Scenario: Some areas still draw their own markup
+
+- **WHEN** a later part has not yet moved an area
+- **THEN** the Hands page, the plugin settings toggle and the status bar, header rates, ask dialog and icon studio icons keep their own markup
 
 #### Scenario: A primitive keeps the panel's DOM contract
 
