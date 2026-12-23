@@ -51,7 +51,7 @@ Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error
 - `xrb-app-bar` + `xrb-brand` + `xrb-product-menu`: application shell and product navigation. `xrb-app-bar--wrap` is the shared responsive toolbar variant. `installWorkspaceLayout(document)` measures the actual header (including wrapping) once for shared sticky offsets.
 - Workspace templates: `xrb-workspace-layout` owns outer top/inline/bottom spacing; `xrb-workspace-grid` owns max width and centering; `xrb-workspace-grid--sidebar` owns sidebar sizing and responsive collapse; the content column takes the remaining width. `xrb-workspace-flow` groups a page's content column. Jobs, Logs and Debug live in the console drawer above the status bar (`console.js`), not in a page column. Products choose topology, not copied width/padding/breakpoint rules.
 - `xrb-workspace-sidebar` + `xrb-workspace-sidebar-heading` + `xrb-workspace-sidebar-content` own sticky sidebar height, heading rhythm and inner scrolling. `xrb-card-stack` owns the same `--xrb-card-gap` rhythm in Apps and Main, with no extra child-card margin.
-- **Sidebar list** (`sidebar-list.js`): use `sidebarList(body)` in an `xrb-workspace-sidebar` and place any tabs, search or heading before the list. Compose `sidebarSection(items, {heading})`, `sidebarItem(text, attrs)`, `sidebarEmpty(text)` and `sidebarAdd(text, attrs)`; sections and headings are optional, so flat and grouped rows share the same layout. Set `aria-current` for navigation or `aria-pressed` for scenario selection. The detailed item variant (`details: true`) accepts trusted slot markup for a leading stripe, icon, `.text` with `.name`/`.meta`, and an optional trailing status. Callers own content, attributes and events; escape data in markup slots.
+- **Sidebar list** (`SidebarList`, `SidebarSection`, `SidebarItem`, `SidebarEmpty`, `SidebarAdd` in `react/sidebar-list.tsx`): put any tabs, search or heading before `SidebarList` in an `xrb-workspace-sidebar`. Sections and headings are optional, so flat and grouped rows share the same layout. Set `aria-current` for navigation or `aria-pressed` for scenario selection. A `details` item holds a leading stripe, icon, `.text` with `.name`/`.meta`, and an optional trailing status (`SidebarRowContent`). Callers own content, attributes and events. The gallery draws its lists with these components through `design-system/sidebar-render.tsx`.
 - Sidebar list spacing uses `--card-inline` for all four insets (18px), `--xrb-sidebar-list-item-inset` for the padding inside each item card (12px), `--xrb-sidebar-list-gap` for label-to-card and item gaps (8px), and `--xrb-space-section` for the break between groups (24px). Section labels add no inset of their own: their text starts at the cards' left edge, like the Hands sidebar's group headings. A trailing add action uses `--xrb-card-gap` above it and no extra bottom margin. To keep it visible while the list scrolls, render the action in an adjacent `.xrb-sidebar-list-footer` after the list; it reuses the same spacing and the list's bottom fade. The list owns these gaps; don't recreate them in feature CSS. See the interactive **Sidebar list** example in Design Main → Navigation. Tool sidebar forms and console lists remain separate.
 - `xrb-section-label`: column/section heading geometry. Typography specimens begin with Dialog heading, then Page heading, with secondary/help text below.
 - `xrb-choice-list`: compact borderless choice/navigation rows with muted idle text and a subtle accent-soft selected state; standard keyboard focus/hover behavior remains.
@@ -106,12 +106,29 @@ Legacy control-panel class names remain aliases while markup migrates. New works
 
 Do not copy tokens or component rules into a tool. Product styles may position a shared component in feature layout, but may not redraw its surface, typography, states, icons, animation, or interaction. Small differences belong in an `xrb-*` modifier variant. If a shared visual changes, change the design system and verify both the control panel and tools.
 
-## React blocks
+## React primitives
 
-Pages may draw parts of the panel with React (see `docs/ui-components.md`, "React components"). The blocks in `ui/react/blocks.tsx`
-(Field, Select, Switch, NumberInput, RangeInput, ColorField, Icon, IconButton, Tabs, CollapseButton) draw the same markup,
-classes and data attributes as the plain components above, so the stylesheet and the delegated scripts need no second
-version. A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`,
-`installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip
-asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **React blocks** and
-**Runtime and Application cards (React)** and **Workflow card (React)** show each block and each Runtime, Application and workflow state. Runtime and Application share `FoldingTabControls` and `useFoldingTabs`; they keep their own saved order, selection and fold state. On collapse the first label stays in place while the rest reveal left to right, unless reduced motion is enabled.
+Pages may draw parts of the panel with React (see `docs/ui-components.md`, "React components"). The primitives live in `ui/react/design-system/` and are imported from its `index.ts`. They draw the same markup, classes and data attributes as the plain components above, so the stylesheet and the delegated scripts need no second version.
+
+| Primitive | Variants and sizes | States |
+| --- | --- | --- |
+| `Button` | `variant` default, primary, danger, ghost; `size` md, sm | hover, active, focus, disabled, `loading` (spinner, `aria-busy`) |
+| `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon); `label` is the accessible name |
+| `Input` | `size` md, sm | `invalid`, disabled; controlled (`value`, `onChange`) or uncontrolled (`defaultValue`) |
+| `Select`, `SelectField` | `compact`, `fitOptions`, `alignEnd`, `multiple` | `disabled`, `busy`, `busyLabel`, `error` |
+| `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |
+| `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
+| `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |
+| `Slider` | | disabled; arrow, Home, End and Page keys natively |
+| `NumberSlider` | optional `unit`; controlled with `value` and `onChange(number)` or uncontrolled | disabled, `invalid`; one grid class, `xrb-number-slider` |
+| `ColorField` | | disabled, `error` |
+| `Badge` | `tone` neutral, none, ok, warn (also `busy`), err, rebuild, live, run | |
+| `Separator` | `orientation` horizontal, vertical | decorative or announced |
+| `Tooltip`, `tip` | | |
+| `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
+
+`Field`, `Glyph`, `Tabs`, `CollapseButton` and `FoldingTabControls` sit beside them. The Design gallery case **React blocks** has a state for each group (Buttons, icons and tooltips; Text, badges and separators; Fields and selects; Inputs, checkboxes and radios; Switches, numbers and sliders; Tabs and collapse heading) showing every variant, size and state above.
+
+A primitive reads only semantic tokens (`--xrb-*`) through the stylesheet and never imports a store, feature, controller or page; `test/design-system-boundary.test.ts` fails on such an import. A number with its slider is one grid class, `xrb-number-slider`; the older `cursor-scale-row` and `app-setting-range-row` classes stay on the markup because scripts and tests find a row by them.
+
+A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`, `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **Runtime and Application cards (React)** and **Workflow card (React)** show each Runtime, Application and workflow state. Runtime and Application share `FoldingTabControls` and `useFoldingTabs`; they keep their own saved order, selection and fold state. On collapse the first label stays in place while the rest reveal left to right, unless reduced motion is enabled.

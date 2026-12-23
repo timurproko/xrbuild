@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
-import { CollapseButton, ColorField, Field, Icon, IconButton, NumberInput, RangeInput, Select, SelectField, Switch, Tabs } from '/react/blocks.tsx';
+import { Badge, Button, Checkbox, CollapseButton, ColorField, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, type ButtonVariant, type Tone } from '/react/design-system/index.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'fields';
@@ -29,13 +29,91 @@ function Fields() {
 function Controls() {
   return (
     <div className="xrb-stack">
-      <h2>Switches, numbers and ranges</h2>
+      <h2>Switches, numbers and sliders</h2>
       <div className="settings-grid">
-        <Field as="div" label="Switch"><Switch name="sample-switch" aria-label="Switch" defaultChecked /></Field>
+        <Field as="div" label="Switch (On and Off)"><Switch name="sample-switch" aria-label="Switch" defaultChecked /></Field>
+        <Field as="div" label="Switch off"><Switch name="sample-switch-off" aria-label="Switch off" /></Field>
+        <Field as="div" label="Switch disabled"><Switch name="sample-switch-disabled" aria-label="Switch disabled" defaultChecked disabled /></Field>
         <Field as="div" label="Switch with sides"><Switch sides={{ off: '3D', on: '2D' }} name="sample-sides" aria-label="Switch with sides" /></Field>
+        <Field as="div" label="Switch with reversed sides"><Switch sides={{ off: 'Off', on: 'On', reversed: true }} name="sample-sides-reversed" aria-label="Switch with reversed sides" /></Field>
+        <Field as="div" label="Bare switch"><Switch bare name="sample-bare" aria-label="Bare switch" defaultChecked /></Field>
         <Field label="Number"><NumberInput label="number" name="sample-number" min={0} max={10} step={1} defaultValue={4} /></Field>
-        <Field label="Range"><RangeInput name="sample-range" min={0} max={100} step={1} defaultValue={40} /></Field>
-        <Field as="div" label="Icons"><span className="row xrb-inline-icons" style={{ lineHeight: 0 }}><Icon name="settings" /><IconButton icon="settings" label="Settings" tooltip="An icon button" /></span></Field>
+        <Field label="Number, small"><NumberInput label="small number" size="sm" name="sample-number-small" min={0} max={10} step={1} defaultValue={4} /></Field>
+        <Field label="Number, invalid"><NumberInput label="invalid number" invalid name="sample-number-invalid" min={0} max={10} step={1} defaultValue={40} /></Field>
+        <Field label="Number, disabled"><NumberInput label="disabled number" disabled name="sample-number-disabled" min={0} max={10} step={1} defaultValue={4} /></Field>
+        <Field label="Slider"><Slider name="sample-range" min={0} max={100} step={1} defaultValue={40} /></Field>
+        <Field label="Slider, disabled"><Slider name="sample-range-disabled" min={0} max={100} step={1} defaultValue={40} disabled /></Field>
+        <Field as="div" label="Number slider"><NumberSlider label="Number slider" name="sample-number-slider" min={0} max={100} step={1} defaultValue={40} /></Field>
+        <Field as="div" label="Number slider with a unit"><NumberSlider label="Volume" name="sample-number-slider-unit" min={0} max={100} step={1} defaultValue={40} unit="%" /></Field>
+        <Field as="div" label="Number slider, disabled"><NumberSlider label="Locked" name="sample-number-slider-disabled" min={0} max={100} step={1} defaultValue={40} disabled /></Field>
+      </div>
+    </div>
+  );
+}
+
+const VARIANTS: ButtonVariant[] = ['default', 'primary', 'danger', 'ghost'];
+const TONES: Tone[] = ['neutral', 'none', 'ok', 'warn', 'err', 'rebuild', 'live', 'run'];
+
+function Buttons() {
+  return (
+    <div className="xrb-stack">
+      <h2>Buttons, icons and tooltips</h2>
+      {(['md', 'sm'] as const).map(size => (
+        <div key={size} className="row" data-case-row={`button-${size}`}>
+          {VARIANTS.map(variant => <Button key={variant} variant={variant} size={size}>{variant} {size}</Button>)}
+          {VARIANTS.map(variant => <Button key={`${variant}-off`} variant={variant} size={size} disabled>{variant} disabled</Button>)}
+          {VARIANTS.map(variant => <Button key={`${variant}-busy`} variant={variant} size={size} loading>{variant} loading</Button>)}
+        </div>
+      ))}
+      {(['md', 'sm'] as const).map(size => (
+        <div key={size} className="row xrb-inline-icons" data-case-row={`icon-${size}`}>
+          <Icon name="settings" size={size} />
+          <IconButton icon="settings" label={`Settings (${size})`} size={size} tooltip="An icon button" />
+          <IconButton icon="settings" label={`Pressed (${size})`} size={size} pressed />
+          <IconButton icon="settings" label={`Disabled (${size})`} size={size} disabled />
+          <IconButton icon="refresh" label={`Loading (${size})`} size={size} loading />
+        </div>
+      ))}
+      <div className="row"><Tooltip text="Shown on hover and focus"><Button>Button with a tooltip</Button></Tooltip></div>
+    </div>
+  );
+}
+
+function TextAndBadges() {
+  return (
+    <div className="xrb-stack">
+      <h2>Text, badges and separators</h2>
+      <div className="xrb-stack">
+        <Text>Body text</Text>
+        <Text tone="muted">Muted body text</Text>
+        <Text variant="label">Label text</Text>
+        <Text variant="help">Help text</Text>
+        <Text variant="help" tone="error">Error text</Text>
+        <Text variant="mono">Mono text</Text>
+      </div>
+      <Separator />
+      <div className="row" data-case-row="badges">{TONES.map(tone => <Badge key={tone} tone={tone}>{tone}</Badge>)}</div>
+      <div className="row"><Text>Left</Text><Separator orientation="vertical" /><Text>Right</Text></div>
+      <div className="row"><Glyph symbol="🧩" /><Glyph symbol="🧩" detailed /></div>
+    </div>
+  );
+}
+
+function Choices() {
+  return (
+    <div className="xrb-stack">
+      <h2>Inputs, checkboxes and radios</h2>
+      <div className="settings-grid">
+        <Field label="Input"><Input name="sample-input" defaultValue="Text" /></Field>
+        <Field label="Input, small"><Input name="sample-input-small" size="sm" defaultValue="Text" /></Field>
+        <Field label="Input, invalid" error="Enter a name."><Input name="sample-input-invalid" invalid defaultValue="" /></Field>
+        <Field label="Input, disabled"><Input name="sample-input-disabled" disabled defaultValue="Text" /></Field>
+        <Checkbox name="sample-check" label="Checked" defaultChecked />
+        <Checkbox name="sample-check-off" label="Unchecked" />
+        <Checkbox name="sample-check-disabled" label="Disabled" disabled defaultChecked />
+        <Radio name="sample-radio" value="a" label="First" defaultChecked />
+        <Radio name="sample-radio" value="b" label="Second" />
+        <Radio name="sample-radio" value="c" label="Disabled" disabled />
       </div>
     </div>
   );
@@ -59,7 +137,7 @@ function Navigation() {
 }
 
 try {
-  const view = { fields: <Fields />, controls: <Controls />, navigation: <Navigation /> }[state] ?? <Fields />;
+  const view = { fields: <Fields />, controls: <Controls />, buttons: <Buttons />, text: <TextAndBadges />, choices: <Choices />, navigation: <Navigation /> }[state] ?? <Fields />;
   const root = document.querySelector('#blocks-case')!;
   installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document); installTabs(document);
   createRoot(root).render(<form data-react-root="">{view}</form>);

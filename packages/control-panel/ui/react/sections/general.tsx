@@ -1,4 +1,4 @@
-import { Field, SelectField, Switch } from '../blocks.tsx';
+import { Field, SelectField, Switch } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../types.ts';
 

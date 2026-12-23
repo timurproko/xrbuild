@@ -83,7 +83,7 @@ Preset rows are draggable, support Alt+Up/Down, and use the first row as the imp
 The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
 are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
 the server's `/vendor/` route through the import map in `ui/index.html`. Import another module with its extension
-(`./blocks.tsx`, `../design-system.js`). The app's lower Runtime and Application cards and the Hands page draw with React (`ui/react/`).
+(`./design-system/index.ts`, `../design-system.js`). The app's lower Runtime and Application cards and the Hands page draw with React (`ui/react/`).
 
 How React and the existing scripts share a page:
 
@@ -121,12 +121,12 @@ How React and the existing scripts share a page:
 
 ### Add a component
 
-1. Put the component in `ui/react/blocks.tsx` if it is a building block, or beside the view that owns it.
+1. Put the component in `ui/react/design-system/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it.
 2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
-3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`) with its states.
+3. Add it to the design gallery (`ui/design-system/react-blocks.tsx`) with a case for each variant, size and state.
 
 ### The workflow card
 
@@ -155,8 +155,7 @@ configuration groups, drafts, which plugins Settings lists) are in `ui/plugin-mo
 - A choice field's options are requested by the controller when it builds the model (`prepareChoices`), never while drawing. The
   component reads what has arrived through `ctx.choice`.
 - Test a component by drawing it to markup: `loadReact` (`test/helpers/react-markup.ts`) bundles a TSX entry and returns its exports, so
-  a test can call `renderToStaticMarkup`. `publisherAccessHtml` (a string) remains only for the design gallery, which has no import
-  map; a test keeps it equal to the React `PublisherAccess` row.
+  a test can call `renderToStaticMarkup`. The design gallery draws the same `PublisherAccess` row; it has no string copy.
 
 ### Add a Settings section
 

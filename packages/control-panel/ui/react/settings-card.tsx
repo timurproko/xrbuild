@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { settingsOrder } from '../run-model.js';
-import { FoldingTabControls, type TabModel } from './blocks.tsx';
+import { FoldingTabControls, type TabModel } from './design-system/index.ts';
 import { useFoldingTabs } from './folding-tabs.ts';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';

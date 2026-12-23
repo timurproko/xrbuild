@@ -2,7 +2,7 @@
 // destinations a setting switches on, configuration forms with their Save buttons, and a publisher's sign-in. The page
 // controller (apps/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
 import { Fragment, type ReactNode } from 'react';
-import { Field, Help, NumberInput, SelectField, tip } from './blocks.tsx';
+import { Badge, Field, Help, NumberInput, SelectField, Switch, tip } from './design-system/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { pluginConfigDrafts, settingsSaving, usePluginUi } from './plugin-ui.ts';
 import { choiceDependencies, configControlValue, configDisabled, configFormId, configGroupFields, configIsDirty, configValue, managerName, shownConfigFields, type Plugin, type PluginSetting } from '../plugin-model.js';
@@ -99,14 +99,14 @@ function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; grou
 function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin; setting: PluginSetting; on: boolean; divided: boolean; ctx: PluginContext }) {
   const status = on ? plugin.destinationStatus?.[setting.key] : null;
   const chip = !status ? null : status.configured
-    ? <span className="state ok">ready</span>
-    : <span className="state busy" {...tip(status.problem)}>not configured</span>;
+    ? <Badge tone="ok">ready</Badge>
+    : <Badge tone="warn" {...tip(status.problem)}>not configured</Badge>;
   return (
     <section className={`settings-destination${divided ? ' xrb-section-divider' : ''}`} data-destination={setting.key}>
       <div className="settings-destination-head">
         <div className="settings-destination-title"><h2 className="settings-section">{setting.label}</h2>{setting.hint ? <Help>{setting.hint}</Help> : null}</div>
         {chip}
-        <label className="xrb-switch"><input type="checkbox" role="switch" name={setting.key} aria-label={setting.label} defaultChecked={on} disabled={!plugin.enabled} /></label>
+        <Switch bare name={setting.key} aria-label={setting.label} defaultChecked={on} disabled={!plugin.enabled} />
       </div>
       {on ? <div className="settings-destination-body">
         <PublisherAccess status={status} disabled={!plugin.enabled} busy={ctx.busy(status?.publisher)} />
@@ -168,7 +168,7 @@ export function OwnerHeading({ id, title, children }: { id: string; title: strin
 
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */
 export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin: Plugin; ctx: PluginContext; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
-  const status = <span id={`plugin-settings-status-${plugin.id}`} className={`state ${plugin.enabled ? 'ok' : 'none'}`} hidden={plugin.enabled}>{plugin.enabled ? '' : 'disabled'}</span>;
+  const status = <Badge id={`plugin-settings-status-${plugin.id}`} tone={plugin.enabled ? 'ok' : 'none'} hidden={plugin.enabled}>{plugin.enabled ? '' : 'disabled'}</Badge>;
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
       <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={onConfigSubmit}

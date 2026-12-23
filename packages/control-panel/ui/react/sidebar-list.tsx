@@ -21,6 +21,11 @@ export function SidebarItem({ details = false, className, children, ...rest }: {
   return <button type="button" {...rest} className={join('xrb-sidebar-list-item xrb-focus-inset', details && 'xrb-sidebar-list-item--details', className)}>{children}</button>;
 }
 
+/** The add action closing a list. */
+export function SidebarAdd({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...rest} className={join('xrb-add-action xrb-focus-inset', className)}>{children}</button>;
+}
+
 export function SidebarEmpty({ children }: { children: ReactNode }) {
   return <div className="empty-note xrb-sidebar-list-empty">{children}</div>;
 }

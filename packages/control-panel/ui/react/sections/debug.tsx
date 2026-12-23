@@ -1,4 +1,4 @@
-import { Field, SelectField, Switch } from '../blocks.tsx';
+import { Field, SelectField, Switch } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
 /** DEBUG: the presets, the Overlay switch and the Close button, saved for the app's next runs. */

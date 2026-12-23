@@ -1,6 +1,6 @@
 // What app.js publishes for the app's workflow card (the Run, Publish and Build tabs): plain data and a few callbacks,
 // never markup. The components in workflow-card.tsx draw it.
-import type { SelectModel } from './blocks.tsx';
+import type { SelectModel } from './design-system/index.ts';
 
 export type Surface = 'display' | 'publish' | 'build';
 

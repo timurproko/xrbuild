@@ -442,15 +442,10 @@ dialog.ask .log { max-height: 200px; }
 .cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--xrb-select-h); height: var(--xrb-select-h); }
 .cursor-preview img { display: block; flex: 0 0 auto; width: auto; }
 .cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: var(--xrb-space-16); min-width: 0; }
-.cursor-scale-row, .app-setting-range-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: var(--xrb-space-stack); min-width: 0; min-height: var(--xrb-select-h); }
-:is(.cursor-scale-row, .app-setting-range-row) > .xrb-number-control { min-width: 0; }
 .app-own-settings { container-type: inline-size; }
 @container (max-width: 500px) {
   .settings-grid > :has(.app-setting-range-row) { grid-column: 1 / -1; }
 }
-.app-setting-range-row:has(> [data-app-setting-value]) { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
-.app-setting-range-row > [data-app-setting-value] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; color: var(--xrb-text-primary); }
-.app-setting-range-row > .field-error { grid-column: 1 / -1; }
 
 /* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */
 .settings-owner-heading > .run-presets-menu, .settings-owner-heading > .run-presets { display: flex; flex: none; align-items: center; margin-left: auto; font-size: var(--xrb-font-size-md); font-weight: var(--xrb-font-weight-regular); letter-spacing: normal; text-transform: none; }

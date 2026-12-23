@@ -1,10 +1,11 @@
 import type { DragEvent, MouseEvent } from 'react';
 import { useStore } from './store.ts';
+import { Badge, type Tone } from './design-system/index.ts';
 import { panelStore } from './panel-store.ts';
 import { SidebarNameEditor, type SidebarNameEdit } from './sidebar-name-editor.tsx';
 import { SidebarEmpty, SidebarItem } from './sidebar-list.tsx';
 
-type Publication = { tone: string; label: string; activity?: string; tooltip?: string };
+type Publication = { tone: Tone; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
 type ProjectRow = { id: string; kind: string; selected: boolean; draggable: boolean; icon: string; name: string; meta: string; pill: Pill | null; publication: Publication | null; nameEdit?: SidebarNameEdit };
 type Section = { name: string; index: number; rows: ProjectRow[]; nameEdit?: SidebarNameEdit };
@@ -21,8 +22,8 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
     <div className="text"><div className="name">{row.nameEdit ? <SidebarNameEditor edit={row.nameEdit} /> : row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
-    {pill ? <div className="pill">{pill.kind === 'error' ? <span className="state err">Error</span> : pill.kind === 'archived' ? <span className="state busy">Archived</span> : <span className={`run-dot ${pill.phase}`} title={pill.phase} aria-label={pill.phase} data-react-island="" />}</div> : null}
-    {publication ? <div className="published"><span className={`state ${publication.tone} pub-mark`} data-activity={publication.activity} data-tooltip={publication.tooltip}>{publication.label}</span></div> : null}
+    {pill ? <div className="pill">{pill.kind === 'error' ? <Badge tone="err">Error</Badge> : pill.kind === 'archived' ? <Badge tone="warn">Archived</Badge> : <span className={`run-dot ${pill.phase}`} title={pill.phase} aria-label={pill.phase} data-react-island="" />}</div> : null}
+    {publication ? <div className="published"><Badge tone={publication.tone} className="pub-mark" data-activity={publication.activity} data-tooltip={publication.tooltip}>{publication.label}</Badge></div> : null}
   </SidebarItem>;
 }
 

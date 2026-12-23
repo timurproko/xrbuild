@@ -1,8 +1,7 @@
-// A publisher's sign-in and prerequisite on its plugin's Settings. The same markup publisherAccessHtml writes for the
-// design gallery (test/publisher-access-parity.test.ts keeps the two equal); the panel binds the actions by their data
+// A publisher's sign-in and prerequisite on its plugin's Settings, and in the design gallery. The panel binds the actions by their data
 // attributes (data-publisher-action, data-publisher).
 import type { ReactNode } from 'react';
-import { Help } from './blocks.tsx';
+import { Badge, Help } from './design-system/index.ts';
 
 type Status = Record<string, any>;
 type Access = { disabled?: boolean; busy?: string | null };
@@ -42,7 +41,7 @@ export function PublisherAccess({ status, disabled = false, busy = null }: { sta
         <div className="settings-publisher-access settings-prerequisite" data-publisher-access={name} data-access-state={installable ? 'setup-required' : 'blocked'}>
           <div className="settings-prerequisite-head">
             {installable ? <button type="button" className="xrb-setup-install" data-publisher-action="setup" data-publisher={name} aria-busy={busy === 'setup' ? true : undefined} disabled={lock}><span>{setup.action ?? 'Install'}</span></button> : null}
-            <span className="state busy">Prerequisite</span>
+            <Badge tone="warn">Prerequisite</Badge>
           </div>
           {setup.reason ? <Help as="p">{setup.reason}</Help> : null}
         </div>
