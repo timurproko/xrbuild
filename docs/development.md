@@ -153,7 +153,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 ## Layout
 
 - `native/host` - `app-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
-  eye poses, hand stream and display info go to the page over a loopback WebSocket ("host channel").
+  eye poses, hand stream, display info and display timing go to the page over a loopback WebSocket ("host channel").
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
   found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
   packaged app starts with.
@@ -681,8 +681,16 @@ answered has returned, so only a missing replacement fails a restart. When the `
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
 keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/panel-swap.js`). Otherwise, and always
 on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
-typed but not saved) to `sessionStorage`, replaces the document at the same address, and restores the view once the
-startup reads settle (`page-loading.js`). When the browser supports a same-origin view transition, it keeps the outgoing
+typed but not saved) to `sessionStorage` and replaces the document at the same address. On Apps, Plugins and Settings
+(`index.html` opts in with `data-background-swap`), Chrome first loads the new page out of sight with a speculation-rules
+prerender (`ui/background-swap.js`) while the old page keeps working: it scrolls, answers the pointer and keeps
+**Reloading...** moving, while sending controls stay paused. The hidden page reports through `localStorage`
+(`ui/theme.js`) once it has drawn and its startup reads have finished (`data-panel-loaded`); the old page switches to it
+as soon as no press, key or write is under way, and the shown page restores the saved view. A write from the old page
+loads the hidden page again. A hidden page that has not drawn after 60 seconds, or not finished its reads 10 seconds after
+drawing, is shown as it is. Where the browser cannot load it out of sight (another browser, the preload setting off, a
+background tab, DevTools attached to the page, or no start within 3 seconds), the replacement restores the view once the
+startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
 frame and **Reloading...** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
 reloads the panel initiates; it does not intercept the browser’s Refresh command.
@@ -814,9 +822,11 @@ fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it 
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
 if the new copy fails to load, the page keeps the old one and marks **Restart** in the existing bottom-left status
 bar. A stylesheet not loaded by the current page also marks Restart. Page, script and data changes instead swap the
-page automatically after dialogs, menus, job starts and pointer drags finish. The status bar shows **Reloading...**
-during the swap. The same document handoff as Restart holds the outgoing frame until the replacement is ready and
-restores the saved view, including typed text and scroll. The server continues running; each open tab swaps independently.
+page automatically after dialogs, menus, job starts and pointer drags finish, through the same document handoff as
+Restart: on Apps, Plugins and Settings the new page loads out of sight and replaces the old one once ready, with no
+label, and a further change while it loads starts that load again. Elsewhere, or where the browser cannot load it out of
+sight, the status bar shows **Reloading...** and the outgoing frame is held until the replacement is ready. Either way
+the saved view is restored, including typed text and scroll. The server continues running; each open tab swaps independently.
 A server-code change still marks Restart and restarts the server.
 There is no module hot replacement. Server code (`src/`) still needs **Restart**, and plugin tools served from
 elsewhere are not watched. An ordinary launch has no watcher. The shared `assets-changed` signal still names changed

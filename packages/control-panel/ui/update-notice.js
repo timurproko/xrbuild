@@ -64,8 +64,15 @@ export function announceUpdateNotice(job, { doc = globalThis.document, origin = 
   return notice;
 }
 
-/** After a restart: shows a notice the page kept before it, once. `onLogged` receives its Logs entry. */
+/**
+ * After a restart: shows a notice the page kept before it, once. `onLogged` receives its Logs entry. A page loading out of
+ * sight for a background swap shows it once in view: until then its storage is a copy and its toast would go unseen.
+ */
 export function showCarriedUpdateNotice(doc = globalThis.document, origin = null, { onLogged } = {}) {
+  if (doc.prerendering) {
+    doc.addEventListener('prerenderingchange', () => { showCarriedUpdateNotice(doc, origin, { onLogged }); }, { once: true });
+    return null;
+  }
   let carried = null;
   try {
     const storage = doc.defaultView.sessionStorage, raw = storage.getItem(CARRY_KEY);

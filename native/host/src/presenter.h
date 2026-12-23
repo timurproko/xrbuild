@@ -12,6 +12,7 @@
 #include <string>
 
 #include "native_input.h"
+#include "display_delay.h"
 #include "hand_timeline.h"
 #include "page_frame_turn.h"
 
@@ -91,6 +92,8 @@ class Presenter {
 
   long long sharedFrames() const { return sharedFrames_; }
   long long softwareFrames() const { return softwareFrames_; }
+  // Copy-to-vblank median and the newest copy times, for channel::kDisplay. Render thread.
+  displaydelay::Payload displayTiming(bool hostFrames) const { return displayDelay_.payload(hostFrames); }
 
  private:
   bool fullscreen_ = false;
@@ -99,7 +102,10 @@ class Presenter {
   static LRESULT CALLBACK wndProc(HWND, UINT, WPARAM, LPARAM);
   void ensurePageTexture(DXGI_FORMAT fmt);
   void resizeBackBuffer();
-  void tracedPresent(bool black);
+  HRESULT tracedPresent(bool black);
+  // After every Present: which copy the page Present showed first, and which Present the newest vblank showed.
+  void measureDisplay(HRESULT result, bool page);
+  displaydelay::Meter displayDelay_;
   void pollTimelineCopies();
   void bracketTimelineCopy(uint32_t copyId);
   void queuePageFrame();

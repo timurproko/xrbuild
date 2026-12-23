@@ -289,13 +289,19 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these inputs and
 // host_tests.cpp reproduces the producer fingerprint dc1cb5a9f26ea5e7cf82082a119ba24e5729bb57566495dde1dcad0e504b5c10 of the
 // review above. No recipe change.
+// Reviewed after measured-display-lead: display_delay.h measures the delay from each page frame's copy to the vblank that
+// first showed it from DXGI frame statistics (no GPU query); presenter.h and presenter.cpp feed it after each copy and
+// Present, host_channel.h adds kDisplay = 26 and main.cpp publishes it after every presented frame and adds its median to
+// the page painted log line; host_tests.cpp checks it. The prerequisite dialog, its capability, consumers, audited setup
+// resources, dependency pins, build recipe and admission checks are unchanged. Restoring these inputs reproduces the
+// producer fingerprint 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af490 of the review above. No recipe change.
 // Reviewed after present-next-refresh: the launch option --present-next-refresh (args.cpp/.h) makes main.cpp create a waitable swap chain with
 // Sync render with tracking off, sleep on the frame-latency handle and CEF's own work request (cef_client.h) and present through the new
 // device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
 // is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
-// 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af490 of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '5d60f149fa65376334df8101a4b8880ff188feb94c160c42eed83d36aa5b2b11';
+// f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '46c96d0f58d826cfc76bf235a597ed151ea5c9725b2b98d062e223eb193928bc';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

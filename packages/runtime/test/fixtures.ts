@@ -1,5 +1,5 @@
 // Builders for host channel messages, byte-compatible with the native host.
-import { CAP_GRAB, CAP_PALM, CAP_PINCH, HAND_BYTES, HEADER_BYTES, MSG_DEBUG_IMAGE, MSG_EYES, MSG_HANDS, MSG_PLATFORM, MSG_PROJECTION, MSG_STATUS, MSG_VIEW, PROTOCOL_VERSION, type Vec3 } from '../src/protocol.ts';
+import { CAP_GRAB, CAP_PALM, CAP_PINCH, DISPLAY_COPIES, HAND_BYTES, HEADER_BYTES, MSG_DEBUG_IMAGE, MSG_DISPLAY, MSG_EYES, MSG_HANDS, MSG_PLATFORM, MSG_PROJECTION, MSG_STATUS, MSG_VIEW, PROTOCOL_VERSION, type Vec3 } from '../src/protocol.ts';
 
 function header(v: DataView, type: number, seq: number, hostTimeMs: number, version = PROTOCOL_VERSION) {
   v.setUint8(0, type);
@@ -116,6 +116,19 @@ export function projectionMessage(orthographic: boolean, seq = 1): ArrayBuffer {
   const v = new DataView(b);
   header(v, MSG_PROJECTION, seq, 1000);
   v.setUint8(HEADER_BYTES, orthographic ? 1 : 0);
+  return b;
+}
+
+/** The host's display timing message: `copyTimesMs` newest first, at most DISPLAY_COPIES of them. */
+export function displayMessage(copyToVblankMs: number, samples: number, copyTimesMs: number[], hostFrames = false, seq = 1, hostTimeMs = 1000): ArrayBuffer {
+  const b = new ArrayBuffer(HEADER_BYTES + 8 + DISPLAY_COPIES * 8);
+  const v = new DataView(b);
+  header(v, MSG_DISPLAY, seq, hostTimeMs);
+  v.setFloat32(HEADER_BYTES, copyToVblankMs, true);
+  v.setUint16(HEADER_BYTES + 4, samples, true);
+  v.setUint8(HEADER_BYTES + 6, hostFrames ? 1 : 0);
+  v.setUint8(HEADER_BYTES + 7, copyTimesMs.length);
+  copyTimesMs.forEach((t, i) => v.setFloat64(HEADER_BYTES + 8 + i * 8, t, true));
   return b;
 }
 

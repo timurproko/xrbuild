@@ -356,6 +356,7 @@ void Presenter::copySharedTexture(HANDLE handle) {
   }
   queuePageFrame();
   ctx_->Flush();
+  displayDelay_.copied(channel::hostTimeMs());
   if (copyId) {
     timing_->image = handtimeline::ImageCopy::submitted(copyId, sd.Width, sd.Height, pageW_, pageH_);
     timeline_->put({handtimeline::copy, copyId, paintId, timing_->image.whole, 0, channel::hostTimeMs()});
@@ -370,6 +371,7 @@ void Presenter::copySoftwareFrame(const void* bgra, int w, int h) {
   if (timing_) timing_->image = {};
   ctx_->UpdateSubresource(page_.Get(), 0, nullptr, bgra, (UINT)w * 4, 0);
   queuePageFrame();
+  displayDelay_.copied(channel::hostTimeMs());
   frames_++;
   softwareFrames_++;
 }
@@ -379,6 +381,7 @@ void Presenter::resizeBackBuffer() {
   ctx_->OMSetRenderTargets(0, nullptr, nullptr);
   backRtv_.Reset();
   if (timing_) timing_->presents.disjoint();
+  displayDelay_.disjoint();
   check(swap_->ResizeBuffers(0, clientW_, clientH_, DXGI_FORMAT_UNKNOWN, swapFlags_), "resize swapchain");
   Microsoft::WRL::ComPtr<ID3D11Texture2D> back;
   check(swap_->GetBuffer(0, IID_PPV_ARGS(&back)), "resized back buffer");
@@ -422,8 +425,22 @@ void Presenter::present() {
     ID3D11ShaderResourceView* none = nullptr;
     ctx_->PSSetShaderResources(0, 1, &none);
   }
-  if (timing_ && timeline_->active()) tracedPresent(false);
-  else swap_->Present(1, 0);
+  measureDisplay(timing_ && timeline_->active() ? tracedPresent(false) : swap_->Present(1, 0), true);
+}
+
+void Presenter::measureDisplay(HRESULT result, bool page) {
+  UINT count = 0;
+  if (page && result == S_OK && SUCCEEDED(swap_->GetLastPresentCount(&count))) displayDelay_.presented(count);
+  DXGI_FRAME_STATISTICS stats{};
+  const auto hr = swap_->GetFrameStatistics(&stats);
+  if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) displayDelay_.disjoint();
+  if (hr != S_OK || stats.SyncQPCTime.QuadPart <= 0 || !stats.PresentCount) return;
+  static const double msPerTick = [] {
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    return 1000.0 / double(freq.QuadPart);
+  }();
+  displayDelay_.synced(stats.PresentCount, double(stats.SyncQPCTime.QuadPart) * msPerTick);
 }
 
 void Presenter::setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> deliver) {
@@ -482,7 +499,7 @@ void Presenter::pollTimelineCopies() {
   }
 }
 
-void Presenter::tracedPresent(bool black) {
+HRESULT Presenter::tracedPresent(bool black) {
   const uint32_t id = ++timing_->presentId;
   const auto image = black ? handtimeline::ImageCopy{} : timing_->image;
   const double start = channel::hostTimeMs();
@@ -495,13 +512,14 @@ void Presenter::tracedPresent(bool black) {
   DXGI_FRAME_STATISTICS stats{};
   const auto hr = swap_->GetFrameStatistics(&stats);
   if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) timing_->presents.disjoint();
-  if (hr != S_OK || stats.SyncQPCTime.QuadPart <= 0 || !stats.PresentCount) return;
+  if (hr != S_OK || stats.SyncQPCTime.QuadPart <= 0 || !stats.PresentCount) return result;
   const auto matched = timing_->presents.take(stats.PresentCount);
-  if (!matched) return;
+  if (!matched) return result;
   LARGE_INTEGER freq{};
-  if (!QueryPerformanceFrequency(&freq)) return;
+  if (!QueryPerformanceFrequency(&freq)) return result;
   const double qpcMs = stats.SyncQPCTime.QuadPart * (1000.0 / freq.QuadPart);
   timeline_->put({handtimeline::sync, matched, stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount, qpcMs, end});
+  return result;
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {
@@ -557,8 +575,7 @@ void Presenter::presentBlack() {
   resizeBackBuffer();
   const float black[4] = {0, 0, 0, 1};
   ctx_->ClearRenderTargetView(backRtv_.Get(), black);
-  if (timing_ && timeline_->active()) tracedPresent(true);
-  else swap_->Present(1, 0);
+  measureDisplay(timing_ && timeline_->active() ? tracedPresent(true) : swap_->Present(1, 0), false);
 }
 
 void Presenter::pumpMessages() {

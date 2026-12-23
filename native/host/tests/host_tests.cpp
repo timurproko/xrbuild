@@ -16,6 +16,7 @@
 
 #include "app_icon.h"
 #include "debug_topics.h"
+#include "display_delay.h"
 #include "frame_governor.h"
 #include "frame_pacer.h"
 #include "frame_governor_tests.h"
@@ -153,6 +154,67 @@ static void testWebSocket() {
 }
 
 // Channel v2 payloads as protocol.ts decodes them (packages/sdk/test/channel.test.ts mirrors these bytes).
+// The page's display lead starts from this: the delay from a page frame's copy to the vblank that first showed it.
+static void testDisplayDelay() {
+  using displaydelay::Meter;
+  EXPECT(channel::kDisplay == 26 && sizeof(displaydelay::Payload) == 40);
+  EXPECT(offsetof(displaydelay::Payload, samples) == 4 && offsetof(displaydelay::Payload, copies) == 7 && offsetof(displaydelay::Payload, copyMs) == 8);
+  Meter m;
+  auto p = m.payload(true);
+  EXPECT(p.samples == 0 && p.copies == 0 && p.flags == displaydelay::kHostFrames);
+  EXPECT(m.payload(false).flags == 0);
+  // Copied at 100, first presented as Present 5, shown at the vblank at 130.
+  m.copied(100);
+  m.presented(5);
+  m.synced(5, 130);
+  p = m.payload(false);
+  EXPECT(p.samples == 1 && approx(p.copyToVblankMs, 30));
+  // A Present with no new copy repeats the old frame; its vblank is not a delay. Neither is a Present never seen (a black one).
+  m.presented(6);
+  m.synced(6, 147);
+  m.synced(7, 164);
+  EXPECT(m.payload(false).samples == 1);
+  // The same statistics read twice count once.
+  m.copied(200);
+  m.presented(8);
+  m.synced(8, 240);
+  m.synced(8, 240);
+  p = m.payload(false);
+  EXPECT(p.samples == 2 && approx(p.copyToVblankMs, 35));
+  // A Present count that went back is ignored; a delay below zero or over 500 ms is a clock mismatch.
+  m.copied(300);
+  m.presented(4);
+  m.presented(9);
+  m.synced(9, 290);
+  m.copied(400);
+  m.presented(10);
+  m.synced(10, 1000);
+  EXPECT(m.payload(false).samples == 2);
+  // Statistics that stopped following the Present counts forget the unmatched Presents, and counting starts again.
+  m.copied(500);
+  m.presented(11);
+  m.disjoint();
+  m.synced(11, 520);
+  EXPECT(m.payload(false).samples == 2);
+  m.copied(600);
+  m.presented(2);
+  m.synced(2, 650);
+  p = m.payload(false);
+  EXPECT(p.samples == 3 && approx(p.copyToVblankMs, 40));
+  // The newest copies come first, four of them.
+  EXPECT(p.copies == 4 && p.copyMs[0] == 600 && p.copyMs[1] == 500 && p.copyMs[2] == 400 && p.copyMs[3] == 300);
+  // The median covers the newest 64 delays.
+  Meter w;
+  for (uint32_t i = 1; i <= 100; i++) {
+    w.copied(i * 20.0);
+    w.presented(i);
+    w.synced(i, i * 20.0 + (i <= 36 ? 80 : 25));
+  }
+  p = w.payload(false);
+  EXPECT(p.samples == displaydelay::kWindow && approx(p.copyToVblankMs, 25));
+  std::printf("display delay: copy-to-vblank median %.1f ms over %u frames\n", double(p.copyToVblankMs), unsigned(p.samples));
+}
+
 static void testChannelV2() {
   EXPECT(channel::kVersion == 2);
   EXPECT(channel::kProjection == 6 && channel::kSetProjection == 103);
@@ -1530,6 +1592,7 @@ int main(int argc, char** argv) {
   testPageFrameTurn();
   testRealHostPageFrames();
   testChannelV2();
+  testDisplayDelay();
   testRecordReplay();
   testPluginCatalog();
   testHostConfig();

@@ -6,6 +6,7 @@
 // Defaults are tuned by replaying rig recordings (test/tune.ts, test/hand-signal.test.ts).
 import { OneEuro, type OneEuroParams } from './one-euro.ts';
 import { RigidHandFilter } from './hand-rigid-filter.ts';
+import { DEFAULT_DISPLAY_LEAD_MS, MAX_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { ALL_CAPABILITIES, NUM_KEYPOINTS, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
 export const KP = {
@@ -331,8 +332,18 @@ export class HandInput {
   /** arrival page time of the newest HANDS message; a hand missing from it fades its look-ahead from here */
   private newestArrival = -Infinity;
   private newestInterval = NOMINAL_INTERVAL_MS;
-  /** display time of the newest `sample`, which a new pose glides from */
+  /** display time of the newest `sample`, which a new pose glides from, and the lead past the default it was drawn with */
   private lastDraw = -Infinity;
+  private lastDrawShift = 0;
+  /**
+   * Time from a `sample` call to the panel showing what it drew, ms: `sample` takes the sample time plus this. The page
+   * sets it from the measured display delay. The prediction window, the coast fade and the glide's draw check count from
+   * page time, so with a lead past DEFAULT_DISPLAY_LEAD_MS each moves out by the difference and the drawn hand keeps up.
+   */
+  displayLeadMs = DEFAULT_DISPLAY_LEAD_MS;
+  private get leadShift(): number {
+    return Number.isFinite(this.displayLeadMs) ? Math.min(Math.max(this.displayLeadMs, DEFAULT_DISPLAY_LEAD_MS), MAX_DISPLAY_LEAD_MS) - DEFAULT_DISPLAY_LEAD_MS : 0;
+  }
   /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
   finalizer: HandFinalizer | null = null;
 
@@ -431,18 +442,18 @@ export class HandInput {
    * (emitting `lost`) and predicts the rest forward to the display time.
    */
   sample(displayPageMs: number, observe?: HandObservationSink): Hand[] {
-    const out: Hand[] = [];
-    if (Number.isFinite(displayPageMs)) this.lastDraw = displayPageMs;
+    const out: Hand[] = [], shift = this.leadShift;
+    if (Number.isFinite(displayPageMs)) { this.lastDraw = displayPageMs; this.lastDrawShift = shift; }
     for (const [id, t] of this.tracks) {
-      if (this.expired(id, t, displayPageMs)) continue;
+      if (this.expired(id, t, displayPageMs - shift)) continue;
       if (observe && t.observation) {
         const coasting = t.lastSeen < this.newestCapture;
-        const faded = coasting && displayPageMs >= this.newestArrival + this.newestInterval;
+        const faded = coasting && displayPageMs - shift >= this.newestArrival + this.newestInterval;
         const usesVelocity = this.opts.prediction && this.opts.maxPredictionMs > 0 && t.correction?.policy !== 'owns-smoothing' && displayPageMs > t.captureTime && !faded
           && (this.opts.gaps === 'interpolate' ? !coasting && t.previousSmoothed !== null : true);
         observe(t.observation.anchor, usesVelocity ? t.observation.previous : 0, t.observation.filtered || (usesVelocity && t.observation.velocityHistory));
       }
-      out.push(this.view(t, displayPageMs));
+      out.push(this.view(t, displayPageMs, true, shift));
     }
     return out;
   }
@@ -542,12 +553,13 @@ export class HandInput {
    * the next pose is half an interval overdue (the measured delay plus 1.5 tracker intervals, never before
    * `maxPredictionMs`), then fades out over one interval: the limit is the delay plus 2.5 intervals, up to
    * `maxPredictionCeilingMs`. A pose that is late then slows the hand down instead of freezing it, and at 60 fps the
-   * floor keeps the old 50 ms look-ahead.
+   * floor keeps the old 50 ms look-ahead. All of it moves out by `shift`, the display lead past the default: a draw
+   * shown that much later still finds the next pose as overdue as before.
    */
-  private predictionWindow(t: Track): { limit: number; fadeStart: number } {
+  private predictionWindow(t: Track, shift: number): { limit: number; fadeStart: number } {
     const o = this.opts, fade = LATE_POSE_FADE_INTERVALS * t.intervalMs;
-    const ceiling = Math.max(o.maxPredictionMs, o.maxPredictionCeilingMs);
-    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + (1 + LATE_POSE_HOLD_INTERVALS) * t.intervalMs), ceiling - fade));
+    const ceiling = Math.max(o.maxPredictionMs, o.maxPredictionCeilingMs) + shift;
+    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + (1 + LATE_POSE_HOLD_INTERVALS) * t.intervalMs) + shift, ceiling - fade));
     return { limit: Math.min(fadeStart + fade, ceiling), fadeStart };
   }
 
@@ -563,8 +575,9 @@ export class HandInput {
     for (const wire of msg.hands) {
       const t = this.tracks.get(wire.id);
       if (!t || capturePageMs <= t.captureTime || capturePageMs - t.captureTime > MAX_INTERVAL_MS) continue;
-      if (this.lastDraw < arrival - t.intervalMs || this.lastDraw > arrival + MAX_DRAW_AHEAD_MS) continue;
-      drawn.set(wire.id, this.shown(t, this.lastDraw));
+      const drawnAt = this.lastDraw - this.lastDrawShift;
+      if (drawnAt < arrival - t.intervalMs || drawnAt > arrival + MAX_DRAW_AHEAD_MS) continue;
+      drawn.set(wire.id, this.shown(t, this.lastDraw, true, this.lastDrawShift));
     }
     return drawn;
   }
@@ -579,7 +592,7 @@ export class HandInput {
     t.glide = null;
     const previous = t.previousSmoothed;
     if (!drawn || !previous || t.correction?.policy === 'owns-smoothing' || drawn.length !== t.smoothed.length || previous.length !== t.smoothed.length) return;
-    t.glide = this.shown(t, this.lastDraw).map((now, i) => {
+    t.glide = this.shown(t, this.lastDraw, true, this.lastDrawShift).map((now, i) => {
       const back: Vec3 = [drawn[i][0] - now[0], drawn[i][1] - now[1], drawn[i][2] - now[2]];
       const length = Math.hypot(back[0], back[1], back[2]), reach = GLIDE_REACH * dist(t.smoothed[i], previous[i]);
       const kept = length > reach ? reach / length : 1;
@@ -590,8 +603,8 @@ export class HandInput {
   }
 
   /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
-  private effectiveLead(t: Track, lateMs: number): number {
-    const { limit, fadeStart } = this.predictionWindow(t);
+  private effectiveLead(t: Track, lateMs: number, shift: number): number {
+    const { limit, fadeStart } = this.predictionWindow(t, shift);
     const x = Math.max(lateMs, 0);
     if (x <= fadeStart) return x / 1000;
     const u = Math.min(x, limit) - fadeStart, w = limit - fadeStart;
@@ -641,21 +654,24 @@ export class HandInput {
   }
 
   /** The hand one tracker interval late: the previous pose when the newest arrives, the newest one interval after that. */
-  private interpolated(t: Track, displayPageMs: number): Vec3[] {
-    const s = Math.min(1, Math.max(0, (displayPageMs - t.arrivalTime) / Math.max(t.intervalMs, 1)));
+  private interpolated(t: Track, pageMs: number): Vec3[] {
+    const s = Math.min(1, Math.max(0, (pageMs - t.arrivalTime) / Math.max(t.intervalMs, 1)));
     return t.smoothed.map((p, i) => { const q = t.previousSmoothed![i]; return [q[0] + (p[0] - q[0]) * s, q[1] + (p[1] - q[1]) * s, q[2] + (p[2] - q[2]) * s] as Vec3; });
   }
 
-  /** The filtered joints as drawn at `displayPageMs`: predicted or interpolated to it, plus what is left of the newest pose's glide. */
-  private shown(t: Track, displayPageMs: number, gliding = true): Vec3[] {
+  /**
+   * The filtered joints as drawn at `displayPageMs`: predicted or interpolated to it, plus what is left of the newest pose's
+   * glide. `leadShift` is the display lead past the default the draw uses; it sampled at the display time minus it.
+   */
+  private shown(t: Track, displayPageMs: number, gliding = true, leadShift = this.leadShift): Vec3[] {
     const coasting = t.lastSeen < this.newestCapture;
     const predicting = this.opts.prediction && t.correction?.policy !== 'owns-smoothing';
     const interpolating = predicting && this.opts.gaps === 'interpolate';
     // A hand missing from the newest pose keeps its look-ahead and fades it over one tracker interval after that pose arrived.
-    const coastFade = coasting ? Math.min(1, Math.max(0, 1 - (displayPageMs - this.newestArrival) / Math.max(this.newestInterval, 1))) : 1;
-    const k = predicting && !interpolating && this.opts.maxPredictionMs > 0 ? this.effectiveLead(t, displayPageMs - t.captureTime) * coastFade : 0;
+    const coastFade = coasting ? Math.min(1, Math.max(0, 1 - (displayPageMs - leadShift - this.newestArrival) / Math.max(this.newestInterval, 1))) : 1;
+    const k = predicting && !interpolating && this.opts.maxPredictionMs > 0 ? this.effectiveLead(t, displayPageMs - t.captureTime, leadShift) * coastFade : 0;
     const shift = t.rigid && k > 0 ? t.rigid.offsets(k) : null;
-    const base = interpolating && !coasting && t.previousSmoothed?.length === t.smoothed.length ? this.interpolated(t, displayPageMs) : t.smoothed;
+    const base = interpolating && !coasting && t.previousSmoothed?.length === t.smoothed.length ? this.interpolated(t, displayPageMs - leadShift) : t.smoothed;
     const left = gliding && t.glide && t.glideMs > 0 ? Math.min(1, Math.max(0, 1 - (displayPageMs - t.glideStart) / t.glideMs)) : 0;
     return base.map((p, i) => {
       const q: Vec3 = shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k];
@@ -665,9 +681,9 @@ export class HandInput {
   }
 
   /** `gliding` false: the pose as captured, which a gesture event reports, not the draw moving toward it. */
-  private view(t: Track, displayPageMs: number, gliding = true): Hand {
+  private view(t: Track, displayPageMs: number, gliding = true, leadShift = this.leadShift): Hand {
     const coasting = t.lastSeen < this.newestCapture;
-    const filtered = this.shown(t, displayPageMs, gliding);
+    const filtered = this.shown(t, displayPageMs, gliding, leadShift);
     const keypoints = t.correction?.policy === 'pre-filter' ? restoreHandBoneLengths(filtered, t.raw) : filtered;
     const a = keypoints[KP.THUMB_TIP], b = keypoints[KP.INDEX_TIP];
     const { pinchOpenM: open, pinchEnterM: enter } = this.opts;
