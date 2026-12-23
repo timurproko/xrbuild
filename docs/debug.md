@@ -60,9 +60,9 @@ app's Hands section. When its pattern is fixed text around one group of fixed ch
 `^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$`, the panel lists each status line that pattern matches and the
 text it shows, and the run's host config carries them for the selected inputs (`inUse`). The host shows the last matching
 line an input reported as a Session field (`inUse1`, `inUse2`, ...) under the setting's label, on the Session card. The FPS
-card does not repeat it. It shows the fields the app publishes on `app.in-use`, such as **Scene detail** reading High,
-Medium or Low, after Hand latency, so a run that fell back to a lower level shows it. The card shows no such rows until an
-app publishes `app.in-use`. A pattern of any other shape, such as one matching a version number, shows only in the Hands section.
+card does not repeat it. It also shows the fields the app publishes on `app.in-use`, such as **Scene detail** reading High,
+Medium or Low, after its own rows, so a run that fell back to a lower level shows it. The card shows no such rows until an
+app publishes `app.in-use`; the FPS card shows none. A pattern of any other shape, such as one matching a version number, shows only in the Hands section.
 Packages carry the lines too.
 
 Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem or an expensive scene:

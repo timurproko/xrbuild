@@ -820,17 +820,19 @@ When a selected input's plugin setting declares `inUse` with a pattern of fixed 
 - **WHEN** a desktop package is built with that input selected
 - **THEN** its host config carries the same lines for the selected inputs only
 
-### Requirement: The FPS card shows the fields an app reports it uses
+### Requirement: The Session card shows the fields an app reports it uses
 
-The FPS card SHALL show the fields an app publishes on its `app.in-use` topic as rows after Hand latency, under their declared labels and values. It SHALL show no such rows while no app publishes it, and it SHALL NOT show the hand model engine field.
+The Session card SHALL show the fields an app publishes on its `app.in-use` topic as rows after its own rows, including the hand model engine, under their declared labels and values. It SHALL show no such rows while no app publishes it. The FPS card SHALL show no in-use rows.
 
-#### Scenario: Scene detail is visible on the FPS card
+#### Scenario: Scene detail is visible on the Session card
 - **GIVEN** an app publishes `app.in-use` declaring a Scene detail field
 - **WHEN** the app reports Scene detail Low
-- **THEN** the overlay's FPS card shows Scene detail Low after Hand latency
+- **THEN** the overlay's Session card shows Scene detail Low after its own rows
+
 #### Scenario: No app publishes the topic
 - **WHEN** no app has published `app.in-use`
-- **THEN** the FPS card shows no in-use rows
+- **THEN** the Session card shows no in-use rows
+
 #### Scenario: App stops
 - **WHEN** the app stops publishing `app.in-use`
 - **THEN** its rows keep their labels and show --

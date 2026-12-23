@@ -405,30 +405,30 @@ test('FPS card shows the host session tracking rate beside the page fps, whichev
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'the session subscription is released with the card');
 });
 
-// The ask: the FPS card shows the app's own use report (app.in-use, such as Scene detail: High, Medium or Low) so a
-// fallback is visible, and no longer lists the hand model engine, which the Session card already shows.
-test('FPS card shows the fields the app reports it uses, and no hand engine row', () => {
+// The ask: the Session card shows the app's own use report (app.in-use, such as Scene detail: High, Medium or Low) after
+// its hand engine row, so a fallback is visible; the FPS card shows no such rows and no hand engine row.
+test('Session card shows the fields the app reports it uses after its own rows, and the FPS card none', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const view = lib.mountCards(root, ['core.frame', 'core.session'], { client });
   const [performance, sessionCard] = root.children;
-  const appUse = { declaration: null as any, values: null as any };
   const sceneDetail = { key: 'sceneDetail', label: 'Scene detail' };
-  const rows = () => {
-    const facts = performance.byClass('app-debug-facts')[0].children.map((c: any) => c.textContent);
+  const rows = (card: any, cls: string) => {
+    const facts = card.byClass(cls)[0].children.map((c: any) => c.textContent);
     return Object.fromEntries(facts.flatMap((text: string, i: number) => i % 2 ? [] : [[text, facts[i + 1]]]));
   };
   client.emit('core.frame', { declaration: CORE_TOPICS['core.frame'], values: { fps: 60, frameMs: 16.7, avgFps: 60, low1: 58, renderMs: 4, latencyMs: 30 } });
   client.emit('core.session', { declaration: { ...CORE_TOPICS['core.session'], fields: [...CORE_TOPICS['core.session'].fields, { key: 'inUse1', label: 'Hand model engine' }] }, values: { handState: 'running', handsHz: 30, inUse1: 'CUDA' } });
-  assert.equal(rows()['Hand model engine'], undefined, 'the Performance card has no hand engine row');
+  assert.equal(rows(performance, 'app-debug-facts')['Hand model engine'], undefined, 'the FPS card has no hand engine row');
   assert.match(sessionCard.textContent, /Hand model engineCUDA/, 'the Session card still lists it');
-  assert.equal(rows()['Scene detail'], undefined, 'no row before the app publishes app.in-use');
+  assert.equal(rows(sessionCard, 'app-debug-record')['Scene detail'], undefined, 'no row before the app publishes app.in-use');
   client.emit('app.in-use', { declaration: { title: 'In use', fields: [sceneDetail] }, values: { sceneDetail: 'High' } });
-  assert.equal(rows()['Scene detail'], 'High');
-  assert.deepEqual(Object.keys(rows()).slice(-2), ['Hand latency', 'Scene detail'], 'after the hand latency');
+  assert.equal(rows(sessionCard, 'app-debug-record')['Scene detail'], 'High');
+  assert.deepEqual(Object.keys(rows(sessionCard, 'app-debug-record')).slice(-2), ['Hand model engine', 'Scene detail'], 'after the hand engine row');
+  assert.equal(rows(performance, 'app-debug-facts')['Scene detail'], undefined, 'the FPS card shows no in-use row');
   client.emit('app.in-use', { declaration: { title: 'In use', fields: [sceneDetail] }, values: { sceneDetail: 'Low' } });
-  assert.equal(rows()['Scene detail'], 'Low', 'the fallback level shows as the app reports it');
+  assert.equal(rows(sessionCard, 'app-debug-record')['Scene detail'], 'Low', 'the fallback level shows as the app reports it');
   client.emit('app.in-use', { declaration: null, values: null });
-  assert.equal(rows()['Scene detail'], formatValue(null), 'the app stopped: the row stays where it was');
+  assert.equal(rows(sessionCard, 'app-debug-record')['Scene detail'], formatValue(null), 'the app stopped: the row stays where it was');
   view.dispose();
 });
 
