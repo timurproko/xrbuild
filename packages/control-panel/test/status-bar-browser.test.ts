@@ -183,7 +183,7 @@ test('the Reloading label takes the Update item\'s place: spinner centered on th
     const update=await place('[data-status-item="update"] .xrb-status-item-dot','[data-status-item="update"] .xrb-status-item-dot + span');
     await evaluate(`import('/panel-away.js').then(m=>m.beginAway(document))`);
     await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading...'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
-    const reloading=await place('.xrb-status-reloading-spinner','.xrb-status-reloading-spinner + span');
+    const reloading=await place('[data-status-reloading] .xrb-status-reloading-spinner','[data-status-reloading] .xrb-status-reloading-spinner + span');
     // Within a quarter pixel: layout rounds to its own sub-pixel units; the reported shift was 2.7 px for the spinner and 5.5 px for the text.
     for(const key of ['markX','markY','textLeft'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is centered where the dot was and Reloading... starts where Update did ${JSON.stringify({update,reloading})}`);
   });
