@@ -106,6 +106,9 @@ test('Input updates General and the separate App card immediately; a failed writ
     // Build uses the same Run preset menu, not a separate source of controller intent.
     const menu = `document.querySelector('.component-settings-card .run-presets-menu')`;
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+    // Build has its own platform: it is Headset once chosen there, whatever Run is on.
+    await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
+    await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
     await until(`!!${menu}?.querySelector('[data-presets-button]:not(:disabled)')`);
     for (const [id, controllers] of [[no, false], [yes, true]] as const) {
       await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);

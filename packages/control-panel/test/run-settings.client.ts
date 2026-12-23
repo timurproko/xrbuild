@@ -44,7 +44,7 @@ export function runSettingsClient(url: string) {
     request, view, buildView,
     /** Run, preview, publish, package or export with the current receipt. */
     act: async (id: string, action: string, body: object = {}): Promise<RunReply> => {
-      const current = await request('GET', at(id, 'portable-run'));
+      const current = await request('GET', at(id, /^(?:package|export-source)$/.test(action) ? 'portable-run/build' : 'portable-run'));
       return current.status === 200 ? request('POST', at(id, action), { receipt: current.json.receipt, ...body }) : current;
     },
     /** Replace the app's whole saved choice on its current platform. */

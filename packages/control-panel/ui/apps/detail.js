@@ -1655,6 +1655,8 @@ const writeBuildPlatform = async (projectId, choice) => {
   if (platformChoiceOf(current.manifest) === choice) return;
   const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
   await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+  // The Build view is of the platform just chosen: a preset or edit made right after must not address the old one.
+  await buildSettings.reload(projectId).catch(() => {});
 };
 
 /** One platform write: after any field write of the app, onto the saved manifest; the projects reload before it settles. */

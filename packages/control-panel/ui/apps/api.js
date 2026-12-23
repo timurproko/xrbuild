@@ -75,7 +75,13 @@ export function runSettingsRecovery(p) {
  */
 export async function withRunReceipt(id, send, store = runSettings) {
   await platformFlow.settled(id);
-  try { return await send(await store.receipt(id)); }
+  // An edit on the other tab changes this platform's values too, and the change notice may still be on its way.
+  try {
+    // Both tabs edit the same saved record when they share a platform, so a save pending on either one comes first.
+    for (const other of [runSettings, buildSettings]) if (other.view(id)) await other.receipt(id).catch(() => {});
+    if (store === buildSettings) await store.reload(id, { forReceipt: true }).catch(() => {});
+    return await send(await store.receipt(id));
+  }
   catch (error) {
     if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void store.reload(id).catch(() => {});
     throw error;
@@ -368,7 +374,11 @@ runSettings = createRunSettings({ request: (method, route, body) => api(method, 
 buildSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, surface: 'build' });
 
 /** Every method of the shown settings, for a menu that outlives a tab switch: each call reaches the store of the tab then shown. */
-settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => shownSettings(id)[name](id, ...rest) });
+// A change made right after a platform press waits for that press to be saved, so it addresses the platform just chosen.
+const CHANGES = new Set(['edit', 'clear', 'apply', 'monitor', 'library', 'resetReplaced']);
+settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => CHANGES.has(name)
+  ? platformFlow.settled(id).then(() => shownSettings(id)[name](id, ...rest))
+  : shownSettings(id)[name](id, ...rest) });
 
 /** The settings the lower Settings card shows and edits: Build's own on the Build tab, Run's on every other tab. */
 shownSettings = (id) => {
