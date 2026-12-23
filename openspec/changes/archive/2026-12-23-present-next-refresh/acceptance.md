@@ -5,7 +5,7 @@ Verdict: accepted only when an authorized human directly merges the containing e
 The maintainer integration decision accepts these scenarios:
 - With the option off the host presents as before.
 - With the option on a new page picture is presented at the next free slot, never later than the next one.
-- Check 8 runs unattended and prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and repeated refreshes for both, then a verdict.
+- The present check runs unattended and prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and repeated refreshes for both, then a verdict.
 
 ```openspec-delivery
 {
@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-present-next-refresh/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-present-next-refresh/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "511e503566c980ae692c15653ecef73c5fcccfe3",
+  "specBaseSha": "e20b25c6bdbe8401f8e91b7e902dd5557b2aa2e1",
   "acceptanceScenarios": [
     "With the option off the host presents as before.",
     "With the option on a new page picture is presented at the next free slot, never later than the next one.",
-    "Check 8 runs unattended and prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and repeated refreshes for both, then a verdict."
+    "The present check runs unattended and prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and repeated refreshes for both, then a verdict."
   ],
-  "archiveDigest": "e5b4c49f2d5536bb61166895fc8a3c90232a03e2cf068780abd1962ab60a41a1",
-  "specDigest": "8d75850579406cd4cae4c98e8ec4ff3ac01dfd396bcfb37c2e0b40d7e25173a2",
+  "archiveDigest": "ecc7c4a8c67ecdaa71994121327cb178bfb4a5fd0b5e478eea99bd061e3e53f8",
+  "specDigest": "85614e26521946101536ddb261300ceab2662ab25eab926d80f2ab5924ff02ec",
   "tasksDigest": "664641926f63f86695edb4f154da2a8e57edd802da67b6b67629240228fe4288",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
