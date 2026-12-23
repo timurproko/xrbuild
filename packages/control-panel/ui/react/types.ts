@@ -44,8 +44,14 @@ export interface GovernorStepperModel {
   name: string; label: string; unit: string; min: number; max: number; step: number; value: number;
   disabled: boolean; tooltip: string; attributes: Attrs;
 }
-/** `switches`: the Run declaration's other switches placed in Render, under the dropdowns; `syncRender`: Sync render with tracking's switch and steppers. */
-export interface RenderModel { selects: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[]; syncRender?: { toggle: RunSwitchModel; steppers: GovernorStepperModel[] } | null }
+/**
+ * `upscaler`: the Upscaler section's Resolution and Type; `switches`: the Run declaration's other switches placed in Render,
+ * under the dropdowns; `syncRender`: Sync render with tracking's switch and steppers.
+ */
+export interface RenderModel {
+  selects: Array<SelectModel & { label: string }>; upscaler?: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[];
+  syncRender?: { toggle: RunSwitchModel; steppers: GovernorStepperModel[] } | null;
+}
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }

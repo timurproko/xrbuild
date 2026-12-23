@@ -29,12 +29,24 @@ function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']
   );
 }
 
+/** Upscaler: Resolution, the share of each eye the 3D scene is drawn at, and Type, how it is enlarged. */
+function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }) {
+  return (
+    <section className="xrb-stack settings-subgroup xrb-section-divider upscaler-settings" aria-labelledby="settings-upscaler-label">
+      <h3 className="xrb-section-label" id="settings-upscaler-label">Upscaler</h3>
+      <Grid className="settings-grid">
+        {selects.map(select => <SelectField key={select.name} {...select} />)}
+      </Grid>
+    </section>
+  );
+}
+
 /**
- * Saved Render choices, dropdowns a column each and switches two or three to a column; while the app runs the same
- * controls apply to that run only. Sync render with tracking is a Run switch.
+ * Saved Render choices, dropdowns a column each and switches two or three to a column, then the Upscaler and Adaptive FPS
+ * sections; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch.
  */
 function Render({ model }: SectionProps) {
-  const { selects, switches = [], syncRender } = model.render!;
+  const { selects, upscaler = [], switches = [], syncRender } = model.render!;
   return (
     <>
       <Grid className="settings-grid">
@@ -43,6 +55,7 @@ function Render({ model }: SectionProps) {
           ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
         ])}
       </Grid>
+      {upscaler.length ? <Upscaler selects={upscaler} /> : null}
       {syncRender ? <AdaptiveFps {...syncRender} /> : null}
     </>
   );
