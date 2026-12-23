@@ -318,7 +318,8 @@ for (const mode of ['idle', 'app run'] as const) test(`Update with uncommitted w
 
 // XR2-445: a workspace branch that conflicts with the fetched default is held, not failed. Core still updates and the panel
 // restarts by itself; Logs name the files (carried across the restart) and no toast or attention dialog opens.
-test('Update that holds a conflicting workspace branch names the files in Logs after the restart and stays quiet', options, async t => {
+// In a browser tab Chrome loads the restarted page out of sight and then shows it; the held entry must still reach Logs once.
+for (const tab of [false, true]) test(`Update that holds a conflicting workspace branch names the files in Logs after the restart and stays quiet${tab ? ' in a browser tab' : ''}`, options, async t => {
   const f = await activationFixture(t), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', 'feature/live');
   await fs.writeFile(path.join(dir, 'shared.txt'), 'mine\n');
@@ -341,9 +342,12 @@ test('Update that holds a conflicting workspace branch names the files in Logs a
     await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('conflicts with it in shared.txt')`), 'Logs names the held file after the restart');
     assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, 'no toast');
     assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
+    if (tab) assert.ok(await evaluate(`performance.getEntriesByType('navigation')[0].activationStart > 0`), 'the restarted page was loaded out of sight and shown');
     assert.equal(f.oldRestarts(), 1);
     assert.deepEqual(workspace(), before);
-  });
+    assert.equal(await evaluate(`document.querySelector('#activity-log').innerText.split('conflicts with it in shared.txt').length - 1`), 1, 'the held entry is in Logs once');
+    assert.equal(await evaluate(`sessionStorage.getItem('panel.updateHeld')`), null, 'the carried entry is spent');
+  }, tab ? { tab: true } : {});
 });
 
 // Reported defect: with nothing new to apply and the workspace kept on its branch, every Update opened "Update needs
