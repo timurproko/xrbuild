@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
 import {handsMarkup} from './helpers/hands-markup.ts';
-import {DEBUG_RUN_ID,appRunPresentation} from '../ui/app-run-header.js';
+import {DEBUG_RUN_ID,appRunPresentation,appRunStatusLabel} from '../ui/app-run-header.js';
 import { appSource } from './app-source.ts';
 
 test('a running app is shown with its status and Stop; idle and Debug runs are not',()=>{
@@ -46,10 +46,20 @@ test('network failures do not erase the loaded plugins',async()=>{
   assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
 });
 
+// Intent: with Apps and another page open side by side, a run still starting whose page already draws read Running on
+// Apps but Starting in the other page's header. Both read the caption from appRunStatusLabel.
+test('the header reads a starting run that already draws as Running, like Apps',()=>{
+  const run={phase:'starting',projectId:'launcher',projectName:'Launcher',startedMs:1,status:{pageFps:60}};
+  assert.equal(appRunPresentation(run)?.status,'Running');
+  assert.equal(appRunStatusLabel({...run,status:null},{pageFps:60}),'Running','Apps passes its latest status line');
+  assert.equal(appRunPresentation({...run,status:null})?.status,'Starting');
+});
+
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [app,style]=await Promise.all(['app.js','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps, paused: r\.paused \}\)\)/);
+  assert.match(app,/runStatusTone\(appRunStatusLabel\(r, state\.status\)\)/);
+  assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
   assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--xrb-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });

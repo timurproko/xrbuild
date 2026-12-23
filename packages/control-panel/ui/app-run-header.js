@@ -6,12 +6,20 @@ import { setRunControlTarget } from './run-control-target.js';
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
 
+/**
+ * The run status caption of a runner state, for the Apps page and this header alike so every page reads the same word.
+ * `status` is the host's latest status line: a run still starting whose page already draws reads Running.
+ */
+export function appRunStatusLabel(run, status = run?.status) {
+  return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
+}
+
 /** The header presentation of a runner state, or null when no app is running. */
 export function appRunPresentation(run) {
   if (!run || run.phase === 'idle' || !run.projectId || run.projectId === DEBUG_RUN_ID) return null;
   const name = run.projectName || run.projectId;
   return {
-    status: lifecycleStatusLabel(run.phase, { startedMs: run.startedMs, paused: run.paused }),
+    status: appRunStatusLabel(run),
     paused: !!run.paused,
     pausable: run.phase === 'running' && !!run.channelUrl,
     name,

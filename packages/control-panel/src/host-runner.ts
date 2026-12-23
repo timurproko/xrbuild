@@ -836,6 +836,9 @@ export class HostRunner extends EventEmitter {
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
     const preview = this.preview, host = this.host, closed = this.hostClosed, dev = this.dev, projectId = this.s.projectId!;
     this.nativeInput = null; this.rawObserver = null; this.handReservation = null;
+    // Announced before the input cleanup below, which can take seconds: every page shows the run state the panel
+    // publishes, and the page that pressed Stop already shows Stopping.
+    if (this.s.phase === 'starting' || this.s.phase === 'running') this.set({ phase: 'stopping' });
     this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
     await input?.stop(); // actual cleanup while the old document and live producer still exist
     observation?.close('source-retired');
