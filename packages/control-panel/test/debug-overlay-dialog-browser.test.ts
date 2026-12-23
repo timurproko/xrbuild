@@ -54,6 +54,8 @@ test('the gear on the DEBUG tab opens the overlay settings alone, and a running 
     const dialog = `document.querySelector('.debug-overlay-dialog[open]')`;
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'sample'); localStorage.setItem('panel.appSettingsCollapsed', '1');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    // The CI runners report reduced motion; asking for it here makes every machine hide the overlay the same way.
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await navigate(server.url, `!!document.querySelector('#settings-tab-debug')`);
     await click(`document.querySelector('#settings-tab-debug')`);
     await until(`!document.querySelector('#settings-section-debug').hidden`, 'the DEBUG tab shows');
@@ -99,11 +101,11 @@ test('the gear on the DEBUG tab opens the overlay settings alone, and a running 
     // recorded when its body arrives, before the app has handled it; the app starts the third only after handling the second.
     const reads = `${app}.performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/debug/overlay?') && !/[?&]presets?=/.test(entry.name)).length`, seen = await evaluate(reads);
     await until(`${reads} >= ${seen + 3}`, 'the app reads its live state again');
-    // Hiding makes the toolbar inert at once, before the cards fade out.
-    const leaving = `${shadow}.querySelector('[role=toolbar]').inert`;
+    // With reduced motion a hidden overlay is removed at once, so the next read sees it gone.
+    const hidden = `!${app}.document.querySelector('.app-debug-overlay-host')`;
     await shortcut('KeyD');
-    assert.equal(await evaluate(leaving), false, 'the old shortcut no longer hides the overlay');
+    assert.equal(await evaluate(hidden), false, 'the old shortcut no longer hides the overlay');
     await shortcut('KeyG');
-    assert.equal(await evaluate(leaving), true, 'the new shortcut hides it');
+    assert.equal(await evaluate(hidden), true, 'the new shortcut hides it');
   });
 });
