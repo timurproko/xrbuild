@@ -213,6 +213,7 @@ int main() {
   // What the host does with provider callbacks (any thread).
   providers::Sink sink;
   debugtopics::PluginTopics pluginTopics;
+  debugtopics::InputInUse inputInUse;  // configured with the inputs below, before any input starts
   pluginTopics.send = [&](const std::string& message) { return chan.publishDebug(message); };
   pluginTopics.isWatched = [&](const std::string& topic) { return chan.debugWatched(topic); };
   pluginTopics.warn = [](const std::string& text) { LOGI("[debug warn] %s", text.c_str()); };
@@ -346,6 +347,9 @@ int main() {
         if (topics != entry->end()) pluginTopics.configure(source, jsonOr(*entry, "id", ""), topics->dump());
       }
     }
+    // What each selected input's plugin settings say it reports using, for the Debug cards (core.session).
+    const auto inUseConfig = fileCfg.find("inUse");
+    if (inUseConfig != fileCfg.end()) inputInUse.configure(*inUseConfig, sel.inputs);
     // ---- the screen this run was started for (managed desktop runs only)
     for (const auto& option : args.pluginOptions)
       if (option.plugin == "desktop" && option.key.rfind("managedMonitor", 0) == 0) throw std::runtime_error("the selected monitor cannot be set by an option");
@@ -673,7 +677,7 @@ int main() {
     if (!chan.start()) throw std::runtime_error("host channel: cannot open a loopback socket");
     // The host's own debug topics: core.session (published below while watched) and core.cameras (the
     // image streams themselves travel as kDebugImage; watching the topic switches them on).
-    chan.publishDebug(debugtopics::sessionDeclaration());
+    chan.publishDebug(debugtopics::sessionDeclaration(inputInUse.labels()));
     if (args.cameraView) chan.publishDebug(debugtopics::camerasDeclaration());
     // core.machine: once a second while watched, on its own thread (the counters can take milliseconds).
     chan.publishDebug(machine::machineDeclaration());
@@ -953,6 +957,7 @@ int main() {
           }
           handState = overall;
         }
+        inputInUse.status(name, text);
         LOGI("[hands] %s: %s", name.c_str(), text.c_str());
         publishStatus(overall, handsHz.load(), name + ": " + text);
       };
@@ -1213,6 +1218,7 @@ int main() {
           st.clients = chan.clientCount();
           st.pageFpsCap = appliedFps;
           st.governor = governor.enabled() ? governor.describe() : "off";
+          st.inUse = inputInUse.values();
           if (governorPipe && client->browser()) {
             st.frameGovernor = governor.enabled();
             st.frameGovernorMinFps = governor.tuning().floorFps;
