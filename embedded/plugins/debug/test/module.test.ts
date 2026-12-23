@@ -343,7 +343,7 @@ test('widget headers show titles without source subtitles and retain grouping me
     assert.ok(CORE_TOPICS[topic].group, 'source metadata remains available to the library');
   }
   client.emit('core.frame', { declaration: { ...CORE_TOPICS['core.frame'], group: 'Changed source' } });
-  assert.equal(root.children[0].children[0].textContent, 'Performance', 'live declarations cannot restore subtitles');
+  assert.equal(root.children[0].children[0].textContent, 'FPS', 'live declarations cannot restore subtitles');
   view.dispose();
 });
 
@@ -382,13 +382,13 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'disposing unsubscribes every card');
 });
 
-test('Performance card shows the host session tracking rate beside the page fps, whichever runtime declared the frame topic', () => {
+test('FPS card shows the host session tracking rate beside the page fps, whichever runtime declared the frame topic', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const view = lib.mountCards(root, ['core.frame'], { client });
   const card = root.children[0];
   const olderRuntime = { ...CORE_TOPICS['core.frame'], title: 'Frame', fields: CORE_TOPICS['core.frame'].fields.map((f: any) => f.key === 'fps' ? { ...f, label: 'fps' } : f.key === 'renderMs' ? { ...f, label: 'Render' } : f) };
   client.emit('core.frame', { declaration: olderRuntime, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: 30 } });
-  assert.equal(card.children[0].textContent, 'Performance', 'the library names the card even when the app declares Frame');
+  assert.equal(card.children[0].textContent, 'FPS', 'the library names the card even when the app declares Frame');
   const stats = () => card.byClass('app-debug-headline-stat').map((p: any) => [p.children[0].textContent, p.children[1].textContent, p.children[1].className.split(' ').at(-1)]);
   assert.deepEqual(stats(), [['Render, fps', '59.6', 'app-debug-good'], ['Tracking, fps', formatValue(null), 'app-debug-value']], 'no tracking value before the session topic reports');
   const session = (values: any) => client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values });
@@ -407,7 +407,7 @@ test('Performance card shows the host session tracking rate beside the page fps,
 
 // The ask: show which hand engine ran in the overlay, so a fallback to CUDA is visible. The host declares each in-use
 // value as a core.session field inUse1, inUse2, ... (debug_topics.cpp) under the label the plugin setting gives it.
-test('Performance card shows what the selected inputs report they use, such as the hand model engine', () => {
+test('FPS card shows what the selected inputs report they use, such as the hand model engine', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const view = lib.mountCards(root, ['core.frame', 'core.session'], { client });
   const [performance, sessionCard] = root.children;

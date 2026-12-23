@@ -44,10 +44,10 @@ Core SHALL publish a frame topic (render fps, frame time, average, 1% low, rende
 
 #### Scenario: Frame lows
 - **WHEN** an app has rendered at least 1024 frames while the frame topic is watched
-- **THEN** the Performance card shows average fps and the 1% low of those frames, coloured by the declared thresholds, and no 0.1% low
+- **THEN** the FPS card shows average fps and the 1% low of those frames, coloured by the declared thresholds, and no 0.1% low
 
 #### Scenario: Tracking fps beside render fps
-- **WHEN** the Performance card is shown and the session topic reports hands running at 44.96 fps
+- **WHEN** the FPS card is shown and the session topic reports hands running at 44.96 fps
 - **THEN** its headline shows Render, fps and Tracking, fps 45.0 in green, amber below 45 and -- with hands off, for an app built with any runtime version
 
 #### Scenario: No camera stream
@@ -559,7 +559,7 @@ Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL
 - **THEN** Frame and Machine histories share bottom position and height, Renderer sparklines share start and width, and unconstrained constant histories draw at vertical center without changing samples or missing-data gaps
 
 #### Scenario: FPS readings as rows
-- **WHEN** the Performance widget shows its average, 1% low, frame time, render time and hand latency
+- **WHEN** the FPS widget shows its average, 1% low, frame time, render time and hand latency
 - **THEN** each reading is its own row with its label on the left and its value on the right, and labels and values use the Session widget's row text size
 
 ### Requirement: Stable interactive overlay dropdowns
@@ -805,14 +805,14 @@ The Runtime card's Debug tab SHALL show a gear, in the same place and style as t
 - **WHEN** the app runs with its overlay shown and Bar position is set to Bottom in the dialog
 - **THEN** the app's toolbar moves to the bottom edge without a restart
 
-### Requirement: The Performance card shows what the inputs use
+### Requirement: The FPS card shows what the inputs use
 
-When a selected input's plugin setting declares `inUse` with a pattern of fixed text around one group of fixed choices, the panel SHALL pass the host each status line it matches with the text it shows. The host SHALL publish the last matching line's text as a session field under the setting's label, comparing strings only, and the Performance card SHALL show that field as a row after Hand latency.
+When a selected input's plugin setting declares `inUse` with a pattern of fixed text around one group of fixed choices, the panel SHALL pass the host each status line it matches with the text it shows. The host SHALL publish the last matching line's text as a session field under the setting's label, comparing strings only, and the FPS card SHALL show that field as a row after Hand latency.
 
 #### Scenario: Fallback to CUDA is visible
 - **GIVEN** the tracker's Hand model engine setting declares `^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$` with the text `{1}`
 - **WHEN** an app runs with TensorRT selected and the tracker reports Hand models run on CUDA
-- **THEN** the overlay's Performance card shows Hand model engine CUDA after Hand latency, and the Session card lists it too
+- **THEN** the overlay's FPS card shows Hand model engine CUDA after Hand latency, and the Session card lists it too
 
 #### Scenario: Not reported yet
 - **WHEN** the host has declared the field and the input has not reported a matching line

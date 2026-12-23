@@ -25,12 +25,12 @@ Opening the Debug page starts nothing and writes nothing.
 
 ## Cards
 
-Widget headers show only their titles, without repeated source-group subtitles such as Performance. The Performance widget uses matching Render, fps and Tracking, fps headline blocks with labels above one-decimal values; below them the average, 1% low, frame time, render time, hand latency and what the inputs use are rows like the Session widget's, label left and value right at the same text size, and average and low FPS keep the same precision. A widget shows -- for any number it does not have, such as every number while no app runs. Performance and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
+Widget headers show only their titles, without repeated source-group subtitles such as Performance. The FPS widget uses matching Render, fps and Tracking, fps headline blocks with labels above one-decimal values; below them the average, 1% low, frame time, render time, hand latency and what the inputs use are rows like the Session widget's, label left and value right at the same text size, and average and low FPS keep the same precision. A widget shows -- for any number it does not have, such as every number while no app runs. Performance and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
 page's library still groups available cards by source. Open that page from the app menu to edit presets.
 
 | Card | Source | Shows |
 | --- | --- | --- |
-| Performance | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, hand to display, hand drops, a row for each value the selected inputs report they use (see below), and frame-time bars |
+| FPS | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, a row for each value the selected inputs report they use (see below), and frame-time bars |
 | Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit, the frame-rate governor's last change and what the inputs use |
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph, then a grey meter per local drive (C:, D:, ...) with its used and total space |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
@@ -50,7 +50,7 @@ runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture
 Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
 grouped under the running app's name. Presets keep unavailable topics rather than removing them.
 
-Nothing is sampled or sent while no card shows a topic: an app with no visible Performance card does not measure frame
+Nothing is sampled or sent while no card shows a topic: an app with no visible FPS card does not measure frame
 statistics.
 
 ### What the inputs use
@@ -59,7 +59,7 @@ A hand input's plugin setting can say what a run actually uses through `inUse`, 
 app's Hands section. When its pattern is fixed text around one group of fixed choices, such as
 `^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$`, the panel lists each status line that pattern matches and the
 text it shows, and the run's host config carries them for the selected inputs (`inUse`). The host shows the last matching
-line an input reported as a Session field (`inUse1`, `inUse2`, ...) under the setting's label, and the Performance card shows
+line an input reported as a Session field (`inUse1`, `inUse2`, ...) under the setting's label, and the FPS card shows
 it as a row after Hand latency: **Hand model engine** reads CUDA, TensorRT or TensorRT (partly), so a run that fell back to
 CUDA shows it. The row reads -- until the input reports a line and after the app stops, and a run whose inputs declare
 nothing has no row. A pattern of any other shape, such as one matching a version number, shows only in the Hands section.

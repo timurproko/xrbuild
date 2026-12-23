@@ -166,10 +166,10 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
 });
 
 /*
- * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading...,
- * never a greyed Rebuild or a lit Update: Rebuilding... or Updating... stands where that item was.
+ * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading,
+ * never a greyed Rebuild or a lit Update: Rebuilding or Updating stands where that item was.
  */
-test('item 25: Rebuilding... or Updating... stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('item 25: Rebuilding or Updating stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-rebuilding' });
   const project = path.join(workspace, 'projects/Apps/pending');
@@ -206,7 +206,7 @@ test('item 25: Rebuilding... or Updating... stands in the needed item\'s place w
 
     let finish = held('host-rebuild', 'Rebuild');
     await until(`!${shown}`, 'Rebuild hides as soon as the rebuild starts');
-    assert.deepEqual(await evaluate(working), ['Rebuilding...', true, place], 'Rebuilding... and its spinner stand where Rebuild was');
+    assert.deepEqual(await evaluate(working), ['Rebuilding', true, place], 'Rebuilding and its spinner stand where Rebuild was');
     await evaluate(watch);
     await evaluate(`document.xrbStatusBar.refresh()`); await sleep(500);
     assert.deepEqual(await evaluate(`window.__seen`), [], 'it stays hidden through status reads while the rebuild runs');
@@ -216,7 +216,7 @@ test('item 25: Rebuilding... or Updating... stands in the needed item\'s place w
 
     finish = held('update', 'Update');
     await until(`!${shown}`, 'an Update in progress does not leave Rebuild greyed in the bar');
-    assert.deepEqual(await evaluate(working), ['Updating...', true, place], 'Updating... and its spinner stand where Rebuild was');
+    assert.deepEqual(await evaluate(working), ['Updating', true, place], 'Updating and its spinner stand where Rebuild was');
     await finish();
     await until(shown, 'Rebuild returns when the Update ends and the need remains');
     assert.deepEqual(await evaluate(working), [], 'the label goes when the Update ends');
@@ -239,7 +239,7 @@ test('item 25: Rebuilding... or Updating... stands in the needed item\'s place w
     const updatePlace = await evaluate(`Math.round(document.querySelector('[data-status-item="update"]').getBoundingClientRect().left)`);
     finish = held('update', 'Update');
     await until(`!${update}`, 'Update hides as soon as its job starts');
-    assert.deepEqual(await evaluate(working), ['Updating...', true, updatePlace], 'Updating... and its spinner stand where Update was');
+    assert.deepEqual(await evaluate(working), ['Updating', true, updatePlace], 'Updating and its spinner stand where Update was');
     await finish();
     await until(update, 'Update returns when its job ends and the commits are still new');
     assert.deepEqual(await evaluate(working), [], 'the label goes when the Update ends');

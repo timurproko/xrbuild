@@ -678,7 +678,7 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 No restart opens a dialog. Every path (**More → Restart**, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading...**, beside More (`ui/panel-away.js`). During warm preparation the old
+**Reloading**, beside More (`ui/panel-away.js`). During warm preparation the old
 panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
 readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
 30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
@@ -694,14 +694,14 @@ on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll o
 typed but not saved) to `sessionStorage` and replaces the document at the same address. On Apps, Plugins and Settings
 (`index.html` opts in with `data-background-swap`), Chrome first loads the new page out of sight with a speculation-rules
 prerender (`ui/background-swap.js`) while the old page keeps working: it scrolls, answers the pointer and keeps
-**Reloading...** moving, while sending controls stay paused. The hidden page reports through `localStorage`
+**Reloading** moving, while sending controls stay paused. The hidden page reports through `localStorage`
 (`ui/theme.js`) once it has drawn and its startup reads have finished (`data-panel-loaded`); the old page switches to it
 as soon as no press, key or write is under way, and the shown page restores the saved view. A write from the old page
 loads the hidden page again. A hidden page that has not drawn after 60 seconds, or not finished its reads 10 seconds after
 drawing, is shown as it is. Where the browser cannot load it out of sight (another browser, the preload setting off, a
 background tab, DevTools attached to the page, or no start within 3 seconds), the replacement restores the view once the
 startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
-frame and **Reloading...** status visible until then, without a fade. If the browser skips the transition or the view
+frame and **Reloading** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
 reloads the panel initiates; it does not intercept the browser’s Refresh command.
 A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards
@@ -835,7 +835,7 @@ bar. A stylesheet not loaded by the current page also marks Restart. Page, scrip
 page automatically after dialogs, menus, job starts and pointer drags finish, through the same document handoff as
 Restart: on Apps, Plugins and Settings the new page loads out of sight and replaces the old one once ready, with no
 label, and a further change while it loads starts that load again. Elsewhere, or where the browser cannot load it out of
-sight, the status bar shows **Reloading...** and the outgoing frame is held until the replacement is ready. Either way
+sight, the status bar shows **Reloading** and the outgoing frame is held until the replacement is ready. Either way
 the saved view is restored, including typed text and scroll. The server continues running; each open tab swaps independently.
 A server-code change still marks Restart and restarts the server.
 There is no module hot replacement. Server code (`src/`) still needs **Restart**, and plugin tools served from

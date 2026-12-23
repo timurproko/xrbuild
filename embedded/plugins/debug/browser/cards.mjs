@@ -9,7 +9,7 @@ import { pluginTopic, pluginReason } from './topic-sources.mjs';
 
 /** What core publishes, known before any app runs: the library lists these and cards render empty states. */
 export const CORE_TOPICS = Object.freeze({
-  'core.frame': { op: 'declare', topic: 'core.frame', title: 'Performance', group: 'Performance', kind: 'metrics', fields: [
+  'core.frame': { op: 'declare', topic: 'core.frame', title: 'FPS', group: 'Performance', kind: 'metrics', fields: [
     { key: 'fps', label: 'Render, fps', unit: 'fps', good: 57, warn: 30 },
     { key: 'frameMs', label: 'Frame time', unit: 'ms', good: 17.5, warn: 33.4 },
     { key: 'avgFps', label: 'Average', unit: 'fps', good: 57, warn: 30 },
@@ -290,7 +290,7 @@ export function createCards(charts) {
   }
 
   /**
-   * The Performance card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
+   * The FPS card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
    * average and 1% low, frame time, render time and hand latency, what the selected inputs report they use (core.session
    * fields inUse1, inUse2, ... under their declared labels, such as the hand model engine), then frame-time bars. Its labels
    * are its own so an app built with an older runtime, which declares "Frame" and "Render", still shows the current words.
@@ -484,7 +484,7 @@ export function createCards(charts) {
       if (key === mountedWith) return;
       card?.dispose(); card = null; clear(body); mountedWith = key;
       if (!declaration) return;
-      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'Performance' : declaration.title ?? topic;
+      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'FPS' : declaration.title ?? topic;
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();

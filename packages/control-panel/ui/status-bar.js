@@ -25,11 +25,11 @@ export const STATUS_ITEMS = Object.freeze([
 export const MORE_ITEMS = Object.freeze([
   Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
 ]);
-/** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading... for a restart. */
-export const REBUILDING_LABEL = 'Rebuilding...';
-export const UPDATING_LABEL = 'Updating...';
+/** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading for a restart. */
+export const REBUILDING_LABEL = 'Rebuilding';
+export const UPDATING_LABEL = 'Updating';
 /** A source export shows the same way, so the bar still says it runs after its dialog is closed; it takes no item's place. */
-export const EXPORTING_LABEL = 'Exporting...';
+export const EXPORTING_LABEL = 'Exporting';
 const WORKING_JOBS = Object.freeze({ [REBUILDING_LABEL]: 'Rebuild', [UPDATING_LABEL]: 'Update', [EXPORTING_LABEL]: 'Source export' });
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
@@ -168,7 +168,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const shared = doc.xrbConsole, last = shared?.latestMaintenance;
     const updateBlocked = !!shared?.appRunning || !!doc.xrbPanelRestarting || items.get('update').view.disabled;
     // A closed session offers no maintenance: the stopped server could not run it.
-    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild (Rebuilding... shows); the
+    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild (Rebuilding shows); the
     // refresh when its job ends shows it again only if the need remains.
     const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged,
       rebuildFailed: last?.state === 'failed' && last.kind !== 'update', updateBlocked })

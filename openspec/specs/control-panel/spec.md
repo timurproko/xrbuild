@@ -183,7 +183,7 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
-- **THEN** the Update dialog closes, the `Reloading...` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
+- **THEN** the Update dialog closes, the `Reloading` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
 
 #### Scenario: Panel activation past a workspace kept on its branch
 
@@ -914,7 +914,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
-- **THEN** the page shows only the `Reloading...` label, then resumes or reloads, without a Something went wrong dialog
+- **THEN** the page shows only the `Reloading` label, then resumes or reloads, without a Something went wrong dialog
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
@@ -1784,7 +1784,7 @@ While Publish and Build are locked until a rebuild, Rebuild SHALL remain needed 
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
 - **WHEN** the person presses Rebuild
-- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Reloading...` label when they cannot be swapped
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Reloading` label when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
 The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
@@ -3379,8 +3379,8 @@ dialog's confirm button SHALL show progress.
 
 The status bar SHALL re-evaluate whether Rebuild is needed when a Rebuild, Rebuild all, app Rebuild or Update job ends,
 and hide or show its Rebuild label at once, without a page reload, from a freshly read list of apps out of date. While
-such a job runs, the bar SHALL show `Rebuilding...` or `Updating...` with a spinner in the item's place, as it shows
-`Reloading...` for a restart, never a greyed Rebuild or an Update offered beside it.
+such a job runs, the bar SHALL show `Rebuilding` or `Updating` with a spinner in the item's place, as it shows
+`Reloading` for a restart, never a greyed Rebuild or an Update offered beside it.
 
 #### Scenario: An app Rebuild clears the label
 
@@ -3390,21 +3390,21 @@ such a job runs, the bar SHALL show `Rebuilding...` or `Updating...` with a spin
 #### Scenario: Rebuild hides while a rebuild runs
 
 - **WHEN** a Rebuild or Rebuild all is queued or running, or an app Rebuild while Rebuild is needed
-- **THEN** the status bar shows `Rebuilding...` with a spinner where Rebuild was, instead of Rebuild, until it ends, and then
+- **THEN** the status bar shows `Rebuilding` with a spinner where Rebuild was, instead of Rebuild, until it ends, and then
   Rebuild only if the fresh read still needs it, with no flash of the old state
 
-#### Scenario: An Update shows Updating...
+#### Scenario: An Update shows Updating
 
 - **GIVEN** the status bar shows Rebuild
 - **WHEN** an Update is queued or running, including the step that finishes workspace plugins after one
-- **THEN** the bar shows `Updating...` with a spinner where Rebuild was, not a greyed Rebuild, and Rebuild returns when the
+- **THEN** the bar shows `Updating` with a spinner where Rebuild was, not a greyed Rebuild, and Rebuild returns when the
   Update ends if it is still needed
 
-#### Scenario: Update gives way to Updating...
+#### Scenario: Update gives way to Updating
 
 - **GIVEN** the status bar shows Update because the remote has new commits
 - **WHEN** an Update is queued or running
-- **THEN** the bar shows `Updating...` with a spinner where Update was, instead of Update, and Update returns when the job
+- **THEN** the bar shows `Updating` with a spinner where Update was, instead of Update, and Update returns when the job
   ends only if the panel's latest remote check still finds new commits
 
 ### Requirement: Apps can show a close X
@@ -3443,7 +3443,7 @@ The panel SHALL offer Debug > Close button per app, off by default and saved so 
 
 ### Requirement: Restart is one continuous transition
 
-A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Reloading...`, and SHALL show no Loading card or partly loaded page in between.
+A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Reloading`, and SHALL show no Loading card or partly loaded page in between.
 
 #### Scenario: Restarting gives way to the ready page
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
@@ -3825,7 +3825,7 @@ The control panel SHALL suppress generic errors for lost network responses and e
 
 - **GIVEN** Update announced that the panel is restarting to apply changes
 - **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
-- **THEN** the `Reloading...` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+- **THEN** the `Reloading` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
 
 #### Scenario: An API request loses its connection outside a restart
 
@@ -4344,7 +4344,7 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading...` SHALL appear beside More, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading` SHALL appear beside More, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
@@ -4353,8 +4353,8 @@ No panel restart path (manual Restart from More, the Restart needed prompt, Rebu
 
 #### Scenario: Reloading takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
-- **WHEN** the panel restarts and the bar shows Reloading... instead
-- **THEN** the spinner is centered where the dot was and the Reloading... text starts where the Update label did
+- **WHEN** the panel restarts and the bar shows Reloading instead
+- **THEN** the spinner is centered where the dot was and the Reloading text starts where the Update label did
 
 ### Requirement: Controls wait while the panel is away
 

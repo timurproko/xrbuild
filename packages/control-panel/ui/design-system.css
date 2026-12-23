@@ -1129,7 +1129,7 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled
 .xrb-console-item[aria-selected="true"] { background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
 .xrb-console-item[aria-selected="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--xrb-text-primary) 12%, var(--xrb-surface-raised)); }
 /* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
-.xrb-console-count { color: var(--xrb-interactive); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-semibold); line-height: var(--xrb-line-height-none); align-self: center; position: relative; top: var(--xrb-space-1); font-variant-numeric: tabular-nums; }
+.xrb-console-count { color: var(--xrb-interactive); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-bold); line-height: var(--xrb-line-height-none); align-self: center; position: relative; top: var(--xrb-space-1); font-variant-numeric: tabular-nums; }
 .xrb-console-alert { width: 7px; height: 7px; border-radius: var(--xrb-radius-round); background: var(--xrb-error); align-self: center; position: relative; top: var(--xrb-space-1); }
 .xrb-console-count[hidden], .xrb-console-alert[hidden] { display: none; }
 
