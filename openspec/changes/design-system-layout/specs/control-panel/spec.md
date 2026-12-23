@@ -47,3 +47,33 @@ The Design gallery's React blocks case SHALL include a state for the tab strips,
 #### Scenario: Open the layout states
 - **WHEN** the person opens the Layout group of the React blocks case in `/design`
 - **THEN** each of those components shows its variants and works
+
+## MODIFIED Requirements
+
+### Requirement: React building blocks draw the design system's markup
+
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` and take their variant, size and tone from typed unions.
+
+#### Scenario: A block replaces enhanced markup
+
+- **WHEN** a React block draws a select, number field, switch, range or tab strip
+- **THEN** its markup matches what the enhancer would have produced for the same control
+
+#### Scenario: Some areas still draw their own markup
+
+- **WHEN** a later part has not yet moved an area
+- **THEN** the Hands page, the plugin settings toggle and the More button, header rates, ask dialog and icon studio icons keep their own markup
+
+#### Scenario: A primitive keeps the panel's DOM contract
+
+- **WHEN** a React area draws a switch, badge, icon button or number slider
+- **THEN** its DOM ids, classes and data attributes are those the stylesheet and the panel's scripts already use
+
+### Requirement: A React tab strip can opt into tab reordering
+
+A tab strip inside a React root and marked `data-react-enhance` SHALL be enhanced by `installTabs`, which sets `draggable` on its tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`. The design-system `Tabs` component SHALL put the saved order back when a redraw adds or removes a tab, and a page whose sections follow the order SHALL redraw on that event.
+
+#### Scenario: A person reorders React-drawn tabs
+
+- **WHEN** a person drags a tab of a strip marked `data-react-enhance` to a new place
+- **THEN** the strip fires `xrb-tabs-reordered` and the tabs, and any sections that follow them, stay in the saved order

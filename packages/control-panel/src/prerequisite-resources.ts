@@ -232,7 +232,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (design-system primitives): design-system.css adds the radio, small-size, loading-spinner and separator rules and the number-slider grid
   // (2616 -> 2650 markers: --xrb-* custom properties, the new .xrb-* classes and their data attributes); style.css drops the two slider-row
   // grids that .xrb-number-slider replaces (379 -> 375). No visible text, imports or URLs; setup draws none of these controls.
-  'design-system.css': ['6306586310bf86baeeddc0f73dbc81016c2606fb6b4f8c3725607c6cb7ca0dbd', 2650, '0d3fe7eb8da214821cec79927eef1b915abd604f6f96985e89c9a3dff77dcd5d'],
+  // Re-pinned (design-system layout): design-system.css gains the flex, grid, scroll-area, split-pane and resize-handle rules and takes the
+  // settings grid from style.css (2650 -> 2695 and 375 -> 373 markers: --xrb-* properties and the new .xrb-* classes and data attributes);
+  // hands.css keeps its 164 markers with one focus rule changed. No visible text, imports or URLs; setup draws none of these layouts.
+  'design-system.css': ['25e89a9319e18a598d474a0233d861c212cdea89f5b4f93bd6236113f6bf2376', 2695, '83efa53750312262cc5f928e18e6136534d290b9edb8cf95846bcfdafaa1ff26'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -241,11 +244,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
   // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
-  'style.css': ['cc1cef4721ed0a07e1b956c6c21256383f5927e31a4030cfc3996bc873a8acf2', 375, 'bbee58f87cb037ea4ffd63011a2908383b46713ea10185c52560c83dc9f952c5'],
+  'style.css': ['56d7d5114dddaf87c4ada9a994c16da0a9e3111376dc0a96b4daf457b42c2cc9', 373, 'afb42102def02668422f335fab705bf0bfd14510743ebab7398994cc65e261c7'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['dbb7fea6fade7a478a8637a439d6fcf5a15abe20fc5395aa888048f0ff334482', 164, '30a517d595480b82fab322e7199379c31e7c56f8fb8a1975882059e921603728'],
+  'hands.css': ['caabf26182a5d78677d964646e3669a5005d8909149f70c2d03cca8a9d27ae0b', 164, '5864e3839d718800d66b83b32946e1a6ea8831e24af4407d3a357b027bdb2bf2'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
