@@ -10,6 +10,7 @@ import { archivedMeshFiles, rangeDigest, MESH_ARCHIVE, type ArchivedMeshFile } f
 export { HOST_IMAGE } from './delivery-scan.ts';
 import type { ProgressSink } from './progress-report.ts';
 import { privateSigningPath } from './private-signing-path.ts';
+import { scanOnWorker, WORKER_BYTES } from './byte-workers.ts';
 
 export interface DeliveryFinding { path: string; reason: string; severity?: 'warning' }
 export class DeliveryGateError extends Error {
@@ -40,6 +41,12 @@ export function pinnedVendorScan(relative: string, hash: string | undefined): Pi
   return pin && /^(?:native\/)?plugins\//.test(relative) && path.posix.basename(relative).toLowerCase() === pin.name ? pin.scan : undefined;
 }
 
+/** scanDeliveryFile, run on a file worker for a file or archive member above WORKER_BYTES. */
+async function scanContent(file: string, relative: string, strict: boolean, signal: AbortSignal | undefined, detailed: boolean, protectedRoots: readonly string[], range?: ArchivedMeshFile, pinned?: PinnedVendorScan) {
+  const size = range ? range.size : (await fs.stat(file)).size;
+  if (size <= WORKER_BYTES) return scanDeliveryFile(file, relative, strict, signal, detailed, protectedRoots, range, pinned);
+  return scanOnWorker({ file, relative, strict, detailed, protectedRoots: [...protectedRoots], range: range && { offset: range.offset, size: range.size }, pinned }, signal);
+}
 /** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
 async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink, entries?: Map<string, string>): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>(), consumed = new Set<string>();
@@ -78,7 +85,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
       const pinned = member ? undefined : pinnedVendorScan(relative, hash);
-      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review || pinned ? reviews.protectedRoots : [], member, pinned);
+      const leaks = await scanContent(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review || pinned ? reviews.protectedRoots : [], member, pinned);
       if (pinned && (leaks.protectedAuthor || leaks.sensitive)) findings.push({ path: relative, reason: 'protected author path or credential content in a pinned vendor file' });
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
