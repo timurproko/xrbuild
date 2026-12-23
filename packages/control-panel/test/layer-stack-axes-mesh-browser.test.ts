@@ -28,13 +28,13 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
   const descriptor = await run.start(plugin), profile = handProfile({});
   const constraints = { version: 1, key: 'core/constraints', provider: 'core/constraints', filteringPolicy: 'post-filter', settingsVersion: 1, settings: {} };
   try {
-    await withBrowser(async ({ navigate, evaluate, send, on }) => {
+    await withBrowser(async ({ navigate, evaluate, send, on: listen }) => {
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       // https requests (the page's web fonts) are blocked by interception, not by the Network domain: Network events share
       // this connection with every reply, the running mesh makes about 130 requests a second, and on a loaded runner
       // Runtime.evaluate replies queued behind those events past their 10 s limit. Interception sends an event only for each
       // request it blocks.
-      on<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => void send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }));
+      listen<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => void send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }));
       await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView === 'ready'`);
       await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.writes=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));else if(init?.method&&init.method!=='GET')writes.push(init.method+' '+url);return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
