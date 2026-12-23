@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { eyeWidthResults, logFileFor, pacingSummary, parseCommand, recordingCue, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(folder, 'pc-checks.mjs');
@@ -27,12 +28,14 @@ test('a check is picked by its name or by its menu number, with options after it
   const turn = parseCommand(['6', '--seconds', '30']);
   assert.equal(turn.check, 'turn');
   assert.equal(turn.seconds, 30);
+  assert.equal(parseCommand(['7', '--seconds', '30']).check, 'tune');
+  assert.equal(parseCommand(['tune']).check, 'tune');
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\)\./);
+  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\)\./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
-  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record and turn checks only\./);
+  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
 });
 
@@ -190,10 +193,10 @@ const rootPackageManager = JSON.parse(fs.readFileSync(path.join(folder, '..', '.
 const currentTracker = { exists: true, outdated: false, plugins: [{ dir: 'input-tracker', built: true, outdated: false, newestSource: null }, { dir: 'input-tracker/ort-wrapper', built: true, outdated: false, newestSource: null }] };
 
 /** A workspace whose bench:hands is the stand-in in fixtures/, with a built Ascendis. */
-async function standInWorkspace(t, { withoutTurn = false } = {}) {
+async function standInWorkspace(t, { without = [], flags = [] } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-checks-workspace' });
   const bench = path.join(folder, 'fixtures', 'bench-hands-stand-in.mjs');
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'stand-in-workspace', private: true, packageManager: rootPackageManager, scripts: { 'bench:hands': `node "${bench}"${withoutTurn ? ' --without-turn' : ''}` } }));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'stand-in-workspace', private: true, packageManager: rootPackageManager, scripts: { 'bench:hands': `node "${bench}"${[...without.map(name => `--without-${name}`), ...flags].map(flag => ` ${flag}`).join('')}` } }));
   const app = path.join(root, 'projects', 'apps', 'ascendis', 'dist');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'index.html'), '<!doctype html>');
@@ -239,7 +242,7 @@ test('the turn check records, replays with bench:hands turn and writes the table
   assert.equal(fs.existsSync(path.join(recording, 'manifest.json')), true);
   for (let n = 1; n <= 7; n++) assert.match(log, new RegExp(`Step ${n} of 7: `));
   assert.match(log, new RegExp(`Host: ${escape(exe)}, with a current hand tracker build\\.`));
-  assert.match(log, /The workspace's bench:hands has the turn command\./);
+  assert.match(log, /The workspace's bench:hands has the turn, fresh, sweep commands\./);
   assert.match(log, new RegExp(escape(`corepack pnpm bench:hands record --seconds 10 --out "${recording}"`)));
   const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
   assert.match(log, new RegExp(escape(`corepack pnpm bench:hands turn --recording "${recording}" --engines tensorrt,cuda --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
@@ -274,7 +277,7 @@ test('the turn check stops before recording when the host or the hand tracker ne
 });
 
 test('the turn check stops before recording when the workspace has no turn command or no Ascendis build', windowsOnly, async t => {
-  const old = await standInWorkspace(t, { withoutTurn: true });
+  const old = await standInWorkspace(t, { without: ['turn'] });
   const oldPanel = await standInPanel(t, { workspace: old, host: { ...currentTracker, exe: path.join(old, 'host', 'app-host.exe') } });
   const first = await runUnattended(t, ['turn', '--port', String(oldPanel)]);
   assert.equal(first.code, 1);
@@ -288,4 +291,99 @@ test('the turn check stops before recording when the workspace has no turn comma
   assert.equal(second.code, 1);
   assert.deepEqual(second.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
   assert.match(second.log, /Stopped: Ascendis has no build in .*, and the replays show Ascendis\. Run Ascendis once in XR Build so it builds, then run this again\./);
+});
+
+// The ask for the tune check: one recording, then turn wait, fresh frames and the second-hand search, depth sample and
+// smoothing variants (each on TensorRT and CUDA where the command takes an engine) in one unattended run that ends with
+// a keep or change line per setting, hand drops included, and says whether the hand models ran on TensorRT.
+test('the tune check records once, runs every comparison and ends its log with one verdict line per setting', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t);
+  const exe = path.join(workspace, 'host', 'app-host.exe');
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe } });
+  const { code, out, names, log } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  const stamp = /^pc-check-tune-(\d{4}-\d{2}-\d{2}-\d{6})\.txt$/.exec(names.find(name => name.endsWith('.txt')))[1];
+  const recording = path.join(out, `pc-check-tune-${stamp}-recording`);
+  assert.deepEqual(names, [`pc-check-tune-${stamp}-recording`, `pc-check-tune-${stamp}.txt`]);
+  assert.equal(log.split('bench:hands record --seconds 10').length - 1, 1, 'one recording');
+  const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
+  const tail = `--tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`;
+  for (const command of [
+    `turn --recording "${recording}" --engines tensorrt,cuda ${tail}`, `fresh --recording "${recording}" --engines tensorrt,cuda ${tail}`,
+    `sweep --recording "${recording}" --inference tensorrt --latency-variants ${tail}`, `sweep --recording "${recording}" --inference cuda --latency-variants ${tail}`,
+  ]) assert.match(log, new RegExp(escape(`corepack pnpm bench:hands ${command}`)));
+  assert.match(log, /Run 4 of 4: CUDA, turn wait on\./);
+  assert.match(log, /Run 2 of 4: TensorRT, fresh frames on\.[\s\S]*Run 4 of 4: CUDA, fresh frames on\./);
+  assert.match(log, /Run 14 of 14: TensorRT, 50fps-combined\./);
+  assert.match(log, /Run 14 of 14: CUDA, 50fps-combined\./);
+
+  const lines = log.trimEnd().split(/\r?\n/);
+  const final = lines.slice(lines.lastIndexOf('Verdicts, one per setting:'));
+  assert.equal(final.length, 7, final.join('\n'));
+  const shipped = 'in the sweep the shipped settings drop the hand 14 (12) times at 28 fps, 14 (12) times at 50 fps (in brackets: drops after a pass of 50 ms or more).';
+  assert.match(final[1], new RegExp(`^turnWait: change \\(turn it on\\)\\. Decided on TensorRT\\. TensorRT \\(yes\\): Tracking fps, wait off 41\\.0; Tracking fps, wait on 47\\.5; .* ${escape(shipped)}`));
+  assert.match(final[1], /CUDA \(no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\): Tracking fps, wait off 38\.0/);
+  assert.match(final[2], /^freshFrames: change \(turn it on\)\. Decided on TensorRT\. TensorRT \(yes\): Pose age p50 \/ p95 ms, off 31\.2 \/ 58\.0; Pose age p50 \/ p95 ms, on 24\.6 \/ 49\.1;/);
+  assert.match(final[3], /^second-hand search interval: change \(look for a second hand every 10th pass instead of every 3rd; search-every-10 ships\)\. Decided on TensorRT\. TensorRT: 28 fps: shipped drops 14 \(12\), gap 202 \/ 640 ms, lag 41 \(41\) ms, jitter 1\.20 \(1\.20\) mm; search-every-10 drops 5 \(3\), gap 180 \/ 330 ms, lag 40 \(40\) ms, jitter 1\.21 \(1\.21\) mm, ship yes: drops fall from 14 to 5/);
+  assert.match(final[3], /\| CUDA: 28 fps: shipped drops 44 \(42\)/);
+  assert.match(final[4], /^depth sample: keep \(depth box scale 0\.25\)\. Decided on TensorRT\./);
+  assert.match(final[5], /^smoothing: change \(lighter One Euro filter instead of 1\.0 \/ 5\.0 \/ 1\.0; filter-1\.5-40-3 ships\)\. Decided on TensorRT\./);
+  assert.equal(final[6], 'Hand models ran on TensorRT: yes, in all 18 TensorRT runs');
+  const results = log.slice(log.indexOf('Step 7 of 7: results'), log.indexOf('Panel lines of this run'));
+  assert.match(results, /Verdicts, one per setting, keep or change with the numbers behind it:\r?\nturnWait: change/);
+  assert.match(results, /28 fps: the shipped settings reproduce the drops: 14 drops, 12 after a pass of 50 ms or more\./);
+  assert.match(results, /TensorRT, fresh frames on: tracking 47\.5 fps, pose age at publish 24\.6 \/ 49\.1 ms \(median \/ 95th percentile\) \| 1800 passes waited for a fresher frame/);
+});
+
+test('the tune check reports a bench command the workspace lacks in plain words and still runs the other comparisons', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { without: ['fresh', 'latency'] });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, log } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  assert.match(log, /Not compared, fresh frames: bench:hands has no fresh command\. Use Update in the panel menu, then run this again to include it\./);
+  assert.match(log, /Not compared, the sweep variants on TensorRT: bench:hands sweep has no --latency-variants option\./);
+  const final = log.trimEnd().split(/\r?\n/).slice(-7);
+  assert.match(final[1], /^turnWait: change \(turn it on\)\. Decided on TensorRT\./);
+  assert.match(final[1], /Hand drops are not counted in this replay, and no sweep finished to count them\./);
+  assert.equal(final[2], 'freshFrames: not compared: bench:hands has no fresh command; use Update in the panel menu');
+  assert.equal(final[3], 'second-hand search interval: not compared: bench:hands sweep has no --latency-variants option; use Update in the panel menu');
+  assert.match(final[5], /^smoothing: not compared: /);
+});
+
+test('the tune check goes on after one comparison stops and names why', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { flags: ['--fail-fresh'] });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, log } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  assert.match(log, /Not compared, fresh frames: bench:hands fresh stopped with code 1: /);
+  const final = log.trimEnd().split(/\r?\n/).slice(-7);
+  assert.match(final[2], /^freshFrames: not compared: bench:hands fresh stopped with code 1/);
+  assert.match(final[3], /^second-hand search interval: change /);
+});
+
+test('the tune check stops before recording when the workspace has none of the replay commands', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { without: ['turn', 'fresh', 'sweep'] });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, names, log } = await runUnattended(t, ['tune', '--port', String(port)]);
+  assert.equal(code, 1);
+  assert.deepEqual(names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.match(log, /Stopped: This workspace's bench:hands has none of the turn, fresh, sweep commands\. Use Update in the panel menu, then run this again\./);
+});
+
+// The verdict reading, on tables typed in the shapes bench:hands prints.
+const sweepTable = (baseline, search) => [
+  '| Tracking fps (set) | Configuration | Tracking fps (measured) | Pass ms p50 / p95 | Finder passes | Hand drops (after a pass of 50 ms or more) | Gap a drop leaves ms, median / longest | Gap between poses ms, mean / p95 | Lost per 100 fast sets | Lag ms, page filter (raw) | Jitter at rest mm, page filter (raw) | Ship |',
+  '|---|---|---|---|---|---|---|---|---|---|---|---|',
+  `| 28 | baseline | 28.0 | 20.0 / 62.0 | 22% | ${baseline} | 202 / 640 | 36 / 120 | 1.5 (3 of 200) | 41 (41) | 1.20 (1.20) | shipped |`,
+  `| 28 | search-every-10 | 28.0 | 19.0 / 40.0 | 9% | ${search[0]} | 180 / 330 | 33 / 90 | 1.0 (2 of 200) | 40 (40) | 1.21 (1.21) | ${search[1]} |`,
+];
+
+test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT line say no', () => {
+  const fallback = 'TensorRT was requested but the hand models ran on CUDA; these figures are not TensorRT figures';
+  assert.deepEqual(tensorrtState([{ engine: 'tensorrt', notes: [fallback] }, { engine: 'cuda', notes: ['hand models ran on CUDA'] }]), { ran: false, text: `no: ${fallback}` });
+  const sweeps = { TensorRT: { rows: sweepRows(sweepTable('14 (12)', ['5 (3)', 'yes: drops fall from 14 to 5'])) }, CUDA: { rows: sweepRows(sweepTable('44 (42)', ['40 (38)', 'no: drops 40 of 44, lag 47 ms'])) } };
+  const lines = tuneVerdicts({ turn: { table: TURN_TABLE }, fresh: { unavailable: 'x' }, sweeps, runs: [{ engine: 'tensorrt', notes: [fallback] }] });
+  assert.match(lines[0], /^turnWait: keep \(leave it off\)\. Decided on CUDA\. CUDA \(not judged/);
+  assert.match(lines[2], /^second-hand search interval: keep \(every 3rd pass\)\. Decided on CUDA\. CUDA: 28 fps: shipped drops 44 \(42\)/);
+  assert.equal(lines.at(-1), `Hand models ran on TensorRT: no: ${fallback}`);
 });

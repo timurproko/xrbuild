@@ -162,3 +162,27 @@ test('project tools export the admitted settings the page shows, once its own la
   assert.equal(values.general?.fullscreen, true, 'the last edit was saved');
   assert.deepEqual(bodies, [{ receipt }], 'Export sends the receipt of what was just saved, and nothing else');
 });
+
+// Intent: the owner asked that a running export's dialog be titled Exporting, and that the status bar show Exporting... with
+// a spinner, as it shows Rebuilding... and Updating..., so a person who closes the dialog still sees the export at work.
+test('a running source export is titled Exporting and shows Exporting... in the status bar after its dialog closes', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await fixture(t, { browser: true }), gate = Promise.withResolvers<void>();
+  // The export's own work waits for the test, so its running state stays to be read; the page and the job feed are real.
+  f.server.panel.sourceExport = async p => f.server.panel.jobs.start('source-export', p.id, 'export source: Source sample', () => gate.promise);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    // The bar's working label: its text and whether its spinner is there; empty while hidden.
+    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner')] : []; })()`;
+    await navigate(f.server.url, `!!document.querySelector('#project-tools') && !!document.querySelector('[data-status-working]')`);
+    assert.deepEqual(await evaluate(working), [], 'no label before the export');
+    await evaluate(`document.querySelector('#project-tools').click(); document.querySelector('#export-source').click()`);
+    await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-status-icon').dataset.state === 'running'`);
+    assert.equal(await evaluate(`document.querySelector('#job-progress-title').textContent`), 'Exporting');
+    await evaluate(`document.querySelector('#job-progress-x').click()`);
+    await until(`!document.querySelector('#job-progress').open`);
+    await until(`${working}.length > 0`);
+    assert.deepEqual(await evaluate(working), ['Exporting...', true], 'the closed dialog leaves Exporting... and its spinner in the bar');
+    gate.resolve();
+    await until(`${working}.length === 0`);
+  });
+});

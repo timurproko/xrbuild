@@ -40,7 +40,7 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
           && Math.abs(full.width-cameraField.width)<1 && cameraField.right<input.left,
         trailing:mode?.getBoundingClientRect().left>camera.right && mode.textContent,
         chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
-    // Asked for: switches share a settings column two or three to it, as Adaptive FPS's steppers do; Fullscreen and Camera halve Display's.
+    // Asked for: switches share a settings column two or three to it, as FPS's steppers do; Fullscreen and Camera halve Display's.
     const expected = { switches: ['Fullscreen', 'Camera'], shareDisplayColumn: true, trailing: 'Perspective', chips: ['Dev server'] };
     assert.deepEqual(await layout(), expected, 'Browser: Fullscreen and Camera share the column under Display, only Dev server on the Platform row');
     assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');

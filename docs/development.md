@@ -927,8 +927,8 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it pa
 app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
-After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads do not wait
-for plugin discovery. Apps and plugin inventory can render with the loaded metadata and refresh in place. Background
+After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do
+not wait for plugin discovery. Apps and plugin inventory can render with the loaded metadata and refresh in place. Background
 checks show no **Checking plugins…** progress notice in the status bar or a toast. Discovery errors and refused
 actions still use the existing notifications.
 Run settings receipts and other fresh-service reads wait for the in-flight check. Only freshness-dependent actions

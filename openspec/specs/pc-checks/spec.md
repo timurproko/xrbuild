@@ -18,7 +18,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 #### Scenario: Unknown check
 
 - **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 6 and asks again, running nothing
+- **THEN** the script names the checks 1 to 7 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -120,3 +120,32 @@ The `turn` check SHALL record the cameras as the record check does, then run the
 
 - **WHEN** the workspace's `bench:hands` has no `turn` command, or Ascendis has no build
 - **THEN** the check stops before opening the cameras and its log names the step to take
+
+### Requirement: The tune check compares every tracker setting from one recording
+
+The `tune` check SHALL record the cameras once as the record check does, then run the workspace's `pnpm bench:hands` `turn`, `fresh` and `sweep --latency-variants` on that recording, switching every variant itself and using TensorRT and CUDA wherever the command takes an engine. The log SHALL end with one keep or change line per setting, with the numbers behind it and hand drops included, and a line saying whether the hand models ran on TensorRT.
+
+#### Scenario: Every comparison from one recording
+
+- **WHEN** the person runs `pc-checks.cmd 7`
+- **THEN** the script records the cameras once, runs the three comparisons unattended, and the last lines of the log are the verdict line of each setting and the TensorRT line
+
+#### Scenario: Command the workspace does not have
+
+- **WHEN** the workspace's `bench:hands` has no `fresh` command, or its `sweep` has no `--latency-variants` option
+- **THEN** the log says in plain words which comparison was not run and what to do, and the other comparisons still run and get their verdict lines
+
+#### Scenario: One comparison stops
+
+- **WHEN** a `bench:hands` call exits with an error
+- **THEN** the log names the call and its last lines, and the other comparisons still run
+
+#### Scenario: No replay command at all
+
+- **WHEN** the workspace's `bench:hands` has none of `turn`, `fresh` and `sweep`
+- **THEN** the check stops before opening the cameras and its log names the step to take
+
+#### Scenario: Hand models fell back to CUDA
+
+- **WHEN** a TensorRT replay reports that the hand models ran on CUDA
+- **THEN** CUDA's readings decide each verdict and the TensorRT line says no, with the benchmark's note

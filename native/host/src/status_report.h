@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 // Decoded page heartbeat. Older pages send only fps (12-byte payload): the other values are
 // then unknown (NaN, or 0 for the resolution).
@@ -46,6 +47,7 @@ struct HostStatus {
   int frameGovernorMinFps = 0, frameGovernorTargetHz = 0, frameGovernorStepFps = 0;  // The governor's tuning, reported with frameGovernor.
   std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported
   std::string debugShortcut;    // the Debug overlay shortcut a managed host listens for and can change; empty: not reported
+  std::vector<std::string> inUse;  // debugtopics::InputInUse::values(), for core.session only; "" = not reported yet
 };
 
 // One JSON object on a single line; unknown numbers are null.
