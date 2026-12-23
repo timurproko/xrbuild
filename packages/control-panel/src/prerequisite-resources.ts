@@ -257,7 +257,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (plugin boolean settings): the rule stretching a plugin's boolean setting across the settings grid goes, so it
   // takes one column like other fields. It held no marker (still 375, same order, later offsets shift). No visible text,
   // imports or URLs; setup has no plugin settings card.
-  'style.css': ['1e1b2489a5935da125a8e023c9c2bd4c843ed30fc9c2365ad871728f00e277b1', 375, '31218ee26b4ce8d396450e2100331f814279b10179e222b6da1c3e5bd05a8af0'],
+  // Re-pinned (plugin configuration saves on change): the unused .settings-config-actions rule (the removed Save row) goes.
+  // It held no marker (still 375); later offsets shift. No visible text, imports or URLs; setup has no plugin settings card.
+  'style.css': ['9bd0b3352861138ce91f3cb682dfea03ddd3c1a67662711b0f19aea24ed8d9c9', 375, 'a8b3f4e4a9189b7251d6b2845fb28ff15fc89efd22dbd02d9f547032a85a92f6'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
