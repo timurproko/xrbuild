@@ -113,11 +113,15 @@ test('tracking 60 fps: knowing the measured delay changes the drawn wrist by und
   assert.ok(worst < 0.001, `${(worst * 1000).toFixed(2)} mm`);
 });
 
-/** A fingertip moving along +x at `speed` m/s that stops dead on a capture, at `fps`, each pose `delayMs` late; the draws after the first at-rest pose arrived (before it nothing can know of the stop). */
-function stop(fps: number, delayMs: number, speed: number, options: HandInputOptions = {}): { overshoot: number; draws: number } {
+/**
+ * A fingertip moving along +x at `speed` m/s that stops dead on a capture, at `fps`, each pose `delayMs` late, each draw predicted
+ * `leadMs` ahead; the draws after the first at-rest pose arrived (before it nothing can know of the stop).
+ */
+function stop(fps: number, delayMs: number, speed: number, options: HandInputOptions = {}, leadMs = AHEAD_MS): { overshoot: number; draws: number } {
   const interval = 1000 / fps, t0 = 1000, stopAt = t0 + Math.round(0.6 * fps) * interval;
   const xAt = (t: number) => -0.1 + (Math.min(t, stopAt) - t0) / 1000 * speed;
   const input = new HandInput(options);
+  input.displayLeadMs = leadMs;
   const base = openHand([0, 0, 0.15])[KP.INDEX_TIP][0];
   let overshoot = 0, draws = 0, next = 0;
   const captures: number[] = [];
@@ -128,7 +132,7 @@ function stop(fps: number, delayMs: number, speed: number, options: HandInputOpt
       const kp = openHand([0, 0, 0.15]).map(p => [p[0] + xAt(c), p[1], p[2]] as Vec3);
       input.push(decodeMessage(handsMessage([{ id: 1, keypoints: kp }], c)) as HandsMessage, c, undefined, undefined, c + delayMs);
     }
-    const hand = input.sample(draw + AHEAD_MS)[0];
+    const hand = input.sample(draw + leadMs)[0];
     if (!hand || draw < stopAt + interval + delayMs) continue;
     draws++;
     overshoot = Math.max(overshoot, hand.keypoints[KP.INDEX_TIP][0] - base - xAt(stopAt));
@@ -355,6 +359,13 @@ test('a measured display lead: a hand missing from the newest pose still fades i
   // Half an interval after the newest pose arrived the hand's own pose is 80 + 61 = 141 ms old at the panel, and half its look-ahead is left.
   assert.ok(Math.abs(half.metres - 0.5 * 0.141 * 0.99) < 0.002, `fading ${half.metres} m`);
   assert.equal(after.metres, 0);
+});
+
+test('a measured display lead: a stop at 1 m/s at tracking 30 fps still overshoots by under 1 cm once the stopped pose arrived', () => {
+  const s = stop(30, 50, 1, {}, LEAD_MS);
+  console.log(`30 fps stop at a ${LEAD_MS} ms lead: overshoot ${(s.overshoot * 1000).toFixed(1)} mm over ${s.draws} draws`);
+  assert.ok(s.draws > 10);
+  assert.ok(s.overshoot < 0.01, `${(s.overshoot * 1000).toFixed(1)} mm`);
 });
 
 test('a measured display lead: a new pose still glides in from the last draw', () => {
