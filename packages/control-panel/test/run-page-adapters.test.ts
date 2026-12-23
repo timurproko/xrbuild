@@ -71,7 +71,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     offeredInputs: (_: any, m: any) => io.appInputs(m).filter((v: string) => options.hands !== false || v !== 'hand'),
     projectRunning: () => !!options.running, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
     state: { projects: [p], archived: [], plugins, monitors, pluginsLoaded: options.loaded !== false, monitorsLoaded: options.loaded !== false, run: { phase: 'idle' } }, activity: { debug: { available: false } }, pluginsView: () => plugins,
-    runSettings: { view: () => options.loadingSettings ? null : view, problem: () => null },
+    shownSettings: () => ({ view: () => options.loadingSettings ? null : view, problem: () => null }),
     selected: () => null, esc: (s: any) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
     field: (_label: string, _name: string, value: string, opts: any) => { fields.push(value); return opts.after ?? ''; }, moreChipHtml: () => '', iconSvg: () => '',
     renderDetail: () => trace.push(['render']), report: () => {},
