@@ -29,4 +29,4 @@ function General({ model }: SectionProps) {
   );
 }
 
-registerSection({ key: 'general', title: 'Runtime', when: (_features, model) => !!model.general, Component: General });
+registerSection({ key: 'general', title: 'Runtime', tabLabel: 'Display', when: (_features, model) => !!model.general, Component: General });
