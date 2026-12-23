@@ -20,6 +20,9 @@ mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
 let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
 let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false, presetsMenu = null;
 const enqueue = handsWriteQueue();
+// The page shows once a state read has drawn it, or failed. A read that a newer one overtook draws nothing: the editors, and
+// the tab switching they own, mount from the newer read, so a page shown after the overtaken read has tabs that do not switch.
+let drawn; const firstDrawn = new Promise(resolve => { drawn = resolve; });
 const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
 // Provider save/read problems are toasts with their recovery actions; the inline line stays hidden.
@@ -127,7 +130,8 @@ async function load(discard = false) {
     adjustments?.refresh(data, { discard });
     adjustments?.updateDelivery(data.delivery, data.deliveryState, data.revision, epoch);
     await applyViewProfile(data, generation);
-  } catch (error) { if (isPanelUnavailable(error)) return; if (!disposed && read === readGeneration && !sourceEdit) { sourceReadError = true; message(error.message); $('hands-source-recovery').hidden = false; } }
+    drawn();
+  } catch (error) { if (read === readGeneration) drawn(); if (isPanelUnavailable(error)) return; if (!disposed && read === readGeneration && !sourceEdit) { sourceReadError = true; message(error.message); $('hands-source-recovery').hidden = false; } }
 }
 async function saveSource(review = false) {
   if (!sourceEdit || sourceBusy) return;
@@ -505,5 +509,6 @@ addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { even
   }
 }
 addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
-await pollLoad();
+void pollLoad();
+await firstDrawn;
 void pageLoading.finish();
