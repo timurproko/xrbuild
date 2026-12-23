@@ -2,8 +2,9 @@
 // (the session, the provider choice and the editors mount into them), so React draws each once and the controllers own
 // them after: a node a script moves (the run control into the fullscreen view) or an enhancer wraps (a select) is never
 // redrawn. The 3D canvas is the imperative island: React draws the element, hands-view.js draws into it.
-import { useRef } from 'react';
 import { iconSvg } from '../../design-system.js';
+import { Header, Panel, SplitPane } from '../design-system/index.ts';
+import { useStoredValue } from '../storage.ts';
 import { DisplayWidget } from './display.tsx';
 import { HandsTabs, HANDS_TABS } from './tabs.tsx';
 
@@ -13,12 +14,7 @@ const ANIMATIONS = [['still', 'Still'], ['wave', 'Wave'], ['pinch', 'Pinch'], ['
 const OBJECTS = [['cube', 'Cube'], ['sphere', 'Sphere'], ['suzanne', 'Suzanne']];
 
 /** The tab remembered in this browser, shown from the first paint; Setup when none (or storage is blocked). */
-function rememberedTab(): string {
-  try {
-    const saved = localStorage.getItem(TAB_KEY) ?? '';
-    return HANDS_TABS.some(tab => tab.key === saved) ? saved : 'setup';
-  } catch { return 'setup'; }
-}
+const knownTab = (saved: string | null) => HANDS_TABS.find(tab => tab.key === saved)?.key ?? 'setup';
 
 function ObjectPosition() {
   return (
@@ -35,10 +31,11 @@ function ObjectPosition() {
 }
 
 export function HandsPage() {
-  const tab = useRef(rememberedTab()).current;
+  const [saved] = useStoredValue(TAB_KEY);
+  const tab = knownTab(saved);
   return (
     <>
-      <header className="xrb-app-bar xrb-app-bar--wrap">
+      <Header wrap>
         <h1 className="xrb-brand">XR Build <button id="hands-menu-button" className="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
         {/* Present and disabled from the first paint; live controls adopt it once loaded. */}
         <div className="hands-header-run xrb-run-control"><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
@@ -50,9 +47,11 @@ export function HandsPage() {
         </div></div>
         <span className="spacer" />
         <div id="hands-stats" className="stats-dock" data-header-rates="hands" aria-label="Hands frame rates" />
-      </header>
-      <main id="hands-workspace" className="xrb-workspace-layout" data-page-content data-page-pending aria-label="Hands workspace">
-        <section id="hands-viewport" className="xrb-card hands-viewport" aria-label="3D hand view">
+      </Header>
+      <SplitPane id="hands-workspace" data-page-content data-page-pending aria-label="Hands workspace"
+        splitter={{ id: 'hands-splitter', className: 'hands-splitter', label: 'Resize side panel', controls: 'hands-workspace' }}
+        first={
+        <Panel flush id="hands-viewport" className="hands-viewport" aria-label="3D hand view">
           <canvas id="hands-canvas" aria-label="Shared SDK hand view" />
           <div className="hands-view-tools xrb-controls-small">
             <div className="dropdown" data-multi="true" data-summary="View" data-options={Object.keys(VIEW_OPTIONS).join('|')} data-labels={JSON.stringify(VIEW_OPTIONS)}>
@@ -69,9 +68,10 @@ export function HandsPage() {
           <div className="hands-view-run" aria-label="Hand session" />
           <DisplayWidget />
           <p id="hands-view-error" className="field-error hands-view-error" role="alert" hidden />
-        </section>
-        <div id="hands-splitter" className="hands-splitter" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-controls="hands-workspace" tabIndex={0} />
-        <section id="hands-panel" className="xrb-card hands-panel" aria-label="Hand setup and adjustments">
+        </Panel>
+        }
+        second={
+        <Panel id="hands-panel" className="hands-panel" aria-label="Hand setup and adjustments">
           {/* Present from the first paint; the adjustment editor adopts these tabs when it loads. */}
           <HandsTabs selected={tab} />
           <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" hidden={tab !== 'setup'}>
@@ -97,8 +97,8 @@ export function HandsPage() {
           </div>
           <div id="hands-post-panel" className="xrb-sidebar-content xrb-stack hands-layers" data-tab-panel="post" hidden={tab !== 'post'} />
           <div id="hands-adjustments-root" className="xrb-sidebar-content xrb-stack" hidden />
-        </section>
-      </main>
+        </Panel>
+        } />
       <div id="hands-menu" className="menu xrb-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden />
     </>
   );

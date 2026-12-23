@@ -1,20 +1,7 @@
-import path from 'node:path';
-import { build } from 'esbuild';
+import { renderUi } from './render-ui.ts';
 
-const ui = path.resolve(import.meta.dirname, '../../ui');
-
-/**
- * A Hands component as its first paint draws it: rendered to static HTML. Bundled for Node with esbuild because Node
- * cannot load .tsx; the bundle goes through a data URL so nothing is written to disk.
- */
-export async function renderHands(file: string, name: string, props: object = {}): Promise<string> {
-  const entry = `import { renderToStaticMarkup } from 'react-dom/server'; import { createElement } from 'react';
-    import { ${name} } from ${JSON.stringify(path.join(ui, 'react/hands', file).replaceAll('\\', '/'))};
-    export default (props) => renderToStaticMarkup(createElement(${name}, props));`;
-  const out = await build({ stdin: { contents: entry, resolveDir: ui, loader: 'tsx' }, bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', nodePaths: [path.resolve(import.meta.dirname, '../../node_modules')], banner: { js: `import { createRequire as __cr } from 'node:module'; const require = __cr(${JSON.stringify(import.meta.url)});` } });
-  const module = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
-  return module.default(props);
-}
+/** A Hands component as its first paint draws it: rendered to static HTML. */
+export const renderHands = (file: string, name: string, props: object = {}): Promise<string> => renderUi(`hands/${file}`, name, props);
 
 /** The whole Hands page's markup. */
 export const handsMarkup = () => renderHands('page.tsx', 'HandsPage');

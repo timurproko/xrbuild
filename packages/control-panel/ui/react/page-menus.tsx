@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRootMount } from './mount.tsx';
 import { drawInto } from './draw.tsx';
 import { panelStore } from './panel-store.ts';
 import { useStore } from './store.ts';
@@ -7,8 +7,7 @@ import { useStore } from './store.ts';
 export type ProjectToolsModel = { folder: { id: string; label: string } | null; hasManifest: boolean; disabled: boolean; bundled: boolean; manifestUrl: string; onChoose: (action: string, element: HTMLElement) => void };
 export type IconMenuModel = { custom: boolean; color: string; hasModel: boolean };
 export type VersionMenuModel = { patch: string; minor: string; major: string };
-let toolsRoot: Root | null = null;
-let toolsContainer: HTMLElement | null = null;
+const toolsMount = createRootMount({ reactRoot: false });
 
 function ProjectTools() {
   const { model } = useStore(panelStore.projectTools);
@@ -23,8 +22,8 @@ function ProjectTools() {
 }
 
 export function showProjectTools(menu: HTMLElement, model: ProjectToolsModel) {
-  if (toolsContainer !== menu) { toolsRoot?.unmount(); toolsContainer = menu; toolsRoot = createRoot(menu); }
-  flushSync(() => { panelStore.projectTools.publish(model); toolsRoot!.render(<ProjectTools />); });
+  panelStore.projectTools.publish(model);
+  toolsMount.show(menu, <ProjectTools />);
 }
 
 export function mountDisplayMenu(menu: HTMLElement, onRefresh: () => void) {

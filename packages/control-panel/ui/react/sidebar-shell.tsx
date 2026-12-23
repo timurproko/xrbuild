@@ -23,11 +23,8 @@ function SidebarShell() {
   });
   if (!model) return null;
   const { tabs, body, problems, actions, onNewProject } = model;
-  const searching = !tabs.empty && tabs.search !== null;
   return <>
-    <div className={`nav-tabs xrb-tabs xrb-tabs-compact${searching ? ' xrb-search-bar' : ''}`} role={!tabs.empty && !searching ? 'tablist' : undefined} data-xrb-tabs-id={!tabs.empty ? 'project-inventory' : undefined} data-xrb-tabs-search={searching ? '' : undefined} data-react-enhance={!tabs.empty ? '' : undefined}>
-      <SidebarTabs {...tabs} />
-    </div>
+    <SidebarTabs {...tabs} />
     <SidebarList ref={ref}><SidebarProjectList body={body} problems={problems} actions={actions} /></SidebarList>
     {add ? <div className="xrb-sidebar-list-footer"><button type="button" id={add} className="xrb-add-action xrb-focus-inset " onClick={onNewProject}>+ New project</button></div> : null}
   </>;

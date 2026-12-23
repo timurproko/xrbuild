@@ -4,9 +4,7 @@
 import { useLayoutEffect, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { settingsTabSelection } from '../run-model.js';
-
-export const readStored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
-export const writeStored = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this view only */ } };
+import { readStored, useStoredFlag, useStoredValue, writeStored } from './storage.ts';
 
 export interface FoldingTabsOptions {
   /** Where the selected tab and the fold ('1' folded; anything else, or nothing, expanded) are kept. */
@@ -53,7 +51,8 @@ function revealTabs(strip: HTMLElement): Animation | undefined {
 export function useFoldingTabs(o: FoldingTabsOptions) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const reveal = useRef<Animation | undefined>(undefined);
-  const collapsed = readStored(o.collapsedKey) === '1';
+  const [collapsed, setCollapsed] = useStoredFlag(o.collapsedKey);
+  const [stored, selectStored] = useStoredValue(o.tabKey);
   const orderKey = `xrb.tabOrder.${location.pathname}|${o.stripLabel}`;
   let saved: unknown = null;
   try { saved = JSON.parse(readStored(orderKey) ?? 'null'); } catch { /* unreadable: the default order */ }
@@ -61,7 +60,7 @@ export function useFoldingTabs(o: FoldingTabsOptions) {
   if (JSON.stringify(order) !== JSON.stringify(saved)) writeStored(orderKey, JSON.stringify(order));
   const rank = (key: string) => { const at = order.indexOf(key); return at < 0 ? order.length : at; };
   const ordered = [...o.shown].sort((a, b) => rank(a) - rank(b));
-  const stored = readStored(o.tabKey), fallback = o.renamed?.(stored);
+  const fallback = o.renamed?.(stored);
   const selection = settingsTabSelection(ordered, fallback ?? stored);
   const remember = selection.remember ?? (fallback && selection.active);
 
@@ -79,11 +78,10 @@ export function useFoldingTabs(o: FoldingTabsOptions) {
 
   return {
     collapsed, ordered, active: selection.active,
-    select(key: string) { writeStored(o.tabKey, key); redraw(); },
+    select: selectStored,
     toggle() {
       reveal.current?.cancel();
-      writeStored(o.collapsedKey, collapsed ? '0' : '1');
-      o.animateHeights(() => flushSync(redraw));
+      o.animateHeights(() => flushSync(() => setCollapsed(!collapsed)));
       const strip = !collapsed && o.host.querySelector<HTMLElement>(`.${o.stripClass}`);
       reveal.current = strip ? revealTabs(strip) : undefined;
     },

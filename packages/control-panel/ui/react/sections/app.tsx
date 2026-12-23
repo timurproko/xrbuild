@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ColorField, Field, FoldingTabControls, Help, NumberInput, NumberSlider, SelectField, Switch, tip } from '../design-system/index.ts';
+import { Card, CardHeading, ColorField, Field, FoldingTabControls, Grid, Help, NumberInput, NumberSlider, SelectField, Switch, tip } from '../design-system/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../types.ts';
 import type { AppControl, LibraryField } from '../types.ts';
@@ -73,13 +73,13 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
       {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
-      <div className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</div>
+      <Grid className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</Grid>
     </section>
   ) });
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
       {!first ? <h3 className="xrb-section-label">{library.title}</h3> : null}
-      <div className="settings-grid">{library.fields.map(field => <LibraryControl key={field.kind === 'select' ? field.select.name : field.name} field={field} />)}</div>
+      <Grid className="settings-grid">{library.fields.map(field => <LibraryControl key={field.kind === 'select' ? field.select.name : field.name} field={field} />)}</Grid>
     </section>
   ) });
   if (controllers) sections.push({ key: 'controllers', title: 'Controllers', draw: frame => <Controllers key="controllers" model={model} frame={frame} /> });
@@ -92,13 +92,13 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const collapsed = folded && sections.length > 0;
   const shown = ordered.map(key => sections.find(section => section.key === key)!);
   return (
-    <section className="card app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" data-collapsible="" data-collapsed={collapsed ? '' : undefined}>
-      <div className="settings-owner-heading xrb-card-heading" data-collapse-heading="">
+    <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
+      <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle} />
-      </div>
+      </CardHeading>
       {shown.length ? (
         <div id="app-sections">
           {shown.map((section, index) => section.draw({
@@ -108,6 +108,6 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
           }, index === 0))}
         </div>
       ) : <Help as="p" className="settings-empty">No app settings.</Help>}
-    </section>
+    </Card>
   );
 }

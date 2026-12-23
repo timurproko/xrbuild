@@ -189,7 +189,7 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(css, /\.publication-fields \{ display: flex; flex-direction: column; gap: var\(--xrb-space-12\); \}/);
   assert.match(css, /#build-settings\.has-package \.publication-fields \{ margin-top: var\(--xrb-space-16\); \}/);
   assert.match(shared, /--card-head-h: 28px;/, 'one heading height for every card');
-  assert.match(shared, /\.xrb-card > \.row:first-child, \.card > \.row:first-child \{ min-height: var\(--card-head-h\); \}/, 'the project hero reserves the shared action-row height');
+  assert.match(shared, /\.xrb-card > :is\(\.row, \.xrb-flex\):first-child, \.card > :is\(\.row, \.xrb-flex\):first-child \{ min-height: var\(--card-head-h\); \}/, 'the project hero reserves the shared action-row height');
   assert.match(css, /#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live \{ width: var\(--action-button-w\);/, 'all primary project actions keep the shared fixed width');
   assert.match(shared, /\.xrb-spinner\.xrb-spinner-small \{[^}]*width: 13px;[^}]*height: 13px;/, 'publication progress uses the shared inline spinner');assert.match(shared, /@keyframes xrb-spin/, 'spinner animation belongs to the shared design system');
   assert.match(shared, /\.state\.live::before, \.state\.run::before \{[^}]*animation: xrb-blink/, 'sidebar running publication state reuses the shared animated job dot');

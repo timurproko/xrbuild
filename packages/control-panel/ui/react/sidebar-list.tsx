@@ -1,11 +1,11 @@
 // The sidebar list every page draws: the Apps list, the installed plugins and the Settings filters share this markup.
 // Callers own selection, ordering, data and events; these components own the structure and its classes.
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
-import { join } from './design-system/index.ts';
+import { join, ScrollArea } from './design-system/index.ts';
 
 /** The scrolling list column of a sidebar. `ref` lets a caller keep its scroll position across a redraw. */
 export function SidebarList({ children, ...rest }: { children?: ReactNode } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
-  return <div {...rest} className={join('xrb-workspace-sidebar-content xrb-sidebar-list nav-list', rest.className)}>{children}</div>;
+  return <ScrollArea {...rest} className={join('xrb-workspace-sidebar-content xrb-sidebar-list nav-list', rest.className)}>{children}</ScrollArea>;
 }
 
 export function SidebarSection({ heading, children }: { heading?: string; children?: ReactNode }) {

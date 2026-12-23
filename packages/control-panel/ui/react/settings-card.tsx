@@ -4,10 +4,10 @@
 // dots and collapse all follow the registry.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
 import { settingsOrder } from '../run-model.js';
-import { FoldingTabControls, type TabModel } from './design-system/index.ts';
+import { Card, CardHeading, FoldingTabControls, Stack, type TabModel } from './design-system/index.ts';
 import { useFoldingTabs } from './folding-tabs.ts';
+import { createRootMount } from './mount.tsx';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';
 import './sections/index.ts';
@@ -25,17 +25,17 @@ function RunSettingsRecovery({ recovery }: { recovery: Recovery }) {
   return (
     <>
       {replaced ? (
-        <div className="run-settings-replaced xrb-stack" role="alert">
+        <Stack className="run-settings-replaced" role="alert">
           <p className="field-error">{replaced.message}</p>
           <div><button type="button" className="small" data-run-settings-reset="" disabled={replaced.running} data-tooltip={replaced.running ? 'Stop the app to reset its Run settings' : undefined}>Reset Run settings</button></div>
-        </div>
+        </Stack>
       ) : null}
       {kept.length ? (
-        <div className="xrb-stack" data-run-settings-kept="" role="status">
+        <Stack data-run-settings-kept="" role="status">
           <p>Reset kept these files. Review each one:</p>
           <ul className="errors">{kept.map(({ document, reason }) => <li key={document}><code>{document}</code>: <span>{reason}</span></li>)}</ul>
           {refreshError ? <p className="field-error">{refreshError}</p> : null}
-        </div>
+        </Stack>
       ) : null}
     </>
   );
@@ -88,23 +88,23 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   return (
     <form key={epoch} id="component-settings" className="xrb-card-stack" data-dropdown-scope={model.scope}>
       {showCard ? (
-        <section className="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible="" data-collapse-mode="tabs"
-          data-settings-owner={model.ownerId} data-collapsed={ordered.length && collapsed ? '' : undefined}>
-          <div className="settings-owner-heading xrb-card-heading" data-collapse-heading>
+        <Card className="component-settings-card" aria-labelledby="component-settings-title" collapsible collapseMode="tabs"
+          data-settings-owner={model.ownerId} collapsed={!!ordered.length && collapsed}>
+          <CardHeading className="settings-owner-heading">
             <h2 id="component-settings-title" className={first && collapsed ? 'xrb-visually-hidden' : undefined}>{!collapsed ? first?.title ?? 'Runtime' : 'Runtime'}</h2>
             <FoldingTabControls label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-"
               tabs={tabs} selected={active} onSelect={select} collapseName="settings" collapseLabel="runtime" collapsed={collapsed} onToggle={toggle}>
               {first && HeaderAction ? <span className="xrb-inline-icons" data-section-heading-action=""><HeaderAction model={model} entry={first} /></span> : null}
               <span ref={anchor} hidden data-run-presets-anchor="" />
             </FoldingTabControls>
-          </div>
-          <div ref={pane} id="settings-sections" className="xrb-stack">
+          </CardHeading>
+          <Stack ref={pane} id="settings-sections">
             {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}
             {ordered.map((entry, index): ReactNode => {
               const props = { model, entry }, Action = entry.HeadingAction, Body = entry.Component, current = active === entry.key;
               return (
-                <div key={entry.key} id={`settings-section-${entry.key}`} data-settings-key={entry.key} data-settings-section={entry.key} hidden={collapsed && !current}
-                  className={`xrb-stack component-settings-group${entry.className ? ` ${entry.className}` : ''}${index > 0 ? ' xrb-section-divider' : ''}`}
+                <Stack key={entry.key} id={`settings-section-${entry.key}`} data-settings-key={entry.key} data-settings-section={entry.key} hidden={collapsed && !current}
+                  className={`component-settings-group${entry.className ? ` ${entry.className}` : ''}${index > 0 ? ' xrb-section-divider' : ''}`}
                   role={collapsed ? 'tabpanel' : undefined} aria-labelledby={collapsed ? `settings-tab-${entry.key}` : undefined}>
                   {collapsed || index > 0 ? (Action ? (
                     <div className="component-settings-heading">
@@ -113,30 +113,25 @@ function SettingsCard({ host }: { host: HTMLElement }) {
                     </div>
                   ) : !collapsed ? <h2>{entry.title}</h2> : null) : null}
                   <Body {...props} />
-                </div>
+                </Stack>
               );
             })}
-          </div>
-        </section>
+          </Stack>
+        </Card>
       ) : null}
       <AppCard model={model} host={host} />
     </form>
   );
 }
 
-let mounted: { host: HTMLElement; root: Root } | null = null;
+const mount = createRootMount();
 
 /**
  * Shows the Runtime and Application cards in `host` (a React root) with `model`, drawn before this returns so
  * the code after it finds the finished DOM. `remount` marks a redraw from the panel's state: its controls are made again.
  */
 export function showSettingsCard(host: HTMLElement, model: SettingsModel, { remount = true } = {}) {
-  if (mounted?.host !== host) {
-    mounted?.root.unmount();
-    host.setAttribute('data-react-root', '');
-    mounted = { host, root: createRoot(host) };
-    flushSync(() => mounted!.root.render(<SettingsCard host={host} />));
-  }
+  mount.showOnce(host, <SettingsCard host={host} />);
   flushSync(() => settingsStore.publish(model, { remount }));
 }
 

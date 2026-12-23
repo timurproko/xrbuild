@@ -1,4 +1,4 @@
-import { Field, NumberInput, SelectField, tip } from '../design-system/index.ts';
+import { Field, Grid, NumberInput, SelectField, tip } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GovernorStepperModel, RenderModel } from '../types.ts';
 import { RunSwitch } from './general.tsx';
@@ -21,10 +21,10 @@ function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']
   return (
     <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
       <h3 className="xrb-section-label" id="settings-adaptive-fps-label">Adaptive FPS</h3>
-      <div className="settings-grid">
+      <Grid className="settings-grid">
         <RunSwitch f={toggle} />
         {steppers.length ? <div className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</div> : null}
-      </div>
+      </Grid>
     </section>
   );
 }
@@ -34,10 +34,10 @@ function Render({ model }: SectionProps) {
   const { selects, switches = [], syncRender } = model.render!;
   return (
     <>
-      <div className="settings-grid">
+      <Grid className="settings-grid">
         {selects.map(select => <SelectField key={select.name} {...select} />)}
         {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
-      </div>
+      </Grid>
       {syncRender ? <AdaptiveFps {...syncRender} /> : null}
     </>
   );
