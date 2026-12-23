@@ -31,12 +31,12 @@ Update SHALL freshly fetch origin's advertised default and bring that commit int
 
 #### Scenario: Conflicting local changes
 
-- **WHEN** incoming source changes conflict with a locally modified or staged tracked source file, or would overwrite an untracked source file outside protected user data
+- **WHEN** in the core, or in a workspace on its tracked default branch, incoming source changes outside `projects/` conflict with a locally modified or staged tracked source file, or would overwrite an untracked source file outside protected user data
 - **THEN** Update refuses that repository, preserves its HEAD, index and files, and names the first few blocking files in one actionable sentence
 
 #### Scenario: Diverged branch
 
-- **WHEN** the workspace has local-only commits and the remote default branch has new commits
+- **WHEN** the core, or a workspace on its default branch, has local-only commits and the remote default branch has new commits
 - **THEN** Update refuses before checkout and asks the person to reconcile the branch by hand before retrying
 
 #### Scenario: Local-ahead branch
@@ -202,7 +202,7 @@ During Update, on the default branch and on a live branch, tracked files under `
 
 ### Requirement: Edits outside projects merge with incoming changes
 
-When Update brings the fetched default into a workspace branch, a tracked file outside the protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file` and kept only when clean. A same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes and an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines. Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update.
+When Update brings the fetched default into a workspace branch other than the default branch, a tracked file outside the protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file` and kept only when clean. A same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes and an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines. On the default branch only `projects/` files are planned this way; other overlaps keep the checkout's refusal. A plan SHALL be made only when Update fast-forwards: a default branch with local commits is never held by it. Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update.
 
 #### Scenario: Staged edit on other lines
 - **WHEN** the person staged an edit to a tracked plugin file and incoming changes other lines of it

@@ -129,10 +129,11 @@ you edited (unstaged) that incoming also changed is merged into your working cop
 when clean; a same-line clash holds the workspace like a commit conflict. Untracked projects, staged project edits and
 deliberate deletions are never replaced.
 
-Edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
+On a workspace branch other than the default, edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
 your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
 lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
-incoming changes holds the branch quietly on a live branch (nothing is written, core still updates, Logs and the tooltip name the files).
+incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files). On the default branch only `projects/` files are
+planned this way, and only when Update fast-forwards; other overlaps there are refused as before.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.

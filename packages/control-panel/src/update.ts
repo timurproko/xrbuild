@@ -553,17 +553,18 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     }
     }
   }
-  if (!plan && !held && landing !== before && (options.workspaceData ?? options.role === 'workspace')) {
-    // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
-    const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
-    if (projects.conflicts.length) ({ landing, held } = holdWorkspace(projects.conflicts)); else plan = projects;
-  }
   await ensureUnchanged();
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${landing}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
-  const [ahead = 0, behind = 0] = counts.split(/\s+/).map(Number);
+  let [ahead = 0, behind = 0] = counts.split(/\s+/).map(Number);
   if (ahead > 0 && behind > 0) throw fail('fetch', `Local and remote branches have diverged; reconcile ${defaultBranch} with origin/${defaultBranch} manually before retrying Update.`);
   if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
+  // Only a fast-forward is planned: with local commits of its own the default branch is never moved, and planning would read them as incoming changes.
+  if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
+    // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
+    const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
+    if (projects.conflicts.length) { ({ landing, held } = holdWorkspace(projects.conflicts)); behind = 0; } else plan = projects;
+  }
 
   if (behind > 0) {
     await prepareLfs(target);

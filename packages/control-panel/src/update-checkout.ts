@@ -10,7 +10,8 @@ import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 export const CHECKOUT_JOURNAL = 'xrb-update-checkout';
 export interface Entry { mode: string; oid: string; file: string }
 // `followed` lists workspace data files that take incoming changes; `merged` lists edited files that stay as they are during the checkout
-// because the caller merges the incoming change into them afterwards. A resumed checkout must protect exactly what the first attempt did.
+// and receive the incoming change just before the journal is retired, so a failed write is redone from this list. A resumed checkout must
+// protect exactly what the first attempt did.
 interface Journal { version: 1 | 2 | 3; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[] }
 export const records = (text: string) => text.split('\0').filter(Boolean);
 export const treeEntries = (text: string): Entry[] => records(text).map(record => {
@@ -297,9 +298,27 @@ async function applyJournalCheckout(dir: string, git: GitRunner, root: string, j
   const result = await commands(dir, git, working).run(['read-tree', '-m', '-u', base, journal.projected]);
   if (result.code) throw new CheckoutRefusal(result.output);
 }
+/** Merges owed to the working copy by a checkout whose branch and index have already moved; running it again is harmless. */
+async function writeOwedMerges(dir: string, git: GitRunner, journal: Journal, line: (line: string) => void): Promise<string[]> {
+  if (!journal.merged?.length) return [];
+  const result = await mergeIntoWorkingCopy(dir, git, journal.before, journal.target, journal.merged, true);
+  if (result.merged.length) line(`Merged incoming changes into your edited files: ${result.merged.map(file => JSON.stringify(file)).join(', ')}.`);
+  if (result.clashed.length) line(`Left ${result.clashed.map(file => JSON.stringify(file)).join(', ')} as you have it: your edit and the incoming change clash. The incoming version is in HEAD; reconcile the file yourself.`);
+  return result.merged;
+}
 async function finishTransaction(dir: string, git: GitRunner, index: string, root: string, journal: Journal, line: (line: string) => void): Promise<string[]> {
   const { checked, run } = commands(dir, git);
   if ((await run(['merge-base', '--is-ancestor', journal.before, journal.target])).code) throw new Error('Checkout journal is not a fast-forward');
+  // Once the branch is at the journal's target (or past it, after the person committed) and the index was replaced, only owed merges remain;
+  // the source-checkout guards below would otherwise fail every later Update on the person's next commit or `git add`.
+  const head = (await checked(['rev-parse', 'HEAD'])).trim();
+  if (head !== journal.before && (await checked(['symbolic-ref', '-q', 'HEAD'])).trim() === `refs/heads/${journal.branch}`
+    && (await run(['merge-base', '--is-ancestor', journal.target, head])).code === 0 && !await exists(`${index}.lock`)
+    && !(await fs.readFile(index)).equals(await fs.readFile(path.join(root, 'original.index')))) {
+    const merged = await writeOwedMerges(dir, git, journal, line);
+    await retire(root, index);
+    return merged;
+  }
   const sources = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.projected]));
   const excluded = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.projected, journal.target]));
   if (sources.some(protectedBy(journal)) || excluded.some(file => !protectedBy(journal)(file))) throw new Error('Invalid checkout projection; user data was not touched');
@@ -309,7 +328,7 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
   for (const name of ['original.index', 'final.index', 'projected.index']) await regular(path.join(root, name));
   const lease = await acquireLock(root, index, path.join(root, 'final.index'));
   try {
-    const branch = (await checked(['symbolic-ref', '-q', 'HEAD'])).trim(), head = (await checked(['rev-parse', 'HEAD'])).trim();
+    const branch = (await checked(['symbolic-ref', '-q', 'HEAD'])).trim();
     if (branch !== `refs/heads/${journal.branch}` || ![journal.before, journal.target].includes(head)) throw new Error('Git changed during Update; journal retained');
     const bytes = await fs.readFile(index), old = await fs.readFile(path.join(root, 'original.index')), next = await fs.readFile(path.join(root, 'final.index'));
     if (!bytes.equals(old) && !bytes.equals(next)) throw new Error('Index changed during Update; journal retained without replacing local work');
@@ -321,13 +340,7 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
     await fs.rename(`${index}.lock`, index);
   } finally { await releaseLock(index, lease.id); }
   // Owed merges are written before the journal is retired: a failed or interrupted write leaves the journal, and the next resume runs them again.
-  let merged: string[] = [];
-  if (journal.merged?.length) {
-    const result = await mergeIntoWorkingCopy(dir, git, journal.before, journal.target, journal.merged, true);
-    merged = result.merged;
-    if (merged.length) line(`Merged incoming changes into your edited files: ${merged.map(file => JSON.stringify(file)).join(', ')}.`);
-    if (result.clashed.length) line(`Left ${result.clashed.map(file => JSON.stringify(file)).join(', ')} as you have it: your edit and the incoming change clash. The incoming version is in HEAD; reconcile the file yourself.`);
-  }
+  const merged = await writeOwedMerges(dir, git, journal, line);
   // Completion is another atomic directory publication; interrupted recursive cleanup is never an active journal.
   await retire(root, index);
   return merged;

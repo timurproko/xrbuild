@@ -520,3 +520,33 @@ test('failed startup preparation leaves durable relaunch guidance without postin
     assert.deepEqual(f.posts, []); assert.equal(preparerPosts, 0);
   });
 });
+
+// XR2-445 "they get updates, rebuild to a new core and I just continue working": a live branch with its own commit and an
+// uncommitted edit takes the incoming commit as a merge, the workspace rebuilds, the panel restarts by itself and nothing asks for attention.
+test('Update that merges the default into a live branch rebuilds, restarts by itself and stays quiet', options, async t => {
+  const f = await activationFixture(t), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/live');
+  await fs.writeFile(path.join(dir, 'mine.txt'), 'checkpoint\n');
+  git(dir, 'add', 'mine.txt'); git(dir, 'commit', '-qm', 'Checkpoint: mine');
+  await fs.writeFile(path.join(dir, 'draft.txt'), 'uncommitted\n');
+  await f.workspace.publish('incoming.txt', 'from the default branch\n');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+    await evaluate(`window.__updateOldDocument = true; ${olderFiles};
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
+    await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    assert.equal((await updated).state, 'done');
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');
+    assert.equal(f.oldRestarts(), 1);
+    await until(() => f.builds.includes('workspace'), 'the merged workspace rebuilt');
+    assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, 'no notice toast');
+    assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
+    assert.equal(git(dir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ').length, 3, 'HEAD is a merge commit');
+    assert.equal(git(dir, 'show', 'HEAD:incoming.txt'), 'from the default branch');
+    assert.equal(git(dir, 'status', '--porcelain'), '?? draft.txt');
+  });
+});

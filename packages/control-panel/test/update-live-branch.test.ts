@@ -343,3 +343,31 @@ test('on the default branch a project file clash holds the workspace untouched',
   assert.deepEqual(await snapshot(dir), before);
   assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.held, ['projects/app/clash.txt']);
 });
+
+// Review of XR2-446, round 3.
+test('a failed merge write does not strand the journal when the person commits before the next Update', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nc\nd\nE local\n');
+  const target = await publish(f, { 'plugins/tracker/main.cs': 'A remote\nb\nc\nd\ne\n' });
+  await assert.rejects(runUpdate(dir, f.ctx, { core: f.core.checkout, git: failSecondMerge(f), rebuild: async () => [] }), /needs attention/);
+  await write(f, 'notes.txt', 'checkpoint\n'); git(dir, 'add', 'notes.txt'); git(dir, 'commit', '-qm', 'Checkpoint: notes');
+  await write(f, 'staged-later.txt', 'later\n'); git(dir, 'add', 'staged-later.txt');
+  const result = await update(f);
+  assert.notEqual(result.state, 'failed');
+  assert.equal(await read(f, 'plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local\n');
+  assert.equal(git(dir, 'merge-base', '--is-ancestor', target, 'HEAD') === '', true);
+  assert.deepEqual((await fs.readdir(path.join(dir, '.git'))).filter(name => name.startsWith('xrb-update-checkout')), []);
+});
+
+test('on a default branch with unpushed commits a project edit next to them is not held', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await onDefaultBranch(f);
+  await write(f, 'projects/app/edited.txt', 'A local\nb\nc\nd\ne\n');
+  git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'local commit');
+  await write(f, 'projects/app/edited.txt', 'A local\nB edit\nc\nd\ne\n');
+  const before = await snapshot(dir);
+  const result = await update(f);
+  assert.equal(result.repositories.find(repo => repo.role === 'workspace')?.held, undefined);
+  assert.deepEqual(await snapshot(dir), before);
+});
