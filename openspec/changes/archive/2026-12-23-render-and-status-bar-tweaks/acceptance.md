@@ -7,7 +7,8 @@ The maintainer integration decision accepts these scenarios:
 - Picking the Eye width a preset or app already gives stores no Eye width choice.
 - Render shows an Upscaler heading with a divider line over Resolution and Type, before Adaptive FPS.
 - During a Rebuild the bar shows Rebuilding... with a spinner where Rebuild was, and Updating... during an Update.
-- Rebuild returns after either job only while it is still needed.
+- With Update offered, its Update shows Updating... with a spinner where Update was.
+- Rebuild or Update returns after the job only while it is still needed.
 
 ```openspec-delivery
 {
@@ -18,17 +19,18 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-render-and-status-bar-tweaks/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-render-and-status-bar-tweaks/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "971ac0d5a01cc2309ddd990f0371ee215c214c73",
+  "specBaseSha": "a068f518510b15f5d6e70cfec9c7443638846885",
   "acceptanceScenarios": [
     "With Panel or Full chosen, the Eye width list reads Full and Panel, idle and during a run.",
     "Picking the Eye width a preset or app already gives stores no Eye width choice.",
     "Render shows an Upscaler heading with a divider line over Resolution and Type, before Adaptive FPS.",
     "During a Rebuild the bar shows Rebuilding... with a spinner where Rebuild was, and Updating... during an Update.",
-    "Rebuild returns after either job only while it is still needed."
+    "With Update offered, its Update shows Updating... with a spinner where Update was.",
+    "Rebuild or Update returns after the job only while it is still needed."
   ],
-  "archiveDigest": "36f8726f5703912c62a487847b39e2bdc318e3ba38ae69ae56f000ac6e7a5892",
-  "specDigest": "e4c65bf4e8cfbf3be31ebabc058795554958d01ff374b100b0327e5988be4e32",
-  "tasksDigest": "8d441ce41e15fd4da6c00ba86440533a8e87f2d1c37ec6d49488a1ac7c9ec4bb",
+  "archiveDigest": "b939897afab2861a02aa2c0c9613fc2427497c6caa04d16a10db9bc616bf8e46",
+  "specDigest": "ed028ce5351d001024d34b27fc30d436efbeb3b738a839022a717707bf4c97de",
+  "tasksDigest": "b829b70bc8fab1d95a01ebae1a2c3dacce6dc9414525b66e817163a86f0cc3ca",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
