@@ -17,9 +17,18 @@ async function stop() {
   if (state === 'stopping') return;
   const active = state === 'active';
   state = 'stopping';
-  if (panel) {
-    if (active) await panel.close();
-    else { panel.assetWatcher?.close(); await panel.managedTools.close(); await panel.panel.dispose(); }
+  try {
+    if (panel) {
+      if (active) await panel.close();
+      else { panel.assetWatcher?.close(); await panel.managedTools.close(); await panel.panel.dispose(); }
+    }
+  } catch (error) {
+    // Stray rejections are logged and survived, so nothing else ends a worker whose stop failed and Quit would wait for
+    // it forever. The front names this reason when the worker did not release its services.
+    const failure = { type: 'failed', message: (error as Error).message };
+    if (process.connected) process.send?.(failure, undefined, undefined, () => process.exit(1));
+    else process.exit(1);
+    return;
   }
   process.exit(0);
 }

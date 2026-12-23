@@ -25,6 +25,8 @@ export function frontSupervisor(options: ServerOptions & { port: number }) {
 
 export function handleFrontLifetime(supervisor: ReturnType<typeof frontSupervisor>) {
   keepServingAfterStrayErrors('panel front');
+  supervisor.events.on('recovering', reason => log(`[panel] ${reason}. Starting a fresh panel worker on the same port.`));
+  supervisor.events.on('recovered', () => log('[panel] A fresh panel worker took over.'));
   supervisor.events.on('fatal', message => { log(`[panel] handoff failed: ${message}`); process.exitCode = 1; });
   supervisor.events.on('closed', () => { log('[panel] stopped'); process.exit(process.exitCode ?? 0); });
   const stop = () => { void supervisor.close(); };

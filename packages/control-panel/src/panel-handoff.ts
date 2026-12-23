@@ -1,5 +1,5 @@
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -9,6 +9,11 @@ import { createPanelFront } from './panel-front.ts';
 import type { ServerOptions } from './server.ts';
 
 type Message = { type: string; port?: number; message?: string; instanceId?: string };
+
+/** How long a worker that must exit before a recovery may take to release its services before it is killed. */
+const RETIRE_ALLOWANCE_MS = 10_000;
+/** A worker failing again this soon after a recovery started it closes the panel rather than starting another. */
+const RECOVERY_WINDOW_MS = 60_000;
 
 function request(child: ChildProcess, command: object, accepted: string[], timeoutMs = 30_000): Promise<Message> {
   return new Promise((resolve, reject) => {
@@ -48,7 +53,8 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
   const children = new Set<ChildProcess>();
   const stopping = new Map<ChildProcess, Promise<void>>();
   let active: ChildProcess | null = null, activePort = 0, started = false, closing = false;
-  let switching: Promise<void> | null = null, closingWork: Promise<void> | null = null;
+  let switching: Promise<void> | null = null, closingWork: Promise<void> | null = null, recovering: Promise<void> | null = null;
+  let recoveredAt = -Infinity;
 
   function spawnWorker() {
     // Node forwards this spawn option, although its ForkOptions type omits it.
@@ -62,11 +68,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     createInterface({ input: child.stderr!, crlfDelay: Infinity }).on('line', line => { if (line.trim()) log(`[panel worker] ${line}`); });
     child.once('exit', (code, signal) => {
       children.delete(child);
-      if (child === active && !closing) {
-        active = null;
-        events.emit('fatal', `The panel worker exited unexpectedly (${code ?? signal})`);
-        void close();
-      }
+      if (child === active && !closing) recover(`The panel worker exited unexpectedly (${code ?? signal})`);
     });
     child.on('message', value => {
       const message = value as Message;
@@ -82,7 +84,13 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     if (child.exitCode !== null || child.signalCode !== null)
       return child.exitCode === 0 ? Promise.resolve() : Promise.reject(new Error('Panel worker exited without releasing its services'));
     const work = new Promise<void>((resolve, reject) => {
-      child.once('exit', code => code === 0 ? resolve() : reject(new Error('Panel worker did not release its services')));
+      let failure = '';
+      const onMessage = (value: unknown) => { const message = value as Message; if (message.type === 'failed' && message.message) failure = message.message; };
+      child.on('message', onMessage);
+      child.once('exit', code => {
+        child.off('message', onMessage);
+        if (code === 0) resolve(); else reject(new Error(`Panel worker did not release its services${failure ? `: ${failure}` : ''}`));
+      });
       child.send({ type: 'shutdown' }, error => { if (error) reject(error); });
     });
     stopping.set(child, work);
@@ -127,10 +135,12 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
           if (idle.type === 'transfer-busy') { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           front.select(null);
           const drained = await front.drain(250);
-          if (closing) return;
+          // A recovery from the old worker ending holds requests for the fresh worker; they must not go to its port.
+          if (closing || active !== old) return;
           if (!drained) { front.select(activePort); await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           const result = await request(old, { type: 'transfer' }, ['transfer-ready', 'transfer-busy']);
           if (result.type === 'transfer-ready') { locked = true; break; }
+          if (active !== old) return;
           front.select(activePort);
           await new Promise(resolve => setTimeout(resolve, 250));
         }
@@ -150,18 +160,60 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
         events.emit('switched');
       } catch (error) {
         const message = (error as Error).message;
-        if (!locked && !closing) {
+        // The old worker ending before the transfer locked is already being recovered from.
+        if (closing || recovering) return;
+        if (!locked) {
           front.select(activePort);
           if (old.connected) old.send({ type: 'preparation-failed', message });
           events.emit('preparation-failed', message);
-        } else if (!closing) {
-          events.emit('fatal', message);
-          void close();
-        }
+        } else recover(message);
       } finally {
         if (replacement) await stopWorker(replacement).catch(() => {});
       }
     })().finally(() => { switching = null; });
+  }
+  /** Stops a worker that has not exited yet, and kills it when it does not exit on its own within the allowance. */
+  async function retire(child: ChildProcess) {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    const allowance = new Promise(resolve => setTimeout(resolve, RETIRE_ALLOWANCE_MS).unref());
+    await Promise.race([stopWorker(child).catch(() => {}), allowance]);
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+  }
+  /**
+   * Keeps the public port when the active worker ends or a switch fails after the transfer locked: requests wait while a
+   * fresh worker starts as a launch would, discovering and opening every service itself.
+   */
+  function recover(reason: string) {
+    if (closing || recovering) return;
+    active = null;
+    if (Date.now() - recoveredAt < RECOVERY_WINDOW_MS) {
+      events.emit('fatal', reason);
+      void close();
+      return;
+    }
+    front.select(null);
+    events.emit('recovering', reason);
+    recovering = (async () => {
+      try {
+        // A prepared replacement skipped the services the old worker held, and a worker still running may hold them: the
+        // fresh worker starts only once every earlier one has exited. Windows ends a worker's own child processes with it.
+        await Promise.all([...children].map(retire));
+        if (closing) return;
+        const child = spawnWorker();
+        await prepare(child, true);
+        const port = await activate(child);
+        if (closing) return;
+        active = child; activePort = port; recoveredAt = Date.now();
+        front.select(port);
+        events.emit('recovered', reason);
+      } catch (error) {
+        if (closing) return;
+        events.emit('fatal', `${reason}. The panel could not start again: ${(error as Error).message}`);
+        void close();
+      }
+    })().finally(() => { recovering = null; });
   }
   function close(coldRestart = false) {
     return closingWork ??= (async () => {
