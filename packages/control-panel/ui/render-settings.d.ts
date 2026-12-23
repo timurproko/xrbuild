@@ -15,3 +15,4 @@ export function renderDeliveryOptions(manifest: RenderManifest): { rendering?: R
 export function renderValues(manifest: RenderManifest, intent: RenderIntent, report?: RenderBaseline): RenderingChoice;
 export function matchingQuality(values: RenderingChoice): QualityPreset | '';
 export function patchRenderIntent(manifest: RenderManifest, intent: RenderIntent, patch: RenderEdit, report?: RenderBaseline): RenderIntent;
+export function patchSavedRender(manifest: RenderManifest, saved: RenderIntent, patch: RenderingPatch): RenderIntent;
