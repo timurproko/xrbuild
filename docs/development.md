@@ -237,6 +237,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  A ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The six hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. On ready pull requests whose changes select Node tests, they run every `packages/control-panel/test/*.test.ts` file once. Two guard files also run in the public build job, and the nightly native lane names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.

@@ -1,0 +1,197 @@
+name: CI lanes
+
+# Manual only. Runs one lane on the chosen branch and publishes no CI required check: the pull request's own CI stays the
+# merge gate. The native lane runs the same steps as the nightly host job in ci.yml (keep the two in step; the policy test
+# checks every single-line command). The files lane runs the named test files back to back, the given number of rounds,
+# in one job; use it for repeat rounds of an edited or flaky test.
+on:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: native runs the native host lane; files runs the test files below
+        type: choice
+        options: [files, native]
+        default: files
+        required: true
+      files:
+        description: Space-separated test file paths from the repository root (files lane only)
+        type: string
+        default: ''
+      rounds:
+        description: Times the files run back to back in one job (files lane only; the native lane runs once)
+        type: choice
+        options: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  lane:
+    name: Lane ${{ inputs.lane }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
+    steps:
+      - name: Refuse inputs the lane ignores
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          ROUNDS: ${{ inputs.rounds }}
+          FILES: ${{ inputs.files }}
+        run: |
+          if [ "$LANE" = "native" ] && [ "$ROUNDS" != "1" ]; then echo "rounds applies to the files lane only" >&2; exit 1; fi
+          if [ "$LANE" = "files" ] && [ -z "$(echo "$FILES" | tr -d '[:space:]')" ]; then echo "the files lane needs files" >&2; exit 1; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # Native lane: the host job's steps, in the same order.
+      - if: inputs.lane == 'native'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/native-deps
+          key: native-deps-${{ hashFiles('tools/fetch-deps/deps.lock.json', 'tools/fetch-deps/sources.mjs') }}
+      - if: inputs.lane == 'native'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - if: inputs.lane == 'native'
+        run: node tools/fetch-deps/fetch-deps.mjs
+      - if: inputs.lane == 'native'
+        run: cmake -S native/prerequisite-tests -B .artifacts/prerequisite-native -A x64
+      - if: inputs.lane == 'native'
+        run: cmake --build .artifacts/prerequisite-native --config Release
+      - if: inputs.lane == 'native'
+        run: cmake -S native/provider-session -B .artifacts/provider-session -A x64
+      - if: inputs.lane == 'native'
+        run: cmake --build .artifacts/provider-session --config Release
+      - if: inputs.lane == 'native'
+        run: .artifacts/provider-session/Release/acquisition-tests.exe
+      - if: inputs.lane == 'native'
+        run: .artifacts/provider-session/Release/provider-frame-tests.exe
+      - if: inputs.lane == 'native'
+        run: .artifacts/provider-session/Release/raw-publication-tests.exe
+      - if: inputs.lane == 'native'
+        run: node tools/test-runner/run.mjs -- packages/control-panel/test/raw-hand-transport.test.ts
+        env:
+          XRB_TEST_RAW_PUBLICATIONS: ${{ github.workspace }}/.artifacts/provider-session/Release/raw-publication-tests.exe
+      - if: inputs.lane == 'native'
+        run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
+        env:
+          XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
+          XRB_TEST_PROVIDER_SUPERVISOR: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-supervisor.exe
+          XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
+          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
+      - if: inputs.lane == 'native'
+        run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-acquisition.test.ts
+        env:
+          XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
+          XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
+      - name: Build and test the managed host
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/host-tests
+          APP_REQUIRE_HAND_TIMELINE_FIXTURE: '1'
+      - name: Real Desktop and station first-run packages in both Embed modes
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-worker.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_DRIVER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-driver.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-packages
+      - name: Native prerequisite containment and recovery
+        if: inputs.lane == 'native'
+        shell: pwsh
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- .artifacts/prerequisite-native/Release/prerequisite-tests.exe "$env:RUNNER_TEMP/prerequisite-native"
+      - name: Native prerequisite help declaration corpus
+        if: inputs.lane == 'native'
+        run: node native/prerequisite-tests/help-link-parity.mjs .artifacts/prerequisite-native/Release/prerequisite-tests.exe "${{ runner.temp }}/prerequisite-help"
+      - name: Native prerequisite immutable external help bridge
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-help
+      - if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/isolated-windows.test.ts packages/control-panel/test/prerequisite-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-native
+      - name: Published app mesh admission and real CEF transport
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
+      - name: Ordered recorded-input actual CEF consumer boundary
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/recorded-input-cef.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/recorded-input-cef
+      - name: Delivered Desktop input actual windowless CEF source
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/delivered-input-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/delivered-input-native
+      - name: Isolated live session SDK browser checks
+        if: inputs.lane == 'native'
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for isolated live-session checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
+          & $env:XRB_TEST_DESKTOP_RUNNER -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/hand-session-browser.test.ts packages/control-panel/test/hands-live-page.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/hands-live-session-state
+          XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
+          XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
+          XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
+      - if: inputs.lane == 'native'
+        run: pnpm host --workspace=.artifacts/native-ci --plugins-only
+      - name: Package the compiled host and bundled provider
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/native-package-checks
+      # Files lane: the same browser and mesh supervisor setup as a control-panel shard.
+      - if: inputs.lane == 'files'
+        run: pnpm install --frozen-lockfile
+      - if: inputs.lane == 'files'
+        run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
+      - if: inputs.lane == 'files'
+        run: cmake --build .artifacts/mesh-supervisor --config Release
+      - if: inputs.lane == 'files'
+        run: corepack install
+      - name: Run the named test files back to back
+        if: inputs.lane == 'files'
+        shell: bash
+        working-directory: .
+        env:
+          FILES: ${{ inputs.files }}
+          ROUNDS: ${{ inputs.rounds }}
+          XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
+          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+        run: |
+          set -euo pipefail
+          # The names split on spaces and are never expanded as patterns.
+          set -f
+          for file in $FILES; do test -f "$file" || { echo "missing test file: $file" >&2; exit 1; }; done
+          for round in $(seq 1 "$ROUNDS"); do
+            echo "Round $round of $ROUNDS"
+            node tools/test-runner/run.mjs -- --test-concurrency=2 $FILES
+          done
