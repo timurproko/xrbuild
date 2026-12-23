@@ -528,7 +528,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.4\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"" + std::to_string(XRB_ABI_MAJOR) + "." + std::to_string(XRB_ABI_MINOR) + "\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
