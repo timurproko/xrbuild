@@ -23,7 +23,7 @@
 
 ### Requirement: The scene check compares Scene detail High, Medium and Low
 
-The `scene` check SHALL run the app named by `--app`, Ascendis by default, once for each of Scene detail High, Medium and Low, switching the level through the panel's temporary settings for that run only and holding each for 40 s while sampling page fps, frame time and hand tracking fps. It SHALL write into one log, per level, those rates, the hand delay from camera to display, and the GPU load of the busiest GPU engine where Windows gives it, then a verdict naming how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check with a message saying so, before the app starts.
+The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Scene detail High, Medium and Low for 40 s each, switching the level for that run only, and write one log with each level's rates, hand delay and GPU load and how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check before the app starts.
 
 #### Scenario: Scene detail levels in one session
 
