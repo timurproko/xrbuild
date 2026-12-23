@@ -11,8 +11,8 @@
 
 #### Scenario: Unknown check
 
-- **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 8 and asks again, running nothing
+- **WHEN** a person types `10` at the menu
+- **THEN** the script names the checks 1 to 9 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 

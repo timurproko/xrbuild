@@ -31,8 +31,8 @@ The window stays open until you press a key.
 | 9 | `present` | Runs the app twice with **Sync render with tracking** off, each time for 60 s with the hand timeline while you move a hand: first with the host's present option off, then on. Prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the count of display refreshes that repeated a picture for both, then a verdict | 4 min | the log and two `…-hand-timeline.json` files (`-off-`, `-on-`) |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
-settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width** and
-**Scene detail** for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
+settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width**,
+**Scene detail** and, for `present`, the host's present option for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
 a Scene detail App setting, such as Ascendis (the default for `scene`), and an app of your own too; an app without that
 setting ends the check with a message saying so. Its GPU load is the busiest GPU engine as Windows counts it (the figure
 of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
