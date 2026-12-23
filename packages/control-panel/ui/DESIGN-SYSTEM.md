@@ -16,6 +16,22 @@ The gallery uses the same **XR Build · Design** app bar and bottom status bar a
 
 A separate-origin standalone preview has its own browser preference; use the same-origin gallery when checking a choice made in core settings.
 
+## Design tokens
+
+Every visual value in `design-system.css` comes from a three-tier custom-property system. The panel stylesheets (`style.css`, `hands.css`, `calibration.css`, `console-layout.css`, `panel-reload.css`, `panel-extensions.css`, `design-system/*.css`) and the shared height transition in `design-system.js` use tokens, not literals.
+
+1. **Primitive tokens** hold raw values and never change per theme: colour palettes (`--xrb-palette-<hue>-<step>`), alphas, the spacing scale (`--xrb-space-1` to `--xrb-space-48`), type sizes, weights and line heights, radii, black shadows, opacity steps, durations, easing and z-index layers.
+2. **Semantic tokens** say what a value is for and are mapped from primitives once per theme: surfaces (`--xrb-surface-*`), text (`--xrb-text-*`), borders, interactive, selection, focus, disabled, success, warning, error and info. A new theme changes only the mappings in the light, dark and system (`prefers-color-scheme`) blocks.
+3. **Component tokens** appear only where a semantic token falls short, for example `--xrb-select-h`, `--xrb-chip-h` and `--card-inline`.
+
+The names used before the tiers (`--bg`, `--surface`, `--surface-2`, `--fg`, `--muted`, `--line`, `--accent`, `--ok`, `--warn`, `--err`, `--update`, `--rebuild`, `--test`, their `-soft` forms and the `--c-*` labels) remain as aliases of the semantic tokens, so plugins and scripts keep working. New code uses the `--xrb-*` names.
+
+Spacing, type, radius and opacity values sit on the scale: a value that was not a step snapped to the nearest one. A literal tied to component geometry (a slider thumb offset, padding reserved for an icon) may stay in its rule.
+
+`test/design-tokens.test.ts` fails on a new literal colour, radius, shadow, z-index, duration or font size in the panel stylesheets outside token definitions. To add a value, add a primitive, map it in a semantic token and use that. To add a theme, map the semantic tokens in a new block and leave component rules alone.
+
+The **Design tokens** gallery case (`/design?case=tokens`) lists each tier with its light and dark mapping and the value in use.
+
 ## Scrolling
 
 The shared module installs one per-document overlay-scrollbar controller. Page, list, log, dropdown and dialog tracks share `--xrb-scrollbar-*` geometry and colors, draw over content, and reserve no gutter. Native overflow remains the scroll engine (wheel/touch/focus scrolling); tracks support pointer dragging and Arrow/Page/Home/End keys with scrollbar ARIA semantics. Tracks have no focus outline; keyboard focus accents the thumb instead. Multi-select lists remain open while their track is dragged. Changes to content/visibility/layout update the tracks, removed regions are released, and modal tracks stay above their own dialog. No product should copy native scrollbar skins or rely on deprecated `overflow: overlay`.

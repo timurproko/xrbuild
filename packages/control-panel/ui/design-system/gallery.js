@@ -41,6 +41,10 @@ const cases = {
     title: 'Controller map', preview: '/design-system/controller-map.html', defaultState: 'user',
     groups: [['Schemas', [['user', 'Your schema'], ['built-in', 'Built-in (read-only)'], ['warnings', 'Undeclared and mixed']]]],
   },
+  tokens: {
+    title: 'Design tokens', preview: '/design-system/tokens.html', defaultState: 'colour',
+    groups: [['Tiers', [['colour', 'Primitive: colour'], ['scales', 'Primitive: scales'], ['semantic', 'Semantic and aliases'], ['component', 'Component']]]],
+  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [

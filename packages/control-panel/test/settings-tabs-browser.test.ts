@@ -44,10 +44,10 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await send('Emulation.setDeviceMetricsOverride', { width: 1800, height: 1000, deviceScaleFactor: 1, mobile: false }); await sleep(300);
     assert.ok(await showReady(), 'the Hands preset shows its readiness chip');
     await chipsTop('stacked', 1, 'hands');
-    // Zoomed (125% page zoom on 150% display scaling), the box renders shorter than its nominal 37.6px; an offset from the
+    // Zoomed (125% page zoom on 150% display scaling), the box renders shorter than its nominal 39.6px; an offset from the
     // nominal heights put the chips 0.87px low there. The first row stays centred.
     await evaluate(`document.documentElement.style.zoom = '1.875'`); await sleep(400);
-    assert.ok(await evaluate(`document.querySelector('[data-settings-section="hands"] .dropdown-btn').getBoundingClientRect().height / 1.875 < 37.3`), 'zoom renders the box shorter than its nominal height');
+    assert.ok(await evaluate(`document.querySelector('[data-settings-section="hands"] .dropdown-btn').getBoundingClientRect().height / 1.875 < 39.3`), 'zoom renders the box shorter than its nominal height');
     await chipsTop('stacked, zoomed 188%', undefined, 'hands');
     await evaluate(`document.documentElement.style.zoom = ''`); await sleep(400);
     await send('Emulation.setDeviceMetricsOverride', { width: 740, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);

@@ -34,7 +34,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
   assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
-  assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
+  assert.match(style, /\.run-dot\.running \{ background: var\(--xrb-success\); box-shadow: var\(--xrb-shadow-halo-success\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
@@ -46,7 +46,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(selectSurface, /choosePlatform\(|runSettings\./, 'opening Publish from a Headset app replaces no saved platform');
   assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);
   assert.doesNotMatch(selectSurface, /writePlatformChoice\(|rebasePlatformChoice\(|selectPlatform\(|settingsWriter\.enqueue\(/, 'surface selection cannot bypass the platform flow');
-  assert.match(style, /\.project-workflow-tabs \{ margin-bottom: 4px; \}/);
+  assert.match(style, /\.project-workflow-tabs \{ margin-bottom: var\(--xrb-space-4\); \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
   assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
   // Item 31: a live view switch is temporary like any run-time change, so it never saves the camera choice.
@@ -96,10 +96,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
   assert.match(await fs.readFile(path.resolve(ui, 'react/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
   assert.match(app, /panelSettings/);
-  assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: 8px; \}/);
+  assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: var\(--xrb-space-8\); \}/);
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
-  assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: 4/);
+  assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: var\(--xrb-z-chrome\)/);
   const runDock = await fs.readFile(new URL('../ui/react/run-dock.tsx', import.meta.url), 'utf8');
   assert.match(html, /<div id="run-dock" class="run-dock" hidden><\/div>/);
   assert.match(runDock, /className="run-project xrb-run-control" data-panel-run-control="">[\s\S]*className="xrb-run-button"[\s\S]*className="xrb-run-button xrb-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="xrb-run-status" role="status">Ready<\/span>/,

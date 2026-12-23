@@ -254,8 +254,8 @@ test('the result block has a warning and an error variant, both in the normal te
   assert.match(error, /The site &lt;did&gt; not answer/);
   assert.doesNotMatch(warn + error, /field-error|xrb-help/, 'no red or muted text');
   const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'style.css'), 'utf8');
-  assert.match(css, /\.publication-result\.warn \{ border-color: var\(--warn\); \}/);
-  assert.match(css, /\.publication-result\.error \{ border-color: var\(--err\); \}/);
+  assert.match(css, /\.publication-result\.warn \{ border-color: var\(--xrb-warning\); \}/);
+  assert.match(css, /\.publication-result\.error \{ border-color: var\(--xrb-error\); \}/);
   assert.match(css, /\.publication-result-text \{[^}]*color: var\(--text\)/);
 });
 

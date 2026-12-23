@@ -99,7 +99,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('${selector}')).color`),await evaluate(`getComputedStyle(document.body).color`),'rename action hover uses neutral foreground, not accent blue');
     }
     assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('.debug-presets-menu').getBoundingClientRect();return [r.width,r.height]})()`),menuSize,'inline rename never expands the menu');
-    assert.ok(await evaluate(`document.querySelector('.debug-presets-menu [data-preset-input]').getBoundingClientRect().height<=28`));
+    assert.ok(await evaluate(`document.querySelector('.debug-presets-menu [data-preset-input]').getBoundingClientRect().height<=30`));
     assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.xrb-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Debug rename uses the entire available row width');
     await evaluate(`document.querySelector('.debug-presets-menu [data-preset-input]').value='Discard me';document.querySelector('.debug-presets-menu [data-preset-cancel]').click()`);
     assert.ok(await evaluate(`!!document.querySelector('.debug-presets-menu [data-preset-name="Diagnostic board"]')`),'Cancel preserves the saved name');

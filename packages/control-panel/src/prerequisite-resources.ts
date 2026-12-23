@@ -212,8 +212,14 @@ import { digest, plainPath } from './package-content.ts';
 // The header rate badges gain an icon: design-system.js adds a screen icon to the shared icon table that the bundled setup
 // view carries, and design-system.css adds the .stat-icon rules under .stats-dock. The setup view draws no header rates. No
 // visible text, import or URL is added and no marker (still 63 in setup.mjs, 1145 in design-system.css, same identities).
+// Re-pinned (design tokens): the three stylesheets now take every colour, space, type size, radius, shadow, opacity, duration and layer
+// from three token tiers declared at the top of design-system.css, and the console and Settings rules that named page classes moved
+// out of design-system.css (the console ones into console-layout.css, which the setup view does not load). The added markers are
+// only --xrb-* custom property names and var() references (1149 -> 2616 in design-system.css, 91 -> 379 in style.css, 53 -> 164 in
+// hands.css, which also gains the mesh setup link rule). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
+// motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['13e2a0cf2b2c1e70fdc5b03f52dbe03f8d907da0d5b88ea4e104381cf891653f', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
+  'setup.mjs': ['9df80b3e6d7fa07de609ac9d2ea2ebebb2b1f97c7ddc34c1c41c1300151407d3', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -223,7 +229,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // markers are the dot size custom property --xrb-status-dot (1145 -> 1149); no visible text, imports or URLs. Setup has no status bar.
   // An idle header rate's -- takes its unit's grey: one added rule with no markers, so the same 1149 markers in the same order,
   // shifted; no visible text, imports or URLs. Setup has no header rates.
-  'design-system.css': ['a7def33cce6f21ebad07b53efaafda92fbe2ae70c5414463b348fcaa335f0365', 1149, '4d3360798c46961fd69414ae5716b9a5b80b2883b89aae24cf74d346002e8ad7'],
+  'design-system.css': ['a62846938c4119c72fef4343c79e56dcd9809b3c701c9d6c59c503cbfd915eaa', 2616, 'e3e315f9a1752ad9b043f0fe52edeb0bdb907b082a30c885a6318554d4e82257'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -232,11 +238,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
   // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
-  'style.css': ['a64056a226ea571e4a5507ef60bf807e74cc4199d1f44a12bf3d516e034b30d4', 91, 'eb06603308e7f09c569c196735248bfdc60d5899d765101e1d2388ba47e9cf95'],
+  'style.css': ['4a503bef55411460e59da979121e9a8be4916a668c1c78c52a413e502c7704af', 379, '2d63b2308b3aa16dc81b9b22de85c21b57f04bd8d340fff0feb1b5e8cff8786b'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['56882ffc0f9684d2c9fc7b705faea702312301c67d7028c64268e3545139f24e', 53, 'ec1e480ba8f4c47d2250956a89c4311cd0abd63ce384b1f6375dcf8be0483a86'],
+  'hands.css': ['dbb7fea6fade7a478a8637a439d6fcf5a15abe20fc5395aa888048f0ff334482', 164, '30a517d595480b82fab322e7199379c31e7c56f8fb8a1975882059e921603728'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

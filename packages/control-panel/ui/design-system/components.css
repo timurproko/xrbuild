@@ -4,7 +4,7 @@
 .component-catalog .xrb-media-stage { max-width: 400px; }
 #sidebar-list-demo { width: min(100%, var(--sidebar-w)); }
 .component-checker { height: 72px; }
-.component-catalog .xrb-swatch-group { --c-blue: var(--accent); --c-green: var(--ok); --c-amber: var(--warn); --c-red: var(--err); --c-purple: var(--rebuild); --c-teal: var(--test); --c-grey: var(--muted); }
+.component-catalog .xrb-swatch-group { --c-blue: var(--xrb-interactive); --c-green: var(--xrb-success); --c-amber: var(--xrb-warning); --c-red: var(--xrb-error); --c-purple: var(--xrb-rebuild); --c-teal: var(--xrb-test); --c-grey: var(--xrb-text-secondary); }
 @media (max-width: 600px) {
   .component-catalog .xrb-field-grid, .component-catalog .xrb-toggle-grid { grid-template-columns: minmax(0, 1fr); }
   .component-catalog .xrb-tab-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
