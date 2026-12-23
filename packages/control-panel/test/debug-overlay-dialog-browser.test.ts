@@ -95,9 +95,10 @@ test('the gear on the DEBUG tab opens the overlay settings alone, and a running 
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'g', code: 'KeyG', windowsVirtualKeyCode: 71 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'g', code: 'KeyG', windowsVirtualKeyCode: 71 });
     await until(`${dialog}.querySelector('.xrb-help').textContent === 'Shortcut saved.'`, 'the new shortcut is saved');
-    // Two more completed reads of the app's live state: the second began after the save.
+    // Three more completed reads of the app's live state. The second began after the save, but a read's timing entry is
+    // recorded when its body arrives, before the app has handled it; the app starts the third only after handling the second.
     const reads = `${app}.performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/debug/overlay?') && !/[?&]presets?=/.test(entry.name)).length`, seen = await evaluate(reads);
-    await until(`${reads} >= ${seen + 2}`, 'the app reads its live state again');
+    await until(`${reads} >= ${seen + 3}`, 'the app reads its live state again');
     // Hiding makes the toolbar inert at once, before the cards fade out.
     const leaving = `${shadow}.querySelector('[role=toolbar]').inert`;
     await shortcut('KeyD');
