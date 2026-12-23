@@ -68,18 +68,25 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     const before = await snapshot(unsafe.checkout);
     const runner: GitRunner = (args, cwd, opts) => state === 'fetch-failure' && cwd === unsafe.checkout && args[0] === 'fetch'
       ? Promise.resolve({ code: 1, output: 'network unavailable' }) : f.runner(args, cwd, opts);
-    // A workspace branch holding unmerged commits is kept in place, which is a notice rather than a failed Update.
-    const kept = role === 'workspace' && state === 'removed-upstream';
+    // A workspace branch holding commits of its own now receives the fetched default as a merge commit instead of staying behind.
+    const merges = role === 'workspace' && state === 'removed-upstream';
     const update = runUpdate(f.workspace.checkout, f.ctx, { ...f.deps, git: runner });
-    const result = kept ? await update : await failure(update);
-    assert.equal(result.state, kept ? 'updated' : 'failed'); assert.deepEqual(await snapshot(unsafe.checkout), before); assert.equal(other.head(), nextOther);
+    const result = merges ? await update : await failure(update);
+    if (merges) {
+      assert.equal(result.state, 'updated'); assert.equal(other.head(), nextOther);
+      assert.equal(git(unsafe.checkout, 'rev-parse', 'HEAD^1'), before.head, 'the branch keeps its own history as first parent');
+      assert.equal(git(unsafe.checkout, 'rev-parse', 'HEAD^2'), git(unsafe.checkout, 'rev-parse', 'origin/main'), 'the fetched default is the second parent');
+      assert.equal((await snapshot(unsafe.checkout)).shared, before.shared, 'the committed change stays in the working copy');
+      assert.equal(git(unsafe.checkout, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/room-defaults');
+      return;
+    }
+    assert.equal(result.state, 'failed'); assert.deepEqual(await snapshot(unsafe.checkout), before); assert.equal(other.head(), nextOther);
     const bad = result.repositories.find(repo => repo.role === role)!, good = result.repositories.find(repo => repo.role !== role)!;
     assert.equal(bad.state, 'failed'); assert.equal(bad.from, before.head); assert.equal(bad.to, before.head);
     assert.match(bad.error!, /retry.*Update/); assert.equal(good.state, 'updated'); assert.equal(good.to, nextOther);
     assert.equal(f.rebuilds.length, role === 'workspace' ? 1 : 0, 'only core-owned builds can continue through workspace refusal');
     assert.equal(good.pending, role === 'core', 'completed core follow-up clears its own marker');
     if (state === 'removed-upstream' && role === 'core') assert.match(bad.error!, /removed.*switch safely to main tracking origin\/main/);
-    if (state === 'removed-upstream' && role === 'workspace') assert.match(bad.error!, /commits not on origin\/main and was left in place/);
     if (state === 'diverged') assert.match(result.summary, /diverged; reconcile .* manually/);
     if (state === 'fetch-failure') assert.match(result.summary, /Could not fetch .* check your connection and remote access/);
     if (state === 'dirty') assert.match(result.summary, /overwrite local work in .*shared\.txt.*preserve or reconcile/);
