@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-design-system-composites/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-design-system-composites/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "63641cee5a2b589e9344c57c10eab1d815b56adf",
+  "specBaseSha": "53dd4f82979b24adb71325dd58f65e35e23cf69a",
   "acceptanceScenarios": [
     "The Rebuild and job progress dialogs show Cancel, Retry, Restart and Close in one order and share one Autoclose setting.",
     "Every panel dialog draws its corner close button through one dialog shell, and a boolean setting draws as an On/Off switch.",
     "The design gallery shows each composite state as the panel draws it."
   ],
   "archiveDigest": "9e10d7210a7bcbe79639f059737494876179836e12784298ec276e53e5f74306",
-  "specDigest": "1ec0d2df1dc4447772b018dd311457d4ceb323e80b48adb24170b537f53994af",
+  "specDigest": "268013c4c6aefb3dafa227fd7ab59915b9fdcbc53b30f6d3f5a6071e0a859c18",
   "tasksDigest": "84c564808ac050547181a7eafada52b931ec8f6e22a8b95eea0fc23c0f532b0c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
