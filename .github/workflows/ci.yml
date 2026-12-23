@@ -140,7 +140,7 @@ jobs:
           XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
 
   control-panel:
-    name: Node tests (control-panel ${{ matrix.shard }}/4)
+    name: Node tests (control-panel ${{ matrix.shard }}/6)
     env:
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
@@ -151,7 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Require Chrome for control-panel browser tests
         shell: pwsh
@@ -172,9 +172,15 @@ jobs:
       - run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
-      # The package's own test command plus the shard: node splits the sorted file list by index, each file once.
-      - run: node ../../tools/test-runner/run.mjs -- --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+      # The shard's files come from control-panel-shards.json, balanced by measured duration. A test file the map does not
+      # list runs in the shard its path hashes to; the script fails only when a listed file is missing or listed twice.
+      - name: Run the shard's control-panel test files
+        shell: pwsh
         working-directory: packages/control-panel
+        run: |
+          $files = node ../../tools/pr-automation/control-panel-shards.mjs ${{ matrix.shard }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../tools/test-runner/run.mjs -- --test-concurrency=2 $files
         env:
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
           # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and

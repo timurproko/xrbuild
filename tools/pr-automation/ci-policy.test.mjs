@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { requiredProblems } from './required.mjs';
+import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
@@ -55,11 +56,12 @@ test('control-panel shards keep each browser proof capture and drop the never-tr
   assert.doesNotMatch(shards, /env\.XRB_TEST_BROWSER == ''/);
 });
 
-test('the Run wiring launcher is not a CI step; its four files run in the shard glob', () => {
+test('the Run wiring launcher is not a CI step; its four files run in a shard', () => {
   assert.equal(ci.includes('test:run-wiring'), false);
-  assert.match(job('control-panel'), /"test\/\*\*\/\*\.test\.ts"/);
+  const sharded = Object.values(readMap()).flat();
   for (const file of ['desktop-run-presets-browser.test.ts', 'browser-run-presets-browser.test.ts', 'headset-run-presets-browser.test.ts', 'run-declaration-extension-browser.test.ts']) {
     assert.ok(existsSync(new URL('../../packages/control-panel/test/' + file, import.meta.url)), file);
+    assert.ok(sharded.includes('test/' + file), `${file} is in a shard`);
   }
 });
 
@@ -181,16 +183,34 @@ test('fast PR checks remain path-selected and the required check accepts only in
   }
 });
 
-test('control-panel runs as four independent shards of its own test command, outside the recursive run', () => {
+test('control-panel runs one shard per matrix entry, each from its own balanced file list, outside the recursive run', () => {
   const shards = job('control-panel');
-  assert.match(shards, /^    name: Node tests \(control-panel \$\{\{ matrix\.shard \}\}\/4\)$/m);
-  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4\]$/m);
-  const script = JSON.parse(readFileSync(new URL('../../packages/control-panel/package.json', import.meta.url), 'utf8')).scripts.test;
-  // The package's own command plus the shard: Node splits the file list by index, so the shards run each file once.
-  const [runner, files] = script.split(' "');
-  assert.equal(runner, 'node ../../tools/test-runner/run.mjs -- --test-concurrency=2', 'same managed run and per-runner concurrency as the package script');
-  const sharded = `${runner} --test-shard=\${{ matrix.shard }}/4 "${files}`;
-  assert.ok(shards.includes(`- run: ${sharded}\n        working-directory: packages/control-panel`), sharded);
+  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n/m);
+  const matrix = shards.match(/^ {8}shard: \[([\d, ]+)\]$/m);
+  assert.ok(matrix, 'the shard matrix lists numbers');
+  const list = matrix[1].split(', ').map(Number);
+  // The count comes from the matrix, so the job name and command cannot name a different count and skip a shard.
+  const count = list.length;
+  assert.deepEqual(list, Array.from({ length: count }, (_, index) => index + 1), 'shards 1 to N, each once: a missing shard skips its files');
+  assert.ok(shards.split('\n').includes(`    name: Node tests (control-panel \${{ matrix.shard }}/${count})`), `job name shows ${count} shards`);
+  // The map names the same shards as the matrix, and every control-panel test file is in exactly one of them.
+  const map = readMap();
+  assert.deepEqual(Object.keys(map), list.map(String), 'the shard map has one entry per matrix shard');
+  const testFiles = discoverTests();
+  assert.deepEqual(planProblems(map, testFiles), [], 'no listed file is listed twice or missing');
+  // Every test file, listed or not, runs in exactly one shard: the shards' own lists cover the package's files once.
+  const runs = Object.keys(map).flatMap(shard => shardFiles(map, shard, testFiles));
+  assert.deepEqual(runs.sort(), testFiles, 'every control-panel test file runs in exactly one shard');
+  const step = [
+    "      - name: Run the shard's control-panel test files",
+    '        shell: pwsh',
+    '        working-directory: packages/control-panel',
+    '        run: |',
+    '          $files = node ../../tools/pr-automation/control-panel-shards.mjs ${{ matrix.shard }}',
+    '          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
+    '          node ../../tools/test-runner/run.mjs -- --test-concurrency=2 $files',
+  ].join('\n');
+  assert.ok(shards.includes(step), 'each shard runs its own file list through the managed runner');
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
   assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
   // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
@@ -235,7 +255,7 @@ test('public build runs on drafts and docs-only PRs with only its dev-entry fixt
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '- run: node ../../tools/test-runner/run.mjs --']]) {
+  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '$files = node ../../tools/pr-automation/control-panel-shards.mjs']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);
@@ -300,4 +320,16 @@ test('every test file named in ci.yml exists, and only the native lane and two g
     }
   }
   assert.ok(named > 0, 'the scan found the named test files');
+});
+
+test('a control-panel test file the map does not list runs in a hashed shard and only warns for a refresh', t => {
+  const map = readMap();
+  const count = Object.keys(map).length;
+  const testFiles = discoverTests();
+  for (const file of unlistedFiles(map, testFiles)) {
+    // The warning is for a human to refresh the map; the file still runs, so this never fails the job.
+    t.diagnostic(`${file} is not in control-panel-shards.json; it runs in shard ${hashedShard(file, count)} until the map is refreshed`);
+  }
+  const hashed = testFiles.map(file => hashedShard(file, count));
+  assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
 });
