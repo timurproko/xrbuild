@@ -386,6 +386,8 @@ test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT l
   assert.match(lines[0], /^turnWait: keep \(leave it off\)\. Decided on CUDA\. CUDA \(not judged/);
   assert.match(lines[2], /^second-hand search interval: keep \(every 3rd pass\)\. Decided on CUDA\. CUDA: 28 fps: shipped drops 44 \(42\)/);
   assert.equal(lines.at(-1), `Hand models ran on TensorRT: no: ${fallback}`);
+});
+
 // The ask for the scene check: run the app at Scene detail High, Medium and Low for 40 s each while a hand moves, and
 // write one log with the page and hand rates, hand delay and GPU load of each level and how much each level sped up
 // hands. The readings are typed by hand; the typeperf header and rows are the shape Windows prints on the PC.

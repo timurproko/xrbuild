@@ -12,7 +12,7 @@
 #### Scenario: Unknown check
 
 - **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 7 and asks again, running nothing
+- **THEN** the script names the checks 1 to 8 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -27,12 +27,12 @@ The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Sc
 
 #### Scenario: Scene detail levels in one session
 
-- **WHEN** the person runs `pc-checks.cmd 7`
+- **WHEN** the person runs `pc-checks.cmd 8`
 - **THEN** Ascendis runs at High, Medium and Low for 40 s each with no setting switched by hand, its saved Scene detail is unchanged, and the log gives page fps, hand fps, hand delay and GPU load per level and a verdict
 
 #### Scenario: App without Scene detail
 
-- **WHEN** the person runs `pc-checks.cmd 7 --app Launcher` and Launcher declares no `sceneDetail` App setting
+- **WHEN** the person runs `pc-checks.cmd 8 --app Launcher` and Launcher declares no `sceneDetail` App setting
 - **THEN** the log says Launcher has no Scene detail App setting, naming Ascendis as an app that has one, and the check starts and switches nothing
 
 #### Scenario: No hand tracked at High

@@ -4,7 +4,7 @@ Ascendis gets a Scene detail App setting (High, Medium, Low) that cuts the GPU w
 
 ## What Changes
 
-- Add the `scene` check, menu number 7, to the PC checks script: it runs the app (Ascendis by default) at Scene detail High, Medium and Low for 40 s each while the person moves a hand, switching the level for that run only through the panel's runtime settings route.
+- Add the `scene` check, menu number 8, to the PC checks script: it runs the app (Ascendis by default) at Scene detail High, Medium and Low for 40 s each while the person moves a hand, switching the level for that run only through the panel's runtime settings route.
 - The log gives, per level, page fps, hand tracking fps, hand delay from camera to display as the `delay` check measures it, the GPU load of the busiest engine and the page's frame time, then a verdict naming how much Medium and Low sped hands up against High.
 - An app without a Scene detail App setting ends the check with a message saying so, before anything starts.
 - `docs/pc-checks.md` lists the check.
