@@ -166,9 +166,9 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
 
 /*
  * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading...,
- * never a greyed Rebuild: Rebuilding... or Updating... stands where Rebuild was.
+ * never a greyed Rebuild or a lit Update: Rebuilding... or Updating... stands where that item was.
  */
-test('item 25: Rebuilding... stands in Rebuild\'s place while a rebuild runs, Updating... while an Update does, and Rebuild returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('item 25: Rebuilding... or Updating... stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-rebuilding' });
   const project = path.join(workspace, 'projects/Apps/pending');
@@ -229,5 +229,18 @@ test('item 25: Rebuilding... stands in Rebuild\'s place while a rebuild runs, Up
     assert.deepEqual(await evaluate(`window.__seen`), [], 'a rebuild that cleared the need never shows Rebuild again, not even briefly');
     assert.equal(await evaluate(shown), false);
     assert.deepEqual(await evaluate(working), [], 'nor its label');
+
+    const update = `(() => { const b = document.querySelector('[data-status-item="update"]'); return !!b && !b.hidden; })()`;
+    // The panel last found new core commits; its checks here cannot reach the remote, so it keeps that knowledge.
+    server.panel.remoteUpdates.status = { available: true, core: { available: true, branch: 'main', tip: 'a'.repeat(40), checkedMs: Date.now() }, workspace: null };
+    await evaluate(`document.xrbStatusBar.refresh()`);
+    await until(update, 'Update shows for new core commits');
+    const updatePlace = await evaluate(`Math.round(document.querySelector('[data-status-item="update"]').getBoundingClientRect().left)`);
+    finish = held('update', 'Update');
+    await until(`!${update}`, 'Update hides as soon as its job starts');
+    assert.deepEqual(await evaluate(working), ['Updating...', true, updatePlace], 'Updating... and its spinner stand where Update was');
+    await finish();
+    await until(update, 'Update returns when its job ends and the commits are still new');
+    assert.deepEqual(await evaluate(working), [], 'the label goes when the Update ends');
   });
 });
