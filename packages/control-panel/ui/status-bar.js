@@ -189,8 +189,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
     const label = closed || away ? '' : workingLabel(runningKinds, rebuilding && needed.rebuild);
-    // A source export takes no item's place: the Rebuild or Update it overlaps keeps its item.
-    const takesItem = !!label && label !== EXPORTING_LABEL;
+    // Only Rebuild and Update take an item's place; other jobs' labels show beside the items, which stay pressable (a
+    // Rebuild stays available while desktop setup runs).
+    const takesItem = [REBUILDING_LABEL, UPDATING_LABEL].includes(label);
     for (const [id, entry] of items) entry.view.hidden = away || (takesItem && !entry.inMenu) || !visible.includes(id);
     working.hidden = !label;
     if (label) Object.assign(working, { label, tooltip: `${label} is running: Jobs shows its progress` });
