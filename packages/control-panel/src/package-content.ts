@@ -3,7 +3,7 @@ import { MAX_DEBUG_OVERLAY_CARDS, validCameraOptions, validDebugWidget, type Deb
 import { validShortcut } from '../ui/shortcut.js';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/frame-governor-tuning.js';
 import { handProfile, type HandProfile } from '@app/runtime/core';
-import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
+import { debugTopicDeclarations, packagedInputInUse, type InputInUseConfig, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -344,7 +344,7 @@ async function stagedContentFingerprintPass(root: string, signal?: AbortSignal, 
 export function stagedContentFingerprint(...args: Parameters<typeof stagedContentFingerprintPass>) { return withPathPass(() => stagedContentFingerprintPass(...args)); }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { targetMachinePaths?: object; handProfile?: HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { targetMachinePaths?: object; handProfile?: HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: HandProfile; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');
@@ -374,6 +374,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     if (checked.debugWarnings.length) throw new Error('Invalid packaged debug topics');
     debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
   }
+  const inUse = packagedInputInUse(o.config.inUse, new Set([selection.input, ...(selection.inputs ?? [])]));
   // How the package starts (its Run preset's 2D view and camera) and the desktop fallback when its display is missing.
   const desktop = o.config.plugins.desktop as Record<string, unknown> | undefined;
   const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; frameGovernor?: unknown };
@@ -390,7 +391,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     })),
     // The package version it is built with, for the app to show (host info `appVersion`).
     ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}) };
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(Object.keys(inUse).length ? { inUse } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

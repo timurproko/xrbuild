@@ -1744,7 +1744,7 @@ export class Panel {
     try { return await use(inputs.app); } finally { await inputs.dispose(); }
   }
 
-  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
+  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig; inUse?: import('./debug-topic-contract.ts').InputInUseConfig }> {
     const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
     const catalog = await resolvePluginCatalog(this.workspace, this.repo), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace);
@@ -1760,8 +1760,9 @@ export class Panel {
     delete desktopSettings.managedMonitor;
     if (desktop && selection.display === 'desktop')
       plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: 0, ...(desktop.monitor?.kind === 'bound' ? { managedMonitor: desktop.monitor.targetKey } : {}) };
-    const { selectedPluginDebugTopics } = await import('./debug-topic-contract.ts');
-    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen) };
+    const { selectedPluginDebugTopics, selectedInputInUse } = await import('./debug-topic-contract.ts');
+    const inUse = selectedInputInUse(catalog, providers.providers, [selection.input, ...selection.inputs ?? []]);
+    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen), ...(Object.keys(inUse).length ? { inUse } : {}) };
   }
 
   /**

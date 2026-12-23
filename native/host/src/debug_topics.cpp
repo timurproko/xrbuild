@@ -1,5 +1,6 @@
 #include "debug_topics.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "json_util.h"
@@ -12,23 +13,26 @@ using nlohmann::json;
 
 static std::string dumpJson(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
-std::string sessionDeclaration() {
-  auto field = [](const char* key, const char* label, const char* unit) {
+static std::string inUseKey(size_t index) { return "inUse" + std::to_string(index + 1); }
+
+std::string sessionDeclaration(const std::vector<std::string>& inUseLabels) {
+  auto field = [](const std::string& key, const std::string& label, const char* unit) {
     json f{{"key", key}, {"label", label}};
     if (unit) f["unit"] = unit;
     return f;
   };
+  json fields = json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
+                             field("handState", "Hand state", nullptr), field("handsHz", "Tracking, fps", nullptr),
+                             field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
+                             field("latencyMs", "Hand latency", "ms"), field("pageFpsCap", "Page rate limit", "fps"),
+                             field("frameGovernor", "Frame governor", nullptr)});
+  for (size_t i = 0; i < inUseLabels.size() && i < kInUseMax; ++i) fields.push_back(field(inUseKey(i), inUseLabels[i], nullptr));
   return dumpJson(json{{"op", "declare"},
                        {"topic", "core.session"},
                        {"title", "Session"},
                        {"group", "Host"},
                        {"kind", "record"},
-                       {"fields", json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
-                                               field("handState", "Hand state", nullptr), field("handsHz", "Tracking, fps", nullptr),
-                                               field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
-                                               field("latencyMs", "Hand latency", "ms"),
-                                               field("pageFpsCap", "Page rate limit", "fps"),
-                                               field("frameGovernor", "Frame governor", nullptr)})}});
+                       {"fields", fields}});
 }
 
 std::string camerasDeclaration() {
@@ -59,7 +63,63 @@ std::string sessionData(const HostStatus& s, double tMs) {
   values["latencyMs"] = s.pageSeen ? rounded(s.page.latencyMs, 10) : json(nullptr);
   values["pageFpsCap"] = s.pageFpsCap > 0 ? json(s.pageFpsCap) : json(nullptr);
   values["frameGovernor"] = s.governor.empty() ? json(nullptr) : json(s.governor);
+  for (size_t i = 0; i < s.inUse.size() && i < kInUseMax; ++i) values[inUseKey(i)] = s.inUse[i].empty() ? json(nullptr) : json(s.inUse[i]);
   return dumpJson(json{{"op", "data"}, {"topic", "core.session"}, {"t", rounded(tMs, 10)}, {"values", values}});
+}
+
+// The channel accepts string values of at most 200 characters; bytes bound characters from above.
+static bool shownText(const json& value) {
+  return value.is_string() && !value.get_ref<const std::string&>().empty() && value.get_ref<const std::string&>().size() <= 200;
+}
+
+void InputInUse::configure(const json& config, const std::vector<std::string>& providers) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  entries_.clear();
+  if (!config.is_object()) return;
+  for (const auto& provider : providers) {
+    const auto declared = config.find(provider);
+    if (declared == config.end() || !declared->is_array()) continue;
+    for (const auto& item : *declared) {
+      if (entries_.size() >= kInUseMax) return;
+      const auto label = item.is_object() ? item.find("label") : item.end();
+      const auto lines = item.is_object() ? item.find("lines") : item.end();
+      if (label == item.end() || !shownText(*label) || label->get_ref<const std::string&>().size() > 80 || lines == item.end() || !lines->is_object()) continue;
+      Entry entry{provider, label->get<std::string>(), "", {}};
+      for (auto line = lines->begin(); line != lines->end() && entry.lines.size() < 32; ++line)
+        if (shownText(line.value())) entry.lines.emplace(line.key(), line.value().get<std::string>());
+      if (!entry.lines.empty()) entries_.push_back(std::move(entry));
+    }
+  }
+}
+
+bool InputInUse::status(const std::string& provider, const std::string& text) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  bool changed = false;
+  for (auto& entry : entries_) {
+    if (entry.provider != provider) continue;
+    const auto line = entry.lines.find(text);
+    if (line == entry.lines.end() || line->second == entry.value) continue;
+    entry.value = line->second;
+    changed = true;
+  }
+  return changed;
+}
+
+std::vector<std::string> InputInUse::labels() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<std::string> labels;
+  for (const auto& entry : entries_) {
+    const bool shared = std::count_if(entries_.begin(), entries_.end(), [&](const Entry& other) { return other.label == entry.label; }) > 1;
+    labels.push_back(shared ? entry.label + " (" + entry.provider + ")" : entry.label);
+  }
+  return labels;
+}
+
+std::vector<std::string> InputInUse::values() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<std::string> values;
+  for (const auto& entry : entries_) values.push_back(entry.value);
+  return values;
 }
 
 void PluginTopics::configure(const std::string& source, const std::string& id, const std::string& text) {

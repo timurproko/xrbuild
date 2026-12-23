@@ -961,6 +961,63 @@ static void testDebugCoreTopics() {
   EXPECT(cameraStreamWanted(true, true, d.watched("core.cameras")));  // kSetCameras still on
 }
 
+// The hand model engine an input reports using shows on core.session, so the Debug overlay makes a fallback to CUDA visible
+// (the ask: show which hand engine ran). The lines are the ones the panel derives from a tracker setting's inUse pattern
+// ^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$ with text {1}.
+static void testDebugInputInUse() {
+  const nlohmann::json engine = nlohmann::json::parse(R"json({"label": "Hand model engine", "lines": {
+    "Hand models run on CUDA": "CUDA", "Hand models run on TensorRT": "TensorRT", "Hand models run on TensorRT (partly)": "TensorRT (partly)"}})json", nullptr, false);
+  nlohmann::json config = {{"tracker", nlohmann::json::array({engine})},
+                           {"replay", nlohmann::json::array({{{"label", "Recording"}, {"lines", {{"Replaying a recording", "File"}}}}})}};
+  debugtopics::InputInUse inUse;
+  inUse.configure(config, {"tracker"});
+  EXPECT(inUse.labels() == std::vector<std::string>({"Hand model engine"}));  // replay is not a selected input
+  EXPECT(inUse.values() == std::vector<std::string>({""}));
+  EXPECT(!inUse.status("tracker", "Starting") && !inUse.status("replay", "Hand models run on CUDA"));
+  EXPECT(inUse.values() == std::vector<std::string>({""}));
+  EXPECT(inUse.status("tracker", "Hand models run on CUDA"));
+  EXPECT(!inUse.status("tracker", "running") && !inUse.status("tracker", "Hand models run on CUDA"));  // later lines keep it
+  EXPECT(inUse.values() == std::vector<std::string>({"CUDA"}));
+  EXPECT(inUse.status("tracker", "Hand models run on TensorRT (partly)"));
+  EXPECT(inUse.values() == std::vector<std::string>({"TensorRT (partly)"}));
+
+  channel::DebugTopics d;
+  const std::string declaration = debugtopics::sessionDeclaration(inUse.labels());
+  EXPECT(d.accept(declaration, false).kind == channel::DebugResult::kDeclared);
+  const nlohmann::json decl = nlohmann::json::parse(declaration, nullptr, false);
+  EXPECT(decl["fields"].size() == 10 && jsonOr(decl["fields"][9], "key", "") == "inUse1" && jsonOr(decl["fields"][9], "label", "") == "Hand model engine");
+  EXPECT(!decl["fields"][9].contains("unit"));
+  HostStatus s;
+  s.inUse = {""};
+  std::string data = debugtopics::sessionData(s, 1);
+  EXPECT(d.accept(data, false).kind == channel::DebugResult::kData && nlohmann::json::parse(data, nullptr, false)["values"]["inUse1"].is_null());
+  s.inUse = inUse.values();
+  data = debugtopics::sessionData(s, 2);
+  EXPECT(d.accept(data, false).kind == channel::DebugResult::kData && jsonOr(nlohmann::json::parse(data, nullptr, false)["values"], "inUse1", "") == "TensorRT (partly)");
+
+  // Two selected inputs declaring the same label name their provider, in the order the inputs were selected.
+  config["tracker2"] = nlohmann::json::array({engine});
+  inUse.configure(config, {"tracker2", "tracker"});
+  EXPECT(inUse.labels() == std::vector<std::string>({"Hand model engine (tracker2)", "Hand model engine (tracker)"}));
+  EXPECT(inUse.status("tracker", "Hand models run on TensorRT") && inUse.values() == std::vector<std::string>({"", "TensorRT"}));
+
+  // Malformed declarations are skipped, the rest still show; at most kInUseMax labels.
+  nlohmann::json loose = nlohmann::json::array({
+      {{"label", "No lines"}},
+      {{"label", ""}, {"lines", {{"a", "b"}}}},
+      {{"label", std::string(81, 'x')}, {"lines", {{"a", "b"}}}},
+      {{"label", "Only bad text"}, {"lines", {{"a", 1}, {"b", ""}, {"c", std::string(201, 'x')}}}},
+      "not an object",
+  });
+  for (int i = 0; i < 10; ++i) loose.push_back(nlohmann::json{{"label", "Engine " + std::to_string(i)}, {"lines", {{"line " + std::to_string(i), "value"}}}});
+  inUse.configure(nlohmann::json::object({{"tracker", loose}}), {"tracker"});
+  const auto labels = inUse.labels();
+  EXPECT(labels.size() == debugtopics::kInUseMax && labels.front() == "Engine 0" && labels.back() == "Engine 7");
+  EXPECT(d.accept(debugtopics::sessionDeclaration(labels), false).kind == channel::DebugResult::kDeclared);
+  inUse.configure(nlohmann::json::array(), {"tracker"});
+  EXPECT(inUse.labels().empty() && !inUse.status("tracker", "Hand models run on CUDA"));
+}
+
 // A tiny WebSocket client for the loopback test (client frames masked, server frames not).
 struct TestWsClient {
   SOCKET s = INVALID_SOCKET;
@@ -1461,6 +1518,7 @@ int main(int argc, char** argv) {
   testDebugValidation();
   testDebugRetentionAndWatch();
   testDebugCoreTopics();
+  testDebugInputInUse();
   testDebugChannelLoopback();
   pageChannelTests();
   testMachineTopic();
