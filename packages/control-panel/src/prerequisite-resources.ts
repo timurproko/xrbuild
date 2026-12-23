@@ -249,7 +249,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
   // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
-  'style.css': ['5a4a7008e069c4be1ab1a2065d7d76f38d3873fd4540f5ceb389facb20f357cb', 373, 'eb6bb318e6bf878e93e29f8bd79f2cb1d417e99bd54937660595010d181b21af'],
+  // Re-pinned (Debug overlay dialog): the Hands dialog rules also select .debug-overlay-dialog, and its body and loading spinner
+  // get their own rules. The two added markers are the existing .xrb-dialog-close-corner class in the new header selector and
+  // the existing --xrb-space-20 token for the body's top margin (373 -> 375). No visible text, imports or URLs; setup has no Debug dialog.
+  'style.css': ['d8a5dc9ed2706a6035cf0cefceaf14f75166d86893220bbb7f980e6067a3cfd4', 375, 'c2c5b2b76a3f5bbce03f1411549b6f7be9999154382e1441790880bfaa51963e'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
