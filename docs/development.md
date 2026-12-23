@@ -153,7 +153,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 ## Layout
 
 - `native/host` - `app-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
-  eye poses, hand stream and display info go to the page over a loopback WebSocket ("host channel").
+  eye poses, hand stream, display info and display timing go to the page over a loopback WebSocket ("host channel").
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
   found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
   packaged app starts with.

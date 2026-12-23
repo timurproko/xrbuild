@@ -49,6 +49,7 @@ enum MessageType : uint8_t {
   kPause = 19,        // u8 paused: the page holds its frame loop while 1; starts 0, retained for reconnects
                       // (never 1 for a run whose delivered-input observer applies Pause itself)
   kPauseApplied = 20, // utf8 JSON: an applied/refused/status result of kSetAppliedPause (see deliveredinput::Browser)
+  kDisplay = 26,      // displaydelay::Payload, after every presented frame: copy-to-vblank median and the newest copy times
   kPageFrame = 100,  // page -> host: f64 pageTimeMs, f32 fps
   kSetView = 101,    // page -> host: u8 stereo  asks for 3D (1) or 2D (0); the host answers with kView
   kSetCameras = 102, // control panel -> host: u8 enabled; stream input debug images without restarting

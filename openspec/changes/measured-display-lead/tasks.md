@@ -1,8 +1,8 @@
 ## 1. Host copy-to-vblank delay
 
-- [ ] 1.1 Note each page copy, match its first Present and the vblank that showed it from DXGI frame statistics, and keep the median of 64 delays.
-- [ ] 1.2 Send the median, the sample count, whether the host starts frames and the newest four copy times as channel message 26 after every presented frame.
-- [ ] 1.3 Add the median to the page painted log line, cover the meter in host tests and move the reviewed prerequisite producer pin.
+- [x] 1.1 Note each page copy, match its first Present and the vblank that showed it from DXGI frame statistics, and keep the median of 64 delays.
+- [x] 1.2 Send the median, the sample count, whether the host starts frames and the newest four copy times as channel message 26 after every presented frame.
+- [x] 1.3 Add the median to the page painted log line, cover the meter in host tests and move the reviewed prerequisite producer pin.
 
 ## 2. Measured display lead on the page
 
