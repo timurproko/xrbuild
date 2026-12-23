@@ -1,6 +1,7 @@
 // Ordinary fast-forward first. Only incoming protected data that differs locally needs a projected checkout.
 // The special case publishes one immutable directory before any source write; there is no mutable phase journal.
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { GitRunner } from './update.ts';
@@ -52,6 +53,66 @@ export function commands(dir: string, git: GitRunner, index?: string) {
   return { run, checked };
 }
 const exists = (file: string) => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+
+export interface MergeResult { merged: string[]; clashed: string[]; staged: Entry[] }
+/**
+ * Three-way merges `base`→`theirs` into each file's current working bytes with `git merge-file`; it exits 0 only when no
+ * hunk clashes (a binary file fails too). A file with an entry in `staged` is merged the same way from that staged blob and
+ * clashes when either side does; the merged blob is returned as the entry the index should keep. With `write`, a clean working
+ * result replaces the file atomically so an interrupted write never loses the only copy of the person's edit. Merging a file
+ * that already holds the incoming change is clean and changes nothing, so an interrupted write can simply run again.
+ * Files that no longer exist stay absent: a deliberate deletion is not a clash.
+ */
+export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: string, theirs: string, files: string[], write: boolean, staged = new Map<string, Entry>()): Promise<MergeResult> {
+  const result: MergeResult = { merged: [], clashed: [], staged: [] };
+  const present: string[] = [];
+  for (const file of files) if (await exists(path.join(dir, file))) present.push(file);
+  if (!present.length) return result;
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-merge-'));
+  try {
+    // checkout-index writes the exact bytes with the working copy's line-ending rules, which Git's blob output to a pipe would not.
+    const extract = async (name: string, from: { commit: string } | { entry: Entry }, only: string[]) => {
+      const index = path.join(scratch, `${name}.index`), out = `${path.join(scratch, name)}/`;
+      if ('commit' in from) await commands(dir, git, index).checked(['read-tree', from.commit]);
+      else await commands(dir, git, index).checked(['update-index', '-z', '--add', '--index-info'], `${from.entry.mode} ${from.entry.oid}\t${from.entry.file}\0`);
+      await commands(dir, git, index).checked(['checkout-index', '-f', `--prefix=${out}`, '--', ...only]);
+      return out;
+    };
+    const baseDir = await extract('base', { commit: base }, present), theirsDir = await extract('theirs', { commit: theirs }, present);
+    let count = 0;
+    for (const file of present) {
+      const ours = path.join(scratch, 'ours', file), target = path.join(dir, file);
+      await fs.mkdir(path.dirname(ours), { recursive: true });
+      await fs.copyFile(target, ours);
+      const merge = (mine: string) => commands(dir, git).run(['merge-file', mine, path.join(baseDir, file), path.join(theirsDir, file)]);
+      if ((await merge(ours)).code !== 0) { result.clashed.push(file); continue; }
+      const entry = staged.get(file);
+      if (entry) {
+        const mine = path.join(await extract(`staged-${count++}`, { entry }, [file]), file);
+        if ((await merge(mine)).code !== 0) { result.clashed.push(file); continue; }
+        const oid = (await commands(dir, git).checked(['hash-object', '-w', '--path', file, '--', mine])).trim();
+        result.staged.push({ mode: entry.mode, oid, file });
+      }
+      if (write) {
+        const next = `${target}.xrb-merge-${process.pid}`, mode = (await fs.stat(target)).mode;
+        try { await fs.copyFile(ours, next); await fs.chmod(next, mode); await fs.rename(next, target); } finally { await fs.rm(next, { force: true }); }
+      }
+      result.merged.push(file);
+    }
+  } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+  return result;
+}
+/** The stage-0 index entries of `files`; a file without one (not staged, or mid-merge) is absent from the answer. */
+export async function indexEntries(dir: string, git: GitRunner, files: string[]): Promise<Map<string, Entry>> {
+  const found = new Map<string, Entry>();
+  if (!files.length) return found;
+  const magic = process.platform === 'win32' ? ':(literal,icase)' : ':(literal)';
+  for (const record of records(await commands(dir, git).checked(['ls-files', '--stage', '-z', '--', ...files.map(file => `${magic}${file}`)]))) {
+    const match = /^(\d+) ([0-9a-f]+) 0\t([\s\S]+)$/.exec(record);
+    if (match) found.set(match[3]!, { mode: match[1]!, oid: match[2]!, file: match[3]! });
+  }
+  return found;
+}
 async function regular(file: string, linked = false) {
   const stat = await fs.lstat(file);
   if (!stat.isFile() || stat.isSymbolicLink() || !linked && stat.nlink !== 1) throw new Error(`Unsafe Update transaction file: ${path.basename(file)}`);
@@ -192,9 +253,9 @@ export async function resumeProtectedCheckout(dir: string, git: GitRunner, line:
     await scavenge(root, index); return [];
   }
   line('Resuming protected-data fast-forward from its immutable checkout journal.');
-  await finishTransaction(dir, git, index, root, journal);
+  const merged = await finishTransaction(dir, git, index, root, journal, line);
   const changed = records(await commands(dir, git).checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.target]));
-  return changed.filter(protectedBy(journal));
+  return changed.filter(protectedBy(journal)).filter(file => !merged.includes(file));
 }
 
 // Source progress is derived from immutable old/new snapshots, not a mutable phase or a leftover Git lock file.
@@ -236,7 +297,7 @@ async function applyJournalCheckout(dir: string, git: GitRunner, root: string, j
   const result = await commands(dir, git, working).run(['read-tree', '-m', '-u', base, journal.projected]);
   if (result.code) throw new CheckoutRefusal(result.output);
 }
-async function finishTransaction(dir: string, git: GitRunner, index: string, root: string, journal: Journal) {
+async function finishTransaction(dir: string, git: GitRunner, index: string, root: string, journal: Journal, line: (line: string) => void): Promise<string[]> {
   const { checked, run } = commands(dir, git);
   if ((await run(['merge-base', '--is-ancestor', journal.before, journal.target])).code) throw new Error('Checkout journal is not a fast-forward');
   const sources = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.projected]));
@@ -259,8 +320,17 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
     }
     await fs.rename(`${index}.lock`, index);
   } finally { await releaseLock(index, lease.id); }
+  // Owed merges are written before the journal is retired: a failed or interrupted write leaves the journal, and the next resume runs them again.
+  let merged: string[] = [];
+  if (journal.merged?.length) {
+    const result = await mergeIntoWorkingCopy(dir, git, journal.before, journal.target, journal.merged, true);
+    merged = result.merged;
+    if (merged.length) line(`Merged incoming changes into your edited files: ${merged.map(file => JSON.stringify(file)).join(', ')}.`);
+    if (result.clashed.length) line(`Left ${result.clashed.map(file => JSON.stringify(file)).join(', ')} as you have it: your edit and the incoming change clash. The incoming version is in HEAD; reconcile the file yourself.`);
+  }
   // Completion is another atomic directory publication; interrupted recursive cleanup is never an active journal.
   await retire(root, index);
+  return merged;
 }
 
 // Only incoming paths can collide. Listing the whole worktree does not scale: ignored build output can hold
@@ -351,14 +421,20 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const oldEntries = await stagedEntries(dir, git, original), base = new Map(baseEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const staged = new Set([...base.keys(), ...old.keys()].filter(file => protect(file) && base.get(file) !== old.get(file)));
-    await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)), ...oldEntries.filter(entry => staged.has(entry.file))], protect);
+    // A staged edit that also takes the incoming change keeps the person's staged lines merged with it, so committing it never reverts the incoming lines.
+    const owed = new Set(options.merged), stagedEdits = new Map(oldEntries.filter(entry => staged.has(entry.file) && owed.has(entry.file)).map(entry => [entry.file, entry]));
+    const remerged = stagedEdits.size ? await mergeIntoWorkingCopy(dir, git, before, target, [...stagedEdits.keys()], false, stagedEdits) : null;
+    if (remerged?.clashed.length) throw new CheckoutRefusal('Staged edits clash with the incoming change', remerged.clashed);
+    const rewritten = new Map((remerged?.staged ?? []).map(entry => [entry.file, entry]));
+    await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)),
+      ...oldEntries.filter(entry => staged.has(entry.file)).map(entry => rewritten.get(entry.file) ?? entry)], protect);
     const followed = options.followed?.length ? options.followed : undefined, merged = options.merged?.length ? options.merged : undefined;
     const journal: Journal = { version: followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
       ...(followed ? { followed } : {}), ...(merged ? { merged } : {}) };
     await options.ensureUnchanged();
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal
-    await finishTransaction(dir, git, index, root, journal);
-    return retained;
+    const landed = await finishTransaction(dir, git, index, root, journal, line);
+    return retained.filter(file => !landed.includes(file));
   } finally { if (await exists(prep)) await fs.rm(prep, { recursive: true, force: true }); }
 }

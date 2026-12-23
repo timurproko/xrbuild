@@ -190,7 +190,7 @@ Update SHALL bring the freshly fetched default branch into the workspace's curre
 
 ### Requirement: Project files follow incoming changes
 
-During Update, tracked files under `projects/` that the person has not changed SHALL take incoming changes. A file both sides changed SHALL be merged into the working copy with `git merge-file` and kept only when the merge is clean; a same-line clash SHALL hold the workspace like a commit conflict. Untracked projects, deliberate deletions, staged project edits, `xrb-plugins.json`, `xrb-panel.json`, `config/` and the generated `pnpm-lock.yaml` SHALL stay protected.
+During Update, on the default branch and on a live branch, tracked files under `projects/` that the person has not changed SHALL take incoming changes. A file both sides changed SHALL be merged into the working copy with `git merge-file` and kept only when the merge is clean; a same-line clash SHALL hold the workspace like a commit conflict. Untracked projects, deliberate deletions, staged project edits, `xrb-plugins.json`, `xrb-panel.json`, `config/` and the generated `pnpm-lock.yaml` SHALL stay protected.
 
 #### Scenario: Project edited on other lines
 - **WHEN** the person edited a tracked project file uncommitted and incoming changes other lines of it
@@ -202,7 +202,11 @@ During Update, tracked files under `projects/` that the person has not changed S
 
 ### Requirement: Edits outside projects merge with incoming changes
 
-When Update brings the fetched default into a workspace branch, a tracked file outside the protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file` and kept only when clean. A same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes and an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update.
+When Update brings the fetched default into a workspace branch, a tracked file outside the protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file` and kept only when clean. A same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes and an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines. Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update.
+
+#### Scenario: Staged edit on other lines
+- **WHEN** the person staged an edit to a tracked plugin file and incoming changes other lines of it
+- **THEN** the index and the working copy hold both changes, and committing the staged change keeps the incoming lines
 
 #### Scenario: Edit on other lines
 - **WHEN** the person edited a tracked plugin file uncommitted and incoming changes other lines of it

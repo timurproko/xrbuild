@@ -124,14 +124,15 @@ the workspace dependency graph. Core's curated dependency lock remains source an
 When incoming defaults differ, Update succeeds and names the skipped paths. Inspect them with
 `git show <captured-commit>:<path>` (the job output supplies the commit/path), then explicitly adopt wanted settings
 through the panel. Never replace personal settings blindly, merge JSON automatically or commit credentials to make
-Update work. Tracked files under `projects/` that you have not changed take incoming changes. A tracked project file
+Update work. Tracked files under `projects/` that you have not changed take incoming changes, on the default branch as on a live branch. A tracked project file
 you edited (unstaged) that incoming also changed is merged into your working copy with `git merge-file` and kept only
 when clean; a same-line clash holds the workspace like a commit conflict. Untracked projects, staged project edits and
 deliberate deletions are never replaced.
 
 Edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
-your working copy on different lines. A same-line clash, an untracked file at an incoming path or a file you deleted that
-incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files).
+your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
+lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
+incoming changes holds the branch quietly on a live branch (nothing is written, core still updates, Logs and the tooltip name the files).
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.

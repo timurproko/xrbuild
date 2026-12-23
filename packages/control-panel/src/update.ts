@@ -8,7 +8,7 @@ import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, 
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
-import { interruptedProjectEdits, mergeFetched, mergeIntoWorkingCopy, planWorkingCopy, type ProjectPlan } from './update-live.ts';
+import { mergeFetched, planWorkingCopy, type ProjectPlan } from './update-live.ts';
 import { compactUpdateResult, keptOnBranch, unfinishedSteps } from './update-result.ts';
 import type { RemoteTip } from './remote-updates.ts';
 
@@ -479,12 +479,10 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     ctx.line(`${prefix}branch ${branch} was left as it is: origin/${defaultBranch} conflicts with it in ${files.map(file => JSON.stringify(file)).join(', ')}. Merge origin/${defaultBranch} into ${branch} yourself, then run Update again.`);
     return { landing: before, plan: null, held: files, merge: false };
   };
-  // Run on the file's bytes at this moment, not on a plan made before the download and checkout: an edit made meanwhile is merged too.
-  const mergeProjectEdits = async (from: string, to: string, files: string[]) => {
-    const { merged, clashed } = await mergeIntoWorkingCopy(dir, git, from, to, files, true);
-    retained = retained.filter(file => !merged.includes(file));
-    if (merged.length) out(`${prefix}merged incoming changes into your edited project files: ${merged.map(file => JSON.stringify(file)).join(', ')}.`);
-    if (clashed.length) out(`${prefix}left ${clashed.map(file => JSON.stringify(file)).join(', ')} as you have it: your edit and the incoming change clash. The incoming version is in HEAD; reconcile the file yourself.`);
+  const mergeFailure = (error: unknown) => {
+    if (error instanceof UpdateError || error instanceof JobCancelled) throw error;
+    const detail = error instanceof CheckoutRefusal ? error.output || error.message : (error as Error).message;
+    throw fail('check', `Could not merge origin/${defaultBranch} into ${branch}: ${redactRemote(detail).split('\n')[0]}`);
   };
   await ensureUnchanged();
   if (branch !== defaultBranch || !await hasDefaultTracking(branch)) {
@@ -513,11 +511,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     if (insideDefault > 1) throw fail('check', `Cannot prove that branch ${branch} is included in origin/${defaultBranch}; ${recovery}`);
     if (branch !== defaultBranch && (dirty || insideDefault === 1)) {
       await ensureVisible();
-      const outcome = await bringIntoBranch().catch(error => {
-        if (error instanceof UpdateError || error instanceof JobCancelled) throw error;
-        const detail = error instanceof CheckoutRefusal ? error.output || error.message : (error as Error).message;
-        throw fail('check', `Could not merge origin/${defaultBranch} into ${branch}: ${redactRemote(detail).split('\n')[0]}`);
-      });
+      const outcome = await bringIntoBranch().catch(mergeFailure);
       landing = outcome.landing; plan = outcome.plan; held = outcome.held; createdMerge = outcome.merge;
     } else {
     await ensureClean();
@@ -559,6 +553,11 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     }
     }
   }
+  if (!plan && !held && landing !== before && (options.workspaceData ?? options.role === 'workspace')) {
+    // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
+    const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
+    if (projects.conflicts.length) ({ landing, held } = holdWorkspace(projects.conflicts)); else plan = projects;
+  }
   await ensureUnchanged();
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${landing}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
@@ -579,7 +578,6 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         mergedInto = branch;
         ctx.line(`${prefix}merged origin/${defaultBranch} into ${branch} (${landing.slice(0, 7)}).`);
       }
-      if (plan?.merges.length) await mergeProjectEdits(before, landing, plan.merges);
     } catch (error) {
       if (ctx.signal?.aborted) {
         ctx.line(`${prefix}Update cancelled. Retry Update to resume any interrupted checkout from its recovery journal; local work was not reset.`);
@@ -594,10 +592,6 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   }
   const to = await head();
   if (to !== (behind > 0 ? landing : before)) throw fail('pull', 'HEAD changed during Update; finish other Git work and retry Update.');
-  if (pending?.from && !plan?.merges.length && retained.length && (options.workspaceData ?? options.role === 'workspace')) {
-    // A resumed checkout never reaches the merge above: redo it for the project files it kept, which is clean when already done.
-    await mergeProjectEdits(pending.from, to, await interruptedProjectEdits(dir, git, pending.from, to, retained));
-  }
   if (pending?.from && (options.workspaceData ?? options.role === 'workspace')) {
     // A process can exit after retiring the checkout journal but before returning its notice.
     const range = await readOnly(git)(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', pending.from, to], dir, { raw: true });

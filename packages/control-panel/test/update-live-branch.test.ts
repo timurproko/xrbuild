@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runUpdate, workspaceUpdateStatus } from '../src/update.ts';
-import { mergeIntoWorkingCopy, planWorkingCopy } from '../src/update-live.ts';
+import { mergeIntoWorkingCopy } from '../src/update-checkout.ts';
+import { planWorkingCopy } from '../src/update-live.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -212,7 +213,7 @@ test('a project file edited after the plan was made still receives the incoming 
   assert.deepEqual(plan.merges, ['projects/app/edited.txt']);
   await write(f, 'projects/app/edited.txt', 'a\nb\nC edited meanwhile\nd\nE local\n');
   const applied = await mergeIntoWorkingCopy(dir, f.runner, before, target, plan.merges, true);
-  assert.deepEqual(applied, { merged: ['projects/app/edited.txt'], clashed: [] });
+  assert.deepEqual([applied.merged, applied.clashed], [['projects/app/edited.txt'], []]);
   assert.equal(await read(f, 'projects/app/edited.txt'), 'A remote\nb\nC edited meanwhile\nd\nE local\n');
   assert.deepEqual((await fs.readdir(path.join(dir, 'projects/app'))).sort(), ['clash.txt', 'edited.txt', 'unchanged.txt']);
 });
@@ -245,4 +246,100 @@ test('an untracked project that collides with an incoming one, config and a deli
   await assert.rejects(read(f, 'projects/app/unchanged.txt'));
   assert.equal(await read(f, 'shared.txt'), 'two\n');
   assert.deepEqual([...result.repositories.find(repo => repo.role === 'workspace')!.retained!].sort(), ['config/settings.json', 'projects/app/unchanged.txt', 'projects/other/app.txt']);
+});
+
+// Review of XR2-446, finding 1: a staged edit outside projects/ takes the incoming lines in the index too, so committing it keeps them.
+test('a staged edit outside projects merges with the incoming change in the index as well as the working copy', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nc\nd\nE local\n');
+  git(dir, 'add', 'plugins/tracker/main.cs');
+  await publish(f, { 'plugins/tracker/main.cs': 'A remote\nb\nc\nd\ne\n' });
+  const result = await update(f);
+  assert.equal(result.state, 'updated');
+  assert.equal(await read(f, 'plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local\n');
+  assert.equal(git(dir, 'status', '--porcelain'), 'M  plugins/tracker/main.cs');
+  assert.doesNotMatch(git(dir, 'diff', '--cached', '--', 'plugins/tracker/main.cs'), /^[-+]A remote/m);
+  git(dir, 'commit', '-qm', 'Checkpoint: staged edit');
+  assert.equal(git(dir, 'show', 'HEAD:plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local');
+});
+
+test('a staged edit that clashes with the incoming change holds the workspace untouched', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nlocal\nd\ne\n');
+  git(dir, 'add', 'plugins/tracker/main.cs');
+  await publish(f, { 'plugins/tracker/main.cs': 'a\nb\nremote\nd\ne\n' });
+  const before = await snapshot(dir);
+  const result = await update(f);
+  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.held, ['plugins/tracker/main.cs']);
+});
+
+// Review of XR2-446, finding 2: owed merges are part of the checkout transaction, so a write that fails is redone by the next Update.
+const failSecondMerge = (f: Fixture) => {
+  let merges = 0;
+  const runner: typeof f.runner = (args, cwd, options) => {
+    if (args[0] === 'merge-file' && ++merges === 2) throw new Error('EPERM: operation not permitted, rename');
+    return f.runner(args, cwd, options);
+  };
+  return runner;
+};
+
+test('a merge write that fails after the checkout is redone by the next Update', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nc\nd\nE local\n');
+  const target = await publish(f, { 'plugins/tracker/main.cs': 'A remote\nb\nc\nd\ne\n' });
+  await assert.rejects(runUpdate(dir, f.ctx, { core: f.core.checkout, git: failSecondMerge(f), rebuild: async () => [] }), /needs attention/);
+  assert.equal(f.lines.some(line => /EPERM/.test(line)), true);
+  assert.equal(await read(f, 'plugins/tracker/main.cs'), 'a\nb\nc\nd\nE local\n');
+  await update(f);
+  assert.equal(f.workspace.head(), target);
+  assert.equal(await read(f, 'plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local\n');
+  assert.equal(git(dir, 'status', '--porcelain'), 'M plugins/tracker/main.cs');
+});
+
+test('a project file deleted after a failed merge write stays deleted when the Update resumes', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedProjects(f);
+  await write(f, 'projects/app/edited.txt', 'a\nb\nc\nd\nE local\n');
+  await publish(f, { 'projects/app/edited.txt': 'A remote\nb\nc\nd\ne\n' });
+  await assert.rejects(runUpdate(dir, f.ctx, { core: f.core.checkout, git: failSecondMerge(f), rebuild: async () => [] }), /needs attention/);
+  assert.equal(f.lines.some(line => /EPERM/.test(line)), true);
+  await fs.rm(path.join(dir, 'projects/app/edited.txt'));
+  const result = await update(f);
+  assert.notEqual(result.state, 'failed');
+  await assert.rejects(fs.lstat(path.join(dir, 'projects/app/edited.txt')), { code: 'ENOENT' });
+  assert.equal(git(dir, 'status', '--porcelain'), 'D projects/app/edited.txt');
+});
+
+// Review of XR2-446, finding 3: the plan's app_files = follow holds on the default branch, not only on a live branch.
+const onDefaultBranch = async (f: Fixture) => {
+  await publish(f, { 'projects/app/unchanged.txt': 'one\n', 'projects/app/edited.txt': 'a\nb\nc\nd\ne\n', 'projects/app/clash.txt': 'x\ny\nz\n' });
+  git(f.workspace.checkout, 'pull', '-q', '--ff-only');
+};
+
+test('on the default branch an unchanged project file follows the incoming change and an edited one is merged', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await onDefaultBranch(f);
+  await write(f, 'projects/app/edited.txt', 'a\nb\nc\nd\nE local\n');
+  const target = await publish(f, { 'projects/app/unchanged.txt': 'two\n', 'projects/app/edited.txt': 'A remote\nb\nc\nd\ne\n' });
+  const result = await update(f);
+  assert.equal(result.state, 'updated');
+  assert.equal(f.workspace.head(), target);
+  assert.equal(await read(f, 'projects/app/unchanged.txt'), 'two\n');
+  assert.equal(await read(f, 'projects/app/edited.txt'), 'A remote\nb\nc\nd\nE local\n');
+  assert.equal(git(dir, 'status', '--porcelain'), 'M projects/app/edited.txt');
+});
+
+test('on the default branch a project file clash holds the workspace untouched', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await onDefaultBranch(f);
+  await write(f, 'projects/app/clash.txt', 'x\nlocal\nz\n');
+  await publish(f, { 'projects/app/clash.txt': 'x\nremote\nz\n' });
+  const before = await snapshot(dir);
+  const result = await update(f);
+  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.held, ['projects/app/clash.txt']);
 });
