@@ -1265,8 +1265,8 @@ static void testMachineTopic() {
   EXPECT(v["memoryUsed"].get<uint64_t>() == (8ull << 30) && v["memoryTotal"].get<uint64_t>() == (32ull << 30));
   EXPECT(v["videoMemoryUsed"].get<uint64_t>() == (2ull << 30) && v["videoMemoryTotal"].get<uint64_t>() == (12ull << 30));
   // Each drive's used and total space under its letter, from the first sample on (the Machine card's drive rows).
-  EXPECT(v["driveCUsed"].get<uint64_t>() == 347585683456ull && v["driveCTotal"].get<uint64_t>() == 1022580748288ull);
-  EXPECT(v["driveDUsed"].get<uint64_t>() == 241888145408ull && v["driveDTotal"].get<uint64_t>() == 1024208138240ull);
+  EXPECT(v.value("driveCUsed", 0ull) == 347585683456ull && v.value("driveCTotal", 0ull) == 1022580748288ull);
+  EXPECT(v.value("driveDUsed", 0ull) == 241888145408ull && v.value("driveDTotal", 0ull) == 1024208138240ull);
   EXPECT(v.size() == 8);
   // One second later: 400 busy of 1000 -> 40 %, and the GPU rate is ready.
   c.idle = 1600, c.total = 3000, c.gpu = machine::Read::kOk, c.gpuPercent = 63.47;
