@@ -2,8 +2,8 @@
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
 // (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
 // (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
-// one log and any timeline export or recording into this folder. It changes no saved settings: Sync render with tracking
-// and Eye width are switched for the current run only.
+// one log and any timeline export or recording into this folder. It changes no saved settings: Sync render with tracking,
+// Eye width and Scene detail are switched for the current run only.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,8 @@ const PANEL_PORTS = [5180, 5181, 5192];
 const SETTLE_S = 10;
 // Each Eye width is held this long: SETTLE_S for the page to apply it, then the 30 s of readings the comparison asks for.
 const EYE_WIDTH_S = 40;
+// Each Scene detail level is held this long, with the same settling and 30 s of readings.
+const SCENE_S = 40;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
 export const CHECKS = [
@@ -27,6 +29,7 @@ export const CHECKS = [
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
   { id: 'turn', title: 'Turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the turn wait off and on`, minutes: 12 },
   { id: 'tune', title: 'Tracker tuning', seconds: 20, about: s => `records the cameras for ${s} s, then compares turn wait, fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA`, minutes: 90 },
+  { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
@@ -35,7 +38,7 @@ const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
   `Checks: ${CHECKS.map((c, i) => `${i + 1} ${c.id}`).join(', ')}`,
-  '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last)',
+  '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
   '  --seconds <n>      how long the hands check (default 60) or the record, turn and tune checks (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
   '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
@@ -252,8 +255,8 @@ class AppRun {
 
   /** `launch`: host launch options for this run only, `{ syncRender, presentNextRefresh }` (the panel passes them to the host). */
   async start({ handTimeline, launch }) {
-    await this.stopAny();
     this.timeline = { id: null, phase: null };
+    await this.stopAny();
     const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${view.platform}. Set it to Desktop in the panel, then run this again.`);
     const body = { receipt: view.receipt, ...(handTimeline ? { handTimeline: true } : {}), ...(launch ?? {}) };
@@ -298,7 +301,7 @@ class AppRun {
       const t = state.handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
       const elapsed = Math.floor((Date.now() - begun) / 1000), s = state.status ?? {};
-      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '', eyeW: s.eyeW ?? null, eyeH: s.eyeH ?? null });
+      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, frameMs: s.frameMs ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '', eyeW: s.eyeW ?? null, eyeH: s.eyeH ?? null });
       const line = `${name}: ${elapsed} of ${seconds} s | page ${fmt(s.pageFps)} fps | hands ${fmt(s.handsHz)} fps | ${s.hands ?? 0} hand(s) seen`;
       const keep = elapsed >= kept + 10;
       if (keep) kept = elapsed - (elapsed % 10);
@@ -310,7 +313,7 @@ class AppRun {
       await sleep(1000);
     }
     this.log.endProgress();
-    return { name, samples };
+    return { name, samples, beganMs: begun };
   }
 
   /**
@@ -319,6 +322,11 @@ class AppRun {
    */
   async setRendering(rendering) {
     return api(this.port, 'PUT', `/api/projects/${this.id}/runtime-settings`, { run: this.startedMs, rendering });
+  }
+
+  /** Changes App settings for this run only, as the panel's App tab does while an app runs; the panel never saves it. */
+  async setAppSettings(appSettings) {
+    return api(this.port, 'PUT', `/api/projects/${this.id}/runtime-settings`, { run: this.startedMs, appSettings });
   }
 
   /**
@@ -339,15 +347,20 @@ class AppRun {
     return api(this.port, 'POST', '/api/run/frame-governor', { projectId: this.project.id, runEpoch: this.epoch, ...body });
   }
 
-  /** Waits for the 60-second hand timeline to finish and saves it beside the log. */
-  async saveTimeline(file) {
+  /** Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none. */
+  async timelineTrace() {
     for (let i = 0; i < 30 && this.timeline.phase === 'capturing'; i++) {
       await sleep(1000);
       const t = (await this.state()).handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
     }
     if (this.timeline.phase !== 'ready') return null;
-    const trace = await api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(() => null);
+    return api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(() => null);
+  }
+
+  /** Waits for the hand timeline and saves it beside the log. */
+  async saveTimeline(file) {
+    const trace = await this.timelineTrace();
     if (!trace) return null;
     fs.writeFileSync(file, JSON.stringify({ meta: { app: this.label, savedAt: new Date().toISOString(), host: this.first }, ...trace }));
     return trace;
@@ -840,7 +853,144 @@ const RUNNERS = {
     const verdict = await askEyeWidthVerdict(run);
     return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }) };
   },
+
+  // Each level runs in its own start of the app, switched for that run only: the hand timeline covers 60 s from the
+  // start of a run, so one run per level gives each level its own hand delay.
+  async scene(run, options, step) {
+    const levels = sceneLevels(run.project, run.label);
+    const results = [];
+    for (const level of levels) {
+      step(`Scene detail ${level.name} for ${SCENE_S} seconds: starting ${run.label}, which restarts for each level. The first start after an update can take a few minutes. ${MOVE}`);
+      await run.start({ handTimeline: true });
+      await switchSceneDetail(run, level);
+      const gpu = new GpuSampler();
+      gpu.start();
+      let phase;
+      try { phase = await run.hold(level.name, SCENE_S); } finally { gpu.stop(); }
+      run.note(`Scene detail ${level.name} done; the app stays at this level while the hand timeline finishes.`);
+      const trace = await run.timelineTrace();
+      results.push({ name: level.name, phase, gpu: gpu.between(phase.beganMs + SETTLE_S * 1000, phase.beganMs + SCENE_S * 1000), gpuAvailable: gpu.available(), delay: trace ? analyseTimeline(trimTimeline(trace, SCENE_DELAY_S)) : null });
+    }
+    return { phases: results.map(r => r.phase), results: sceneResults(results) };
+  },
 };
+
+const SCENE_LEVELS = ['High', 'Medium', 'Low'];
+// A level's hand delay uses the last 30 s of its hand timeline, after the level is on and settled; the app stays at the
+// level until the timeline ends.
+const SCENE_DELAY_S = 30;
+
+/**
+ * The app's Scene detail App setting and the choice for each level. Throws the message the check ends with when the app
+ * declares no such setting or lacks a level.
+ */
+export function sceneLevels(project, label) {
+  const setting = (project?.manifest?.appSettings ?? []).find(s => s.id === 'sceneDetail' && s.type === 'enum');
+  if (!setting) throw new Error(`${label} has no Scene detail App setting (sceneDetail), so there is nothing to compare. Run this check with an app that has one, such as Ascendis: add --app Ascendis.`);
+  return SCENE_LEVELS.map(name => {
+    const choice = (setting.choices ?? []).find(c => [c.id, c.label].some(word => String(word).toLowerCase() === name.toLowerCase()));
+    if (!choice) throw new Error(`${label}'s Scene detail setting has no ${name} choice (it has ${(setting.choices ?? []).map(c => c.label ?? c.id).join(', ') || 'none'}), so the three levels cannot be compared.`);
+    return { name, id: choice.id };
+  });
+}
+
+/** Switches Scene detail for this run only, and checks the panel's answer holds the level. */
+async function switchSceneDetail(run, level) {
+  let answer;
+  try { answer = await run.setAppSettings({ sceneDetail: level.id }); }
+  catch (error) { throw new Error(`Could not switch Scene detail to ${level.name} (${error.message}).`); }
+  if (answer?.appSettings?.sceneDetail !== level.id) throw new Error(`The panel did not keep Scene detail at ${level.name} for this run.`);
+}
+
+/** The last `seconds` of a hand timeline, for hand delay readings that start after a level has settled. */
+export function trimTimeline(trace, seconds) {
+  const from = trace.endQpcMs - seconds * 1000;
+  if (from <= trace.startQpcMs) return trace;
+  return { ...trace, startQpcMs: from, events: trace.events.filter(e => e[5] >= from) };
+}
+
+/**
+ * The busiest GPU engine from one row of `typeperf "\GPU Engine(*)\Utilization Percentage"`. An engine is an adapter,
+ * physical GPU and engine number; its load is the sum over processes, as Task Manager's engine graphs show it, and the
+ * busiest engine is the figure the Debug Machine card shows. Null when no column names an engine.
+ */
+export function busiestGpuEngine(header, row) {
+  const cells = line => line.trim().replace(/^"|"$/g, '').split('","');
+  const names = cells(header), values = cells(row);
+  const engines = new Map();
+  for (let i = 1; i < names.length; i++) {
+    const engine = /luid_(0x[0-9a-f]+_0x[0-9a-f]+)_phys_(\d+)_eng_(\d+)/i.exec(names[i]);
+    const value = Number(values[i]);
+    if (!engine || !Number.isFinite(value)) continue;
+    const key = engine.slice(1).join('/');
+    engines.set(key, (engines.get(key) ?? 0) + value);
+  }
+  return engines.size ? Math.min(100, Math.max(...engines.values())) : null;
+}
+
+/** Reads the busiest GPU engine once a second through Windows' own counters, from start to stop. */
+class GpuSampler {
+  constructor() { this.rows = []; this.child = null; this.header = null; this.pending = ''; }
+  start() {
+    if (process.platform !== 'win32') return;
+    this.child = spawn('typeperf', ['\\GPU Engine(*)\\Utilization Percentage', '-si', '1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    this.child.on('error', () => { this.child = null; });
+    this.child.stdout.setEncoding('utf8').on('data', chunk => {
+      this.pending += chunk;
+      const lines = this.pending.split(/\r?\n/);
+      this.pending = lines.pop();
+      for (const line of lines) {
+        if (line.startsWith('"(PDH-CSV')) this.header = line;
+        else if (this.header && /^"\d/.test(line)) {
+          const load = busiestGpuEngine(this.header, line);
+          if (load !== null) this.rows.push({ at: Date.now(), load });
+        }
+      }
+    });
+  }
+  stop() { this.child?.kill(); }
+  available() { return this.rows.length > 0; }
+  /** The loads read between two times, in ms since 1970. */
+  between(from, to) { return this.rows.filter(r => r.at >= from && r.at <= to).map(r => r.load); }
+}
+
+const percentChange = (value, base) => Math.round(((value - base) / base) * 100);
+
+/**
+ * The results of the scene check: per level the page and hand tracking rates after settling, the hand delay from camera
+ * to display, the GPU load of the busiest engine and the page's frame time, then how much each level sped up hands
+ * against High. `levels` are { name, phase, gpu (loads in the settled window), gpuAvailable, delay (the hand timeline
+ * analysis, or null) } in the order High, Medium, Low.
+ */
+export function sceneResults(levels) {
+  const settled = (phase, key) => phase.samples.filter(s => s.t >= SETTLE_S).map(s => s[key]);
+  const delayOf = delay => {
+    if (!delay) return 'hand delay camera to display: no hand timeline';
+    const fast = delay.captureToSyncFast, slow = delay.captureToSyncSlow;
+    if (!fast.length && !slow.length) return 'hand delay camera to display: no hand seen in the timeline';
+    return `hand delay camera to display p50 ${fmt(pct(fast, .5))} ms fast, ${fmt(pct(slow, .5))} ms slow (p95 ${fmt(pct(fast, .95))} and ${fmt(pct(slow, .95))})`;
+  };
+  const out = [`Status samples after ${SETTLE_S} s settling (median, lowest); hand delay from the last ${SCENE_DELAY_S} s of each level's hand timeline:`];
+  for (const level of levels) {
+    const gpu = level.gpu.length ? `GPU load ${fmt(median(level.gpu))}% median, ${fmt(Math.max(...level.gpu))}% highest`
+      : level.gpuAvailable ? 'GPU load: no reading in the settled seconds' : 'GPU load: not available on this PC';
+    out.push(`${phaseSummary(level.phase)} | ${delayOf(level.delay)} | ${gpu} | page frame time ${fmt(median(settled(level.phase, 'frameMs')))} ms`);
+  }
+  out.push('Page frame time is the page\'s median time per frame; the page does not report its GPU time per frame separately.');
+  const [base, ...others] = levels;
+  const baseHands = median(settled(base.phase, 'handsHz')), basePage = median(settled(base.phase, 'pageFps'));
+  out.push('', `Verdict, how much each level sped up hands against ${base.name} (medians):`);
+  if (!baseHands) out.push(`No verdict: the hand tracker reported no rate at ${base.name}. Keep a hand moving in front of the cameras and run this again.`);
+  else for (const level of others) {
+    const hands = median(settled(level.phase, 'handsHz')), page = median(settled(level.phase, 'pageFps'));
+    const gain = hands - baseHands;
+    const effect = Math.abs(gain) < 0.5 ? 'hands did not speed up' : gain > 0 ? 'hands sped up' : 'hands slowed down';
+    const before = base.delay && pct(base.delay.captureToSyncFast, .5), now = level.delay && pct(level.delay.captureToSyncFast, .5);
+    const delay = Number.isFinite(before) && Number.isFinite(now) ? `, hand delay ${signed(now - before)} ms` : '';
+    out.push(`${level.name}: ${effect}, ${signed(gain)} fps (${percentChange(hands, baseHands) >= 0 ? '+' : ''}${percentChange(hands, baseHands)}%, ${fmt(baseHands)} to ${fmt(hands)} fps); page ${signed(page - basePage)} fps${delay}.`);
+  }
+  return out;
+}
 
 const EYE_WIDTH_NAMES = { full: 'Full', panel: 'Panel' };
 
@@ -1114,7 +1264,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, present: 7 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, present: 7 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -1139,7 +1289,8 @@ export async function runCheck(options) {
   try {
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
-    let panel = await findPanel(ports, options.app, log, { open: !options.port, needApp });
+    // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
+    let panel = await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
     if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);

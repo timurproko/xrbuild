@@ -150,6 +150,25 @@ The `tune` check SHALL record the cameras once as the record check does, then ru
 - **WHEN** a TensorRT replay reports that the hand models ran on CUDA
 - **THEN** CUDA's readings decide each verdict and the TensorRT line says no, with the benchmark's note
 
+### Requirement: The scene check compares Scene detail High, Medium and Low
+
+The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Scene detail High, Medium and Low for 40 s each, switching the level for that run only, and write one log with each level's rates, hand delay and GPU load and how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check before the app starts.
+
+#### Scenario: Scene detail levels in one session
+
+- **WHEN** the person runs `pc-checks.cmd 8`
+- **THEN** Ascendis runs at High, Medium and Low for 40 s each with no setting switched by hand, its saved Scene detail is unchanged, and the log gives page fps, hand fps, hand delay and GPU load per level and a verdict
+
+#### Scenario: App without Scene detail
+
+- **WHEN** the person runs `pc-checks.cmd 8 --app Launcher` and Launcher declares no `sceneDetail` App setting
+- **THEN** the log says Launcher has no Scene detail App setting, naming Ascendis as an app that has one, and the check starts and switches nothing
+
+#### Scenario: No hand tracked at High
+
+- **WHEN** hand tracking reports no rate at High
+- **THEN** the verdict says there is none and to run the check again with a hand moving
+
 ### Requirement: The present check compares the present option off and on
 
 The present check SHALL start the app twice in one run with Sync render with tracking off, first with the host's present option off and then on, each with the hand timeline, and SHALL print for both the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the display refreshes that repeated a picture, then a verdict. It SHALL change no saved setting and say not tested when the host did not take the option.

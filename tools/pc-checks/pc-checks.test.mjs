@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { analyseTimeline, eyeWidthResults, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, settledTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { analyseTimeline, busiestGpuEngine, eyeWidthResults, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, sceneLevels, sceneResults, settledTimeline, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(parseCommand(['3']).check, 'sync');
   assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
   assert.equal(parseCommand(['5']).check, 'eyewidth');
-  assert.equal(parseCommand(['8']).check, 'present');
+  assert.equal(parseCommand(['9']).check, 'present');
   assert.equal(parseCommand(['present', '--app', 'Launcher']).app, 'Launcher');
   assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
   const turn = parseCommand(['6', '--seconds', '30']);
@@ -35,7 +35,7 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(present\)./);
+  assert.throws(() => parseCommand(['10']), /There is no check 10\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(present\)./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
   assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
@@ -491,4 +491,95 @@ test('the present check starts the app with the option off, then on, and prints 
   assert.match(text, /option off, present lines: .*\[host\] present as before/);
   assert.match(text, /option on, present lines: .*\[host\] present at the next display refresh/);
   assert.doesNotMatch(text, /\bHz\b/);
+});
+
+// The ask for the scene check: run the app at Scene detail High, Medium and Low for 40 s each while a hand moves, and
+// write one log with the page and hand rates, hand delay and GPU load of each level and how much each level sped up
+// hands. The readings are typed by hand; the typeperf header and rows are the shape Windows prints on the PC.
+const scenePhase = (name, pageFps, handsHz, frameMs) => ({
+  name,
+  samples: Array.from({ length: 40 }, (_, t) => ({ t, pageFps: t < 10 ? 20 : pageFps, frameMs: t < 10 ? 50 : frameMs, handsHz: t < 10 ? 10 : handsHz, hands: 1, handState: 'tracking', eyeW: 1494, eyeH: 1681 })),
+});
+const sceneDelay = (fast, slow) => ({ captureToSyncFast: fast, captureToSyncSlow: slow });
+
+test('the scene results give each level its rates, hand delay and GPU load, and how much Medium and Low sped hands up against High', () => {
+  assert.deepEqual(sceneResults([
+    { name: 'High', phase: scenePhase('High', 45, 40, 22.2), gpu: [90, 95, 100], gpuAvailable: true, delay: sceneDelay([100, 110, 120], [120, 130, 140]) },
+    { name: 'Medium', phase: scenePhase('Medium', 50, 46, 20), gpu: [70, 72, 74], gpuAvailable: true, delay: sceneDelay([90, 95, 100], [110, 115, 120]) },
+    { name: 'Low', phase: scenePhase('Low', 60, 52, 16.7), gpu: [], gpuAvailable: false, delay: null },
+  ]), [
+    "Status samples after 10 s settling (median, lowest); hand delay from the last 30 s of each level's hand timeline:",
+    'High      page 45.0 fps (lowest 45.0) | hands 40.0 fps (lowest 40.0) | a hand seen in 40 of 40 s | hand delay camera to display p50 110.0 ms fast, 130.0 ms slow (p95 120.0 and 140.0) | GPU load 95.0% median, 100.0% highest | page frame time 22.2 ms',
+    'Medium    page 50.0 fps (lowest 50.0) | hands 46.0 fps (lowest 46.0) | a hand seen in 40 of 40 s | hand delay camera to display p50 95.0 ms fast, 115.0 ms slow (p95 100.0 and 120.0) | GPU load 72.0% median, 74.0% highest | page frame time 20.0 ms',
+    'Low       page 60.0 fps (lowest 60.0) | hands 52.0 fps (lowest 52.0) | a hand seen in 40 of 40 s | hand delay camera to display: no hand timeline | GPU load: not available on this PC | page frame time 16.7 ms',
+    "Page frame time is the page's median time per frame; the page does not report its GPU time per frame separately.",
+    '',
+    'Verdict, how much each level sped up hands against High (medians):',
+    'Medium: hands sped up, +6.0 fps (+15%, 40.0 to 46.0 fps); page +5.0 fps, hand delay -15.0 ms.',
+    'Low: hands sped up, +12.0 fps (+30%, 40.0 to 52.0 fps); page +15.0 fps.',
+  ]);
+});
+
+test('the scene verdict says when a level did not speed hands up, and gives none when no hand was tracked at High', () => {
+  const level = (name, hands) => ({ name, phase: scenePhase(name, 60, hands, 16.7), gpu: [], gpuAvailable: false, delay: null });
+  const verdict = levels => sceneResults(levels).slice(-2);
+  assert.deepEqual(verdict([level('High', 40), level('Medium', 40.2), level('Low', 36)]), [
+    'Medium: hands did not speed up, +0.2 fps (+1%, 40.0 to 40.2 fps); page +0.0 fps.',
+    'Low: hands slowed down, -4.0 fps (-10%, 40.0 to 36.0 fps); page +0.0 fps.',
+  ]);
+  assert.deepEqual(verdict([level('High', 0), level('Medium', 40), level('Low', 40)]), [
+    'Verdict, how much each level sped up hands against High (medians):',
+    'No verdict: the hand tracker reported no rate at High. Keep a hand moving in front of the cameras and run this again.',
+  ]);
+});
+
+const sceneProject = choices => ({ id: 'apps/ascendis', manifest: { name: 'Ascendis', appSettings: [{ id: 'layout', label: 'Layout', type: 'enum', choices: [{ id: 'wide', label: 'Wide' }], default: 'wide' }, ...(choices ? [{ id: 'sceneDetail', label: 'Scene detail', type: 'enum', choices, default: 'high' }] : [])] } });
+
+test('the scene check names the app setting it needs when the app has none, or lacks a level', () => {
+  assert.deepEqual(sceneLevels(sceneProject([{ id: 'high', label: 'High' }, { id: 'medium', label: 'Medium' }, { id: 'low', label: 'Low' }]), 'Ascendis'),
+    [{ name: 'High', id: 'high' }, { name: 'Medium', id: 'medium' }, { name: 'Low', id: 'low' }]);
+  assert.throws(() => sceneLevels(sceneProject(null), 'Launcher'),
+    /^Error: Launcher has no Scene detail App setting \(sceneDetail\), so there is nothing to compare\. Run this check with an app that has one, such as Ascendis: add --app Ascendis\.$/);
+  assert.throws(() => sceneLevels(sceneProject([{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }]), 'Ascendis'),
+    /Ascendis's Scene detail setting has no Medium choice \(it has High, Low\)/);
+});
+
+test('the hand delay of a level reads only the last seconds of its hand timeline', () => {
+  const event = at => [4, 0, 0, 0, 0, at, at + 1];
+  const trace = { startQpcMs: 1000, endQpcMs: 61000, events: [event(2000), event(30999), event(31000), event(60000)] };
+  const trimmed = trimTimeline(trace, 30);
+  assert.equal(trimmed.startQpcMs, 31000);
+  assert.deepEqual(trimmed.events.map(e => e[5]), [31000, 60000]);
+  assert.equal(trimTimeline({ ...trace, endQpcMs: 11000 }, 30).events.length, 4);
+});
+
+test('the busiest GPU engine sums each engine over processes and takes the highest', () => {
+  const luid = '0x00000000_0x00017C06';
+  const names = [`pid_11628_luid_${luid}_phys_0_eng_0_engtype_3D`, `pid_4412_luid_${luid}_phys_0_eng_0_engtype_3D`, `pid_4412_luid_${luid}_phys_0_eng_3_engtype_Copy`, 'pid_900_luid_0x00000000_0x0001A2B3_phys_0_eng_0_engtype_3D'];
+  const header = ['(PDH-CSV 4.0)', ...names.map(name => `\\\\KV-LP-049\\GPU Engine(${name})\\Utilization Percentage`)].map(cell => `"${cell}"`).join(',');
+  const row = values => ['12/23/2026 12:04:58.995', ...values].map(cell => `"${cell}"`).join(',');
+  assert.equal(busiestGpuEngine(header, row(['30.000000', '25.500000', '40.000000', '12.000000'])), 55.5);
+  assert.equal(busiestGpuEngine(header, row(['0.000000', '0.000000', '0.000000', '0.000000'])), 0);
+  assert.equal(busiestGpuEngine('"(PDH-CSV 4.0)","\\\\KV-LP-049\\Processor(_Total)\\% Processor Time"', row(['3.0'])), null);
+});
+
+// A panel that lists one app without Scene detail: the check must end before it starts or switches anything.
+test('the scene check ends with a clear message, and starts nothing, for an app without a Scene detail App setting', async t => {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    const body = {
+      '/api/ping': { app: 'xrb-control-panel', workspace: 'C:/xrb' },
+      '/api/projects': { projects: [{ id: 'apps/launcher', manifest: { name: 'Launcher', appSettings: [] } }] },
+      '/api/run/state': { phase: 'idle' },
+    }[req.url];
+    res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const run = await runUnattended(t, ['scene', '--app', 'Launcher', '--port', String(server.address().port)]);
+  assert.equal(run.code, 1);
+  assert.match(run.log, /Stopped: Launcher has no Scene detail App setting \(sceneDetail\), so there is nothing to compare\. Run this check with an app that has one, such as Ascendis: add --app Ascendis\./);
+  assert.deepEqual(requests.filter(line => !/^GET \/api\/(ping|projects|run\/state)$/.test(line)), []);
 });
