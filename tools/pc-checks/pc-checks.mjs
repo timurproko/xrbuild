@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
 // (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
-// (or, for a camera recording, the workspace's recorder), asks the person to move a hand, and writes one log and any
-// timeline export or recording into this folder. It changes no saved settings: Sync render with tracking and Eye width
-// are switched for the current run only.
+// (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
+// one log and any timeline export or recording into this folder. It changes no saved settings: Sync render with tracking
+// and Eye width are switched for the current run only.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,7 @@ export const CHECKS = [
   { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
   { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
+  { id: 'turn', title: 'Tracker turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the tracker's turn wait off and on, on TensorRT and CUDA`, minutes: 12 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -32,7 +33,7 @@ export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
   `Checks: ${CHECKS.map((c, i) => `${i + 1} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last)',
-  '  --seconds <n>      how long the hands check (default 60) or the record check (default 20) records, 10 to 600',
+  '  --seconds <n>      how long the hands check (default 60) or the record and turn checks (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
   '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
   '  --out <folder>     where the log goes (default: the folder of this script)',
@@ -76,7 +77,7 @@ export function parseCommand(words) {
   const tuning = [options.render, options.tracking, options.step];
   if (tuning.some(v => v !== null) && tuning.some(v => v === null)) throw new Error('--render, --tracking and --step go together.');
   if (tuning.some(v => v !== null) && options.check && options.check !== 'sync') throw new Error('--render, --tracking and --step apply to the sync check only.');
-  if (options.seconds !== null && options.check && !['hands', 'record'].includes(options.check)) throw new Error('--seconds applies to the hands and record checks only.');
+  if (options.seconds !== null && options.check && !['hands', 'record', 'turn'].includes(options.check)) throw new Error('--seconds applies to the hands, record and turn checks only.');
   return options;
 }
 
@@ -634,21 +635,8 @@ const RUNNERS = {
     return { phases, results, files: trace ? [file] : [] };
   },
 
-  // The recorder opens the cameras itself, so no app may hold them while it runs.
   async record(run, options, step) {
-    const seconds = secondsOf('record', options);
-    step('closing any app XR Build is running, so the recorder can open the cameras');
-    await run.stopAny();
-    run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
-    const scripts = readJson(path.join(run.workspace ?? '', 'package.json'))?.scripts ?? {};
-    if (!scripts['bench:hands']) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
-    const folder = options.logFile.replace(/\.txt$/, '-recording');
-    step(`recording the cameras for ${seconds} seconds. Sit in front of the display with one hand in front of the cameras and follow the prompts.`);
-    const recorder = await recordCameras(run.workspace, folder, seconds, run.log);
-    if (recorder.code !== 0) {
-      if (fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder);
-      throw new Error(`The camera recorder stopped with code ${recorder.code}: ${recorder.lines.slice(-3).join(' | ')}`);
-    }
+    const folder = await recordStep(run, options, step);
     const { files, bytes } = folderSize(folder);
     return {
       phases: [],
@@ -658,6 +646,43 @@ const RUNNERS = {
         'It holds camera images and stays on this PC: send only this log. The agent replays the recording here with bench:hands run --recording <that folder>.',
       ],
     };
+  },
+
+  // Every engine and turn wait setting replays the same recording in one bench:hands turn call, so the runs differ by
+  // those settings alone. bench:hands starts its own host with Sync render with tracking on, not the panel's app.
+  async turn(run, options, step) {
+    step('checking that this PC has what the comparison needs');
+    const needs = await turnPreflight(run);
+    const folder = await recordStep(run, options, step);
+    const total = TURN_ENGINES.length * 2;
+    step(`replaying the recording ${total} times: ${TURN_ENGINES.map(e => ENGINE_NAMES[e]).join(', then ')}, each with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
+    // The tag names this check's result files in the workspace's bench/results, beside earlier runs.
+    const tag = path.basename(options.logFile, '.txt').replace(/^pc-check-turn-/, 'pc-check-');
+    const args = [`turn --recording "${folder}" --engines ${TURN_ENGINES.join(',')} --tag ${tag} --app-dir "${needs.appDir}"`, needs.host ? `--host "${needs.host}"` : ''].filter(Boolean).join(' ');
+    let current = null, n = 0;
+    const bench = await runBench(run.workspace, args, run.log, {
+      onLine: (line, say) => {
+        const started = /^turn: turn-(tensorrt|cuda)-wait-(on|off)\b/.exec(line);
+        if (!started) return;
+        current = { name: `${ENGINE_NAMES[started[1]]}, turn wait ${started[2]}`, begun: Date.now() };
+        say(`[${clock()}] Run ${++n} of ${total}: ${current.name}.`);
+      },
+      tick: () => {
+        if (!current) return;
+        const elapsed = Math.floor((Date.now() - current.begun) / 1000);
+        run.log.progress(`Run ${n} of ${total} (${current.name}): ${elapsed} s`, elapsed % 30 === 0);
+      },
+    });
+    if (bench.code !== 0) throw new Error(`bench:hands turn stopped with code ${bench.code}: ${bench.lines.slice(-3).join(' | ')}`);
+    const saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
+    const comparison = saved && readJson(saved);
+    if (!comparison?.entries) throw new Error(`bench:hands turn finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
+    const runs = comparison.entries.map(entry => {
+      const file = path.join(path.dirname(saved), entry.resultFile);
+      return { ...entry, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
+    });
+    const reports = runs.filter(r => r.report).flatMap(r => ['', `bench:hands report of ${r.label}:`, ...r.report.split(/\r?\n/)]);
+    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: bench.lines.filter(line => line.trim().startsWith('|')), runs, saved }), appendix: reports };
   },
 
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
@@ -718,37 +743,146 @@ export function recordingCue(elapsed, seconds) {
 }
 
 /** Runs the workspace's `pnpm bench:hands record` into `folder`, prompting the person while it records. */
-async function recordCameras(workspace, folder, seconds, log) {
-  const command = `corepack pnpm bench:hands record --seconds ${seconds} --out "${folder}"`;
-  log.say(`[${clock()}] Running in ${workspace}: ${command}`);
-  // cmd.exe finds corepack's .cmd shim; /s with outer quotes keeps the quoted folder intact.
+function recordCameras(workspace, folder, seconds, log) {
+  let cue = null;
+  return runBench(workspace, `record --seconds ${seconds} --out "${folder}"`, log, {
+    tick: (elapsed, say) => {
+      const next = recordingCue(elapsed, seconds);
+      if (next !== cue) { cue = next; say(`[${clock()}] ${cue}`); }
+      log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
+    },
+  });
+}
+
+/**
+ * Runs the workspace's `pnpm bench:hands <args>` and resolves to its exit code and lines. Each line goes to the window
+ * and the log unless `quiet`, then to `onLine`; `tick` runs every second while it runs, for a countdown or a cue.
+ */
+async function runBench(workspace, args, log, { quiet = false, onLine, tick } = {}) {
+  const command = `corepack pnpm bench:hands ${args}`.trim();
+  if (!quiet) log.say(`[${clock()}] Running in ${workspace}: ${command}`);
+  // cmd.exe finds corepack's .cmd shim; /s with outer quotes keeps the quoted folders intact.
   const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd: workspace, windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const lines = [];
   let pending = '';
-  // The countdown is redrawn every second, so a recorder line or cue replaces it instead of stacking under it.
+  // The countdown is redrawn every second, so a bench line or cue replaces it instead of stacking under it.
   const say = text => { log.clearProgress(); log.say(text); };
+  const take = line => { lines.push(line); if (!quiet) say(`  ${line}`); onLine?.(line, say); };
   const feed = chunk => {
     pending += chunk;
     const parts = pending.split(/\r?\n/);
     pending = parts.pop();
-    for (const line of parts) if (line.trim()) { lines.push(line); say(`  ${line}`); }
+    for (const line of parts) if (line.trim()) take(line);
   };
   child.stdout.setEncoding('utf8').on('data', feed);
   child.stderr.setEncoding('utf8').on('data', feed);
   const begun = Date.now();
-  let cue = null;
-  const timer = setInterval(() => {
-    const elapsed = Math.floor((Date.now() - begun) / 1000);
-    const next = recordingCue(elapsed, seconds);
-    if (next !== cue) { cue = next; say(`[${clock()}] ${cue}`); }
-    log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
-  }, 1000);
+  const timer = tick ? setInterval(() => tick(Math.floor((Date.now() - begun) / 1000), say), 1000) : null;
   const code = await new Promise(resolve => { child.on('error', () => resolve(-1)); child.on('close', exit => resolve(exit ?? 1)); });
-  clearInterval(timer);
-  if (pending.trim()) { lines.push(pending); say(`  ${pending}`); }
+  if (timer) clearInterval(timer);
+  if (pending.trim()) take(pending);
   log.clearProgress();
   return { code, lines };
 }
+
+/** Closes any app and records the cameras into a folder named after the log, for the record and turn checks. */
+async function recordStep(run, options, step) {
+  const seconds = secondsOf(options.check, options);
+  // The recorder opens the cameras itself, so no app may hold them while it runs.
+  step('closing any app XR Build is running, so the recorder can open the cameras');
+  await run.stopAny();
+  run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
+  if (!hasBench(run.workspace)) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
+  const folder = options.logFile.replace(/\.txt$/, '-recording');
+  step(`recording the cameras for ${seconds} seconds. Sit in front of the display with one hand in front of the cameras and follow the prompts.`);
+  const recorder = await recordCameras(run.workspace, folder, seconds, run.log);
+  if (recorder.code !== 0) {
+    if (fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder);
+    throw new Error(`The camera recorder stopped with code ${recorder.code}: ${recorder.lines.slice(-3).join(' | ')}`);
+  }
+  return folder;
+}
+
+const hasBench = workspace => !!readJson(path.join(workspace ?? '', 'package.json'))?.scripts?.['bench:hands'];
+
+// The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
+const TURN_ENGINES = ['tensorrt', 'cuda'];
+const ENGINE_NAMES = { tensorrt: 'TensorRT', cuda: 'CUDA' };
+
+/**
+ * Checks what bench:hands turn needs before the person records, so a missing piece stops the check before they move a
+ * hand: the host the panel runs, a current hand tracker build, a built Ascendis (which the replays show) and the
+ * workspace's turn command. Resolves to the host (null when the panel does not say) and Ascendis's build folder.
+ */
+async function turnPreflight(run) {
+  const { workspace } = run;
+  if (!hasBench(workspace)) throw new Error(`The XR Build workspace (${workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record or replay the cameras.`);
+  let host = null;
+  try { host = await api(run.port, 'GET', '/api/host'); }
+  catch (error) { run.note(`The panel did not say which host it runs (${error.message}), so bench:hands uses its own default host.`); }
+  if (host) {
+    if (!host.exists) throw new Error(`XR Build's host is not built${host.hostProblem ? ` (${host.hostProblem})` : ''}. Press Rebuild in the panel, then run this again.`);
+    // The panel lists each CMake project of a plugin: input-tracker and input-tracker/<part>.
+    const tracker = (host.plugins ?? []).filter(p => String(p.dir ?? '').split('/')[0] === 'input-tracker');
+    const stale = tracker.find(p => !p.built || p.outdated);
+    if (stale) throw new Error(`The hand tracker plugin needs Rebuild${stale.newestSource ? ` (${stale.newestSource} changed since it was built)` : stale.problem ? ` (${stale.problem})` : ''}. Press Rebuild in the panel, then run this again.`);
+    run.note(`Host: ${host.exe}${tracker.length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
+    if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
+  }
+  const appDir = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
+  if (!fs.existsSync(path.join(appDir, 'index.html'))) throw new Error(`Ascendis has no build in ${appDir}, and the replays show Ascendis. Run Ascendis once in XR Build so it builds, then run this again.`);
+  run.note(`Ascendis build: ${appDir}`);
+  const usage = await runBench(workspace, '', run.log, { quiet: true });
+  if (usage.code !== 0) throw new Error(`bench:hands did not run (code ${usage.code}): ${usage.lines.slice(-3).join(' | ')}`);
+  if (!usage.lines.some(line => /^\s*turn\s/.test(line))) throw new Error("This workspace's bench:hands has no turn command. Use Update in the panel menu, then run this again.");
+  run.note("The workspace's bench:hands has the turn command.");
+  return { host: host?.exe ?? null, appDir };
+}
+
+/**
+ * The verdict per engine from the table bench:hands turn prints, read from its Engine and Wait helps columns by their
+ * headings; null when the table has neither.
+ */
+export function turnVerdicts(table) {
+  const rows = table.map(line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim()));
+  const [header = [], ...body] = rows;
+  const engine = header.indexOf('Engine'), verdict = header.indexOf('Wait helps');
+  if (engine < 0 || verdict < 0) return null;
+  return body.filter(cells => !cells.every(cell => /^:?-+:?$/.test(cell))).map(cells => ({ engine: ENGINE_NAMES[cells[engine]] ?? cells[engine], verdict: cells[verdict] }));
+}
+
+/** One run: its rates, the tracker's turn wait totals, how often the host followed tracking, and any engine fallback. */
+function turnRunLine(run) {
+  const name = `${ENGINE_NAMES[run.inference] ?? run.inference}, turn wait ${run.turnWait ? 'on' : 'off'}`;
+  if (!run.result) return `${name}: its result file ${run.resultFile} was not readable.`;
+  const { metrics: m = {}, settings = {}, notes = [] } = run.result;
+  const wait = m.turnWait ? `turn wait: ${m.turnWait.passesWaited} passes waited, ${m.turnWait.timedOut} timed out, mean ${fmt(m.turnWait.meanMs)} ms` : 'turn wait: no pass waited';
+  const following = Number.isFinite(m.followingShare) ? `host followed tracking in ${Math.round(m.followingShare * 100)}% of its pacing reports` : 'no host pacing reports';
+  const fallback = notes.find(note => /^TensorRT was requested/.test(note));
+  return [`${name}: tracking ${fmt(m.trackingHz?.p50)} fps, page ${fmt(m.pageFps?.p50)} fps, Sync render ${settings.syncRender ? 'on' : 'off'}`, wait, following, fallback].filter(Boolean).join(' | ');
+}
+
+/**
+ * The results of the turn check: the recording, the table bench:hands turn printed, one line per run and the verdict
+ * per engine. `runs` are the comparison file's entries, each with its parsed result file (null when unreadable).
+ */
+export function turnResults({ recording, table, runs, saved }) {
+  const verdicts = turnVerdicts(table);
+  return [
+    `Recording: ${recording.folder} (${recording.files} files, ${(recording.bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: send only this log.`,
+    "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
+    ...table,
+    '',
+    "Each run (median tracking and page fps; turn wait totals from the tracker's turn wait lines; following from the host's pacing lines):",
+    ...runs.map(turnRunLine),
+    '',
+    'Verdict, does the turn wait help:',
+    ...(verdicts?.length ? verdicts.map(v => `${v.engine}: ${v.verdict}`) : ['The table has no Wait helps column to read: judge from the runs above.']),
+    `Comparison file: ${saved}`,
+  ];
+}
+
+const readText = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -764,7 +898,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -788,7 +922,7 @@ export async function runCheck(options) {
   let run = null, outcome = null, failure = null;
   try {
     step('finding the XR Build control panel');
-    const needApp = check.id !== 'record';
+    const needApp = !['record', 'turn'].includes(check.id);
     let panel = await findPanel(ports, options.app, log, { open: !options.port, needApp });
     if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
@@ -808,6 +942,7 @@ export async function runCheck(options) {
   if (logs.hostLines) log.say(pacingSummary(logs.hostLines).join('\n'));
   log.say(LINE);
   for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
+  for (const line of outcome?.appendix ?? []) log.record(line);
   log.record('');
   log.record(`Panel lines of this run (${logs.panelLines.length}):`);
   for (const line of logs.panelLines) log.record(line);
